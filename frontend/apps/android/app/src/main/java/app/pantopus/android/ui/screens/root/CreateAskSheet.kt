@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -50,6 +49,8 @@ data class CreateAskOptions(
     val onPostMoment: (() -> Unit)?,
     /** Start a Plan: the Plan composer, while `plans` is on. */
     val onStartPlan: (() -> Unit)?,
+    /** Send a card (founder, 2026-12-23): every occasion there is a card for, while there are any. */
+    val onSendCard: (() -> Unit)?,
     /** Find help or quotes: What do you need? while it is on for the person, else the search for local pros. */
     val onFindHelp: () -> Unit,
     val findHelpMatches: Boolean,
@@ -112,6 +113,15 @@ fun CreateAskSheet(
                             pick(it),
                         )
                     },
+                    options.onSendCard?.let {
+                        CreateTile(
+                            PantopusIcon.Mail,
+                            "Send a card",
+                            "A birthday, a thank-you, or your own words",
+                            "createAsk.card",
+                            pick(it),
+                        )
+                    },
                     CreateTile(
                         PantopusIcon.Sparkles,
                         "Find help or quotes",
@@ -120,10 +130,10 @@ fun CreateAskSheet(
                         pick(options.onFindHelp),
                     ),
                 )
+            // The last one of an odd number takes the whole row.
             tiles.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { tile -> TileView(tile, Modifier.weight(1f)) }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
             val business = options.ownerBusiness

@@ -81,7 +81,7 @@ internal fun CardSheetAnswers(
     val pencil = sheet.ownWords
     Column(modifier = Modifier.fillMaxWidth().testTag("sheetFound"), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         if (best != null) {
-            val day = if (best.open) best.whenWords(today) else "Back in ${best.dayLabel(today)}"
+            val day = best.answerWords(today)
             LargeAnswer(
                 title = best.name,
                 line = joined(" · ", forWho, day).ifEmpty { best.line.orEmpty() },
@@ -97,7 +97,7 @@ internal fun CardSheetAnswers(
                 CardSheetHeading(found.person?.let { "Also for ${it.said}" } ?: "Or one of these")
                 CardSheetGrid(
                     columns,
-                    more.map { kind -> SheetCell { CardSheetTile(kind, { onOpen(kind, found.goingTo()) }, it, kind.whenWords(today)) } },
+                    more.map { kind -> SheetCell { CardSheetTile(kind, { onOpen(kind, found.goingTo()) }, it, kind.answerWords(today)) } },
                 )
             }
         }
@@ -193,7 +193,10 @@ private fun LargeAnswer(
     }
 }
 
-/** A quiet way to the card for any occasion: under an answer, or after all the stamps. */
+/**
+ * A quiet way to the card for any occasion: under an answer, or after all the stamps. [isCalm]: a hard day's own card, apart
+ * from the glad ones.
+ */
 @Composable
 internal fun CardSheetOwnRow(
     pencil: CardSheetKind,
@@ -201,6 +204,7 @@ internal fun CardSheetOwnRow(
     tag: String,
     line: String? = null,
     foot: String? = "Your words",
+    isCalm: Boolean = false,
     onOpen: () -> Unit,
 ) {
     Row(
@@ -210,6 +214,10 @@ internal fun CardSheetOwnRow(
                 .fillMaxWidth()
                 .sheetPress(onOpen)
                 .drawBehind {
+                    if (isCalm) {
+                        drawRoundRect(PantopusColors.cardInitialPaper, cornerRadius = CornerRadius(14.dp.toPx()))
+                        return@drawBehind
+                    }
                     val dashes = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
                     drawRoundRect(
                         color = PantopusColors.cardFieldEdge,

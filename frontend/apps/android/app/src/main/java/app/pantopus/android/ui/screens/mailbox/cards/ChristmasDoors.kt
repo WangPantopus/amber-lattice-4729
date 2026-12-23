@@ -133,6 +133,10 @@ class ChristmasCardDoorsViewModel
         val christmasOver: StateFlow<Boolean> =
             cards.latest.map { it?.open == false }.stateIn(viewModelScope, SharingStarted.Eagerly, cards.latest.value?.open == false)
 
+        /** There are cards for any day: "Send a card" is under + (founder, 2026-12-23). */
+        val hasSheet: StateFlow<Boolean> =
+            cards.sheet.map { it != null }.stateIn(viewModelScope, SharingStarted.Eagerly, cards.sheetNow() != null)
+
         private val _sendableTo = MutableStateFlow<String?>(null)
 
         /** The person [checkPerson] found a card can go to, by user id; null until the check says yes. */

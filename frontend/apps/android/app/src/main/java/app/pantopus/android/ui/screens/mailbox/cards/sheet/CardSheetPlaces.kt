@@ -38,7 +38,7 @@ internal data class SheetRoom(val width: Dp, val columns: Int) {
 /**
  * The sheet with nothing typed: real cards first (the days that are near, Birthday and one's own picture; the founder's pick
  * of December 23, 2026), then a stamp for every other occasion. With only a few occasions the stamps stand together; with
- * many they stand in groups, where one never leaves its place and the near days above are copies.
+ * many they stand in groups, and the near days above are copies.
  */
 @Composable
 internal fun CardSheetPlaces(
@@ -51,16 +51,24 @@ internal fun CardSheetPlaces(
     // A few occasions on a tablet: everything about the middle, the real cards in one row.
     val centred = room.isWide && sheet.isFew
     val stamps = { kinds: List<CardSheetKind> -> stampCells(kinds, today, onOpen) }
-    val others = sheet.kinds.filter { it != sheet.birthday }
+    val others = sheet.up.filter { it != sheet.birthday }
     RealCards(sheet, soon, today, room, centred, onOpen) {
         if (!sheet.isFew) CardSheetGrid(room.columns, stamps(others.filter { it.group == "any" }))
     }
     if (sheet.isFew) {
-        val more = stamps(others - soon.toSet())
+        val middle = if (centred) Alignment.CenterHorizontally else Alignment.Start
+        val (quiet, glad) = (others - soon.toSet()).partition { it.quiet }
+        val more = stamps(glad)
         if (more.isNotEmpty()) {
             val columns = if (centred) more.size.coerceAtMost(8) else room.columns
-            Part("More cards", "sheetGroup.more", Modifier.fillMaxWidth(), if (centred) Alignment.CenterHorizontally else Alignment.Start) {
+            Part("More cards", "sheetGroup.more", Modifier.fillMaxWidth(), middle) {
                 CardSheetGrid(columns, more, if (centred) Modifier.widthIn(max = 112.dp * columns) else Modifier)
+            }
+        }
+        // A hard day's card stands apart from the glad ones; "With care" is its group once there are many.
+        quiet.forEach { kind ->
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = middle) {
+                CardSheetOwnRow(kind, kind.name, "sheet.${kind.slug}", kind.line, foot = null, isCalm = true) { onOpen(kind, CardGoing()) }
             }
         }
         return

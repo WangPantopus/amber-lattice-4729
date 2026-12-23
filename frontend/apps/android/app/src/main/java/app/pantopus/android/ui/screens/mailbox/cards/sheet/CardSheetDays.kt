@@ -50,6 +50,16 @@ fun CardSheetKind.whenWords(today: String): String {
     }
 }
 
+/** What a search says of it: when its day is or, while it can't be sent, the month its cards are taken out again ("Back in November"). */
+fun CardSheetKind.answerWords(today: String): String {
+    val next = if (open) null else nextDay(today)
+    val back = next?.let { LocalDate.parse(it.day).minusDays((lead ?: BACK_BEFORE).toLong()) } ?: return whenWords(today)
+    return "Back in ${words(back.toString(), "MMMM")}"
+}
+
+/** How long before its day a card is back, for one whose list doesn't say. */
+private const val BACK_BEFORE = 14
+
 /**
  * What stands in "Coming up", at most three: the days within their own lead, soonest first, each until it's over, then a
  * season that is on. Never a quiet one, and never one that can't be made now.

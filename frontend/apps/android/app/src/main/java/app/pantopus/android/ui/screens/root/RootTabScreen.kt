@@ -4504,6 +4504,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         navController.navigateToRootTab(PantopusRoute.Plans)
         navController.navigate(PlansRoutes.host())
     }
+    val cardsForAnyDay by christmasCards.hasSheet.collectAsStateWithLifecycle()
+    val sendCard: () -> Unit = { navController.navigate(ChildRoutes.CARD_SHEET) { launchSingleTop = true } }
     if (createOpen) {
         CreateAskSheet(
             options =
@@ -4511,6 +4513,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     onPostPulse = { navController.navigate(ChildRoutes.composePost(PulseIntent.All.key)) },
                     onPostMoment = ({ navController.navigate(MomentsRoutes.compose()) }).takeIf { momentsOn || pulseReinvented },
                     onStartPlan = startPlan.takeIf { plansFlags.plans },
+                    onSendCard = sendCard.takeIf { cardsForAnyDay },
                     onFindHelp = findHelp,
                     findHelpMatches = dispatchOnForCreate,
                     ownerBusiness = chipBusiness?.title,
@@ -4963,6 +4966,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     createMore =
                                         app.pantopus.android.ui.screens.feed.reinvented.ReinventedCreateMore(
                                             onStartPlan = startPlan.takeIf { plansFlags.plans },
+                                            onSendCard = sendCard.takeIf { cardsForAnyDay },
                                             onFindHelp = findHelp,
                                             findHelpMatches = dispatchOnForCreate,
                                             ownerBusiness = chipBusiness?.title,
