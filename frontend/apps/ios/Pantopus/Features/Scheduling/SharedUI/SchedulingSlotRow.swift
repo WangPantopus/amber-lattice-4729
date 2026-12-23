@@ -49,6 +49,9 @@ public struct SchedulingSlotRow: View {
                             .pantopusTextStyle(.small)
                             .fontWeight(.bold)
                             .monospacedDigit()
+                            // Two or three across on a big screen: "10:00 AM" stays one line there.
+                            .lineLimit(detail == nil ? 1 : nil)
+                            .minimumScaleFactor(detail == nil ? 0.8 : 1)
                             .foregroundStyle(isSelected ? accent : Theme.Color.appText)
                         if isSoonest {
                             soonestBadge
@@ -60,7 +63,7 @@ public struct SchedulingSlotRow: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 }
-                Spacer(minLength: Spacing.s2)
+                Spacer(minLength: detail == nil ? 0 : Spacing.s2)
                 if isSelected {
                     Icon(.checkCircle, size: 18, color: accent)
                 } else {

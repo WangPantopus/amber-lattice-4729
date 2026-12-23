@@ -69,8 +69,23 @@ struct MomentsViewerHeader: View {
     let onSound: () -> Void
     let onMore: () -> Void
     let onClose: () -> Void
+    /// A picture smaller than a phone's, with who, where and when in the column under it: the buttons alone, which fit.
+    @Environment(\.momentWordsBeside) private var saysWho
 
     var body: some View {
+        if saysWho {
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                buttons
+            }
+            .padding(.trailing, Spacing.s1)
+            .frame(height: 48)
+        } else {
+            whole
+        }
+    }
+
+    private var whole: some View {
         HStack(spacing: 10) {
             if let onBack, !compact {
                 Button(action: onBack) {
@@ -150,36 +165,40 @@ struct MomentsViewerHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("moments.viewer.author")
-            if showsButtons, !compact {
-                if isVideo {
-                    headerButton(
-                        muted ? .volumeX : .volume2,
-                        width: 40,
-                        label: muted ? "Sound off. Turn on" : "Sound on. Mute",
-                        id: "moments.viewer.sound",
-                        action: onSound
-                    )
-                }
-                // Yours has Save to Photos and Delete behind it; someone else's Report, Mute and Block.
-                if isMine || author != nil {
-                    headerButton(
-                        .moreHorizontal,
-                        width: isVideo ? 40 : 44,
-                        label: "More",
-                        id: "moments.viewer.more",
-                        action: onMore
-                    )
-                    // Its options point at it on a big screen (`MomentsViewer.menuDialogs`).
-                    .anchorPreference(key: MomentsMoreAnchorKey.self, value: .bounds) { $0 }
-                }
-            }
-            if showsButtons {
-                headerButton(.x, width: isVideo && !compact ? 40 : 44, label: "Close", id: "moments.viewer.close", action: onClose)
-            }
+            buttons
         }
         .padding(.leading, Spacing.s3)
         .padding(.trailing, showsButtons ? Spacing.s1 : Spacing.s3)
         .frame(height: 48)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if showsButtons, !compact {
+            if isVideo {
+                headerButton(
+                    muted ? .volumeX : .volume2,
+                    width: 40,
+                    label: muted ? "Sound off. Turn on" : "Sound on. Mute",
+                    id: "moments.viewer.sound",
+                    action: onSound
+                )
+            }
+            // Yours has Save to Photos and Delete behind it; someone else's Report, Mute and Block.
+            if isMine || author != nil {
+                headerButton(
+                    .moreHorizontal,
+                    width: isVideo ? 40 : 44,
+                    label: "More",
+                    id: "moments.viewer.more",
+                    action: onMore
+                )
+                // Its options point at it on a big screen (`MomentsViewer.menuDialogs`).
+                .anchorPreference(key: MomentsMoreAnchorKey.self, value: .bounds) { $0 }
+            }
+        }
+        if showsButtons {
+            headerButton(.x, width: isVideo && !compact ? 40 : 44, label: "Close", id: "moments.viewer.close", action: onClose)
+        }
     }
 
     /// The face or the name as a button to the author's profile, when there is one to open.

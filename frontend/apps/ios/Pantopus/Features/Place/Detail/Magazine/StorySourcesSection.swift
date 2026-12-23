@@ -10,7 +10,6 @@
 //  here and the source's card flashes.
 //
 
-import SafariServices
 import SwiftUI
 
 struct StorySourcesSection: View {
@@ -229,15 +228,4 @@ private struct StorySourceCard: View {
             }
         }
     }
-}
-
-/// A web page in Safari's view over the app (a story's source, an official page).
-struct MagazineSafari: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

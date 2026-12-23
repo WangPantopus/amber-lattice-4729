@@ -289,6 +289,36 @@ final class HolidayCardNoteView: UIView {
         placeholderView.attributedText = NSAttributedString(string: placeholderView.text ?? "", attributes: placeholderAttributes)
     }
 
+    /// Where the writing was when an iPad or the open Duo turned: the desk is laid out anew there, with a new field.
+    private static var writing: (at: Date, caret: NSRange)?
+    private weak static var written: HolidayCardNoteView?
+
+    override func willMove(toWindow new: UIWindow?) {
+        if new == nil, editor.isFirstResponder, WideLayout.mayBeBigScreen {
+            Self.writing = (Date(), editor.selectedRange)
+            if let next = Self.written, next !== self { next.goOnWriting() }
+        }
+        super.willMove(toWindow: new)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, editor.isEditable, WideLayout.mayBeBigScreen else { return }
+        Self.written = self
+        goOnWriting()
+    }
+
+    /// The keyboard and the caret of the field this one takes the place of, a moment later at most.
+    private func goOnWriting() {
+        guard let last = Self.writing, Date().timeIntervalSince(last.at) < 1 else { return }
+        Self.writing = nil
+        Task { @MainActor [weak self] in
+            guard let self, window != nil, editor.becomeFirstResponder() else { return }
+            let length = editor.textStorage.length
+            editor.selectedRange = NSRange(location: min(last.caret.location, length), length: 0)
+        }
+    }
+
     /// Once the box has its size, TextKit can check the pen against it.
     override func layoutSubviews() {
         super.layoutSubviews()

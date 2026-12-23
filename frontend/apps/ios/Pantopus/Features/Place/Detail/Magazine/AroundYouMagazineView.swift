@@ -64,7 +64,7 @@ struct AroundYouMagazineView: View {
         }
         .sheet(item: $openedLink) { link in
             // A web page: page-sized on an iPad, not a narrow form.
-            MagazineSafari(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
+            SafariPage(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         .modifier(MagazineCalendarFlow(deniedEvent: $calendarDenied))
         // The open story's card is drawn selected beside the reader.

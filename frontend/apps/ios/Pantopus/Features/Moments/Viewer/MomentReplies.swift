@@ -98,6 +98,8 @@ struct MomentRepliesChip: View {
     @State private var prompt = MomentRepliesPrompt.shared
     /// The column under the picture shows them (the window on the open Duo).
     @Environment(\.momentWordsBeside) private var wordsBeside
+    /// The replies stand in the column beside the Moment: no chip opens them again over it.
+    @Environment(\.momentAnswersBeside) private var repliesBeside
 
     var body: some View {
         // Phase 3's chips under the header: the replies and pins where replies show (8a, 8b), a Retake's (8e).
@@ -105,7 +107,7 @@ struct MomentRepliesChip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.s2) {
                     if let replies = model.shownReplies {
-                        if !wordsBeside { chip(replies, moment: moment) }
+                        if !repliesBeside { chip(replies, moment: moment) }
                         MomentPinControls(moment: moment, canDrop: replies.canReply && !onTable)
                     }
                     MomentRetakeChip(model: model)
@@ -117,7 +119,7 @@ struct MomentRepliesChip: View {
                 .padding(.trailing, Spacing.s4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, onTable ? 0 : 58)
+            .padding(.leading, onTable ? 0 : (wordsBeside ? Spacing.s3 : 58))
             .padding(.top, Spacing.s1)
         }
     }

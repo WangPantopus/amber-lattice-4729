@@ -71,7 +71,11 @@ struct ChatShareGigPickerSheet: View {
             .task { await viewModel.loadShareableGigs() }
         }
         // On an iPad a card as tall as the list, and tall enough for its notes.
-        .presentationFitsRowsOnIPad(max(4, viewModel.shareableGigs.count), rowHeight: 64, rest: 80)
+        .presentationFitsRowsOnIPad(
+            viewModel.shareableGigs.isEmpty ? 4 : max(2, viewModel.shareableGigs.count),
+            rowHeight: 64,
+            rest: 80
+        )
     }
 }
 
@@ -151,6 +155,10 @@ struct ChatShareListingPickerSheet: View {
             .task { await viewModel.loadShareableListings() }
         }
         // On an iPad a card as tall as the list, and tall enough for its notes.
-        .presentationFitsRowsOnIPad(max(4, viewModel.shareableListings.count), rowHeight: 72, rest: 80)
+        .presentationFitsRowsOnIPad(
+            viewModel.shareableListings.isEmpty ? 4 : max(2, viewModel.shareableListings.count),
+            rowHeight: 72,
+            rest: 80
+        )
     }
 }

@@ -62,8 +62,15 @@ final class ReinventedListPlace {
     private weak var list: UIScrollView?
     private let marks = NSHashTable<ReinventedLineMark.Mark>.weakObjects()
 
-    func found(_ list: UIScrollView) {
-        self.list = list
+    /// True where the new list is to go to the line the last one was read at (`landing`): closing or opening the Duo, or an
+    /// iPad's window passing from one page to two, draws the list anew in the other sheet.
+    func found(_ list: UIScrollView) -> Bool {
+        defer { self.list = list }
+        guard WideLayout.mayBeBigScreen, let last = self.list, last !== list, !isAtTop else { return false }
+        let lines = onScreen
+        guard let read = lines.first(where: { $0.y >= 0 }) ?? lines.first else { return false }
+        landing = Spot(rows: read.rows, y: min(read.y, Spacing.s16), height: read.height)
+        return true
     }
 
     /// Another list altogether: nothing is looked for in it.
@@ -200,8 +207,12 @@ struct ReinventedLineMark: UIViewRepresentable {
 /// points (iOS 27). Not over My Atlas, whose own search is in the sheet, nor side by side, where a post's window is typed in.
 struct ReinventedKeyboardAside: ViewModifier {
     let on: Bool
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.ignoresSafeArea(on ? .keyboard : [], edges: .bottom)
+        // Not while nobody types: folded shut in the middle of a word, the Duo kept the keyboard's room after the keyboard had
+        // gone, and the list window stood as short as over it once it was opened again.
+        let nobodyTypes = WideLayout.mayBeBigScreen && !TextEditingState.shared.isEditing(in: sceneID)
+        content.ignoresSafeArea(on || nobodyTypes ? .keyboard : [], edges: .bottom)
     }
 }
