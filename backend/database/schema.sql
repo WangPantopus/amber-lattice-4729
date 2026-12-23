@@ -341,6 +341,11 @@ CREATE TYPE "public"."listing_category" AS ENUM (
     'collectibles',
     'appliances',
     'free_stuff',
+    'food_baked_goods',
+    'plants_garden',
+    'pet_supplies',
+    'arts_crafts',
+    'tickets_events',
     'other'
 );
 
@@ -365,7 +370,9 @@ CREATE TYPE "public"."listing_status" AS ENUM (
     'active',
     'pending_pickup',
     'sold',
-    'archived'
+    'archived',
+    'reserved',
+    'traded'
 );
 
 
@@ -390,7 +397,11 @@ CREATE TYPE "public"."listing_type" AS ENUM (
     'rent_sublet',
     'vehicle_sale',
     'vehicle_rent',
-    'service_gig'
+    'service_gig',
+    'pre_order',
+    'recurring',
+    'trade_swap',
+    'flash_sale'
 );
 
 
@@ -7023,7 +7034,8 @@ CREATE TABLE IF NOT EXISTS "public"."Listing" (
     CONSTRAINT "Listing_price_check" CHECK ((("price" >= (0)::numeric) OR ("price" IS NULL))),
     CONSTRAINT "listing_source_type_check" CHECK ((("source_type" IS NULL) OR ("source_type" = ANY (ARRAY['gig'::"text", 'post'::"text"])))),
     CONSTRAINT "listing_layer_type_check" CHECK (
-      (("layer" = 'goods' AND "listing_type" IN ('sell_item', 'free_item', 'wanted_request'))
+      (("layer" = 'goods' AND "listing_type" IN ('sell_item', 'free_item', 'wanted_request',
+        'pre_order', 'recurring', 'trade_swap', 'flash_sale'))
       OR ("layer" = 'gigs' AND "listing_type" = 'service_gig')
       OR ("layer" = 'rentals' AND "listing_type" = 'rent_sublet')
       OR ("layer" = 'vehicles' AND "listing_type" IN ('vehicle_sale', 'vehicle_rent')))

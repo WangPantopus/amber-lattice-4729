@@ -6,16 +6,19 @@
 // arrives. Nothing shows while cards are off, closed or still loading; every
 // other way in to a card follows this row's rule (cardDoors useOpenCards). On
 // a day with no mail the top card invites you instead, and this row steps
-// aside (TABCARD 2b). Under it, one row for the other days' cards, which stays
-// all year: the next holiday's while it's near, else the way to all of them.
+// aside (TABCARD 2b). Under it, four stamps for the other days' cards, which
+// stay all year: the days that are near, then what people send most.
 // ============================================================
 
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
-import type { HolidayCards } from '@pantopus/api';
+import type { CardSheetList, HolidayCards } from '@pantopus/api';
 import { CARD_PAPER, CARD_PAPER_HOVER, CARD_PAPER_QUIET, CARD_PAPER_TEXT, cardPicture, shortDay, WAX } from './cardArt';
-import { cardEntry, useEmptyDayCard, useOccasionCards, useOpenCards } from './cardDoors';
-import { dayFromHere, dayOpensHere, occasionWords } from './cardOccasions';
+import { cardEntry, useCardSheet, useEmptyDayCard, useOpenCards } from './cardDoors';
+import { goToCard } from './cardGoing';
+import { dayFromHere } from './cardOccasions';
+import { comingUp, whenWords } from './cardSearch';
+import Stamp from './Stamp';
 
 const FAN = ['christmas-2026-01', 'christmas-2026-08', 'christmas-2026-15'];
 
@@ -43,37 +46,46 @@ const ROW = `mx-3 mt-3 flex items-center gap-3 rounded-xl px-3.5 py-3 transition
 export default function SendCardRow() {
   const data = useOpenCards();
   const emptyDay = useEmptyDayCard();
-  const occasions = useOccasionCards();
+  const sheet = useCardSheet();
   return (
     <>
       {data && !emptyDay ? <CardRow data={data} /> : null}
-      {occasions.length ? <OccasionRow occasions={occasions} /> : null}
+      {sheet ? <StampsRow sheet={sheet} /> : null}
     </>
   );
 }
 
-/** A holiday this many days away has the row to itself. */
-const NEAR_DAYS = 21;
-/** The other days' cards (cardOccasions), each made on its own page and handed on by link. */
-function OccasionRow({ occasions }: { occasions: NonNullable<HolidayCards['occasions']> }) {
-  const near = occasions.filter((o) => o.sealed_day && o.sealed_day <= dayFromHere(NEAR_DAYS) && Date.now() < dayOpensHere(o.sealed_day))
-    .sort((a, b) => String(a.sealed_day).localeCompare(String(b.sealed_day)))[0];
-  const words = occasionWords(near?.kind) ?? occasionWords(occasions.find((o) => !o.sealed_day && occasionWords(o.kind))?.kind);
-  if (!words) return null;
-  const band = (near && words.band) || { title: 'Cards for any day', line: 'Birthday, thank you, we’ve moved' };
-  const slug = near && words.band ? near.slug : null;
+/** After the days that are near: what people send most, all year. */
+const OFTEN = ['birthday', 'thanks', 'moved'];
+/** The other days' cards: four stamps, each straight to its own page, and the way to all of them (the sheet, /cards). */
+function StampsRow({ sheet }: { sheet: CardSheetList }) {
+  const today = dayFromHere(0);
+  // Christmas has the row above.
+  const near = comingUp(sheet.kinds, today).filter((kind) => kind.kind !== 'christmas').slice(0, 2);
+  const often = OFTEN.flatMap((id) => sheet.kinds.find((kind) => kind.kind === id && !near.includes(kind)) ?? []);
+  const own = sheet.kinds.filter((kind) => kind.kind === 'any_occasion');
+  const stamps = [...[...near, ...often].slice(0, 4 - own.length), ...own].filter((kind) => kind.open);
+  if (!stamps.length) return null;
+  const when = near.length ? whenWords(near[0], today) : '';
   return (
-    <Link href={slug ? `/cards/${slug}` : '/cards'} className={ROW} data-testid={`mailOccasionCards.${slug ?? 'any'}`}>
-      <span aria-hidden className="flex w-[62px] flex-shrink-0 justify-center">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={cardPicture(words.bandPicture, 'thumb')} alt="" className="w-[44px] rounded-[2px] shadow-[0_3px_8px_rgba(60,40,10,0.28)]" style={{ transform: 'rotate(-3deg)' }} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-semibold leading-5" style={{ color: WAX }}>{band.title}</span>
-        <span className={`block text-[13px] leading-[18px] ${CARD_PAPER_TEXT}`}>{band.line}. Free, by link.</span>
-      </span>
-      <ChevronRight className={`h-5 w-5 flex-shrink-0 ${CARD_PAPER_QUIET}`} aria-hidden />
-    </Link>
+    <section className={`mx-3 mt-3 rounded-xl px-3.5 pb-3 pt-2.5 ${CARD_PAPER}`} aria-labelledby="mail-cards" data-testid="mailStamps">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="mail-cards" className="truncate text-[15px] font-semibold leading-5" style={{ color: WAX }}>Cards for any day</h2>
+        <Link href="/cards" className="-my-2 flex-shrink-0 rounded-md py-2 text-[13px] font-semibold leading-5 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]" style={{ color: WAX }} data-testid="mailStamps.all">All the cards</Link>
+      </div>
+      <p className={`text-[13px] leading-[18px] ${CARD_PAPER_TEXT}`}>{near.length ? `${near[0].name} is ${/^(Today|Tomorrow)$/.test(when) ? when.toLowerCase() : when}. ` : ''}Free, by link.</p>
+      <ul className="mt-2 grid grid-cols-4 gap-1.5">
+        {stamps.map((kind) => (
+          <li key={kind.kind}>
+            <Link href={`/cards/${kind.slug}`} prefetch={false} onClick={(event) => goToCard(kind, {}, event.currentTarget)} data-testid={`mailStamps.${kind.slug}`}
+              className="flex flex-col items-center rounded-lg px-0.5 py-1 text-center transition hover:bg-[#f5efe3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]">
+              <Stamp file={kind.stamp} words={kind.kind === 'any_occasion' ? 'Your words' : undefined} className="w-[52px]" />
+              <span className="mt-0.5 text-[12px] font-semibold leading-[15px]">{kind.name}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

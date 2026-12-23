@@ -18,7 +18,10 @@
  *
  * `opens_on` and `closes_on`: the days it can be sent, where its sender is; none for a card for any day. `address`: it may
  * carry its sender's new address ("We've moved"), which lives only in the card's private copy, as its note does.
- * `reply`: the kind of card its reader is offered to send back once they've read it.
+ * `reply`: the kind of card its reader is offered to send back once they've read it. `own_words`: its sender may say what
+ * it's for in a few words of their own, at most this many letters ("Good luck, Mina"), written under the picture in place of
+ * its line. They live in the card's private copy too, so nothing shows them before it's opened: not its link, its preview or
+ * its page. (No more than the line under a sender's own picture holds: holidayCards PHOTO_CARD_CAPTION_LIMIT.)
  *
  * CARD_OCCASIONS=0 (featureFlags cardOccasionsEnabled) stops new ones and takes the pages away; cards already made keep
  * opening, which is why a read never asks the switch.
@@ -101,6 +104,21 @@ const OCCASIONS = [
       { id: 'thank-you-19', caption: 'We found the kitchen.' },
     ],
   },
+  {
+    // Whatever has no card of its own, in its sender's words (founder, December 23, 2026). Its lines suit a hard day too.
+    kind: 'any_occasion', slug: 'any-occasion', name: 'card', plural: 'cards for any occasion', envelope: 'cream',
+    entry: 'Write a card for anything', subject: 'A card', replySubject: 'A reply to a card',
+    strip: 'FOR YOU', own_words: 40, year: null, tag: 'any_occasion',
+    opens_on: null, closes_on: null, sealed_day: null, sealed_hour: MORNING, pick_days: 60, reply: 'any_occasion',
+    designs: [
+      { id: 'any-occasion-01', caption: 'In my own words.', paper: '#f7f0e2', height: 1024, table: '#3b4c6e', mood: 'nostalgia' },
+      { id: 'any-occasion-02', caption: 'Left you a note.', paper: '#f7f0e2', height: 1024, table: '#3b4c6e', mood: 'nostalgia' },
+      { id: 'thank-you-23', caption: 'Thinking of you today.' },
+      { id: 'thank-you-21', caption: 'These are for you.' },
+      { id: 'thank-you-18', caption: 'Worth celebrating.' },
+      { id: 'thank-you-15', caption: 'A quiet hello.' },
+    ],
+  },
 ].map((occasion) => Object.freeze(occasion));
 
 const BY_KIND = new Map(OCCASIONS.map((occasion) => [occasion.kind, occasion]));
@@ -156,7 +174,14 @@ function cleanAddress(raw) {
   return { address: lines.length ? lines.join('\n') : null };
 }
 
+/** Its sender's own words for what it's for: { words } (null for none) or { refusal: 'CARD_WORDS_TOO_LONG' }. */
+function cleanOwnWords(raw, limit) {
+  // eslint-disable-next-line no-control-regex
+  const words = String(raw || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return [...words].length > limit ? { refusal: 'CARD_WORDS_TOO_LONG' } : { words: words || null };
+}
+
 /** The occasions there are now: none while the switch is off. */
 const occasions = () => (cardOccasionsEnabled() ? OCCASIONS : []);
 
-module.exports = { OCCASIONS, occasions, occasionOf, ownDesign, sendingWindow, dayOpens, sealedDay, cleanAddress, ADDRESS_LINES, ADDRESS_LINE_LIMIT };
+module.exports = { OCCASIONS, occasions, occasionOf, ownDesign, sendingWindow, dayOpens, sealedDay, cleanAddress, cleanOwnWords, ADDRESS_LINES, ADDRESS_LINE_LIMIT };

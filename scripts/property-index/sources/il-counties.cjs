@@ -11,6 +11,14 @@
 //   Warren (Monmouth): the county's parcels with its tax roll's classes and values. The county charges for reports made to order
 //   Edgar (Paris) and Mercer (Aledo): the counties' parcels, Mercer's of September 2023. Edgar also sells its data, with no words on its use
 //   LaSalle (Ottawa, Streator, Peru): the parcels on the county's own map server, for reference
+//   Tazewell (Pekin, Morton, East Peoria): the county's own map server, no terms stated, with class and assessed values (read December 23, 2026)
+//   Wabash (Mount Carmel), Cumberland (Toledo, Neoga), Jasper (Newton), Hamilton (McLeansboro), Schuyler (Rushville), Edwards (Albion) and Brown (Mount Sterling): each county's own parcels, as its public map draws
+//     them, only disclaimers (read December 23, 2026), with class, assessed values (not Edwards) and, in Jasper and Schuyler, some last sales
+//   Christian (Taylorville, Pana): the county's own parcels, licensed "Public", with class and assessed values (read December 23, 2026)
+//   Henry (Kewanee, Geneseo), Jefferson (Mount Vernon), Clinton (Carlyle, Breese), Fayette (Vandalia), White (Carmi), Washington (Nashville), Clay (Flora) and De Witt (Clinton): the parcels each county's official public map
+//     draws, "as is" (read December 23, 2026), with class and assessed values. Washington's sales have no dates. Some carry columns for exemptions and senior freezes, which are never asked for, nor Henry's
+//     Address, which is where owners get mail
+//   McDonough (Macomb) and Hancock (Carthage): the counties' parcels as Western Illinois University's GIS Center keeps them for the counties' public maps, "for reference purposes only" (read December 23, 2026)
 // Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
 
@@ -20,6 +28,7 @@ const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
 const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { filledCopy } = require('../lib/services.cjs');
 const { addressPoints, addressesByPlace } = require('../lib/address-lists.cjs');
 const { illinois, illinoisWords } = require('../lib/state-classes.cjs');
 
@@ -47,6 +56,7 @@ const storiesIn = (words) => {
 /** "BLOOMINGTON, IL 61701": the town and ZIP of a site's address. */
 const townIn = (column) => ({ city: { columns: [column], of: (row) => /^\s*(.*?),?\s+IL\b/i.exec(row[column] || '')?.[1] || '' }, zip: { columns: [column], of: (row) => /\b(6[012]\d{3})\b/.exec(row[column] || '')?.[1] || '' } });
 
+const HOSTED = 'services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services';
 const MCLEAN = 'https://www.mcgisweb.org/mcgc/rest/services/OpenData/';
 
 let addresses = null;
@@ -186,5 +196,72 @@ module.exports = severalLayers('il-counties', [
   county('17187', 'Warren', 'services9.arcgis.com/RIfeUk3WiZQO2Wv1/arcgis/rest/services/Parcels_TaxRoll/FeatureServer/30', {
     code: { columns: ['Property_Class'], of: (row) => (Number(row.Property_Class) > 0 ? String(row.Property_Class).trim().padStart(4, '0') : null) }, land: ['Non_Farm_Land', 'Farm_Land', 'Farm_Homesite'], building: ['Non_Farm_Building', 'Farm_Building', 'Farm_Dwelling'], least: 5000,
     number: 'Parcel_Number', line: 'Site_Address_1', acres: 'Gross_Acreage', areas: '3436', zones: () => censusZones('614', '612'),
+  }),
+  county('17179', 'Tazewell', 'gis.tazewell-il.gov/arcgis/rest/services/AGS_tazewell_co_il_taxmap_view_noowner2/MapServer/1', {
+    code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 48000, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436',
+    read: { outlines: true }, zones: () => censusZones('615', '616', '617'),
+  }),
+  // As in Bond and Ford, their farmland (0021) carries the address of the farm's house.
+  county('17109', 'McDonough', 'gis.wiu.edu/arcgis/rest/services/mcdonough_highway/MapServer/21', {
+    read: { where: "class <> '0021'", outlines: true }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 10200, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436',
+    zones: () => censusZones('614', '623'),
+  }),
+  county('17067', 'Hancock', 'services6.arcgis.com/BN5dINZZvv0oeIev/arcgis/rest/services/Hancock_Parcel/FeatureServer/54', {
+    read: { where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 7900, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', zones: () => censusZones('623', '614'),
+  }),
+  county('17021', 'Christian', 'services.arcgis.com/Xn3XOQd1zDlYr9z7/arcgis/rest/services/Parcels/FeatureServer/0', {
+    read: { where: 'PropertyUseCode <> 21' }, code: { columns: ['PropertyUseCode'], of: (row) => (row.PropertyUseCode ? String(row.PropertyUseCode).padStart(4, '0') : null) }, land: ['LandValue', 'FarmlandValue'], building: ['BuildingValue', 'FarmBuildingValue'],
+    least: 13000, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'RecordedAcres', drawnAcres: 'CalcAcres', zones: () => censusZones('625', '620', '626'),
+  }),
+  county('17185', 'Wabash', 'services7.arcgis.com/d0oAi0xAdGJbaKk8/arcgis/rest/services/Parcels/FeatureServer/0', {
+    read: { oid: 'OBJECTID_1', where: 'class <> 21' }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 4800, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', zones: () => censusZones('628', '624'),
+  }),
+  county('17035', 'Cumberland', 'services3.arcgis.com/wLNQBWR5Fy6KPoGg/arcgis/rest/services/Parcel_CumberlandIL/FeatureServer/0', {
+    read: { where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 4400, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', drawnAcres: 'Acreage', zones: () => censusZones('624', '619'),
+  }),
+  county('17079', 'Jasper', 'services3.arcgis.com/11E0zsJ2JyIebDzH/arcgis/rest/services/REACH_Parcels/FeatureServer/0', {
+    read: { where: "class NOT IN ('0021', '7200')" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 4200, number: 'CountyPin', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', sale: { price: 'gross_sale_price', date: 'date_last_sale' }, zones: () => censusZones('624'),
+  }),
+  county('17065', 'Hamilton', 'services3.arcgis.com/49YxBsMNEjT1wN6z/arcgis/rest/services/Parcels_Hamilton2/FeatureServer/0', {
+    read: { where: 'StateCodeClass <> 21' }, code: 'StateCodeClass', land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'], valueYear: 'TaxYear', least: 3800, number: 'ParcelNumber', line: 'SitusAddress1', city: 'SitusCity',
+    zip: { columns: ['SitusComnbinedPostalCode'], of: (row) => /^\s*(6[012]\d{3})/.exec(row.SitusComnbinedPostalCode || '')?.[1] || '' }, acres: 'TotalAcres', areas: '3435', zones: () => censusZones('628', '629'),
+  }),
+  county('17169', 'Schuyler', 'services9.arcgis.com/6WBCrIMyoycGocqb/arcgis/rest/services/Parcel_Schuyler3/FeatureServer/0', {
+    read: { where: 'class <> 21' }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 3300, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', sale: { price: 'gross_sale_price', date: 'date_last_sale' }, zones: () => censusZones('626', '614', '623'),
+  }),
+  county('17047', 'Edwards', 'services5.arcgis.com/anr3PwUmzQdlCbyr/arcgis/rest/services/REACHParcels/FeatureServer/0', {
+    read: { where: "Class <> '0021'" }, code: 'Class', least: 2700, number: 'PIN', line: 'SiteAddress', ...townIn('SiteCitySTZip'), acres: 'GrossAcres', drawnAcres: 'CalcAcres', zones: () => censusZones('628', '624'),
+  }),
+  county('17009', 'Brown', 'services1.arcgis.com/aHxsJXn8GAlRIIIg/arcgis/rest/services/Parcels/FeatureServer/2', {
+    read: { where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 2300, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', zones: () => censusZones('623', '626'),
+  }),
+  // Eight counties whose official public map a company, Sidwell, hosts "on behalf of" each: the layer that map draws. Farmland with nothing on it carries its farm's address, so it isn't read.
+  county('17073', 'Henry', `${HOSTED}/Parcel_Henry/FeatureServer/0`, {
+    read: { where: 'use_code <> 21' }, code: 'use_code', land: ['non_ag_land', 'ag_land'], building: ['non_ag_impr', 'ag_impr'], valueYear: 'parcel_year', least: 20100, number: 'parcel_number', line: 'location_addr', acres: 'gross_acres', areas: '3436', zones: () => censusZones('614', '612', '613'),
+  }),
+  county('17081', 'Jefferson', '', {
+    layer: () => filledCopy(`https://${HOSTED}`, ['Parcel_JeffersonIL2', 'Parcel_JeffersonIL']), read: { where: 'class <> 21' }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 14800, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3435', zones: () => censusZones('628', '629'),
+  }),
+  county('17027', 'Clinton', 'services3.arcgis.com/gnvxvf9aoRBjW15Q/arcgis/rest/services/Parcel_Poly_ClintonIL/FeatureServer/0', {
+    read: { where: 'StateCodeClass <> 21' }, code: 'StateCodeClass', land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'], least: 13000, number: 'GIS_Parcel_Number', ...wholeAddress('TSC_Site_Address', 'IL'),
+    acres: 'TotalAcres', areas: '3436', zones: () => censusZones('622', '628'),
+  }),
+  county('17051', 'Fayette', '', {
+    layer: () => filledCopy('https://services6.arcgis.com/Z4Q9ZsVmYEJy5ct5/arcgis/rest/services', ['Parcels_Fayette2', 'Parcels_Fayette']), read: { where: 'StateCodeClass <> 21' }, code: 'StateCodeClass', land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'], valueYear: 'TaxYear', least: 7600, number: 'ParcelNumber', line: 'SitusAddress1', city: 'SitusCity',
+    zip: 'SitusPostalCode', acres: 'TotalAcres', areas: '3436', zones: () => censusZones('624', '620', '628', '622'),
+  }),
+  county('17193', 'White', '', {
+    layer: () => filledCopy(`https://${HOSTED}`, ['Parcels_WhiteIL2', 'Parcels_WhiteIL']), read: { where: 'Property_Class <> 21' }, code: 'Property_Class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 6200, number: 'PIN', line: 'site_address', ...townIn('Site_City_State_Zip'), acres: 'gross_acres', areas: '3435', zones: () => censusZones('628', '629'),
+  }),
+  county('17189', 'Washington', `${HOSTED}/Parcel_WashingtonIL/FeatureServer/0`, {
+    read: { where: 'Property_Class <> 21' }, code: 'Property_Class', land: ['Non_Farm_Land', 'Farm_Homesite', 'Farm_Land'], building: ['Non_Farm_Building', 'Farm_Dwelling', 'Farm_Building'], least: 6900, number: 'PIN', line: 'Site_Address_1', ...townIn('Site_Address_2'), acres: 'Gross_Acreage', areas: '3436', zones: () => censusZones('622', '628'),
+  }),
+  county('17025', 'Clay', `${HOSTED}/Alldata_Clay/FeatureServer/0`, {
+    read: { where: 'TSC_Property_Class <> 21' }, code: 'TSC_Property_Class', land: ['TSC_BOR_Non_Farm_Land', 'TSC_BOR_Farm_Land'], building: ['TSC_BOR_Non_Farm_Improvement', 'TSC_BOR_Farm_Improvement'], least: 6100, number: 'GIS_Parcel_Number', line: 'TSC_Site_Address', ...townIn('site_csz'), acres: 'TSC_Acreage',
+    areas: '3436', zones: () => censusZones('628', '624'),
+  }),
+  // Its four values have only numbers for names: by class, the first two are land (homes', then farms'), the last two what's built on each.
+  county('17039', 'De Witt', `${HOSTED}/Parcel_DeWittIL/FeatureServer/0`, {
+    read: { oid: 'ObjectId', where: 'UseCode <> 21' }, code: 'UseCode', land: ['ValuationSlot1', 'ValuationSlot2'], building: ['ValuationSlot3', 'ValuationSlot4'], least: 6200, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage2', areas: '3436', zones: () => censusZones('617', '625', '618'),
   }),
 ]);

@@ -1,0 +1,66 @@
+# The sheet: "What's it for?"
+
+December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". The same day they picked how it begins: "Real cards first". It is on the website first, then iPhone, then Android.
+
+## What it does
+
+`/cards` is one page with every occasion on it, on cream paper. Choosing is on cream; writing and sealing are on the dark table, on the card's own page. At the top stand real cards, under them a stamp for every other occasion. A tap on either opens that card's own page.
+
+- **A box** at the top finds a card from what people type: "birthday card for my sister", "xmas", "new address", "mom", with small spelling mistakes. The best answer is large, with "Write this card". The Back button brings back what was typed.
+- **Coming up** shows at most three days that are near, as real cards, soonest first. Each day has its own lead: Christmas 45 days, Valentine's 30, New Year 14. A day stays until it's over. With nothing near, the row isn't drawn.
+- **Any day** has two real cards in every season: Birthday, and **Your own picture**, which opens the card for any occasion on an empty frame with "Choose your photo".
+- **A real card** opens its page on the picture that was tapped, and lies down on the table there. "Picture made with AI" stands under one that was.
+- **More cards** has a stamp for every occasion that isn't a real card above. From twenty occasions on, the stamps stand in groups instead: Any day, With care, Big moments, Days of the year. There a stamp never leaves its place, and Coming up holds copies.
+- **Something else,** the pencil stamp, takes the sender's own words ([a card for any occasion](../any-day-cards-2026-12-22/README.md)).
+
+**Occasions with no card of their own yet.** The search knows all forty from the start. "Graduation" offers the card for any occasion with "Happy graduation" written under the picture, which the sender can change. So nobody's search ends with nothing.
+
+**A hard day.** Someone who types that a person died is never offered those words on a stamp, and the name they typed isn't put on the envelope, since it may be the one who died. They get a page with a quiet picture and quiet words around it. Quiet occasions are never in Coming up.
+
+**Between seasons** a stamp keeps its place and its page keeps its address. `/cards/new-year` in February says "Put away until December", offers a reminder for the person's own calendar, and leads to a card for any day. For the few days a late card can still be sent, the stamp says "Until Jan 10".
+
+**Christmas has a page of its own,** `/cards/christmas`, with everything `/cards` had: the collections, the sample card, what sending costs. The extra thank-you cards are under the maker on `/cards/thank-you`.
+
+## Ways in, on the website
+
+| Where | What it does |
+|---|---|
+| Mail, under "Send a Christmas card" | Four stamps, each straight to its card: the days that are near, then Birthday, Thank you and the pencil. "All the cards" opens the sheet |
+| Search | "Birthday card for my sister", "sympathy card" or just "Valentine's Day" answers with that card, over the businesses. "Gift card" and "business cards" don't |
+| The homepage's "Send a card" | Three stamps, the near days first, each straight to its card |
+| Pantopus AI | Knows the cards by name, and puts a button to the right one under its answer |
+| After a get-together | "Send Ana a thank-you card" opens the thank-you card with Ana's name |
+
+"Send a Christmas card" itself still leads members to their own maker, with photo, voice and stamps.
+
+## How it works
+
+- `backend/services/cardSheet.js` is the list: a row for each occasion, with its name, place, days, lead, and the words people type for it. `GET /api/mailbox/cards/designs` sends it as `sheet`, for the website and for the apps, so a new kind, day or word needs no app build.
+- `GET /api/mailbox/cards` sends the same `sheet` to someone signed in, by their own clock: Mail, search and the apps read it there.
+- Each occasion's `picture` there is its real card: the one its own page opens on, unless the row names another of that page's (Birthday, Christmas). `own_picture` is there while a card can have its sender's own.
+- The address can say which picture a card's page opens on: `/cards/birthday?picture=thank-you-27`, and `/cards/any-occasion?picture=yours` for one's own.
+- `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped card or stamp to its place on the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
+- The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
+- From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.
+
+- The assistant's buttons are `pantopus://cards` and `pantopus://cards/<page>` (`services/ai/appGuide.js`), only for a client that lists `card_sheet` among what it can show.
+
+## Privacy
+
+What someone types in the box is matched on their own device. The words aren't sent, logged, counted or put in an address.
+
+When a search ends on an occasion with no card of its own, one thing is counted: which of our forty occasions it was, or "something we don't list". It is sent without the visitor's number, so it says what is missing and not who missed it.
+
+## Learning from it
+
+The admin Funnel page has a line for `/cards`: how many came, how many left without opening a card, and what was looked for that has no card of its own yet, most often first. That list is the order to build the missing occasions in.
+
+## To add an occasion
+
+1. Its card: a row in `cardOccasions.js`, its words in `cardOccasions.ts`, its art in `draw-occasion-art.mjs`.
+2. Its `stamp` and `line` on the row `cardSheet.js` already has for it, and a `picture` if its real card isn't the first of its page's. It then moves from the search to the sheet by itself.
+3. The [search guide](../../seo/README.md)'s checklist.
+
+## Every year
+
+`days` in `cardSheet.js` has 2027 and 2028. An occasion whose own row in `cardOccasions.js` isn't renewed stays put away.

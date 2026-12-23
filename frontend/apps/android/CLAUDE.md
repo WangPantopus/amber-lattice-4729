@@ -4,6 +4,18 @@ Conventions for screens, networking, DI, and shared archetypes. Keep this
 short and current; longer prose lives in `README.md` and
 `docs/07-frontend-mobile-app.md`.
 
+## Two modules
+
+- `:data` (`data/`) is the data layer: `data/`, `di/` and what they use from `core/`, `push/` and `ui/`. `:app` (`app/`) is
+  everything else and depends on it. Packages didn't change: `app.pantopus.android.data.x.Y` is
+  `data/src/main/java/app/pantopus/android/data/x/Y.kt`.
+- Put new APIs, DTOs, repositories and stores in `:data`, never back under `app/src/main/java/app/pantopus/android/data/`:
+  one big module ran the compiler out of memory (`gradle.properties`).
+- `:data` can't see `:app`. Move a screen's type it needs down into `:data` with its package, or declare an interface
+  there and bind it in `app/…/di/DataLayerModule.kt`. The other way works as within one module: `:app` is a friend of
+  `:data`, so it can use its `internal` declarations and smart-cast its properties.
+- Each module has its own `BuildConfig`: in `:data` import `app.pantopus.android.data.BuildConfig`.
+
 ## MVVM + Hilt + StateFlow
 
 - Each feature folder is `ui/screens/<feature>/` with a `…Screen.kt` and a
@@ -23,6 +35,8 @@ short and current; longer prose lives in `README.md` and
   `Deferred` types.
 
 ## Adding an endpoint
+
+All of it goes in the `:data` module (`data/src/main/java/app/pantopus/android/…`).
 
 1. Add a method to (or create) `data/api/services/<Feature>Api.kt`, a
    Retrofit interface. Each method carries a doc-comment with the backend
@@ -158,6 +172,8 @@ then mirror the screen.
   `app/src/test/java/.../<feature>/`. Use mockk + Turbine when you need to
   collect a Flow. Set `Dispatchers.setMain(UnconfinedTestDispatcher())` in
   `@Before`.
+- The data layer's tests are in `data/src/test/`; `./gradlew :data:testDebugUnitTest`
+  runs them without compiling the screens.
 - Repositories take Retrofit interfaces directly — mock the interface and
   return `NetworkResult.Success / Failure(NetworkError.Server(500, …))` for
   control-flow tests.
@@ -167,7 +183,7 @@ then mirror the screen.
 ## Build
 
 - `./gradlew assembleDebug` — first build ~5 min, incremental ~30 s.
-- `./gradlew ktlintCheck detekt :app:testDebugUnitTest paparazziVerify :app:assembleDebug :app:lintDebug`
+- `./gradlew ktlintCheck detekt :data:testDebugUnitTest :app:testDebugUnitTest paparazziVerify :app:assembleDebug :app:lintDebug`
   runs the CI quality job's checks (CI splits them into three Gradle runs
   so the Kotlin compiler has the runner's memory to itself).
 - `MAPS_API_KEY` is injected via `manifestPlaceholders` from `.env`;

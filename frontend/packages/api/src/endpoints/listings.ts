@@ -305,6 +305,9 @@ export async function createListing(data: {
   isAddressAttached?: boolean;
   isWanted?: boolean;
   budgetMax?: number;
+  // An offer of Food & Baked Goods needs both (a Wanted request doesn't); bestByDate is YYYY-MM-DD
+  ingredients?: string[];
+  bestByDate?: string;
 }): Promise<{ message: string; listing: Listing }> {
   return post('/api/listings', data);
 }
@@ -331,6 +334,8 @@ export async function updateListing(listingId: string, data: {
   visibilityScope?: VisibilityScope;
   radiusMiles?: number;
   tags?: string[];
+  ingredients?: string[];
+  bestByDate?: string;
 }): Promise<{ message: string; listing: Listing }> {
   return patch(`/api/listings/${listingId}`, data);
 }

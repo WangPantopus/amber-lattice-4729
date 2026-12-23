@@ -1,12 +1,12 @@
 // ============================================================
-// Structured data for the Christmas card pages (SEO build, SPEC §5): what search engines read about /cards, each
+// Structured data for the card pages (SEO build, SPEC §5): what search engines read about /cards, /cards/christmas, each
 // collection and each card. Data only: the pages print it in a <script type="application/ld+json"> and draw nothing
 // new. Built from the same answer the page draws (fetchPublicCardDesigns), at the canonical address every page's
 // canonical link and the sitemap use (https://pantopus.com), so it never names a card or a collection the page doesn't show.
 // ============================================================
 
 import { ORGANIZATION_ID, SITE_URL } from '@/lib/site/jsonLd';
-import type { PublicCardDesigns, PublicOccasion } from '@/lib/publicShare';
+import type { CardSheetList, PublicCardDesigns } from '@/lib/publicShare';
 
 type Design = PublicCardDesigns['designs'][number] & { kind?: 'thank_you' };
 type Collection = NonNullable<PublicCardDesigns['collections']>[number];
@@ -20,14 +20,14 @@ export function cardsJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
 }
 
-/** The cards in the order /cards draws them: shelf by shelf while the shelves are on, else the designs' order. */
+/** The cards in the order /cards/christmas draws them: shelf by shelf while the shelves are on, else the designs' order. */
 export function cardsInPageOrder(designs: Design[], collections: Collection[], shelves: boolean): Design[] {
   if (!shelves) return designs;
   const byId = new Map(designs.map((d) => [d.id, d]));
   return collections.flatMap((c) => c.designs.flatMap((id) => byId.get(id) ?? []));
 }
 
-/** An ItemList of cards, each to its own page: /cards, or one collection. */
+/** An ItemList of cards, each to its own page: /cards/christmas, or one collection. */
 export function cardListLd({ name, path, designs }: { name: string; path: string; designs: Design[] }) {
   return {
     '@context': 'https://schema.org',
@@ -44,15 +44,16 @@ export function cardListLd({ name, path, designs }: { name: string; path: string
   };
 }
 
-/** An ItemList of the other days there are cards for, each to its own page: /cards once Christmas cards are over. */
-export function occasionListLd(occasions: PublicOccasion[]) {
+/** An ItemList of the occasions on the sheet whose cards can be made now, each to its own page: /cards. */
+export function sheetLd(sheet: CardSheetList) {
+  const open = sheet.kinds.filter((kind) => kind.open);
   return {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
     name: 'Cards to send online',
     url: abs('/cards'),
-    numberOfItems: occasions.length,
-    itemListElement: occasions.map((o, i) => ({ '@type': 'ListItem', position: i + 1, url: abs(`/cards/${o.slug}`), name: o.plural.charAt(0).toUpperCase() + o.plural.slice(1) })),
+    numberOfItems: open.length,
+    itemListElement: open.map((kind, i) => ({ '@type': 'ListItem', position: i + 1, url: abs(`/cards/${kind.slug}`), name: kind.kind === 'any_occasion' ? 'A card for any occasion' : `${kind.name} cards` })),
   };
 }
 
@@ -84,12 +85,14 @@ export function collectionDescription(collection: Collection, thanks = false): s
   return `${collection.name}: ${count} ${thanks ? 'thank-you' : 'Christmas'} ${count === 1 ? 'card' : 'cards'} to send online on Pantopus.${collection.line ? ` ${collection.line}` : ''}`;
 }
 
-/** The trail to a card or a collection: Pantopus › Christmas cards › its collection (while the shelves are on) › the card. */
-export function cardTrailLd(steps: { name: string; path: string }[], rootName = 'Christmas cards') {
+/** The step every Christmas card and collection is under. */
+export const CHRISTMAS_STEP = { name: 'Christmas cards', path: '/cards/christmas' };
+/** The trail to a page of the cards: Pantopus › Cards › Christmas cards › its collection (while the shelves are on) › the card. */
+export function cardTrailLd(steps: { name: string; path: string }[]) {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
-    itemListElement: [{ name: 'Pantopus', path: '/' }, { name: rootName, path: '/cards' }, ...steps].map((step, i) => ({
+    itemListElement: [{ name: 'Pantopus', path: '/' }, { name: 'Cards', path: '/cards' }, ...steps].map((step, i) => ({
       '@type': 'ListItem',
       position: i + 1,
       name: step.name,

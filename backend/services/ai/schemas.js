@@ -70,7 +70,7 @@ const listingDraftJsonSchema = {
     description:        { type: 'string', maxLength: 5000 },
     price:              { type: ['number', 'null'], minimum: 0 },
     isFree:             { type: 'boolean' },
-    category:           { type: 'string', enum: ['electronics', 'furniture', 'clothing', 'sports', 'books', 'toys', 'tools', 'automotive', 'home_garden', 'collectibles', 'music', 'baby_kids', 'other'] },
+    category:           { type: 'string', enum: ['electronics', 'furniture', 'clothing', 'sports', 'books', 'toys', 'tools', 'automotive', 'home_garden', 'collectibles', 'music', 'baby_kids', 'food_baked_goods', 'plants_garden', 'pet_supplies', 'arts_crafts', 'tickets_events', 'other'] },
     condition:          { type: ['string', 'null'], enum: ['new', 'like_new', 'good', 'fair', 'for_parts', null] },
     tags:               { type: 'array', items: { type: 'string' }, maxItems: 3 },
     listingType:        { type: 'string', enum: ['sell_item', 'free_item', 'wanted_request', 'rent_sublet', 'vehicle_sale', 'vehicle_rent', 'service_gig'] },

@@ -182,11 +182,12 @@ extension ListingComposeWizardViewModel {
                 !form.photos.isEmpty
                     && isTitleValid
                     && form.category != nil
+                    && foodDetailsSatisfied
                     && conditionSatisfied
                     && isPriceValid
                     && form.locationKind != nil
             } else {
-                isTitleValid && form.category != nil
+                isTitleValid && form.category != nil && foodDetailsSatisfied
             }
         case .conditionDescription:
             isDescriptionValid && conditionSatisfied

@@ -5,12 +5,26 @@
 //   Augusta (Fishersville, Stuarts Draft, Verona): the county's parcels of January 2024, with year built
 //   Botetourt (Daleville, Fincastle, Buchanan): the county's parcels of July 2024, with year built. Its size column doesn't say what it counts, so it isn't read
 //   Williamsburg, an independent city: its parcels of June 2024 with the Assessor's facts: year built, living area, stories, bedrooms and baths
+//   Charles City: the county's own parcels, as its public viewer draws them, "for informational purposes only" (read December 23, 2026), with the Assessor's facts: year built, size, bedrooms, baths, the
+//     assessment of 2022 and the last sale
+//   Highland (Monterey): the county's own parcels, only disclaimers (read December 23, 2026), with year built, stories, bedrooms, baths and market value
+//   Greene (Stanardsville, Ruckersville): the county's own parcels and address points, as its public map draws them, only a disclaimer (read December 23, 2026), with lot measured on the map
+//   Harrisonburg, an independent city: the parcels and addresses behind its own property map, with lot (read December 23, 2026). "These real estate assessment records are public information", its Real Estate office
+//     says. Each address is matched to the parcel it stands on and says whether it's a home. The layer's state codes have no list, and the city's values are on a page for one home at a time
 
+const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { positive } = require('../lib/values.cjs');
+const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
+const { addressPoints, addressesByPlace } = require('../lib/address-lists.cjs');
 
+const GREENE = 'https://services5.arcgis.com/OWz71YRmWgyfluIY/arcgis/rest/services/';
+const HARRISONBURG = 'https://gis.harrisonburgva.gov/arcgis/rest/services/CityServices/MyParcelTaxData/MapServer/';
+
+/** "MONTEREY VA 24465" */
+const townAndZip = (column) => ({ city: { columns: [column], of: (row) => /^\s*(.*?),?\s+VA\b/i.exec(row[column] || '')?.[1] || '' }, zip: { columns: [column], of: (row) => /\b(2\d{4})\b/.exec(row[column] || '')?.[1] || '' } });
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
 /** A house's column, or a condominium's. */
 const either = (name) => ({ columns: [`RES_${name}`, `CDU_${name}`], of: (row) => positive(row[`RES_${name}`]) || positive(row[`CDU_${name}`]) });
@@ -32,7 +46,28 @@ const HOMES = { house: 'Single-family home', townhouse: 'Townhouse', condo: 'Con
 const AUGUSTA = { Apartments: ['building', 'apartment'], Duplex: ['building', 'multi_unit'], 'Mobile Home Park': ['building', null] };
 const NOT_HOMES = /^(?:Commercial|Church|Local Govt|Industrial|State Govt|HOA|Other Non-Profit Org|Federal Govt|Public Utility|School|(?:Active|Inactive) Mineral|Railroad)$/;
 
+let addresses = null;
 module.exports = severalLayers('va-counties', [
+  {
+    fips: '51660', state: 'VA', name: 'City of Harrisonburg', publisher: 'City of Harrisonburg', dataset: 'parcels and addresses',
+    layer: `${HARRISONBURG}0`,
+    columns: ['TaxMapNum', 'SQFeet'],
+    least: 13300,
+    before: async (work) => {
+      const dir = path.join(work, 'va-counties', '51660');
+      const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${HARRISONBURG}1`, {
+        columns: ['FULL_ADDRE', 'SUITE_APT', 'ZIP_Code', 'HUAddr', 'ResAddr'], line: (row) => row.FULL_ADDRE, unit: (row) => row.SUITE_APT, city: () => 'HARRISONBURG', zip: (row) => row.ZIP_Code,
+        use: (row) => (row.HUAddr === 'Y' || row.ResAddr === 'Y' ? 'home' : 'other'), options: { where: "Status = 'ACTIVE'" },
+      });
+      addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), `${HARRISONBURG}0`, { field: 'TaxMapNum', points });
+    },
+    key: (row) => row.TaxMapNum,
+    record: (row, { today, pieces }) => {
+      const [here, kind] = homesFirst(addresses.get(String(row.TaxMapNum).trim()) || []);
+      return parcelRecords({ fips: '51660', county: 'City of Harrisonburg', number: String(row.TaxMapNum).replace(/\s+/g, ' ').trim(), kind: () => kind, drawnSqft: pieces === 1 ? row.SQFeet : null }, here, today);
+    },
+    facts: { lot_sqft: 'SQFeet' },
+  },
   mapped({
     fips: '51015', state: 'VA', name: 'Augusta County', publisher: 'Augusta County', dataset: 'parcels of January 2024',
     layer: 'https://services6.arcgis.com/7gW4JD8nsTXXXxZE/arcgis/rest/services/Augusta_County_Parcels_Jan2024/FeatureServer/0', read: { oid: 'FID' }, asOf: () => '2024-01-31', zones: () => censusZones('244', '229', '228'), least: 27000, slow: true,
@@ -57,5 +92,28 @@ module.exports = severalLayers('va-counties', [
     stories: either('Stories'), beds: either('Bedrooms'), full: either('Full_Baths'), half: either('Half_Baths'), sale: { price: 'Sale_Price', date: 'Sale_Date' },
     kind: { columns: ['Address_Planning_Use_Group', 'RES_Bedrooms', 'CDU_Bedrooms'], of: williamsburg }, words: { columns: ['Address_Planning_Use_Group'], of: (row) => HOMES[williamsburg(row, '')[1]] || (williamsburg(row, '')[0] === 'parcel' ? 'Vacant land' : null) },
     shared: { columns: ['Address_Planning_Use_Group'], of: (row) => /^Cond/.test(row.Address_Planning_Use_Group || '') },
+  }),
+  mapped({
+    fips: '51079', state: 'VA', name: 'Greene County', publisher: 'Greene County', dataset: 'parcels and addresses',
+    layer: `${GREENE}Parcels/FeatureServer/0`, zones: () => censusZones('229', '227'), areas: '2283', least: 8900,
+    number: 'PIN', list: { layer: `${GREENE}Address/FeatureServer/0`, columns: ['FULLADDR', 'UNITID'], line: (row) => row.FULLADDR, unit: (row) => row.UNITID },
+  }),
+  mapped({
+    fips: '51036', state: 'VA', name: 'Charles City County', publisher: 'Charles City County', dataset: 'parcels and assessments',
+    layer: 'https://services5.arcgis.com/7ELQsoO4nWXrJNri/arcgis/rest/services/Parcels_with_Sales_Valuation_and_Reports/FeatureServer/0', zones: () => censusZones('230', '231', '232'), least: 3000,
+    number: 'MAP_PIN', line: 'Prop_Address', city: 'Prop_City', zip: 'Prop_Zip', acres: 'Acreage', year: 'Year_Built', sqft: 'Total_Sqft', beds: 'Num_Bedrooms', full: 'Num_Baths', half: 'Num_Half_Baths', market: 'Total_Value', land: 'Total_Land', building: 'Total_Imp', valueYear: 'Year_Assd',
+    sale: { price: 'Sale_Amount', date: 'Sale_Date' },
+    kind: { columns: ['Use_Class', 'Dwl_Type', 'Total_Imp'], of: (row) => {
+      const [use, dwelling] = [row.Use_Class, row.Dwl_Type].map((text) => String(text ?? '').toUpperCase());
+      if (/^\/(?:COMMERCIAL|EXEMPT)/.test(use)) return ['other', null];
+      if (/^\/MULTI-FAM/.test(use)) return ['building', null];
+      return Number(row.Total_Imp) > 0 ? ['property', /DOUBLEWIDE|SINGLEWIDE|SW ?\/? ?MH|DWMH/.test(dwelling) ? 'mobile_home' : null] : ['parcel', null];
+    } },
+  }),
+  mapped({
+    fips: '51091', state: 'VA', name: 'Highland County', publisher: 'Highland County', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/nMfXWhdCyTwElIOK/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('244', '229'), least: 2000,
+    number: 'AMMAP_', id: 'AMMAP_', line: 'ParcelAddress1', ...townAndZip('ParcelAddress2'), acres: 'AMACRE', year: 'AMYBLT', stories: 'AM_STR', beds: 'AM_BDR', full: 'AM_BTH', half: 'AMHBTH', market: 'AMMKVL',
+    kind: { columns: ['AMDWEL', 'AMYBLT'], of: (row) => { const words = String(row.AMDWEL ?? '').trim(); return /^DWELL/.test(words) || (!words && Number(row.AMYBLT) > 1600) ? ['property', null] : /^VACANT$|^$/.test(words) ? ['parcel', null] : ['other', null]; } },
   }),
 ]);

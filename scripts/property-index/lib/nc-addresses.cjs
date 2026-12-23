@@ -70,4 +70,20 @@ function addressList(work, county) {
   return { street, placeOf };
 }
 
-module.exports = { addressList, fillPlaces, STATE_PLANE_FEET };
+/** Every address on a county's list, as written, with its unit and where it stands (`on`, in state plane feet): for parcels whose own file gives no street number. */
+function addressPoints(work, county) {
+  const dir = newestList(work, county.toUpperCase().replace(/[^A-Z]/g, ''));
+  const gdb = path.join(dir, fs.readdirSync(dir).find((entry) => entry.endsWith('.gdb')));
+  const table = [...catalog(gdb).keys()].find((name) => !name.startsWith('GDB_'));
+  const points = [];
+  for (const row of tableRows(gdb, table, ['St_Address', 'Unit', 'Post_Code', 'Post_Comm', 'Long', 'Lat'])) {
+    const zip = /^\d{5}/.exec(row.Post_Code || '')?.[0];
+    const line = String(row.St_Address || '').trim().replace(/\s+/g, ' ');
+    if (zip && /^[1-9]/.test(line) && Number.isFinite(row.Long) && Number.isFinite(row.Lat)) points.push({ line, unit: String(row.Unit || '').trim(), zip, city: city(row.Post_Comm || ''), on: [row.Long, row.Lat] });
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  if (!points.length) throw new Error(`The state's list for ${county} has no addresses`);
+  return points;
+}
+
+module.exports = { addressList, addressPoints, fillPlaces, STATE_PLANE_FEET };

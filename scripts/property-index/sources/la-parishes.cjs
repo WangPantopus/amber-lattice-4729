@@ -9,6 +9,8 @@
 //   Bossier (Bossier City): the parish's parcels on the City of Bossier City's account; the parish calls its information public domain
 //   Washington (Bogalusa, Franklinton): the parish's parcels from its 911 district, no terms stated
 //   Lafayette: the Assessor's parcels on the Lafayette Consolidated Government's own map server, "as is", for any use: what stands there and its assessed value (a tenth of a home's market value by law)
+//   St. Bernard (Chalmette, Meraux): the parish government's own parcels of December 2025, "for public information only", with assessed value and the last sale (read December 23, 2026)
+//   St. Mary (Morgan City, Franklin): the parcels of November 2026 that the parish's own zoning map draws, no terms stated, with assessed value and lot (read December 23, 2026)
 //   Caddo (Shreveport): the parish's lots with their assessed values, on the City of Shreveport's account, no terms stated
 // St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for, nor Lafayette's homestead and taxable values and what kind of owner or tax status a property has.
 
@@ -180,5 +182,18 @@ module.exports = severalLayers('la-parishes', [
     number: 'GEOGNO', line: { columns: ['PROP_ADDRESS'], of: (row) => (/^\S+ NONE$/i.test(row.PROP_ADDRESS || '') ? null : String(row.PROP_ADDRESS ?? '').replace(/,\s*[A-Z .]+$/i, '')) }, assessed: { columns: ['LAND_VALUE', 'IMPROVED_VALUE'], of: (row) => (Number(row.LAND_VALUE) || 0) + (Number(row.IMPROVED_VALUE) || 0) || null }, land: 'LAND_VALUE', building: 'IMPROVED_VALUE',
     // The values are a tenth of a home's, so a building's is a small number.
     kind: { columns: ['LAND_VALUE', 'IMPROVED_VALUE'], of: (row) => [Number(row.LAND_VALUE) > 0 && !(Number(row.IMPROVED_VALUE) > 0) ? 'parcel' : 'property', null] },
+  }),
+  mapped({
+    fips: '22087', state: 'LA', name: 'St. Bernard Parish', publisher: 'St. Bernard Parish Government', dataset: 'parcels of December 2025',
+    layer: 'https://lucity.sbpg.net/arcgis/rest/services/ComDev/Parcels3/FeatureServer/0', read: { pageSize: 500 }, zones: () => censusZones('700'), areas: '3452', asOf: () => '2025-12-09', slow: true, least: 16900,
+    number: 'ParcelNumber', id: 'ParcelNumber', line: ['Address_Number', 'Street_Name'], assessed: 'Assessed_Value', sale: { price: 'SalesPrice', date: 'SaleDate' },
+    kind: { columns: [], of: () => ['property', null] },
+  }),
+  // Its column SAL says who has a tax relief for age, disability or service, and PARCELTYPE whose taxes went unpaid: neither is ever asked for.
+  mapped({
+    fips: '22101', state: 'LA', name: 'St. Mary Parish', publisher: 'St. Mary Parish Government', dataset: 'parcels of November 2026',
+    layer: 'https://services9.arcgis.com/jGlVpYnGiHmSg9fR/arcgis/rest/services/SMP_Parcel_06032025/FeatureServer/100', zones: () => censusZones('703', '705'), homeLots: 1500, least: 31600,
+    number: 'PIN', line: { columns: ['ADDRESS_NUMBER', 'STREET_DIRECTION', 'STREET_NAME'], of: (row) => (/^N\/?A$/i.test(String(row.STREET_NAME ?? 'N/A').trim()) ? '' : [row.ADDRESS_NUMBER, /^[NSEW]$/.test(row.STREET_DIRECTION || '') ? row.STREET_DIRECTION : '', row.STREET_NAME].filter(Boolean).join(' ')) },
+    city: 'PHYS_CITY', assessed: 'ASSESSED_VALUE', drawnAcres: 'CALC_AC', kind: { columns: [], of: () => ['property', null] },
   }),
 ]);

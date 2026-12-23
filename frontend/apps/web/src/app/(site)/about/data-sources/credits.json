@@ -1,5 +1,5 @@
 {
-  "updated": "December 22, 2026",
+  "updated": "December 23, 2026",
   "groups": [
     {
       "title": "National sources",
@@ -179,6 +179,14 @@
           "dataset": "Tax parcels and 2024 building records"
         },
         {
+          "id": "ga-counties",
+          "publisher": "Athens-Clarke County Unified Government, Georgia",
+          "url": "https://enigma.accgov.com/server/rest/services/ACC_Parcels/FeatureServer/0",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Parcels"
+        },
+        {
           "id": "dc-dc",
           "publisher": "District of Columbia",
           "url": "https://opendata.dc.gov",
@@ -255,6 +263,14 @@
           "license": "Commercial use allowed with attribution; the dataset itself may not be resold",
           "license_url": "https://www.arcgis.com/home/item.html?id=55234e04218f47c9868900e439fcbd5a",
           "dataset": "Colorado Public Parcels. State of Colorado Public addresses were accessed on November 7, 2026 from https://gis.colorado.gov/public/rest/services/Address_and_Parcel"
+        },
+        {
+          "id": "ar-parcels",
+          "publisher": "Arkansas GIS Office and Arkansas’s county assessors",
+          "url": "https://geodata.gis.arkansas.gov/datasets/a137c0ad109e41a99f4d88ca96fbdc2a/about",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Parcel polygons, County Assessor Mapping Program. A tax record, not a legal boundary."
         },
         {
           "id": "in-gateway",
@@ -410,12 +426,19 @@
           "dataset": "Tax lots"
         },
         {
+          "id": "or-counties#jefferson",
+          "publisher": "Jefferson County GIS Department, Oregon",
+          "url": "https://services9.arcgis.com/dIA9AjOhvJOMDUJZ/arcgis/rest/services/Jefferson_County_Taxlots/FeatureServer/0",
+          "license": "Open to use, with credit",
+          "dataset": "Tax lots"
+        },
+        {
           "id": "sd-counties",
           "publisher": "City of Sioux Falls, South Dakota",
           "url": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Property/MapServer",
           "license": "CC BY 4.0",
           "license_url": "https://creativecommons.org/licenses/by/4.0/",
-          "dataset": "Addresses and parcels in Minnehaha County"
+          "dataset": "Addresses and parcels in Minnehaha and Lincoln counties"
         },
         {
           "id": "il-counties",
@@ -453,6 +476,13 @@
           "url": "https://services2.arcgis.com/fxB2C8mQfjMb1848/arcgis/rest/services/Tax_Parcels_(Public)/FeatureServer/0",
           "license": "Free to use and pass on, credit encouraged",
           "dataset": "Tax parcels"
+        },
+        {
+          "id": "nm-counties",
+          "publisher": "San Miguel County Rural Addressing Division, New Mexico",
+          "url": "https://www.arcgis.com/home/item.html?id=4b5d959c2094415ba6db189077d97987",
+          "license": "Free to use, the points and their description unchanged",
+          "dataset": "Address points"
         },
         {
           "id": "mi-counties",

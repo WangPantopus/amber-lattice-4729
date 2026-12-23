@@ -1,7 +1,7 @@
 // ============================================================
 // /cards/collection/[slug] — one collection of Christmas cards (card shelves
 // SPEC Part D, server key card_shelves): its name, its line, its parts where it
-// has them, and all its cards; "All the cards" goes back to /cards. Public and
+// has them, and all its cards; its way back is /cards/christmas. Public and
 // indexable, with the collection's name and line as its title and description
 // and its opening card's link preview. "Not found" while Christmas cards or the
 // shelves are off, or for a name that isn't a collection's. ?ref= is the invite
@@ -15,7 +15,7 @@ import { SITE_URL } from '@/lib/site/jsonLd';
 import { PublicCardsTrouble, PublicCollectionPage } from '@/components/mailbox/cards/PublicCards';
 import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
-import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd, collectionDescription } from '../../_lib/structuredData';
+import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd, CHRISTMAS_STEP, collectionDescription } from '../../_lib/structuredData';
 
 // Rendered on every request, as /cards is: the switch lives on the server.
 export const dynamic = 'force-dynamic';
@@ -81,6 +81,7 @@ export default async function CollectionPage({ params, searchParams }: Collectio
         year={data?.year ?? new Date().getFullYear()}
         improved={data?.improved === true}
         guestSend={data?.guest_send === true}
+        up={thanks ? { path: '/cards', label: 'All the cards' } : { path: '/cards/christmas', label: 'All the Christmas cards' }}
       />
       {/* For search engines, the collection's cards in its order (data only; nothing drawn). */}
       <script
@@ -91,7 +92,7 @@ export default async function CollectionPage({ params, searchParams }: Collectio
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: collection.name, path: `/cards/collection/${collection.slug}` }], thanks ? 'Cards' : undefined)) }}
+        dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([...(thanks ? [] : [CHRISTMAS_STEP]), { name: collection.name, path: `/cards/collection/${collection.slug}` }])) }}
       />
     </>
   );

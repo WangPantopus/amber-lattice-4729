@@ -38,6 +38,9 @@ struct ListingComposeTitleCategoryStep: View {
                 ) {
                     viewModel.setCategory(category)
                 }
+                if viewModel.form.category == category, viewModel.asksItemKind {
+                    ListingComposeItemKindFields(viewModel: viewModel)
+                }
             }
         }
     }

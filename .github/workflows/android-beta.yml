@@ -105,7 +105,7 @@ jobs:
           keys=$(tr -d '[:space:]' <<<"$PANTOPUS_LAUNCH_FEATURES" | tr '[:upper:]' '[:lower:]')
           [[ -n "$keys" ]] || { echo "No launch keys: every launch-cut feature stays hidden."; exit 0; }
           [[ "$keys" =~ ^[a-z_]+(,[a-z_]+)*$ ]] || { echo "::error::PANTOPUS_LAUNCH_FEATURES must be comma-separated launch keys, like mailbox"; exit 1; }
-          known=$(sed -nE 's/^ *[A-Z_]+\("([a-z_]+)"\),?$/\1/p' app/src/main/java/app/pantopus/android/core/LaunchFeatures.kt)
+          known=$(sed -nE 's/^ *[A-Z_]+\("([a-z_]+)"\),?$/\1/p' data/src/main/java/app/pantopus/android/core/LaunchFeatures.kt)
           for key in ${keys//,/ }; do
             [[ "$key" == all ]] || grep -qx "$key" <<<"$known" || { echo "::error::Unknown launch key '$key' in PANTOPUS_LAUNCH_FEATURES"; exit 1; }
           done

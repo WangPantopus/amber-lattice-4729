@@ -42,6 +42,7 @@ const { maskContact } = require('../jobs/mailEscrowExpiry');
 // Christmas cards (launch key holiday_cards): the season's pictures, arrivals and the sealed note.
 const holidayCards = require('../services/holidayCards');
 const cardOccasions = require('../services/cardOccasions');
+const cardSheet = require('../services/cardSheet');
 // The travelling card (launch key card_travel): towns, journeys and pass-ons.
 const cardTravel = require('../services/cardTravel');
 const cardEmail = require('../services/cardEmail');
@@ -2500,6 +2501,9 @@ router.get('/cards', verifyToken, async (req, res) => {
       // Cards for other days that can be made now by their clock (services/cardOccasions): the page to make one on,
       // /cards/<slug>, and what to call it. The website's Mail screen leads there; the phone apps don't read it.
       ...(cardGuestSendOn() && occasions.length ? { occasions } : {}),
+      // "What's it for?" by their own clock (services/cardSheet), as on the public list: every occasion, its page and the
+      // words people type for it, for Mail, search and the apps' own sheet.
+      ...(cardGuestSendOn() && occasions.length ? { sheet: cardSheet.cardSheet(timeZone, now, { photo: cardGuestPhotoOn() }) } : {}),
       // "{first name}’s card is on your mantel" (Wave 4.1): the card, whose it is, whether they can write back to it,
       // and the stamps they can send with (null when the balance can't be read). Absent: no strip.
       ...(welcome ? { welcome: { ...welcome, stamps: stamps ? stamps.available : null } } : {}),
@@ -2653,6 +2657,9 @@ router.get('/cards/designs', (req, res) => {
     // Cards for other days (services/cardOccasions), each a page of its own (/cards/<slug>): its pictures, words and
     // days, and whether it can be sent now by Pacific time. Absent while they are off.
     ...(occasions.length ? { occasions } : {}),
+    // "What's it for?", the page every card starts from (services/cardSheet): every occasion's stamp, name, place and days,
+    // and what people type for it. Absent while those cards are off: Christmas is then all there is.
+    ...(occasions.length ? { sheet: cardSheet.cardSheet(mailDelivery.FALLBACK_TIME_ZONE, new Date(), { photo: cardGuestPhotoOn() }) } : {}),
   });
 });
 
@@ -3297,6 +3304,8 @@ const guestCardSchema = Joi.object({
   opens_day: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow('', null),
   // "We've moved": the new address, as typed. It is kept with the note, in the card's private copy alone.
   new_address: Joi.string().allow('', null).max(1000),
+  // A card for any occasion: what it's for, in its sender's words. Kept the same way.
+  own_words: Joi.string().allow('', null).max(400),
   // Its sender's own picture on the front (guestCardForm): the frame, and the line under it.
   front: CARD_FRONT_FIELD,
   request_id: Joi.string().uuid().required(),
@@ -3304,7 +3313,7 @@ const guestCardSchema = Joi.object({
   anon_id: Joi.string().allow('', null).pattern(/^[A-Za-z0-9_-]+$/).max(64),
 });
 // What its sender wrote on it: never in a log, whatever is wrong with it.
-const GUEST_CARD_WORDS = ['message', 'from_name', 'to_name', 'new_address', 'caption'];
+const GUEST_CARD_WORDS = ['message', 'from_name', 'to_name', 'new_address', 'own_words', 'caption'];
 const guestZone = (zone) => {
   try { return zone && Intl.DateTimeFormat('en-US', { timeZone: zone }) ? zone : mailDelivery.FALLBACK_TIME_ZONE; } catch { return mailDelivery.FALLBACK_TIME_ZONE; }
 };
@@ -3312,7 +3321,7 @@ const guestZone = (zone) => {
 /**
  * What a guest card must pass, in words for its page: { refusal }, or { design, message, fromName, toName, signature },
  * and for another day's card its { occasion, sealedDay, sealedUntil } (by its sender's clock; null when it isn't sealed),
- * { address } and, when its front is its sender's own picture, { front }. `photo`: a picture came with it.
+ * { address }, { ownWords } and, when its front is its sender's own picture, { front }. `photo`: a picture came with it.
  */
 function checkGuestCard(body, now, { photo = false } = {}) {
   const refuse = refuseCard;
@@ -3348,11 +3357,13 @@ function checkGuestCard(body, now, { photo = false } = {}) {
   if (moved.refusal) {
     return refuse(400, `Keep the address to ${cardOccasions.ADDRESS_LINES} short lines.`, moved.refusal);
   }
+  const said = occasion?.own_words ? cardOccasions.cleanOwnWords(holidayCards.seenText(body.own_words), occasion.own_words) : { words: null };
+  if (said.refusal) return refuse(400, `Say what it’s for in ${occasion.own_words} letters or fewer.`, said.refusal);
   const framed = own ? holidayCards.cleanFront({ ...body.front, caption: holidayCards.seenText(body.front?.caption) }, { plain: true }) : { front: null };
   if (framed.refusal) {
     return refuse(400, framed.refusal === 'CARD_FRONT_CAPTION_TOO_LONG' ? 'Keep the line under your picture a little shorter.' : 'Pick one of the frames.', framed.refusal);
   }
-  if ([message, from.name, to.name, moved.address, framed.front?.caption].some(holidayCards.guestCanReach)) {
+  if ([message, from.name, to.name, moved.address, said.words, framed.front?.caption].some(holidayCards.guestCanReach)) {
     return refuse(400, 'Leave out web addresses, emails and phone numbers. To add one, sign in and send your card from there.', 'CARD_GUEST_NO_LINKS');
   }
   const signed = holidayCards.cleanSignature(body.signature);
@@ -3364,7 +3375,7 @@ function checkGuestCard(body, now, { photo = false } = {}) {
     return refuse(400, sealed.refusal === 'CARD_DAY_TOO_FAR' ? `Pick a day in the next ${occasion.pick_days} days.` : 'Pick the day again.', sealed.refusal);
   }
   return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature, front: framed.front,
-    occasion, address: moved.address, sealedDay: sealed.day, sealedUntil: sealed.day && cardOccasions.dayOpens(sealed.day, zone, occasion.sealed_hour) };
+    occasion, address: moved.address, ownWords: said.words, sealedDay: sealed.day, sealedUntil: sealed.day && cardOccasions.dayOpens(sealed.day, zone, occasion.sealed_hour) };
 }
 
 const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, now),
@@ -3372,7 +3383,7 @@ const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, n
 
 /**
  * POST /api/mailbox/cards/guest  { design, message, from_name, to_name?, signature?, time_zone?, occasion?, seal?, opens_day?,
- * new_address?, request_id }, or a form of `card` (the same as JSON, with `design` "photo-card" and `front`) and `photo`.
+ * new_address?, own_words?, request_id }, or a form of `card` (the same as JSON, with `design` "photo-card" and `front`) and `photo`.
  * Public (no sign-in). Makes a card by link signed with the name its sender typed: 201 { card, link, keep }. `keep` is
  * its sender's alone, to take it back. A repeat with the same request ID answers the card it made (200), or 409 when
  * what it says changed. With `occasion` ("new_year", "birthday"), one of that day's cards: sealed until its day unless `seal`
@@ -3385,14 +3396,14 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
   const now = new Date();
   const checked = checkGuestCard(req.body, now, { photo: Boolean(req.file) });
   if (checked.refusal) return reply(res, checked.refusal);
-  const { design, message, fromName, toName, signature, occasion, address, sealedDay, sealedUntil, front } = checked;
+  const { design, message, fromName, toName, signature, occasion, address, ownWords, sealedDay, sealedUntil, front } = checked;
   const requestId = String(req.body.request_id).toLowerCase();
   const rowId = holidayCards.requestRowId('guest', requestId);
   const code = holidayCards.guestLinkCode(rowId);
   const digest = holidayCards.requestDigest({ design: design.id, message, arrival: 'now', toEmail: 'link', signature, toName: `${toName}\n${fromName}`,
     ...(front ? { media: { photo: [guestCardPhoto.hashOf(req.file.buffer), null], voice: null }, front } : {}),
     // As asked, not as decided: the same send tried again after midnight is still the same card.
-    ...(occasion ? { occasion: occasion.kind, sealed: req.body.seal !== false, opensDay: occasion.pick_days ? req.body.opens_day || null : null, address } : {}) });
+    ...(occasion ? { occasion: occasion.kind, sealed: req.body.seal !== false, opensDay: occasion.pick_days ? req.body.opens_day || null : null, address, ownWords } : {}) });
   let objectId = null;
   try {
     if (!code) throw new Error('no card link secret');
@@ -3433,6 +3444,7 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
       envelope: { type: 'letter', subject: holidayCards.subjectOf(card), attachments: [] },
       recipient: { mode: 'contact' },
       body: { content: message, payload: { card, ...(signature ? { signature } : {}), ...(address ? { new_address: address } : {}),
+        ...(ownWords ? { own_words: ownWords } : {}),
         ...(photo ? { media: { photo, voice: null }, front } : {}) } },
       createdAt: now.toISOString(),
     } }));
@@ -3461,7 +3473,8 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
     logger.info('Guest card made', { mailId: mail.id, design: design.id });
     void recordFunnelEvent('card_sent', { anonId: req.body.anon_id || null,
       meta: { via: 'link', list_size: 1, stamp: 'none', travels: false, guest: true,
-        ...(occasion ? { occasion: occasion.kind, sealed: Boolean(sealedUntil), ...(occasion.address ? { address: Boolean(address) } : {}) } : {}),
+        ...(occasion ? { occasion: occasion.kind, sealed: Boolean(sealedUntil), ...(occasion.address ? { address: Boolean(address) } : {}),
+          ...(occasion.own_words ? { own_words: Boolean(ownWords) } : {}) } : {}),
         ...(photo ? { own_photo: true } : {}) } });
     return res.status(201).json(guestCardAnswer(mail, now));
   } catch (err) {
@@ -6149,6 +6162,7 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
     const note = typeof payload?.body?.content === 'string' ? payload.body.content : '';
     const view = holidayCards.cardView({ ...mail, object_payload: payload, card_photo_covered: true }, now, zone);
     const newAddress = holidayCards.newAddressOf(payload);
+    const ownWords = holidayCards.ownWordsOf(payload);
     logger.info('Card guest opened', { mailId: mail.id, via: cardVia(mail) });
     // Counted at most once a minute per card: whether a link that was shared gets opened.
     if (pageSeenDue(`${mail.id}:opened`)) {
@@ -6166,6 +6180,8 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
         ...(travel ? { travel } : {}),
         // "We've moved": the address its sender put on it, once it's opened and nowhere before.
         ...(newAddress ? { new_address: newAddress } : {}),
+        // What it's for, in its sender's own words, written under the picture: the same.
+        ...(ownWords ? { caption: ownWords } : {}),
       },
       journey: journeyId,
       by_link: Boolean(card.by_link),

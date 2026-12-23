@@ -90,6 +90,16 @@ export function tableEdge(hex: string | null | undefined): string {
 }
 
 /**
+ * How large the handwritten line under a picture is, in hundredths of the card's width: a long one is smaller, so it ends
+ * before the postmark (the hand runs up to 0.53 em a letter). Capitals run wider, so past the few any line has they count
+ * for more: a sender's own line may be all capitals.
+ */
+export function handLineSize(text: string): number {
+  const capitals = text.match(/\p{Lu}/gu)?.length ?? 0;
+  return Math.min(4.8, 70 / Math.max(1, text.length * 0.53 + Math.max(0, capitals - 4) * 0.17));
+}
+
+/**
  * A Bible verse reference ("John 3:16 (KJV)"), the caption of the Christmas with Jesus Christ pictures. It prints in the
  * card's serif, italic, not in the pen, so the colon reads (design plan 1.12). Stored captions don't change.
  */

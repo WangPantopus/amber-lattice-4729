@@ -747,6 +747,8 @@ function occasionsPublic(timeZone, now = new Date(), { photo = false } = {}) {
     return { kind, slug, name, plural, entry, envelope, year, strip: defaultStrip(occasion, year), opens_on, closes_on, sealed_day, sealed_hour,
       // How many days ahead its sender may choose the day it opens, and whether it can carry their new address.
       ...(occasion.pick_days ? { pick_days: occasion.pick_days } : {}), ...(occasion.address ? { address: true } : {}),
+      // How many letters its sender may say what it's for in, written under the picture in place of its line.
+      ...(occasion.own_words ? { own_words: occasion.own_words } : {}),
       open: cardOccasions.sendingWindow(occasion, timeZone, now) === 'open',
       ...(photo ? { photo: { design: EVERYDAY_PHOTO_CARD.id, paper: EVERYDAY_PHOTO_CARD.paper, table: ownPictureDesign(occasion).table, mood: EVERYDAY_PHOTO_CARD.mood,
         frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0], styles: [], caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES } } : {}),
@@ -867,15 +869,15 @@ function isByLink(mail) {
 }
 
 /** What a send asked for, as one digest: the same request ID with other content asks for another card. */
-function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false, opensDay = null, address = null }) {
+function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false, opensDay = null, address = null, ownWords = null }) {
   // A signed card's strokes count too, and a card's own photo and voice (their ids and the photo's description),
   // whether it travels (card_travel), and the name on a link's envelope; a card without them has the digest it always had.
   const parts = [design, message, arrival, toUserId || null, toEmail || null, ...(signature ? [signature] : []),
     ...(media ? [{ media }] : []), ...(travel ? [{ travel: true }] : []), ...(toName ? [{ to_name: toName }] : []),
     // A photo card's frame and line; a card without them has the digest it always had. An occasion's card, its
-    // occasion, whether it's sealed until the day, the day its sender chose and the new address on it.
+    // occasion, whether it's sealed until the day, the day its sender chose, the new address on it and what it says it's for.
     ...(front ? [{ front }] : []),
-    ...(occasion ? [{ occasion, sealed, ...(opensDay ? { opensDay } : {}), ...(address ? { address } : {}) }] : [])];
+    ...(occasion ? [{ occasion, sealed, ...(opensDay ? { opensDay } : {}), ...(address ? { address } : {}), ...(ownWords ? { ownWords } : {}) }] : [])];
   return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
@@ -929,6 +931,12 @@ function cleanSignature(raw) {
 function newAddressOf(payload) {
   const address = payload?.body?.payload?.new_address;
   return typeof address === 'string' && address ? address : null;
+}
+
+/** What a card for any occasion is for, in its sender's words (cardOccasions `own_words`), or null: kept as the address is. */
+function ownWordsOf(payload) {
+  const words = payload?.body?.payload?.own_words;
+  return typeof words === 'string' && words ? words : null;
 }
 
 /** The signature kept in a card's private stored copy (the payload mailObjects.readPayload answers), or null. */
@@ -1526,7 +1534,7 @@ module.exports = {
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
-  occasionDesign, occasionsPublic, ownPictureDesign, isWebOnly, sealLifts, newAddressOf,
+  occasionDesign, occasionsPublic, ownPictureDesign, isWebOnly, sealLifts, newAddressOf, ownWordsOf,
   EVERYDAY_PHOTO_CARD, EVERYDAY_PHOTO, isEverydayPhotoDesign, everydayPhotoOpen, everydayPhotoControls, everydayPhotoPublic,
   kindOf, tagOf, stripOf,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,

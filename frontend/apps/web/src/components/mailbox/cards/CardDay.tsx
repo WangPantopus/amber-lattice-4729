@@ -16,7 +16,7 @@ import type { EscrowedMailView } from '@pantopus/api';
 import { firstNameOf, looseName, TABLE_ART, tableTint } from './cardArt';
 import { dayColor, occasionWords } from './cardOccasions';
 import { timeLeft, useStale, useTimeLeft } from './dayClock';
-import { AddressedEnvelope, DayScene, MOMENT_MS, type Moment } from './DayScenes';
+import { AddressedEnvelope, DayScene, momentMs, opensPlainly, type Moment } from './DayScenes';
 import { preloadTable } from './CardTable';
 import { useDarkPage } from './useDarkPage';
 import styles from './CardDay.module.css';
@@ -24,7 +24,7 @@ import styles from './CardDay.module.css';
 type Letter = EscrowedMailView['mail'];
 
 /** The table's cloth under an envelope, by the kind of card in it. */
-const CLOTHS: Record<string, string> = { birthday: '#704b51', valentines: '#7d3f4b', thanks: '#6e4b30' };
+const CLOTHS: Record<string, string> = { birthday: '#704b51', valentines: '#7d3f4b', thanks: '#6e4b30', any_occasion: '#3b4c6e' };
 
 /** "Saturday, January 16, at 7 a.m.", by this browser's clock: the end of a sentence, with its period. */
 function opensAt(until: string): string {
@@ -103,7 +103,7 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
     // What waits for it is always told, even when a message on the page has put the scene back meanwhile.
     played.current += 1;
     const time = played.current;
-    onOpen(new Promise((settle) => { window.setTimeout(() => { if (played.current === time) setMoment('done'); settle(); }, calm ? 0 : MOMENT_MS[kind] ?? 0); }));
+    onOpen(new Promise((settle) => { window.setTimeout(() => { if (played.current === time) setMoment('done'); settle(); }, calm ? 0 : momentMs(kind)); }));
   };
 
   // A phone gives a button that is held no click, and a kiss asks to be held: resting on the button counts too.
@@ -121,7 +121,8 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
   const ready = Boolean(card) && !waiting;
   const cheering = ready && moment !== 'still' && Boolean(words?.cheer);
   const busy = opening && moment === 'done';
-  const onTable = waiting || kind === 'thanks' || kind === 'valentines' || !words;
+  const plain = opensPlainly(kind);
+  const onTable = waiting || plain || kind === 'valentines';
   const back = onSend && words?.back ? words.back(first) : null;
 
   // The sample lies over the page it's on, as a dialog does: it takes the keys, and gives them back as it goes.
@@ -148,7 +149,7 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
   }, [sample, covered]);
 
   const page = (
-    <main ref={root} {...(sample ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'How it opens', tabIndex: -1 } : {})} className={styles.day} data-testid="cardDay" data-kind={waiting ? 'waiting' : kind} data-moment={moment} data-state={!card ? 'reading' : waiting ? 'waiting' : openedOnce ? 'opened' : 'ready'}
+    <main ref={root} {...(sample ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'How it opens', tabIndex: -1 } : {})} className={styles.day} data-testid="cardDay" data-kind={waiting ? 'waiting' : kind} data-plain={(plain && !waiting) || undefined} data-moment={moment} data-state={!card ? 'reading' : waiting ? 'waiting' : openedOnce ? 'opened' : 'ready'}
       data-sample={sample || undefined} inert={covered || undefined} style={{ '--edge': dayColor(kind), ...(hidden ? { visibility: 'hidden' } : {}) } as CSSProperties}>
       {onTable ? (
         <div className={styles.cloth} aria-hidden="true">

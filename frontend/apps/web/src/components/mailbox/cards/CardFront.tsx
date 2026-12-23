@@ -8,7 +8,7 @@
 // ============================================================
 
 import { useContext } from 'react';
-import { cardPicture, cardTrimmedPicture, paperStyle, postmarkDay, POSTMARK_RED, SERIF } from './cardArt';
+import { cardPicture, cardTrimmedPicture, paperStyle, postmarkDay, POSTMARK_RED, SERIF, handLineSize } from './cardArt';
 import { cardHand } from './cardFont';
 import { launchFeatures } from '@/lib/featureFlags';
 import { PaperFront } from './CardPaper';
@@ -51,7 +51,7 @@ export default function CardFront({ design, caption, paper, year, mailedOn, size
   const text = caption || '';
   // About the size the original cards printed it; a long caption gets smaller so it stays on one line beside the
   // postmark (the hand runs up to 0.53 em a letter).
-  const captionSize = Math.min(4.8, 70 / Math.max(1, text.length * 0.53));
+  const captionSize = handLineSize(text);
   return (
     <div
       className={`relative overflow-hidden ${className}`}

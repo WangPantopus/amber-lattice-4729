@@ -48,6 +48,12 @@ function parcelRecords(said, addresses, today) {
   return records;
 }
 
+/** What stands on a parcel where the county's list says which addresses are homes (`use: 'home'`): theirs and a property, or every address and another use where none is. */
+function homesFirst(addresses) {
+  const homes = addresses.filter(({ use }) => use === 'home');
+  return homes.length ? [homes, ['property', null]] : [addresses, ['other', null]];
+}
+
 /** Takes the points back off records once a ZIP has been found for them: Map(record id -> [lng, lat]). */
 function takePoints(records) {
   const points = new Map();
@@ -58,4 +64,4 @@ function takePoints(records) {
   return points;
 }
 
-module.exports = { parcelRecords, takePoints };
+module.exports = { parcelRecords, homesFirst, takePoints };

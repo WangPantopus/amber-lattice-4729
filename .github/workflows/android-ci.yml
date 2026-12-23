@@ -77,7 +77,7 @@ jobs:
         # `Color(0xRRGGBB...)` or `#RRGGBB(AA)` literals (in code or
         # comments). Token files under `ui/theme/` are exempt by design.
         run: |
-          if grep -rnE '#[0-9a-fA-F]{6,8}' app/src/main/java/app/pantopus/android/ui/screens ; then
+          if grep -rnE '#[0-9a-fA-F]{6,8}' {app,data}/src/main/java/app/pantopus/android/ui/screens ; then
             echo "::error::Raw hex literals found in feature code. Use PantopusColors.* tokens instead."
             exit 1
           fi
@@ -100,7 +100,7 @@ jobs:
         # whole app a second time (13+ minutes) to run the same tests again.
         run: |
           ./gradlew ktlintCheck detekt --no-daemon
-          ./gradlew :app:testDebugUnitTest paparazziVerify :app:assembleDebug --no-daemon
+          ./gradlew :data:testDebugUnitTest :app:testDebugUnitTest paparazziVerify :app:assembleDebug --no-daemon
           # The Kotlin daemon normally exits shortly after the Gradle run that used it.
           for attempt in {1..30}; do
             jps -l | awk '$2 == "org.jetbrains.kotlin.daemon.KotlinCompileDaemon" { found=1 } END { exit !found }' || break
@@ -114,8 +114,8 @@ jobs:
         with:
           name: android-test-reports
           path: |
-            frontend/apps/android/app/build/reports/tests/
-            frontend/apps/android/app/build/reports/detekt/
+            frontend/apps/android/*/build/reports/tests/
+            frontend/apps/android/*/build/reports/detekt/
             frontend/apps/android/app/build/reports/lint-results-debug.html
             frontend/apps/android/app/build/paparazzi/
           retention-days: 7

@@ -120,4 +120,9 @@ module.exports = severalLayers('mn-counties', [
     // "05-JUN-2020"
     sale: { price: 'C0SALPRC', date: { columns: ['C0SALEDT'], of: (row) => { const [, day, month, year] = /^(\d\d)-([A-Z]{3})-(\d{4})$/.exec(row.C0SALEDT || '') || []; const at = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(month || '-') / 3; return at >= 0 ? `${year}-${String(at + 1).padStart(2, '0')}-${day}` : null; } } },
   }),
+  mapped({
+    fips: '27151', state: 'MN', name: 'Swift County', publisher: 'Swift County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/D3VRNSq5Pf3sYZAp/arcgis/rest/services/Swift_Parcels/FeatureServer/0', zones: () => censusZones('562'), least: 4700,
+    number: 'PIN', line: ['ADPH', 'ADPSDR', 'ADPSNM'], zip: 'ADPZIP', drawnAcres: 'GIS_Acres',
+  }),
 ]);

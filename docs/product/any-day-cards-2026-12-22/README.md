@@ -4,7 +4,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 ## What it does
 
-**Where they are.** `/cards` starts with "What's it for?" and a stamp for each kind of card. While Christmas cards can be sent, they follow under the stamps. Once they are over the stamps are the page, and a Christmas card's own page leads there instead of offering something that can't be sent. The website's Mail screen has one row for all of these: the next holiday from three weeks before it, otherwise "Cards for any day". The homepage's card demo ends with "Write one like this".
+**Where they are.** Since December 23, `/cards` is [the sheet](../card-sheet-2026-12-23/README.md): a stamp for each kind of card and a box that finds one. Christmas cards have a page of their own, `/cards/christmas`. The website's Mail screen has one row for all of these: the next holiday from three weeks before it, otherwise "Cards for any day". The homepage's card demo ends with "Write one like this".
 
 | Page | Opens | What its reader does |
 |---|---|---|
@@ -12,6 +12,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 | `/cards/thank-you` | Right away | Taps the envelope |
 | `/cards/weve-moved` | Right away | Turns a key and the door opens |
 | `/cards/valentines-day` | At 7 a.m. on February 14, or right away if its sender says so. It can be sent through that day | Presses and holds a kiss |
+| `/cards/any-occasion` (December 23) | Right away, or at 7 a.m. on a day its sender picks, up to 60 days ahead | Taps the envelope |
 
 **Making one.** Pick a front, write on the back (a few beginnings are offered, never a finished note), sign it, seal it by hand, send the link. "See how it opens" plays the real opening with a sample card.
 
@@ -25,9 +26,11 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 **The new address.** "We've moved" is the one card where the address is the message. The sender types it on a slip, and can leave it out. The reader sees it beside the card once it's turned over, with a Copy button. It is never on the page before the card is opened, in the link's preview, in a log or in a count, and the maker is told that anyone with the link can read it.
 
+**A card for any occasion.** Whatever has no card of its own: its sender says what it's for in up to 40 letters ("Good luck, Mina", "Quinceañera"), and the words are written under the picture, over a small "FOR YOU". Left empty, the picture keeps its own line. The words are kept beside the note in the card's private copy, so nothing shows them before the card is opened: the link, its preview and its page say only that it's a card. It opens plainly, since it may be for a hard day.
+
 ## How it works
 
-- `backend/services/cardOccasions.js` has a row for each: its days, the hour it opens (`sealed_hour`), how far ahead its sender may choose a day (`pick_days`), whether it can carry an address (`address`) and which kind of card answers it (`reply`). Its words are in `frontend/apps/web/src/components/mailbox/cards/cardOccasions.ts`.
+- `backend/services/cardOccasions.js` has a row for each: its days, the hour it opens (`sealed_hour`), how far ahead its sender may choose a day (`pick_days`), whether it can carry an address (`address`), whether its sender says what it's for (`own_words`, how many letters) and which kind of card answers it (`reply`). Its words are in `frontend/apps/web/src/components/mailbox/cards/cardOccasions.ts`.
 - The reader's page is `CardDay.tsx` and what they do is `DayScenes.tsx`; New Year keeps its own page.
 - A card's link works for 90 days from the day it can be opened.
 - They are stored as any card made without an account is, and everything that protects those protects these. No new table and no migration.

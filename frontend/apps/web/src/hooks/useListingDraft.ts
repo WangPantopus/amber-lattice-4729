@@ -23,6 +23,8 @@ export interface ListingDraftData {
   locationAddress?: string;
   isAddressAttached?: boolean;
   openToTrades?: boolean;
+  ingredients?: string;
+  bestByDate?: string;
   // AI-suggested values
   aiSuggestedTitle?: string;
   aiSuggestedPrice?: number;
