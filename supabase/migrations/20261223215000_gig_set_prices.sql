@@ -150,7 +150,8 @@ CREATE TRIGGER return_offer_at_agreed_price AFTER UPDATE OF state ON public."Gig
  FOR EACH ROW WHEN (NEW.state='completed' AND OLD.state<>'completed' AND NEW.rollback_mode='payment_setup_aborted')
  EXECUTE FUNCTION public.return_offer_at_agreed_price();
 
--- As in 20260923000100_gig_fee_capture.sql, with words of its own for a new price the poster agreed to.
+-- As in 20260923000100_gig_fee_capture.sql, with words of its own for a new price the poster agreed to and for a helper who
+-- left because the job was bigger than described.
 CREATE OR REPLACE FUNCTION public.materialize_gig_stop_notices(p_request_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE r public."GigStopRequest"; recipient uuid; event_id uuid; n public."Notification"; kind text; fee_line text:=''; new_price text;
@@ -172,13 +173,15 @@ BEGIN
   IF event_id IS NULL THEN CONTINUE; END IF;
   INSERT INTO public."Notification"(user_id,type,title,body,icon,link,metadata,idempotency_key)
   VALUES(recipient,kind,CASE WHEN new_price IS NOT NULL THEN 'New price agreed: '||new_price
-    WHEN r.action IN ('cancel','close') THEN 'Task cancelled' ELSE 'Task bidding reopened' END,
+    WHEN r.reason='bigger_than_described' THEN 'Your helper left before starting'
+    WHEN r.action IN ('cancel','close') THEN 'Task cancelled' ELSE 'Task open again' END,
    CASE WHEN r.action IN ('cancel','close') THEN 'This task was cancelled before work started.'
     ||CASE WHEN fee_line<>'' AND (recipient=(r.terms->>'workerId')::uuid OR recipient=(r.terms->>'ownerId')::uuid
      OR coalesce(public.paid_gig_actor_allowed((r.terms->>'ownerId')::uuid,recipient),false)) THEN fee_line ELSE '' END
    WHEN new_price IS NOT NULL THEN 'Wait until the new amount is held before you start. We''ll tell you when it is.'
    WHEN r.rollback_mode='payment_setup_aborted' THEN 'Payment setup was stopped. The accepted bid is pending again.'
-   ELSE 'The assignment ended before work started. This task is open for new bids.' END,
+   WHEN r.reason='bigger_than_described' THEN 'They said the job is bigger than described. It is open for offers again, and nothing was charged.'
+   ELSE 'The assignment ended before work started. This task is open for offers again.' END,
    'ℹ️','/gigs/'||r.gig_id,jsonb_build_object('gig_id',r.gig_id,'stop_request_id',r.id),'gig-stop:'||r.id||':'||recipient) RETURNING * INTO n;
   UPDATE public."GigStopDelivery" SET notification_id=n.id,notification_snapshot=public.gig_expiry_note_snapshot(n) WHERE id=event_id;
  END LOOP;
