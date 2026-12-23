@@ -284,6 +284,6 @@ module.exports = severalLayers('il-counties', [
     publisher: 'City of Danville and Vermilion County', dataset: 'public tax parcels, in and around Danville', read: { oid: 'objectid' }, code: 'class_code', least: 15000, number: 'parcel_id', line: 'site_address', city: 'site_city', zip: 'site_zip', acres: 'gross_acres', zones: () => censusZones('618', '609', '619'),
   }),
   county('17061', 'Greene', 'services6.arcgis.com/BN5dINZZvv0oeIev/arcgis/rest/services/West_Central_basemap/FeatureServer/13', {
-    publisher: 'Greene County, the West Central Joint Emergency Telephone System Board and Western Illinois University', code: 'UseCode', least: 5000, number: 'ParcelNumb', ...wholeAddress('SiteAddres', 'IL'), acres: 'Acreage', zones: () => censusZones('620', '626'), areas: '3436',
+    publisher: 'Greene County and Western Illinois University', code: 'UseCode', least: 5000, number: 'ParcelNumb', ...wholeAddress('SiteAddres', 'IL'), acres: 'Acreage', zones: () => censusZones('620', '626'), areas: '3436',
   }),
 ]);
