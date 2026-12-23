@@ -2197,7 +2197,7 @@ These are yours:
 
 1. [ ] `DISPATCH_ACCESS_ENCRYPTION_KEY` is set (above).
 2. [ ] `real_world_dispatch`: asking businesses (2A), free favors and Crew Days (2B), and lending and giving away (2C). Start with chosen accounts, then everyone.
-3. [ ] After counsel: `real_world_dispatch_paid_help` (paid help by people near you).
+3. `real_world_dispatch_paid_help` (paid help by people near you) **stays off**: on December 23 you chose Gigs for that, so nobody sees two ways to ask for the same thing ("Gigs again").
 4. [ ] After counsel: `real_world_dispatch_paid_goods` (selling and renting things). It needs the first switch on as well.
 5. [ ] The search work for the day it goes on ([search guide](docs/seo/README.md)): words on `/businesses` and `/help`, and the store text. No page per request or item, ever.
 
@@ -2383,9 +2383,9 @@ You asked on December 23 what stops the old Gigs (tasks people post and others b
 
 These are yours, before the key goes on in production:
 
-- [ ] **Counsel** on paid help by independent people (the same review Real-World Dispatch's paid help waits for).
+- [ ] **Counsel** on paid help by independent people, now for Gigs (the review written under Real-World Dispatch).
 - [ ] **The real-money check** in section 0 (one real card payment, a refund, the bank payout).
-- [ ] **Decide how Gigs and Real-World Dispatch live together.** With both on, there are two ways to ask for the same help: a public board with bids, and private matching.
+- [x] **Gigs handles paid help from people nearby** (your decision, December 23). Real-World Dispatch keeps asking businesses, free favors, Crew Days, and lending and giving away; its own paid help (`real_world_dispatch_paid_help`) stays off.
 - [ ] **Home inspectors:** no state record we read lists them, so nobody can bid on a "Home Inspector" task yet. Say if that category should go, or if a poster may choose anyone.
 - [ ] Then `open_gigs` on the staging server and website, a walk there, the promotion, the production server and website, and new store builds that carry the key.
 
