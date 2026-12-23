@@ -650,8 +650,11 @@ final class HolidayCardFlowViewModel {
     private func needsBoughtStamp(_ error: any Error) async -> Bool {
         guard Self.refusalCode(error) == "CARD_MEDIA_NEEDS_STAMP" else { return false }
         // Seal it for the day says it in the app's words, whatever an older server says, and clears it once bought. A
-        // list (`improved`) keeps the server's sentence: it says how many bought stamps the list needs.
-        if improved, recipient?.entries != nil {
+        // list (`improved`) keeps the server's sentence: it says how many bought stamps the list needs. So does a card by
+        // link: it says what goes free.
+        let isList = improved && recipient?.entries != nil
+        let isFreeLink = cards?.linkFree == true && recipient?.isLink == true
+        if isList || isFreeLink {
             listMediaRefusal = previewError ?? sendError
         } else if previewError != nil {
             previewError = HolidayCardMediaRow.needsStampLine
@@ -840,7 +843,7 @@ final class HolidayCardFlowViewModel {
         do {
             let _: TakeBackHolidayCardResponse = try await answer(HolidayCardEndpoints.takeBack(cardId: card.id))
             tookBack = true
-            takenBackNote = nil
+            takenBackNote = card.noStamp ? "You took your card back." : nil
             startOver()
             // Today's card is free again.
             await fetch()
@@ -866,11 +869,12 @@ final class HolidayCardFlowViewModel {
         if improved, picture != nil { step = .to }
     }
 
-    /// Another card can go now: a stamp left, or without stamps, today's card not used (experience plan Part 6).
+    /// Another card can go now: a stamp left (or by link, with none), or without stamps, today's card not used
+    /// (experience plan Part 6).
     var canSendAnother: Bool {
         guard let cards, cards.open else { return false }
         guard cards.postageEnabled else { return today == nil }
-        return (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0
+        return cards.linkFree || (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0
     }
 
     /// Everything written goes, and the next card starts on step 1 with a

@@ -269,6 +269,33 @@ export function fullChartShapes(rings: ProfileRings, picked: RingMonth | null = 
   return shapes;
 }
 
+export const PRINT_SIZE = 120;
+
+/** The rings as a print on the wall: every lane's lines over a faint guide a year, with no ticks or words. 120 × 120. */
+export function ringsPrintShapes(rings: ProfileRings): RingShape[] {
+  const now = parseNow(rings.now);
+  const grids = ringsGrids(rings, now);
+  const lanes = presentLanes(rings);
+  const years = [...(lanes.length > 0 ? grids[lanes[0]]! : laneGrid([], rings.from, now)).keys()];
+  const c = PRINT_SIZE / 2;
+  const inner = 11;
+  const pitch = (56 - inner) / Math.max(1, years.length);
+  const lane = pitch * 0.27;
+  const width = Math.min(2.4, Math.max(0.7, lane * 0.62));
+  const shapes: RingShape[] = [];
+  for (const [i, year] of years.entries()) {
+    const r = inner + i * pitch;
+    shapes.push({ type: 'circle', cx: c, cy: c, r: n2(r + lane), stroke: 'guide', strokeWidth: 0.5 });
+    const growing = year === now.year ? now.month + now.frac : undefined;
+    for (const [li, key] of LANES.entries()) {
+      for (const [m0, m1, ink] of runs(grids[key]?.get(year) ?? Array(12).fill(null), growing)) {
+        shapes.push(inkPath(arc(c, c, r + li * lane, m0, m1), ink, key, width, width * 0.5));
+      }
+    }
+  }
+  return shapes;
+}
+
 export const FAN_W = 358;
 export const FAN_H = 206;
 

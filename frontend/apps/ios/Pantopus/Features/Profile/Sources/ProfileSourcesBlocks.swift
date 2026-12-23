@@ -31,6 +31,12 @@ struct ProfileBlockContext {
     var openedMonth: ProfileRingMonth?
     /// Your own page with the server's ties on: add and change roles and schools ("Worked and learned").
     var editRole: ((ProfileRoleEditorStart) -> Void)?
+    /// The person's rings, for the print of them on the wall.
+    var rings: ProfileRings?
+    /// How many times the page has been read.
+    var reads = 0
+    /// Your own page: the empty place on your wall opens the piece editor.
+    var addPiece: (() -> Void)?
     /// Your own page: open your shelf (P3.1) and your doors (P3.3), pushed.
     var editShelf: (() -> Void)?
     var editDoors: (() -> Void)?
@@ -178,6 +184,19 @@ struct ProfileBlockView: View {
             ProfileDoorsBlock(title: block.title, doors: doors, leaveCard: leaveCard, signInNote: signInNote, context: context)
         case let .shelf(objects):
             ProfileShelfBlock(title: block.title, objects: objects, onEdit: context.editShelf)
+        case let .wall(wall):
+            ProfileWallBlock(
+                title: block.title ?? "On \(context.firstName)\u{2019}s wall",
+                wall: wall,
+                rings: context.rings,
+                reads: context.reads,
+                onOpen: context.openLink,
+                onAdd: context.addPiece
+            )
+            // What hangs there is on the page's own lists too, at any size: past this one the paper outgrows its frames.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // Edge to edge, over the page's side inset.
+            .padding(.horizontal, -Spacing.s4)
         case let .prompts(prompts):
             ProfilePromptsBlock(title: block.title ?? "Get to know \(context.firstName)", prompts: prompts)
         case .pinnedPosts:

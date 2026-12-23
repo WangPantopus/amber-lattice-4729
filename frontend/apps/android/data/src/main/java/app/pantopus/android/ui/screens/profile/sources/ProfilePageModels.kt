@@ -233,6 +233,45 @@ data class ShelfObject(
     val ink: ProfileInk = ProfileInk.Said,
 )
 
+/** What hangs in a frame on the wall; a kind this app doesn't know isn't hung. */
+enum class WallFrameKind(
+    val key: String,
+) {
+    Picture("picture"),
+    Letter("letter"),
+    Certificate("certificate"),
+    Rings("rings"),
+}
+
+/** One frame on "On Maria's wall": the app hangs it by its ink. */
+data class WallFrame(
+    val id: String,
+    val kind: WallFrameKind,
+    val ink: ProfileInk,
+    val title: String,
+    /** Under the ink's word on the label: "A paid job, signed by Dan Reyes". */
+    val how: String?,
+    /** The year, after the title. */
+    val whenText: String?,
+    val pictureUrl: String?,
+    /** A letter's words, "Good through April 2028", "Since 2023". */
+    val text: String?,
+    /** A letter's writer. */
+    val who: ProfileWho?,
+    val link: ProfilePageLink?,
+) {
+    /** A picture or a letter without its own picture or words is an empty frame. */
+    fun hasSomething(): Boolean =
+        when (kind) {
+            WallFrameKind.Picture -> pictureUrl != null
+            WallFrameKind.Letter -> text != null
+            WallFrameKind.Certificate, WallFrameKind.Rings -> true
+        }
+
+    /** "Tom Birch, hired Maria"; on a page opened by a link only what they did. */
+    fun writer(): String = listOfNotNull(who?.name, who?.did).joinToString(", ")
+}
+
 /** A Get to know answer: the catalog key (the app owns the question) and the person's words. */
 data class PromptLine(
     val key: String,
@@ -550,6 +589,23 @@ sealed interface ProfileBlock {
         val objects: List<ShelfObject>,
     ) : ProfileBlock
 
+    /**
+     * "On Maria's wall": what this viewer may see anyway, hung at the front of the first tab. Sent only to an app that
+     * names `wall` in its parts, and empty only to the owner.
+     */
+    data class Wall(
+        override val id: String,
+        override val title: String?,
+        /** dawn | day | evening | night: the time over the person's city, where this viewer sees the city; else day. */
+        val light: String,
+        val frames: List<WallFrame>,
+        /** "All 9 pieces", opening Work. */
+        val more: ProfileMore?,
+        /** The owner alone: how the wall hangs, and the words in the empty place. */
+        val note: String?,
+        val add: String?,
+    ) : ProfileBlock
+
     data class Prompts(
         override val id: String,
         override val title: String?,
@@ -659,6 +715,8 @@ data class ProfilePage(
     val previewAs: ProfileView?,
     /** The owner's preview as the server named it (`link`, `member`, `connection`, or a distance such as `nearby`). */
     val previewKey: String? = null,
+    /** When this copy was read: a read that brings the same page is still a new one, for pictures to try again. */
+    val readAt: Long = 0,
 ) {
     val isOwner: Boolean get() = view == ProfileView.Owner && previewAs == null
 }
