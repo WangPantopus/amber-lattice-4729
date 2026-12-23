@@ -24,6 +24,9 @@
 // Read December 23, 2026:
 //   Lee (Dixon): the county GIS's own map server, whose data "is available to everyone at no cost", with class, assessed value, last sale and lot. Columns ending in flg say who has an exemption and are never asked for
 //   Marshall (Lacon): the parcels of the county's official map, with class and lot; its website's terms speak of the website, which the founder said that day may be read so
+//   Monroe (Waterloo, Columbia): the county's own parcels of February 2026, no terms stated on them, with class and lot (read December 23, 2026). It also sells data, with a disclaimer to sign
+//   Greene (Carrollton, White Hall, Roodhouse): the county's parcels as Western Illinois University's GIS Center posts them for the counties' 911 board, no terms stated, with class and lot (read December 23, 2026)
+//   Vermilion (Danville): the "Tax Parcels (Public)" the City of Danville posts, over half the county, no terms stated, with class and lot (read December 23, 2026)
 
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
@@ -276,4 +279,11 @@ module.exports = severalLayers('il-counties', [
     line: { columns: [LEE('site_address')], of: (row) => (/[A-Z]/i.test(row[LEE('site_address')] || '') ? row[LEE('site_address')] : '') }, ...townIn(LEE('site_csz')), acres: LEE('gross_acres'), sale: { price: LEE('sale_amount'), date: LEE('date_of_sale') }, zones: () => censusZones('610', '613', '612'),
   }),
   county('17123', 'Marshall', `${HOSTED}/Parcel_MarshallIL/FeatureServer/0`, { code: 'UseCode', least: 6500, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage_1', zones: () => censusZones('613', '614', '615', '616') }),
+  county('17133', 'Monroe', 'services.arcgis.com/AZVIEb4WFZST2UYx/arcgis/rest/services/Parcels2019/FeatureServer/0', { code: 'UseCode', least: 12600, number: 'PARCEL_NUM', ...wholeAddress('SiteAdd', 'IL'), acres: 'Acreage', zones: () => censusZones('622') }),
+  county('17183', 'Vermilion', 'gis.cityofdanville.org/arcgis/rest/services/Hosted/Tax_Parcels_Public/FeatureServer/0', {
+    publisher: 'City of Danville and Vermilion County', dataset: 'public tax parcels, in and around Danville', read: { oid: 'objectid' }, code: 'class_code', least: 15000, number: 'parcel_id', line: 'site_address', city: 'site_city', zip: 'site_zip', acres: 'gross_acres', zones: () => censusZones('618', '609', '619'),
+  }),
+  county('17061', 'Greene', 'services6.arcgis.com/BN5dINZZvv0oeIev/arcgis/rest/services/West_Central_basemap/FeatureServer/13', {
+    publisher: 'Greene County and Western Illinois University', code: 'UseCode', least: 5000, number: 'ParcelNumb', ...wholeAddress('SiteAddres', 'IL'), acres: 'Acreage', zones: () => censusZones('620', '626'), areas: '3436',
+  }),
 ]);

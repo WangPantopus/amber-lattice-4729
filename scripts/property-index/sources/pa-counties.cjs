@@ -24,12 +24,23 @@
 //   Washington: the county GIS's parcels, with class and lot. Perry (New Bloomfield): the county's parcels with its assessment's facts (year built, living area, last sale, lot); its columns called fair market value don't agree with its
 //     sales and aren't read. Both ask whoever uses them to answer for claims. Names, owners' addresses and farm tax breaks are never asked for
 //   Jefferson (Punxsutawney): the county's parcels on the regional planning commission's account, given for a brownfields inventory, with class and lot
+//   Indiana (Indiana, Blairsville): the county's parcels of November 2023, which it gives the state's open catalog with "Use Constraints: None" (read December 23, 2026), with living area and lot. No year; its values and sales are
+//     too old to show
+//   Somerset: the county's own parcels, with class, assessed value, last sale and lot (read December 23, 2026). Its GIS page, parcel map and this layer only disclaim accuracy; the notice on its real estate search limits what that search
+//     gives, which isn't read, and the founder said that day that the pages about the map may be followed. Names, and the town and ZIP, which are the owner's, are never asked for
+//   Snyder (Selinsgrove, Middleburg): the parcels of the county's public map, July 2025, with class, assessed value, last sale and lot (read December 23, 2026); its terms ask whoever uses them to answer for claims, which the founder
+//     accepted that day. Its farm tax break is never asked for
+//   Cambria (Johnstown, Ebensburg), Columbia (Bloomsburg), Montour (Danville) and Venango (Oil City, Franklin): the parcels and addresses each county gives the state's open catalog, where their use has no constraint but, in Cambria, a
+//     disclaimer (read December 23, 2026), with address and lot. Bucks, Chester and Fayette are there on the same terms, but their own sites limit use, and Lehigh's is of 2021: none of the four is read
+
+//   Dauphin (Harrisburg, Hershey, Middletown): the county's "Parcel Boundaries", "for reference use only", with assessed value and lot (read December 23, 2026). The county ties a license that passes its own terms on to every later user
+//     to other items (its Tax Roll Table, its list of use codes, its buildings), and those aren't read. One of the codes that pay no tax holds some 560 ordinary houses, so no code is kept and none of them is called anything but a home
 
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { newestService } = require('../lib/services.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
 const { addressesByParcel } = require('../lib/address-lists.cjs');
@@ -96,6 +107,8 @@ function washingtonLine(row) {
   }
   return words.join(' ');
 }
+/** Indiana's too. */
+const indiana = (row) => ({ LAND_USE_CODE: row.LAND_USE_C, PROPERTY_TYPE: row.PROPERTY_T, LIVING_AREA_SQFT: row.LIVING_ARE });
 /** Perry's columns say the same as Blair's, under names of their own. */
 const perry = (row) => ({ LAND_USE_CODE: row.LAND_USE_C, PROPERTY_TYPE: row.PROPERTY_T, LIVING_AREA_SQFT: row.TOT_LIV_A });
 /** Jefferson's letters: R homes, F and A farms, VA land. Its columns for values are empty, so whether a home stands there isn't said. */
@@ -104,6 +117,42 @@ function jefferson(row) {
   if (!letter || /^(?:R|F|A|M|TR)$/.test(letter)) return ['property', null, { R: 'Residential', F: 'Farm', A: 'Agricultural' }[letter] || null];
   return letter === 'VA' ? ['parcel', null, 'Vacant land'] : ['other', null, null];
 }
+
+/** Somerset's uses, by their first letters: R homes, A farms, L and V land, C, I, E, P and U business, exempt land and utilities. A home or a farm with no building's value is land. */
+function somerset(row) {
+  const said = String(row.LNDUSE ?? '').trim(); const built = positive(row.ASSBLD);
+  if (/^[RA]/.test(said)) return built ? ['property', null, said[0] === 'R' ? 'Residential' : 'Farm'] : ['parcel', null, 'Vacant land'];
+  if (/^[LV]/.test(said)) return [built ? 'property' : 'parcel', null, built ? null : 'Vacant land'];
+  return [said ? 'other' : 'property', null, null];
+}
+
+/** Snyder's letters: R homes, F and A farms, C, I, E and U business, exempt land and utilities. A home or a farm with no building's value is land. */
+function snyder(row) {
+  const letter = String(row.LandUseCod ?? '').trim(); const built = positive(row.CurImprVal);
+  if (/^[RFA]$/.test(letter)) return built ? ['property', null, letter === 'R' ? 'Residential' : 'Farm'] : ['parcel', null, 'Vacant land'];
+  return [letter ? 'other' : 'property', null, null];
+}
+
+const PASDA = 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/';
+/** Venango's types: R homes (RA apartments), A farms, V and L land, C, I and U business and utilities. */
+function venango(row) {
+  const said = String(row.PropertyTy ?? '').trim();
+  if (said === 'RA') return ['building', 'apartment', 'Apartments'];
+  if (/^[RA]/.test(said)) return ['property', null, said[0] === 'R' ? 'Residential' : 'Farm'];
+  return /^(?:V|L\d|LX)/.test(said) ? ['parcel', null, 'Vacant land'] : [said ? 'other' : 'property', null, null];
+}
+
+/** Dauphin writes 0 for a blank, and a lot or a unit after the street ("MAIN ST L5", "OAK DR UT12"). */
+const said = (text) => (String(text ?? '').trim() === '0' ? '' : String(text ?? '').trim());
+const DAUPHIN_UNIT = /\s+(?:UT|UNIT)[\s-]*([A-Z0-9][A-Z0-9.-]*)$/;
+const dauphinStreet = (row) => [said(row.house_numb), said(row.prefix_dir), said(row.street_nam).replace(DAUPHIN_UNIT, '').replace(/\s+(?:(?:L|LC|LI|P|T|TR|TRACT|LOT)[\s-]*\d.*|BLDG\s?\d.*|LA|-\s.*)$/, '').replace(/ WY$/, ' WAY'), said(row.street_suf).replace(/^WY$/, 'WAY'), /^[NSEW]$/.test(said(row.post_direc)) ? said(row.post_direc) : ''].filter(Boolean).join(' ');
+/** Its codes' first letters: R homes, L land, C business. The rest pay no tax or aren't explained: what stands there isn't said. */
+const dauphin = (row) => {
+  const [letter] = said(row.py_used_co); const built = positive(row.building);
+  if (letter === 'R') return [built ? 'property' : 'parcel', null, built ? 'Residential' : 'Vacant land'];
+  if (letter === 'L') return ['parcel', null, null];
+  return letter === 'C' ? ['other', null, 'Commercial'] : [built ? 'property' : 'parcel', null, null];
+};
 
 module.exports = severalLayers('pa-counties', [
   {
@@ -279,5 +328,51 @@ module.exports = severalLayers('pa-counties', [
     layer: 'https://services1.arcgis.com/qXvbYftT9ld1YWzi/arcgis/rest/services/Jefferson_County_Parcels_View/FeatureServer/0', zones: () => censusZones('157', '158', '162', '163'), areas: '2271', least: 18700,
     number: 'ParcelId', line: { columns: ['AdrLabel'], of: (row) => (/[A-Z]/i.test(row.AdrLabel || '') ? row.AdrLabel.replace(/\s+(?:&|PRESC[A-Z]*)\s*$/i, '') : '') }, zip: 'AdrZip5',
     kind: { columns: ['ParcelType'], of: (row) => jefferson(row).slice(0, 2) }, words: { columns: ['ParcelType'], of: (row) => jefferson(row)[2] },
+  }),
+  mapped({
+    fips: '42063', state: 'PA', name: 'Indiana County', publisher: 'Indiana County EMA/9-1-1 and Pennsylvania Spatial Data Access', dataset: 'parcels of November 2023',
+    layer: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/IndianaCounty/MapServer/5', read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('157', '156', '159'), slow: true, asOf: () => '2023-11-30', least: 26400,
+    number: 'PARCEL_ID', line: 'COMBINED_S', acres: 'ACRES', sqft: 'LIVING_ARE',
+    kind: { columns: ['LAND_USE_C', 'PROPERTY_T', 'LIVING_ARE'], of: (row) => blairKind(indiana(row)) }, words: { columns: ['LAND_USE_C', 'PROPERTY_T', 'LIVING_ARE'], of: (row) => { const [kind, home] = blairKind(indiana(row)); return BLAIR[home] || (kind === 'parcel' ? 'Vacant land' : null); } },
+  }),
+  mapped({
+    fips: '42111', state: 'PA', name: 'Somerset County', publisher: 'Somerset County', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/3t8a8pNihhGS6bDO/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('155', '159', '154', '156'), areas: '2272', least: 28300,
+    number: 'MAPNUM', line: 'LOCAT', assessed: 'ASSTOT', land: 'ASSLND', building: 'ASSBLD', kind: { columns: ['LNDUSE', 'ASSBLD'], of: (row) => somerset(row).slice(0, 2) }, words: { columns: ['LNDUSE', 'ASSBLD'], of: (row) => somerset(row)[2] },
+    sale: { price: 'SPRICE', date: { columns: ['SYR', 'SMTH', 'SDAY'], of: (row) => (Number(row.SYR) > 1900 && Number(row.SMTH) > 0 ? `${row.SYR}-${String(row.SMTH).padStart(2, '0')}-${String(Number(row.SDAY) || 1).padStart(2, '0')}` : null) } },
+  }),
+  mapped({
+    fips: '42109', state: 'PA', name: 'Snyder County', publisher: 'Snyder County', dataset: 'parcels with assessment data',
+    layer: 'https://services1.arcgis.com/oX0kbxItOpLtURFa/arcgis/rest/services/SnyderOnlineParcels_July302025/FeatureServer/2', zones: () => censusZones('178', '170'), least: 15200,
+    number: 'PIN', line: { columns: ['SitusDesc'], of: (row) => String(row.SitusDesc ?? '').replace(/^\s*(\d+)\s*&\s*\d+ /, '$1 ') }, acres: 'Acreage', assessed: 'CurTotlVal', land: 'CurLandVal', building: 'CurImprVal',
+    kind: { columns: ['LandUseCod', 'CurImprVal'], of: (row) => snyder(row).slice(0, 2) }, words: { columns: ['LandUseCod', 'CurImprVal'], of: (row) => snyder(row)[2] },
+    sale: { price: 'SaleAmt', date: { columns: ['SaleCn', 'SaleYr', 'SaleMo', 'SaleDa'], of: (row) => { const at = Number(wholeYear(row.SaleCn, row.SaleYr)); return at > 1900 && Number(row.SaleMo) > 0 ? `${at}-${String(row.SaleMo).padStart(2, '0')}-${String(Number(row.SaleDa) || 1).padStart(2, '0')}` : null; } } },
+  }),
+  mapped({
+    fips: '42021', state: 'PA', name: 'Cambria County', publisher: 'Cambria County and Pennsylvania Spatial Data Access', dataset: 'parcels of January 2025 and address points',
+    layer: `${PASDA}CambriaCounty/MapServer/13`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('159', '155', '166', '156'), areas: '2272', asOf: () => '2025-01-31', least: 56700,
+    number: 'PARCELID', list: { layer: `${PASDA}CambriaCounty/MapServer/12`, columns: ['FULLADDR'], line: (row) => row.FULLADDR, options: { pageSize: 1000 } },
+  }),
+  mapped({
+    fips: '42037', state: 'PA', name: 'Columbia County', publisher: 'Columbia County GIS and Pennsylvania Spatial Data Access', dataset: 'tax parcels and site address points of February 2024',
+    layer: `${PASDA}ColumbiaCounty/MapServer/2`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('178', '179', '186', '180', '182'), areas: '2271', slow: true, asOf: () => '2024-02-29', least: 25100,
+    number: 'PIN', list: { layer: `${PASDA}ColumbiaCounty/MapServer/0`, columns: ['fulladdr', 'unitid'], line: (row) => withoutUnit(row.fulladdr, row.unitid), unit: (row) => row.unitid, options: { pageSize: 1000, where: "status <> 'Retired'" } },
+  }),
+  mapped({
+    fips: '42093', state: 'PA', name: 'Montour County', publisher: 'Montour County and Pennsylvania Spatial Data Access', dataset: 'tax parcels and site address points of February 2024',
+    layer: `${PASDA}MontourCounty/MapServer/2`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('178', '177'), areas: '2271', slow: true, asOf: () => '2024-02-29', least: 7100,
+    number: 'PIN', list: { layer: `${PASDA}MontourCounty/MapServer/0`, columns: ['fulladdr', 'unitid'], line: (row) => withoutUnit(row.fulladdr, row.unitid), unit: (row) => row.unitid, options: { pageSize: 1000, where: "status = 'Current'" } },
+  }),
+  mapped({
+    fips: '42121', state: 'PA', name: 'Venango County', publisher: 'Venango County and Pennsylvania Spatial Data Access', dataset: 'parcels of June 2023',
+    layer: `${PASDA}VenangoCounty/MapServer/1`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('163', '160', '162', '164'), slow: true, asOf: () => '2023-06-30', least: 22000,
+    number: 'ParcelNumb', line: 'Situs', acres: 'TotalDeede', kind: { columns: ['PropertyTy'], of: (row) => venango(row).slice(0, 2) }, words: { columns: ['PropertyTy'], of: (row) => venango(row)[2] },
+  }),
+  mapped({
+    fips: '42043', state: 'PA', name: 'Dauphin County', publisher: 'Dauphin County', dataset: 'parcel boundaries',
+    layer: 'https://services2.arcgis.com/EEtiX55QzkHKYQKY/arcgis/rest/services/DC_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('170', '171', '178', '179'), least: 85000,
+    number: 'PID', line: { columns: ['house_numb', 'prefix_dir', 'street_nam', 'street_suf', 'post_direc'], of: dauphinStreet }, unit: { columns: ['street_nam'], of: (row) => DAUPHIN_UNIT.exec(said(row.street_nam))?.[1] || '' },
+    acres: 'acres', assessed: { columns: ['land', 'building'], of: (row) => (Number(row.land) || 0) + (Number(row.building) || 0) || null }, land: 'land', building: 'building',
+    kind: { columns: ['py_used_co', 'building'], of: (row) => dauphin(row).slice(0, 2) }, words: { columns: ['py_used_co', 'building'], of: (row) => dauphin(row)[2] },
   }),
 ]);

@@ -21,6 +21,7 @@ const logger = require('../utils/logger');
 const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
+const gigEligibility = require('../services/gigEligibility');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { emitPrivateGigUpdate } = require('../socket/chatSocketio');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -71,7 +72,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     // 1. Fetch gig
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, engagement_mode, price, title, scheduled_start, origin_home_id, accepted_by, updated_at, deadline')
+      .select(`id, user_id, status, engagement_mode, price, title, scheduled_start, origin_home_id, accepted_by, updated_at, deadline, ${gigEligibility.LICENCE_COLUMNS}`)
       .eq('id', gigId)
       .maybeSingle();
 
@@ -109,6 +110,9 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     } catch {
       return res.status(503).json({ error: 'Task acceptance is temporarily unavailable. Please retry.' });
     }
+    const refusal = replay ? null : await gigEligibility.takeRefusal(helperId, gig, 'take tasks');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+
     const gigPrice = Number(gig.price);
     let customerId = null;
     let platformFee = null;

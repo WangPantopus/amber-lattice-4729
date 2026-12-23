@@ -28,7 +28,7 @@ const post = (path, user = 'payer') => request(app).post(`/api/gigs/${path}`).se
 beforeEach(() => {
   jest.restoreAllMocks(); jest.clearAllMocks(); resetTables();
   mockS3Head.mockResolvedValue({ ContentLength: 32, ContentType: 'image/jpeg' });
-  seedTable('User', [{ id: 'payer', account_type: 'personal' }, { id: 'worker', account_type: 'personal' }]);
+  seedTable('User', [{ id: 'payer', account_type: 'personal' }, { id: 'worker', account_type: 'personal', adult_attested_at: '2026-01-01T00:00:00Z' }]);
   seedTable('Gig', [{ id: 'gig', user_id: 'payer', title: 'Synthetic gig', price: 20, status: 'open',
     accepted_by: null, payment_id: null, owner_confirmed_at: null }]);
   seedTable('GigBid', [{ id: 'bid', gig_id: 'gig', user_id: 'worker', bid_amount: 12.5, status: 'pending_payment', pending_payment_intent_id: 'pay' }]);

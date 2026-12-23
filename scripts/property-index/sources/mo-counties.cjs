@@ -11,6 +11,7 @@
 //   Warren (Warrenton, Wright City): the county's parcels of November 2023 from its 911 center, with year built and living area (read December 23, 2026)
 //   Bollinger (Marble Hill): the county assessor's own parcels of November 2026, with year built and living area (read December 23, 2026). Its sale prices are left out: Missouri keeps them private
 // None limits use, on the layer or on the county's own pages. Address and acres, and nothing about the house but in Cole, Callaway and Osage. The owner's columns are never asked for.
+//   Taney (Branson, Forsyth): the county's tax parcels and addresses as the state's open data service posts them "for public mapping, data access, and download", only a disclaimer (read December 23, 2026), with assessed value and lot
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
@@ -44,6 +45,8 @@ function coleKind(row) {
   if (lived) return ['property', String(row.LandUse ?? '').trim() === '111' ? 'house' : null];
   return ['parcel', null];
 }
+
+const TANEY = 'https://services2.arcgis.com/kNS2ppBA4rwAQQZy/arcgis/rest/services/Taney_County_NG911_';
 
 module.exports = severalLayers('mo-counties', [
   mapped({
@@ -129,5 +132,13 @@ module.exports = severalLayers('mo-counties', [
     fips: '29093', state: 'MO', name: 'Iron County', publisher: 'Iron County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
     layer: `${SOUTHEAST}Iron_CO/IronCo_Assessment/MapServer/0`, read: { outlines: true }, zones: () => censusZones('636', '654', '639'), least: 3800,
     number: 'Parcel_Number', line: { columns: ['Site_No', 'Site_Street'], of: (row) => (/^\s*\d+[A-Z]?\s*$/i.test(row.Site_No || '') ? `${String(row.Site_No).trim()} ${row.Site_Street ?? ''}` : '') }, acres: 'Assess_Acres', drawnAcres: 'GIS_AC',
+  }),
+  mapped({
+    fips: '29213', state: 'MO', name: 'Taney County', publisher: 'Taney County GIS Office and the Missouri Spatial Data Information Service', dataset: 'tax parcels and site address points',
+    layer: `${TANEY}Tax_Parcels/FeatureServer/0`, zones: () => censusZones('656', '657'), areas: '102697', least: 30300,
+    number: 'PropertyNumber', line: 'SitusAddress', assessed: 'AssessedTotal',
+    list: { layer: `${TANEY}Site_Address_Point/FeatureServer/0`, columns: ['Add_Number', 'LgFullStNm', 'Unit', 'Post_Code', 'Post_Comm'], line: (row) => `${row.Add_Number ?? ''} ${row.LgFullStNm ?? ''}`, unit: (row) => String(row.Unit ?? '').replace(/^\s*(?:UNIT|APT|LOT|STE)\.?\s*/i, ''), city: (row) => row.Post_Comm, zip: (row) => row.Post_Code },
+    // Assessed as homes, as farms or as business: one with nothing but business isn't a home's.
+    kind: { columns: ['AssmtRes', 'AssmtAG', 'AssmtComm'], of: (row) => (Number(row.AssmtComm) > 0 && !(Number(row.AssmtRes) > 0) && !(Number(row.AssmtAG) > 0) ? ['other', null] : ['property', null]) },
   }),
 ]);

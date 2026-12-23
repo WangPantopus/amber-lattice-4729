@@ -16,7 +16,7 @@
 // Address and lot in all of them, and value in Cerro Gordo, Van Buren, Black Hawk, Dallas, Warren, Marshall and Decatur. No year built, bedrooms or baths, size only in Dallas and sales only in Warren. The deed and contract holders' columns are never asked for.
 // Read December 23, 2026, after the founder's yes of that day:
 //   Pottawattamie (Council Bluffs): the county GIS's public parcels and the assessor's sales, with value and lot; its terms ask whoever uses them to answer for claims. Crawford (Denison): the county's official public map, with value;
-//     its website's terms speak of the website. Jones (Anamosa): parcels and addresses of July 2023 as Linn County posts them, for address and lot
+//     its website's terms speak of the website. Monroe (Albia): the parcels the county's public viewer draws, no terms stated, with class, value and lot. Jones (Anamosa): parcels and addresses of July 2023 as Linn County posts them, for address and lot
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
@@ -36,6 +36,14 @@ const lettered = (column, dwelling) => ({
   } },
   words: { columns: [column], of: (row) => ({ R: 'Residential', A: 'Agricultural', M: 'Apartments', C: 'Commercial', I: 'Industrial' }[String(row[column] ?? '').trim()[0]?.toUpperCase()] || null) },
 });
+
+/** Monroe's classes in words. A home's own value is with its buildings', a farmhouse's in a column of its own. */
+const monroe = (row) => {
+  const said = String(row.CLASS ?? '').trim();
+  if (said === 'Residential') return [Number(row.TOTAL_BLDVAL) > 0 ? 'property' : 'parcel', null, 'Residential'];
+  if (said === 'Agricultural') return [Number(row.TOTAL_DWLVAL) > 0 ? 'property' : 'parcel', null, 'Agricultural'];
+  return /^(?:Res 3\+|Multiple)$/.test(said) ? ['building', null, null] : ['other', null, said || null];
+};
 
 const DALLAS = 'https://gis.dallascountyiowa.gov/arcgis/rest/services/';
 const letters = lettered('PropertyClass', 'FullDwellingValue');
@@ -187,5 +195,11 @@ module.exports = severalLayers('ia-counties', [
     fips: '19105', state: 'IA', name: 'Jones County', publisher: 'Jones County, as Linn County posts it', dataset: 'parcels and addresses of 2023',
     layer: `${JONES}1`, zones: () => censusZones('522', '523', '520'), areas: '3417', slow: true, least: 8000,
     number: 'PIN', list: { layer: `${JONES}0`, columns: ['Address', 'City', 'Zip'], line: (row) => row.Address, city: (row) => row.City, zip: (row) => row.Zip },
+  }),
+  mapped({
+    fips: '19135', state: 'IA', name: 'Monroe County', publisher: 'Monroe County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/rPGIngGsuNJl5jbk/arcgis/rest/services/Monroe_Features/FeatureServer/0', zones: () => censusZones('525', '501', '500'), areas: '3418', least: 3300,
+    number: 'PIN', ...wholeAddress('ADDRESS', 'IA', ['ALBIA', 'LOVILIA', 'MELROSE', 'MORAVIA', 'EDDYVILLE', 'BLAKESBURG', 'HITEMAN', 'BUSSEY', 'CHARITON', 'RUSSELL', 'KNOXVILLE', 'HAMILTON', 'TRACY', 'AVERY']), acres: 'TOTAL_ACRES', market: 'TOTAL_VALUE', land: 'TOTAL_LNDVAL', building: sum('TOTAL_DWLVAL', 'TOTAL_BLDVAL'),
+    kind: { columns: ['CLASS', 'TOTAL_BLDVAL', 'TOTAL_DWLVAL'], of: (row) => monroe(row).slice(0, 2) }, words: { columns: ['CLASS', 'TOTAL_BLDVAL', 'TOTAL_DWLVAL'], of: (row) => monroe(row)[2] },
   }),
 ]);

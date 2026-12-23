@@ -67,6 +67,8 @@ function mockRes() {
 
 beforeEach(() => {
   resetTables();
+  // Taking a task is for adults (services/gigEligibility.js).
+  seedTable('User', [{ id: 'helper-1', adult_attested_at: '2026-01-01T00:00:00Z' }]);
   setRpcMock(async (name, args) => {
     if (name !== 'reserve_instant_gig') return { data: null, error: { message: 'Unexpected RPC' } };
     const gig = getTable('Gig').find(row => row.id === args.p_gig_id);

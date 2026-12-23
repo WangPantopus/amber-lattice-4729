@@ -32,6 +32,9 @@
 //   Fulton (Atlanta): the county's own tax parcels for 2026, whose entry has no license, with use, lot and address. Its other years and its running copy are marked share-alike (CC BY-SA) and are never read
 //   Troup (LaGrange): the parcels and addresses of November 2026 on the City of LaGrange's account; the county website's terms speak of the website. Dawson (Dawsonville): the county's parcels and addresses, posted for its permit
 //     program, which its open data offers for new applications too. Glynn (Brunswick): the county GIS's own parcels and addresses, which it gives for download, with what each address is. Its server lets anyone change them: only read
+//   Dougherty (Albany): the city and county GIS's public parcels, with year built and lot. The county website's terms, for personal or non-commercial use, speak of the website, which the founder said on December 23, 2026 may be read so
+//   Not here: Columbia (Evans), whose map server has every fact but says documents from it are for personal use: that's the county's to answer
+//   Ware (Waycross): the county GIS's "primary public GIS data", only a disclaimer (read December 23, 2026), with class, address and lot
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -69,6 +72,8 @@ function fulton(row, unit) {
 const GLYNN = 'https://gis-web.glynncounty-ga.gov/gis-server/rest/services/';
 const TROUP = 'https://services.arcgis.com/V4Y8xIvXuYJiVZwF/arcgis/rest/services/';
 const DAWSON = 'https://services7.arcgis.com/Ptz860OPLeIY55cX/ArcGIS/rest/services/Energov_Layers_Update2021/FeatureServer/';
+
+const WARE = 'https://services9.arcgis.com/XAyIBOsw3fLfDjTY/arcgis/rest/services/WareCounty_Base_gdb/FeatureServer/';
 
 module.exports = severalLayers('ga-counties', [
   {
@@ -297,5 +302,15 @@ module.exports = severalLayers('ga-counties', [
     layer: `${DAWSON}3`, read: { oid: 'OBJECTID_1', pageSize: 1000 }, zones: () => censusZones('305', '301', '300'), areas: '2240', least: 15300,
     number: 'PARCELID',
     list: { layer: `${DAWSON}0`, columns: ['HOUSENUMBE', 'STREETNAME', 'APARTMENT'], line: (row) => `${row.HOUSENUMBE ?? ''} ${row.STREETNAME ?? ''}`, unit: (row) => row.APARTMENT, options: { oid: 'OBJECTID_12', where: "POINTTYPE = 'Building'", pageSize: 1000 } },
+  }),
+  mapped({
+    fips: '13095', state: 'GA', name: 'Dougherty County', publisher: 'Albany-Dougherty GIS', dataset: 'public parcels',
+    layer: 'https://services6.arcgis.com/VKHi8CC6pMIyYUIs/arcgis/rest/services/Parcels_Public_View/FeatureServer/0', zones: () => censusZones('317', '398'), least: 30000,
+    number: 'ParcelNum', line: 'Address', city: 'SiteCity', zip: 'SiteZip', acres: 'TotalAcerage', drawnAcres: 'CalcAcre', year: 'YearBuiltInt',
+  }),
+  mapped({
+    fips: '13299', state: 'GA', name: 'Ware County', publisher: 'Ware County GIS', dataset: 'parcels and address points',
+    layer: `${WARE}38`, read: { oid: 'OBJECTID_1' }, zones: () => censusZones('315', '316', '310'), least: 14000,
+    number: 'PARCEL_NO', acres: 'TotalAcre', drawnAcres: 'calc_ac', list: { layer: `${WARE}0`, columns: ['ADDR_LABEL', 'UNIT'], line: (row) => row.ADDR_LABEL, unit: (row) => row.UNIT },
   }),
 ]);

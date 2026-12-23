@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo, useReducer, useRef } from 'r
 import { useRouter } from 'next/navigation';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_BROWSE_CATEGORIES } from '@pantopus/ui-utils';
 import type { PriceFilterKey, SortKey } from '@pantopus/ui-utils';
@@ -243,7 +244,7 @@ export default function GigsBrowseV2Page() {
   const handleInstantAccept = async (gigId: string) => {
     setAcceptingGigId(gigId);
     try {
-      const resp = await api.gigs.instantAccept(gigId);
+      const resp = await askingAdult(() => api.gigs.instantAccept(gigId));
       if (resp?.requiresPaymentSetup) {
         toast.success("You're assigned! Waiting for the task owner to finish payment authorization.");
       } else {
