@@ -10,6 +10,7 @@ import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.ai.AIDraftListingVisionRequest
 import app.pantopus.android.data.api.models.listings.CreateListingRequest
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.net.NetworkResult
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.util.Base64
 import javax.inject.Inject
 
@@ -46,6 +48,8 @@ data class ListingComposeUiState(
     /** True while the Snap & Sell vision draft is in flight. Drives
      *  the `listingComposeAnalyzing` shimmer on the snap-review step. */
     val isAnalyzing: Boolean = false,
+    /** True once a vision draft was applied to the form. */
+    val aiDraftApplied: Boolean = false,
 )
 
 /**
@@ -265,6 +269,7 @@ open class ListingComposeWizardViewModel
                         it.copy(
                             form = ListingComposeVisionMapping.applyVision(it.form, result.data),
                             isAnalyzing = false,
+                            aiDraftApplied = true,
                         )
                     }
                 is NetworkResult.Failure ->
@@ -337,6 +342,21 @@ open class ListingComposeWizardViewModel
             _state.update { current ->
                 current.copy(form = ListingComposeVisionMapping.formWithCategory(current.form, category))
             }
+            persist()
+        }
+
+        fun setItemKind(kind: ListingCategory) {
+            _state.update { it.copy(form = it.form.copy(backendCategory = kind.key)) }
+            persist()
+        }
+
+        fun setIngredients(value: String) {
+            _state.update { it.copy(form = it.form.copy(ingredients = value)) }
+            persist()
+        }
+
+        fun setBestByDay(day: LocalDate) {
+            _state.update { it.copy(form = it.form.copy(bestByDay = day.toString())) }
             persist()
         }
 
@@ -477,7 +497,7 @@ open class ListingComposeWizardViewModel
             // Only hosted URLs belong in the create/update body — local
             // captures upload as multipart after the listing exists.
             val mediaUrls = form.photos.filter { it.isRemote }.map { it.token }
-            val backendCategory = form.backendCategory ?: category.fallbackBackendCategory
+            val backendCategory = form.submittedCategory(category)
             val locationName = form.locationLabel.takeIf { it.isNotEmpty() }
             val deliveryAvailable = form.deliveryEnabled || form.fulfillment == ListingComposeFulfillment.Delivery
 
@@ -498,6 +518,8 @@ open class ListingComposeWizardViewModel
                             meetupPreference = form.fulfillment.meetupPreference,
                             deliveryAvailable = deliveryAvailable,
                             isWanted = category.isWanted,
+                            ingredients = form.submittedIngredients,
+                            bestByDate = form.submittedBestByDate,
                         )
                     when (val result = repository.create(request)) {
                         is NetworkResult.Success -> finishSubmit(result.data.listing.id)
@@ -524,6 +546,8 @@ open class ListingComposeWizardViewModel
                             meetupPreference = form.fulfillment.meetupPreference,
                             deliveryAvailable = deliveryAvailable,
                             isWanted = category.isWanted,
+                            ingredients = form.submittedIngredients,
+                            bestByDate = form.submittedBestByDate,
                         )
                     when (val result = repository.update(m.listingId, request)) {
                         is NetworkResult.Success -> finishSubmit(result.data.listing.id)
@@ -605,6 +629,10 @@ open class ListingComposeWizardViewModel
             val length = form.bodyText.trim().length
             return length in ListingComposeFormState.DESCRIPTION_MIN_LENGTH..ListingComposeFormState.DESCRIPTION_MAX_LENGTH
         }
+
+        /** The title-and-category step is filled in, with the food details when it offers food. */
+        private fun isTitleCategoryValid(form: ListingComposeFormState): Boolean =
+            isTitleValid(form) && form.category != null && form.foodDetailsSatisfied
 
         /** Condition is mandatory unless the category is Wanted. */
         fun conditionSatisfied(form: ListingComposeFormState): Boolean {
@@ -715,13 +743,12 @@ open class ListingComposeWizardViewModel
                 ListingComposeStep.TitleCategory ->
                     if (isSnapReviewStep) {
                         form.photos.isNotEmpty() &&
-                            isTitleValid(form) &&
-                            form.category != null &&
+                            isTitleCategoryValid(form) &&
                             conditionSatisfied(form) &&
                             isPriceValid(form) &&
                             form.locationKind != null
                     } else {
-                        isTitleValid(form) && form.category != null
+                        isTitleCategoryValid(form)
                     }
                 ListingComposeStep.ConditionDescription -> isDescriptionValid(form) && conditionSatisfied(form)
                 ListingComposeStep.Price -> isPriceValid(form)
@@ -820,6 +847,8 @@ open class ListingComposeWizardViewModel
                     // Preserve the real backend category so a PATCH
                     // doesn't downgrade e.g. `furniture` to `other`.
                     backendCategory = listing.category,
+                    ingredients = listing.ingredients.orEmpty().joinToString(", "),
+                    bestByDay = listing.bestByDate,
                 )
             }
 

@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.compose.listing
 
 import app.pantopus.android.data.api.models.ai.AIListingDraftDto
 import app.pantopus.android.data.api.models.ai.AIListingVisionResponse
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import java.util.Locale
 
 /**
@@ -18,7 +19,12 @@ internal object ListingComposeVisionMapping {
         form: ListingComposeFormState,
         category: ListingComposeCategory,
     ): ListingComposeFormState {
-        var next = form.copy(category = category)
+        // A kind of item the new category doesn't offer goes with the old one, so none is sent unseen. Rentals keep
+        // theirs: a tool to rent out is still a tool.
+        val kind = form.itemKind
+        val keepsKind =
+            category == form.category || category == ListingComposeCategory.Rentals || kind == null || kind in category.itemKinds
+        var next = form.copy(category = category, backendCategory = form.backendCategory.takeIf { keepsKind })
         // Category implies price kind for Free; clear stale state when switching out of Free.
         if (category == ListingComposeCategory.Free) {
             next = next.copy(priceKind = ListingComposePriceKind.Free, priceAmount = "")
@@ -129,16 +135,6 @@ internal object ListingComposeVisionMapping {
             "automotive" to "vehicles",
         )
 
-    /** Canonical backend categories — `backend/constants/marketplace.js` LISTING_CATEGORIES. */
-    private val BACKEND_CATEGORIES =
-        setOf(
-            "furniture", "electronics", "clothing", "kids_baby", "tools",
-            "home_garden", "sports_outdoors", "vehicles", "books_media",
-            "collectibles", "appliances", "free_stuff",
-            "food_baked_goods", "plants_garden", "pet_supplies",
-            "arts_crafts", "tickets_events", "other",
-        )
-
     /**
      * Map an AI draft category onto a valid backend category; unknown
      * values degrade to `other`.
@@ -146,7 +142,7 @@ internal object ListingComposeVisionMapping {
     fun backendCategoryFromAI(raw: String?): String? {
         if (raw.isNullOrEmpty()) return null
         AI_CATEGORY_RENAMES[raw]?.let { return it }
-        return if (raw in BACKEND_CATEGORIES) raw else "other"
+        return (ListingCategory.from(raw) ?: ListingCategory.Other).key
     }
 
     /** "280" for whole dollars, "279.99" otherwise — mirrors iOS `formatAmount`. */

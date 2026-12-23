@@ -345,14 +345,7 @@ final class ListingComposeWizardViewModel: WizardModel {
             "automotive": "vehicles"
         ]
         if let mapped = renamed[raw] { return mapped }
-        let backendCategories: Set<String> = [
-            "furniture", "electronics", "clothing", "kids_baby", "tools",
-            "home_garden", "sports_outdoors", "vehicles", "books_media",
-            "collectibles", "appliances", "free_stuff",
-            "food_baked_goods", "plants_garden", "pet_supplies",
-            "arts_crafts", "tickets_events", "other"
-        ]
-        return backendCategories.contains(raw) ? raw : "other"
+        return (ListingCategory(rawValue: raw) ?? .other).rawValue
     }
 
     /// Whole-dollar amounts render without decimals; cents keep two.
@@ -370,6 +363,11 @@ final class ListingComposeWizardViewModel: WizardModel {
     }
 
     func setCategory(_ category: ListingComposeCategory) {
+        // A kind of item the new category doesn't offer goes with the old one, so none is sent unseen. Rentals keep
+        // theirs: a tool to rent out is still a tool.
+        if category != form.category, category != .rentals, let kind = itemKind, !category.itemKinds.contains(kind) {
+            form.backendCategory = nil
+        }
         form.category = category
         // Category implies price kind for Free and clears stale condition
         // when switching to Wanted (which asks, not offers).
@@ -382,6 +380,18 @@ final class ListingComposeWizardViewModel: WizardModel {
         if !category.requiresCondition {
             form.condition = nil
         }
+    }
+
+    func setItemKind(_ kind: ListingCategory) {
+        form.backendCategory = kind.rawValue
+    }
+
+    func setIngredients(_ value: String) {
+        form.ingredients = value
+    }
+
+    func setBestByDay(_ day: String) {
+        form.bestByDay = day
     }
 
     func setCondition(_ condition: ListingComposeCondition) {
@@ -498,7 +508,9 @@ final class ListingComposeWizardViewModel: WizardModel {
         // validates `Joi.string().uri()`). Locally captured photos
         // upload as multipart after the listing row exists.
         let mediaUrls = form.photos.filter(\.isRemote).map(\.token)
-        let backendCategory = form.backendCategory ?? category.fallbackBackendCategory
+        let backendCategory = submittedCategory(for: category)
+        let ingredients = needsFoodDetails && !ingredientList.isEmpty ? ingredientList : nil
+        let bestByDate = needsFoodDetails ? form.bestByDay : nil
         let locationName: String? = form.locationLabel.isEmpty ? nil : form.locationLabel
         let deliveryAvailable = form.deliveryEnabled || form.fulfillment == .delivery
 
@@ -520,7 +532,9 @@ final class ListingComposeWizardViewModel: WizardModel {
                 locationAddress: nil,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
-                isWanted: category.isWanted
+                isWanted: category.isWanted,
+                ingredients: ingredients,
+                bestByDate: bestByDate
             )
             do {
                 let response: CreateListingResponse = try await api.request(
@@ -550,7 +564,9 @@ final class ListingComposeWizardViewModel: WizardModel {
                 locationName: locationName,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
-                isWanted: category.isWanted
+                isWanted: category.isWanted,
+                ingredients: ingredients,
+                bestByDate: bestByDate
             )
             do {
                 let response: UpdateListingResponse = try await api.request(

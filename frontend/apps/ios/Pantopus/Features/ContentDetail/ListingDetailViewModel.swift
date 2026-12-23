@@ -277,6 +277,12 @@ public final class ListingDetailViewModel {
         if let condition = conditionLabel(listing.condition) {
             detailRows.append(ContentDetailDetailsGrid.Row(key: "Condition", value: condition))
         }
+        if let ingredients = listing.ingredients, !ingredients.isEmpty {
+            detailRows.append(ContentDetailDetailsGrid.Row(key: "Ingredients", value: ingredients.joined(separator: ", ")))
+        }
+        if let bestBy = ListingBestByDay.label(listing.bestByDate) {
+            detailRows.append(ContentDetailDetailsGrid.Row(key: "Best by", value: bestBy))
+        }
         if let where_ = listing.locationName, !where_.isEmpty {
             detailRows.append(ContentDetailDetailsGrid.Row(key: "Location", value: where_))
         }

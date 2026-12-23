@@ -56,7 +56,9 @@ extension ListingComposeWizardViewModel {
             locationLabel: locationLabel,
             // Preserve the listing's real product category so a PATCH
             // round-trips it instead of degrading to `other`.
-            backendCategory: listing.category
+            backendCategory: listing.category,
+            ingredients: (listing.ingredients ?? []).joined(separator: ", "),
+            bestByDay: listing.bestByDate
         )
     }
 

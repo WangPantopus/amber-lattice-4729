@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -263,35 +264,11 @@ private fun secondaryText(isOutgoing: Boolean) =
         PantopusColors.appTextSecondary
     }
 
-// Listing category keys and names from the marketplace contract
-// (`packages/ui-utils/src/marketplace-contract.ts`).
-private val LISTING_CATEGORY_LABELS =
-    mapOf(
-        "furniture" to "Furniture",
-        "electronics" to "Electronics",
-        "clothing" to "Clothing",
-        "kids_baby" to "Kids & Baby",
-        "tools" to "Tools",
-        "home_garden" to "Home & Garden",
-        "sports_outdoors" to "Sports & Outdoors",
-        "vehicles" to "Vehicles",
-        "books_media" to "Books & Media",
-        "collectibles" to "Collectibles",
-        "appliances" to "Appliances",
-        "free_stuff" to "Free Stuff",
-        "food_baked_goods" to "Food & Baked Goods",
-        "plants_garden" to "Plants & Garden",
-        "pet_supplies" to "Pet Supplies",
-        "arts_crafts" to "Arts & Crafts",
-        "tickets_events" to "Tickets & Events",
-        "other" to "Other",
-    )
-
 // "in_progress" → "In Progress", as web (CSS capitalize) and iOS (`capitalized`) show it.
 private fun statusLabel(raw: String): String = raw.split('_', ' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
 
 private fun listingCategoryLabel(raw: String): String =
-    LISTING_CATEGORY_LABELS[raw] ?: raw.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    ListingCategory.from(raw)?.label ?: raw.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
 private fun conditionLabel(raw: String): String =
     when (raw) {

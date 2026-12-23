@@ -43,6 +43,9 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let archivedAt: String?
     /// The seller, as the identity serializer shapes it (`GET /api/listings/:id`); nil on list rows.
     public var creator: GigCreator?
+    /// Food & Baked Goods: what its seller has to give. `bestByDate` is a calendar day (`ListingBestByDay`).
+    public var ingredients: [String]?
+    public var bestByDate: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -66,6 +69,8 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
         case soldAt = "sold_at"
         case archivedAt = "archived_at"
         case creator
+        case ingredients
+        case bestByDate = "best_by_date"
     }
 }
 
@@ -172,6 +177,9 @@ public struct CreateListingRequest: Encodable, Sendable {
     public let meetupPreference: String?
     public let deliveryAvailable: Bool
     public let isWanted: Bool
+    /// An offer of food needs both; the server refuses it without them.
+    public let ingredients: [String]?
+    public let bestByDate: String?
 
     public init(
         title: String,
@@ -189,7 +197,9 @@ public struct CreateListingRequest: Encodable, Sendable {
         locationAddress: String?,
         meetupPreference: String?,
         deliveryAvailable: Bool,
-        isWanted: Bool
+        isWanted: Bool,
+        ingredients: [String]? = nil,
+        bestByDate: String? = nil
     ) {
         self.title = title
         self.description = description
@@ -207,6 +217,8 @@ public struct CreateListingRequest: Encodable, Sendable {
         self.meetupPreference = meetupPreference
         self.deliveryAvailable = deliveryAvailable
         self.isWanted = isWanted
+        self.ingredients = ingredients
+        self.bestByDate = bestByDate
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -222,6 +234,7 @@ public struct CreateListingRequest: Encodable, Sendable {
         case meetupPreference
         case deliveryAvailable
         case isWanted
+        case ingredients, bestByDate
     }
 }
 
@@ -249,6 +262,8 @@ public struct UpdateListingRequest: Encodable, Sendable {
     public let meetupPreference: String?
     public let deliveryAvailable: Bool?
     public let isWanted: Bool?
+    public let ingredients: [String]?
+    public let bestByDate: String?
 
     public init(
         title: String? = nil,
@@ -263,7 +278,9 @@ public struct UpdateListingRequest: Encodable, Sendable {
         locationName: String? = nil,
         meetupPreference: String? = nil,
         deliveryAvailable: Bool? = nil,
-        isWanted: Bool? = nil
+        isWanted: Bool? = nil,
+        ingredients: [String]? = nil,
+        bestByDate: String? = nil
     ) {
         self.title = title
         self.description = description
@@ -278,6 +295,8 @@ public struct UpdateListingRequest: Encodable, Sendable {
         self.meetupPreference = meetupPreference
         self.deliveryAvailable = deliveryAvailable
         self.isWanted = isWanted
+        self.ingredients = ingredients
+        self.bestByDate = bestByDate
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -295,6 +314,8 @@ public struct UpdateListingRequest: Encodable, Sendable {
         try container.encodeIfPresent(meetupPreference, forKey: .meetupPreference)
         try container.encodeIfPresent(deliveryAvailable, forKey: .deliveryAvailable)
         try container.encodeIfPresent(isWanted, forKey: .isWanted)
+        try container.encodeIfPresent(ingredients, forKey: .ingredients)
+        try container.encodeIfPresent(bestByDate, forKey: .bestByDate)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -308,6 +329,7 @@ public struct UpdateListingRequest: Encodable, Sendable {
         case meetupPreference
         case deliveryAvailable
         case isWanted
+        case ingredients, bestByDate
     }
 }
 

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.compose.listing
 
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import java.util.UUID
 
 /**
@@ -93,6 +94,19 @@ enum class ListingComposeCategory(
                 Vehicles -> "vehicles"
                 Free -> "free_stuff"
                 Goods, Rentals, Wanted -> "other"
+            }
+
+    /**
+     * The kinds of item to choose from under this category: the website's list, less what the category says already.
+     * Rentals and Vehicles ask for none, as on the website.
+     */
+    val itemKinds: List<ListingCategory>
+        get() =
+            when (this) {
+                Goods -> ListingCategory.entries - setOf(ListingCategory.Vehicles, ListingCategory.FreeStuff)
+                Wanted -> ListingCategory.entries - ListingCategory.FreeStuff
+                Free -> ListingCategory.entries
+                Rentals, Vehicles -> emptyList()
             }
 
     val isFreeDefault: Boolean get() = this == Free
@@ -230,9 +244,14 @@ data class ListingComposeFormState(
     val deliveryEnabled: Boolean = false,
     val locationKind: ListingComposeLocationKind? = null,
     val locationLabel: String = "",
-    /** Backend category from the AI draft (LISTING_CATEGORIES member).
-     *  Falls back to the wizard chip's `fallbackBackendCategory` at submit. */
+    /** Backend category (LISTING_CATEGORIES member): the "Kind of item"
+     *  picked, from the AI draft, or the edited listing's own. Falls back
+     *  to the wizard chip's `fallbackBackendCategory` at submit. */
     val backendCategory: String? = null,
+    /** Food & Baked Goods only: the ingredients as typed, separated by
+     *  commas, and the best-by day ("2026-12-27"). */
+    val ingredients: String = "",
+    val bestByDay: String? = null,
     /** Comp band from the vision draft; drives the snap-review price track. */
     val priceSuggestion: ListingComposePriceSuggestion? = null,
 ) {
@@ -255,6 +274,10 @@ data class ListingComposeFormState(
         const val TITLE_MAX_LENGTH = 80
         const val DESCRIPTION_MIN_LENGTH = 20
         const val DESCRIPTION_MAX_LENGTH = 2000
+
+        /** The server's limits on `ingredients` (`backend/routes/listings.js`). */
+        const val MAX_INGREDIENTS = 50
+        const val INGREDIENT_MAX_LENGTH = 200
     }
 }
 

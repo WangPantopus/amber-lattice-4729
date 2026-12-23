@@ -90,7 +90,7 @@ export default function CreateListingModal({
   const [deliveryAvailable, setDeliveryAvailable] = useState(false);
   const [openToTrades, setOpenToTrades] = useState(false);
   const [isNegotiable, setIsNegotiable] = useState(false);
-  // Food & Baked Goods: the server refuses one without ingredients and a best-by date
+  // Food & Baked Goods: the server refuses an offer of food without ingredients and a best-by date
   const [ingredients, setIngredients] = useState('');
   const [bestByDate, setBestByDate] = useState('');
   const [priceSuggestion, setPriceSuggestion] = useState<{ low: number; high: number; basis?: string } | null>(null);
@@ -101,7 +101,9 @@ export default function CreateListingModal({
   const template = selectedType ? LISTING_TYPE_TEMPLATES[selectedType] : null;
   const isFood = category === 'food_baked_goods';
   const ingredientList = ingredients.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
-  const foodDetailsMissing = isFood && (ingredientList.length === 0 || !bestByDate);
+  // Asked of whoever offers food, not of someone looking for it
+  const needsFoodDetails = isFood && selectedType !== 'wanted_request';
+  const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
 
   // Auto-save draft on field changes
   useEffect(() => {
@@ -238,7 +240,7 @@ export default function CreateListingModal({
         deliveryAvailable,
         openToTrades,
         isNegotiable,
-        ...(isFood ? { ingredients: ingredientList, bestByDate } : {}),
+        ...(needsFoodDetails ? { ingredients: ingredientList, bestByDate } : {}),
       } as any;
 
       const result = await api.listings.createListing(data);
@@ -374,8 +376,8 @@ export default function CreateListingModal({
                 </div>
               )}
 
-              {/* What the server needs for food */}
-              {isFood && (
+              {/* What the server needs from whoever offers food */}
+              {needsFoodDetails && (
                 <>
                   <div>
                     <label htmlFor="listing-ingredients" className="block text-sm font-medium text-app-text-strong mb-1">Ingredients *</label>

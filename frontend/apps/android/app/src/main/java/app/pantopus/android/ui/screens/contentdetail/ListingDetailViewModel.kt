@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
+import app.pantopus.android.data.api.models.listings.ListingBestByDay
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.payments.CreatePaymentIntentRequest
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
@@ -398,6 +399,12 @@ class ListingDetailViewModel
                             buildList {
                                 conditionLabel(listing.condition)?.let {
                                     add(ContentDetailModule.DetailsGrid.Row("Condition", it))
+                                }
+                                listing.ingredients?.takeIf { it.isNotEmpty() }?.let {
+                                    add(ContentDetailModule.DetailsGrid.Row("Ingredients", it.joinToString(", ")))
+                                }
+                                ListingBestByDay.label(listing.bestByDate)?.let {
+                                    add(ContentDetailModule.DetailsGrid.Row("Best by", it))
                                 }
                                 listing.locationName?.takeIf { it.isNotEmpty() }?.let {
                                     add(ContentDetailModule.DetailsGrid.Row("Location", it))
