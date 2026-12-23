@@ -142,7 +142,7 @@ struct GigOwnerBidsPanel: View {
         return HStack(spacing: Spacing.s2) {
             BidderAvatar(
                 initials: GigDetailViewModel.initialsFromName(name),
-                verified: bid.bidder?.resolvedVerified ?? false,
+                verified: bid.hasVerifiedHome,
                 imageUrl: bid.bidder?.resolvedAvatarURL
             )
             VStack(alignment: .leading, spacing: 1) {
@@ -150,7 +150,7 @@ struct GigOwnerBidsPanel: View {
                     Text(name)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                    if bid.bidder?.resolvedVerified == true {
+                    if bid.hasVerifiedHome {
                         Icon(.shieldCheck, size: 12, strokeWidth: 2.4, color: Theme.Color.primaryInk)
                     }
                 }

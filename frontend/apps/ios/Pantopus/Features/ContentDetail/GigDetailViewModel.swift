@@ -3039,20 +3039,19 @@ extension GigDetailViewModel {
             initials: initials.isEmpty ? "?" : initials,
             displayName: name,
             avatarColor: "primary",
-            ratingLine: bidderTrustLine(bid.bidder),
+            ratingLine: bidderTrustLine(bid),
             amount: amountLabel,
-            verified: bid.bidder?.resolvedVerified ?? false,
+            verified: bid.hasVerifiedHome,
             won: won,
             dimmed: dimmed
         )
     }
 
-    /// A bid row's trust line, from the bid payload only: "Verified neighbor" when the bidder is
-    /// verified, else their rating ("4.8 · 12 jobs"), else no line.
-    static func bidderTrustLine(_ bidder: GigCreator?) -> String? {
-        guard let bidder else { return nil }
-        if bidder.resolvedVerified { return "Verified home" }
-        guard let rating = bidder.averageRating, rating > 0 else { return nil }
+    /// A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
+    /// else their rating ("4.8 · 12 jobs"), else no line.
+    static func bidderTrustLine(_ bid: GigBidDTO) -> String? {
+        if bid.hasVerifiedHome { return "Verified home" }
+        guard let bidder = bid.bidder, let rating = bidder.averageRating, rating > 0 else { return nil }
         let base = String(format: "%.1f", rating)
         guard let jobs = bidder.gigsCompleted, jobs > 0 else { return base }
         return "\(base) · \(jobs) \(jobs == 1 ? "job" : "jobs")"

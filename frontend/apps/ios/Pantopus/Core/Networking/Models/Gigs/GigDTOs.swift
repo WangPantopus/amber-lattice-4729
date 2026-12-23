@@ -527,6 +527,11 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let bidderIsNew: Bool?
     public let bidderDistanceMiles: Double?
 
+    /// They live at a verified home. A verified account alone doesn't say so.
+    public var hasVerifiedHome: Bool {
+        bidderVerifiedHome ?? bidder?.badges?.contains("verified_resident") ?? false
+    }
+
     enum CodingKeys: String, CodingKey {
         case id
         case gigId = "gig_id"
