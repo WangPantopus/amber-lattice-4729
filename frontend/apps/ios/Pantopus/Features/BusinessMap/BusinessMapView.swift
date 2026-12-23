@@ -35,7 +35,7 @@ struct BusinessMapView: View {
     /// "Suggest it" is open. Kept here: past 700 pt the list is another one, and what was typed would go with the first.
     @State private var suggestingBusiness = false
     /// The open Duo's fold, down this view.
-    @State private var hinge: PlaceHinge?
+    @State var hinge: PlaceHinge?
     /// The list went from over the map to beside it, or back, and the map hasn't come to rest since.
     @State var changedSides = false
     /// How high the window is above the keyboard, for the suggestions of a big screen.
@@ -64,9 +64,7 @@ struct BusinessMapView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let sides = ReinventedPulseColumns.fits(width: geo.size.width)
-                ? BusinessMapSides(size: geo.size, insets: geo.safeAreaInsets, hinge: hinge)
-                : nil
+            let sides = sides(in: geo)
             ZStack(alignment: .top) {
                 if aimed {
                     BusinessMapMap(map: map, onPick: pick)
@@ -79,8 +77,9 @@ struct BusinessMapView: View {
                 }
             }
             .onChange(of: sides, initial: true) { before, now in sidesChanged(from: before, to: now, in: geo) }
-            // Opened on a place: its pin is in the part the list leaves open from the first frame.
-            .onAppear { aim(in: geo, beside: sides) }
+            // Opened on a place: its pin is in the part the list leaves open from the first frame. The sides as they are
+            // by now: the first layout can still be a phone's column, and its answer would stand for good.
+            .onAppear { aim(in: geo, beside: self.sides(in: geo)) }
             .onChange(of: map.chosen?.id) { _, _ in glide(to: map.chosen?.coordinate, in: geo, beside: sides) }
             .onChange(of: map.searchedAddress) { _, now in
                 if let now, now.isAddress { glide(to: now.coordinate, in: geo, beside: sides) }

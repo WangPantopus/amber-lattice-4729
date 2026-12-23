@@ -101,6 +101,9 @@ final class BusinessMapModel {
     /// Where the map is on its way to, close in: a business just picked, a listing just opened or an address searched for.
     /// Nil once it is there, or on its way elsewhere.
     @ObservationIgnored private var spot: CLLocationCoordinate2D?
+    /// Where a first visit opens, and what a search made elsewhere flies around, until the map has come to rest.
+    @ObservationIgnored private var opensAt: CLLocationCoordinate2D?
+    @ObservationIgnored var surroundings: Surroundings?
     /// Something the person tapped moved the map (a pin, a count, the rail): MapKit's `positionedByUser` is only for fingers.
     @ObservationIgnored private var flew = false
     @ObservationIgnored private var started = false
@@ -176,6 +179,7 @@ final class BusinessMapModel {
     private func open(at point: CLLocationCoordinate2D) {
         guard !position.positionedByUser, !flew else { return }
         position = .region(beside(MKCoordinateRegion(center: point, span: Self.townSpan)))
+        opensAt = point
     }
 
     private static let legacyKeptKey = "pantopus.businessMap.region"
@@ -211,6 +215,7 @@ final class BusinessMapModel {
         arrive(in: region)
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
+        if let there = surroundings?.asked, position.positionedByUser || box?.shows(there) == true { surroundings = nil }
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
         // person's own reads again.
         if let glidingUntil, Date() < glidingUntil, !position.positionedByUser {
@@ -257,13 +262,6 @@ final class BusinessMapModel {
     /// The box the map shows (beside the list, the part the list leaves), held inside the world.
     var box: ReinventedMapBox? {
         openRegion.map(ReinventedMapBox.init)
-    }
-
-    /// Leaflet's zoom for the area shown (the scale the server speaks): 0 is the world in 256 points.
-    var zoom: Double {
-        guard let region, mapSize.width > 0 else { return 3 }
-        let span = max(region.span.longitudeDelta, 1e-6)
-        return max(0, min(22, log2(360 * Double(mapSize.width) / (256 * span))))
     }
 
     /// `asks`: the first look at a place is answered before all its shops are read; the map asks again, three times at most,
@@ -376,6 +374,7 @@ final class BusinessMapModel {
         flew = true
         glidingUntil = nil
         spot = nil
+        surroundings = nil
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
     }
 
@@ -475,7 +474,9 @@ extension BusinessMapModel {
     /// the other: until the map has come to rest on the place it opened on, or is on its way to, each of them sends it
     /// there again.
     private func aimAgain() {
-        guard sides != nil, let spot, !position.positionedByUser else { return }
+        guard sides != nil, !position.positionedByUser else { return }
+        if region == nil, let opensAt { open(at: opensAt) }
+        guard let spot else { return }
         fly(to: spot, span: Self.addressSpan, openTop: openPart.top, openBottom: openPart.bottom)
         self.spot = spot
     }

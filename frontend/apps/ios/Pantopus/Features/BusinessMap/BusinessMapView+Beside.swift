@@ -39,10 +39,17 @@ extension BusinessMapView {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
+    /// The list beside the map where the window has room for both; nil where it is a sheet over the map.
+    func sides(in geo: GeometryProxy) -> BusinessMapSides? {
+        guard ReinventedPulseColumns.fits(width: geo.size.width) else { return nil }
+        return BusinessMapSides(size: geo.size, insets: geo.safeAreaInsets, hinge: hinge)
+    }
+
     /// How the list and the map share the window, as it is now.
     func sidesChanged(from before: BusinessMapSides?, to now: BusinessMapSides?, in geo: GeometryProxy) {
         map.openPart = openPart(in: geo, beside: now)
         map.sides = now
+        if before != now, let there = map.flyAroundAgain() { list.arrivalMoved(to: there) }
         if (before == nil) != (now == nil) { changedSides = true }
     }
 

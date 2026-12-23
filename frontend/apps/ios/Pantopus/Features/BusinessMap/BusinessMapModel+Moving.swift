@@ -13,13 +13,31 @@ extension BusinessMapModel {
     /// where it is going, nil when there is nowhere to go or the map is there already.
     func fly(around place: CLLocationCoordinate2D?, wide: Bool) -> ReinventedMapBox? {
         guard let centre = place ?? origin?.coordinate else { return nil }
-        let span = wide ? Self.areaSpan : Self.townSpan
+        return fly(around: centre, span: wide ? Self.areaSpan : Self.townSpan)
+    }
+
+    /// The list's side of the window is known only once the screen is laid out, and the map can be on its way already: it
+    /// goes there again. Returns where to now, nil when it was on no such way.
+    func flyAroundAgain() -> ReinventedMapBox? {
+        guard let surroundings, !position.positionedByUser else { return nil }
+        return fly(around: surroundings.centre, span: surroundings.span)
+    }
+
+    private func fly(around centre: CLLocationCoordinate2D, span: MKCoordinateSpan) -> ReinventedMapBox? {
         let target = area(putting: centre, span: span, openTop: openPart.top, openBottom: openPart.bottom)
         // What the list will be on: under a sheet all of the map, beside the list the part that list leaves.
         let asked = ReinventedMapBox(leftOpen(of: target))
         if let box, box.shows(asked) { return nil }
         move(to: target, seconds: 0.6)
+        surroundings = Surroundings(centre: centre, span: span, asked: asked)
         return asked
+    }
+
+    /// What `fly(around:wide:)` is on its way to.
+    struct Surroundings {
+        let centre: CLLocationCoordinate2D
+        let span: MKCoordinateSpan
+        let asked: ReinventedMapBox
     }
 
     /// Flies to a place at `span`, drawn in the middle of the part of the map left open. Before the map's first frame it
@@ -89,6 +107,13 @@ extension BusinessMapModel {
     }
 
     // MARK: - What is drawn
+
+    /// Leaflet's zoom for the area shown (the scale the server speaks): 0 is the world in 256 points.
+    var zoom: Double {
+        guard let region, mapSize.width > 0 else { return 3 }
+        let span = max(region.span.longitudeDelta, 1e-6)
+        return max(0, min(22, log2(360 * Double(mapSize.width) / (256 * span))))
+    }
 
     /// The listing pins show their group's icon from zoom 15, their names from 16.
     var showsIcons: Bool {
