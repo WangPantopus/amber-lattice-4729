@@ -1126,7 +1126,7 @@ extension GigComposeViewModel {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let response: MagicPostResponse = try await api.request(GigsEndpoints.magicPost(body: body))
+            let response: MagicPostResponse = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api)
             // A draft stashed by an earlier offline attempt just shipped.
             if let queuedDraftId {
                 draftQueue.remove(id: queuedDraftId)

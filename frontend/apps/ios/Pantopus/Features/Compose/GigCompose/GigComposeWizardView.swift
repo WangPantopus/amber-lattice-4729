@@ -27,15 +27,19 @@ public struct GigComposeWizardView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let preselectedCategory: GigComposeCategory?
+    /// Words to start from (a request that found nobody): the form then starts from them, not from a kept draft.
+    private let words: String?
     private let onOpenGigDetail: (String) -> Void
 
     init(
         preselectedCategoryKey: String? = nil,
         checklistLink: GigChecklistLink? = nil,
+        words: String? = nil,
         viewModel: GigComposeViewModel? = nil,
         onOpenGigDetail: @escaping (String) -> Void
     ) {
         preselectedCategory = GigComposeCategory.from(rawKey: preselectedCategoryKey)
+        self.words = words
         self.onOpenGigDetail = onOpenGigDetail
         // Always start with `.empty` so the SceneStorage restore can win
         // when the user backgrounds + resumes mid-wizard. The
@@ -107,6 +111,10 @@ public struct GigComposeWizardView: View {
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
+        if let words, !words.isEmpty {
+            viewModel.setDescribeText(words)
+            return
+        }
         if let data = storedForm.data(using: .utf8),
            let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
             viewModel.restore(from: snapshot)
