@@ -581,7 +581,7 @@ export function PublicCardsPage({
 }) {
   const router = useRouter();
   const [sampleOpen, setSampleOpen] = useState(false);
-  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'all' }); }, []);
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'christmas' }); }, []);
   const byId = new Map(designs.map((design) => [design.id, design]));
   // A server with no collections shows them as one shelf.
   const shelves = collections.length
@@ -733,7 +733,7 @@ export function PublicShelvesPage({
 }) {
   const router = useRouter();
   const [sampleOpen, setSampleOpen] = useState(false);
-  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'all' }); }, []);
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'christmas' }); }, []);
   const shelves = shelvesFrom(designs, collections);
   const picks = openingPicks(shelves, opening);
   const sampleDesign = picks[0]?.card ?? shelves[0]?.cards[0] ?? designs[0] ?? null;

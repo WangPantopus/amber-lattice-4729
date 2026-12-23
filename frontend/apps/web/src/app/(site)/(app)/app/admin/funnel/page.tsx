@@ -207,6 +207,12 @@ export default function AdminFunnelPage() {
                     Stamps on cards sent: {num(cards.by_stamp.free)} free, {num(cards.by_stamp.paid)} bought
                     {cards.by_stamp.none ? `, ${num(cards.by_stamp.none)} with stamps off` : ''}. Cards that travel: {num(cards.travels)}.
                   </p>
+                  {cards.sheet ? (
+                    <p className="mt-1 text-xs text-app-text-muted" data-testid="admin-funnel-cards-sheet">
+                      <b className="font-semibold text-app-text-secondary">What’s it for?</b> (/cards): {num(cards.sheet.visitors)} came, {num(cards.sheet.left)} left without opening a card.
+                      {cards.sheet.wanted.length ? ` Looked for, with no card of its own yet: ${cards.sheet.wanted.map((w) => `${w.name} ${num(w.count)}`).join(', ')}.` : ''}
+                    </p>
+                  ) : null}
                   {cards.occasions?.map((o) => (
                     <p key={o.kind} className="mt-1 text-xs text-app-text-muted" data-testid={`admin-funnel-cards-occasion.${o.kind}`}>
                       <b className="font-semibold text-app-text-secondary">{o.name}</b>, counted above too: {num(o.looked)} looked, {num(o.wrote)} wrote,

@@ -49,6 +49,15 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   };
 
   const found = useMemo(() => findCards(sheet, typed, today), [sheet, typed, today]);
+  // What people look for and there is no card of its own for, once they have stopped typing: which of our own occasions, or
+  // 'other'. Never the words, and without saying who.
+  const missing = found?.ownFirst && found.own?.name ? found.own.kind ?? 'other' : null;
+  const told = useRef(new Set<string>());
+  useEffect(() => {
+    if (!missing || told.current.has(missing)) return undefined;
+    const timer = window.setTimeout(() => { told.current.add(missing); api.recordCardWanted(missing); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [missing]);
   const soon = useMemo(() => comingUp(sheet.kinds, today), [sheet, today]);
   const own = sheet.kinds.find((kind) => kind.kind === ANY && kind.open) ?? null;
   const groups = sheet.groups.map((group) => ({ ...group, kinds: sheet.kinds.filter((kind) => kind.group === group.id) })).filter((group) => group.kinds.length);

@@ -520,7 +520,9 @@ export interface FunnelSummary {
   plans: { events: Record<string, number>; rates: Record<string, number | null> };
   activation: { cohort_users: number; activated_users: number; matured_users: number; activated_matured_users: number;
     pending_users: number; matured_rate: number | null; truncated: boolean };
-  cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[]; occasions?: FunnelCardOccasion[] };
+  cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[]; occasions?: FunnelCardOccasion[];
+    /** Who came to /cards, who left it without opening a card, and what was looked for there that has no card of its own yet. */
+    sheet?: { visitors: number; left: number; wanted: { kind: string; name: string; count: number }[] } };
   /** Null when it couldn't be read; absent from older servers. */
   around_you?: { last_7_days: FunnelAroundYouCounts; last_30_days: FunnelAroundYouCounts } | null;
   /** Absent from older servers. */
