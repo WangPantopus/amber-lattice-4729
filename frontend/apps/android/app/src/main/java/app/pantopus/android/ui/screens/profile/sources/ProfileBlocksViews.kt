@@ -76,6 +76,8 @@ internal class SourcesBlockActions(
     val knownFor: KnownForActions? = null,
     /** The owner's own page: open the shelf editor (P3.1); null elsewhere. */
     val onEditShelf: (() -> Unit)? = null,
+    /** The owner's own page: the empty place on their wall opens the piece editor; null elsewhere. */
+    val onAddPiece: (() -> Unit)? = null,
     /** "You and Maria have met" on someone's page: open that handshake (board 19); null where it can't. */
     val onOpenYouMet: (() -> Unit)? = null,
     /** The owner's own page: open the doors editor (P3.3); null elsewhere. */
@@ -176,6 +178,14 @@ internal fun SourcesBlock(
         is ProfileBlock.InCommon -> InCommonCard(block, page, actions)
         is ProfileBlock.Doors -> DoorsCard(block, actions, open)
         is ProfileBlock.Shelf -> ShelfCard(block, actions.onEditShelf?.takeIf { actions.interactive })
+        is ProfileBlock.Wall ->
+            ProfileWallBlock(
+                block = block,
+                rings = page.header.rings,
+                onOpen = open,
+                onAdd = actions.onAddPiece?.takeIf { actions.interactive },
+                opensPage = page.tabs.firstOrNull()?.blocks.orEmpty().none { it.waitsForOwner() },
+            )
         is ProfileBlock.Cards -> CardsForYouCard(block, actions.cardsForYou?.takeIf { actions.interactive })
         is ProfileBlock.Prompts -> PromptsCard(block)
         is ProfileBlock.PinnedPosts -> slots.pinnedPosts()

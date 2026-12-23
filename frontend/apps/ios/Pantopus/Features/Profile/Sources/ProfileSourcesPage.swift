@@ -65,7 +65,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// The first tab's opening run: drawn above the tabs, as board 1 does.
     private static func isLead(_ block: ProfilePageBlockDTO) -> Bool {
         switch block.content {
-        case .notice, .cards, .linesForYou, .says, .knownFor, .knownForWrite, .knownForHidden, .inCommon, .doors: true
+        case .notice, .cards, .linesForYou, .wall, .says, .knownFor, .knownForWrite, .knownForHidden, .inCommon, .doors: true
         case .lines: block.id == "key_lines"
         default: false
         }
@@ -86,6 +86,12 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         guard let blocks = person?.blocks else { return [] }
         let lead = Array(blocks.prefix { Self.isLead($0) })
         return lead.filter { $0.id != "key_lines" }
+    }
+
+    /// The wall sits flush under the tabs when nothing of the owner's waits above it.
+    private var opensWithWall: Bool {
+        guard onFirstTab, case .wall = leadBlocks.first?.content else { return false }
+        return true
     }
 
     private func tabBlocks(_ tab: ProfileSourcesTab) -> [ProfilePageBlockDTO] {
@@ -167,7 +173,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                             }
                             tabContent
                         }
-                        .padding(.top, Spacing.s3)
+                        .padding(.top, opensWithWall ? Spacing.s0 : Spacing.s3)
                         .padding(.bottom, Spacing.s10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.Color.appBg)

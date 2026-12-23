@@ -5,6 +5,7 @@ import {
   CHART_SIZE, FAN_H, FAN_W, MARK_SIZE, avatarRingWidth, chartMonthAt, fullChartShapes, headerMarkShapes, markFacts,
   presentLanes, ringMonthKey, ringMonths, workFanShapes, type FanDot, type RingRole, type RingShape,
 } from './rings';
+import styles from './ringMark.module.css';
 
 // The page's colours for the rings' roles: theme variables, so the rings follow light and dark (and print light).
 const THEME: Record<RingRole, string> = {
@@ -77,12 +78,13 @@ export function RingMark({ rings, name, hasName = true, photoUrl, seed, size = M
   const label = spoken ?? `${hasName ? `${name}'s` : 'Their'} rings: ${yearsText(facts.years).toLowerCase()}`;
   const hintId = useId();
   const art = (
-    <svg role={onOpen ? undefined : 'img'} aria-label={onOpen ? undefined : label} aria-hidden={onOpen ? true : undefined} viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`} width={size} height={size} className="block">
+    <svg role={onOpen ? undefined : 'img'} aria-label={onOpen ? undefined : label} aria-hidden={onOpen ? true : undefined} viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`} width={size} height={size} className={`block ${styles.arrive}`}>
       <Shapes shapes={headerMarkShapes(rings, inner)} />
     </svg>
   );
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
+    // The plate behind the rings is there from the start; only the lines draw themselves over it.
+    <div className="relative shrink-0 rounded-full bg-surface" style={{ width: size, height: size }}>
       {onOpen ? (
         <button
           type="button"

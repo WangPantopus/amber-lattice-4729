@@ -254,8 +254,8 @@ function RecordStrip({ summary, since, onOpenRecord }: { summary: ProfilePageSum
   );
 }
 
-/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, Says, Known for, doors. */
-const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
+/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, the wall, Says, Known for, doors. */
+const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'wall', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
 
 function leadRun(blocks: ProfilePageTab['blocks']): number {
   let at = 0;
@@ -773,6 +773,8 @@ export default function SourcesProfile({
   const ctx: BlockContext = {
     firstName, personId, viewerId, postsReadable, inert, target, pieces,
     settled: ready,
+    rings: header.rings,
+    onAddPiece: owner ? () => setEditing({ kind: 'new' }) : null,
     onEditRole: owner ? (role: ProfileRoleLine) => setRoleEdit({ role }) : null,
     onEditShelf: owner ? () => setShelfEdit(true) : null,
     onReread: inert ? null : onReread ?? onChanged,
@@ -986,7 +988,7 @@ export default function SourcesProfile({
                 ) : null}
                 {index === 0 ? (
                   <>
-                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} />
+                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} opens={tabs.length > 1} />
                     {tipsInTab && afterHeader ? <div className="contents [&>ul]:mt-0">{afterHeader}</div> : null}
                     <Blocks blocks={blocks.slice(lead)} ctx={ctx} keyPrefix={tab.key} />
                   </>

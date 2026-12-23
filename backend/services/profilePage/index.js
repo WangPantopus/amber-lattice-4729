@@ -469,7 +469,7 @@ async function reviewsShownToEveryone(userIds) {
 /** The page this viewer gets, composed as GET …/:username composes it, for Ask the record (ask.js). */
 async function loadAndCompose(req, lookup) {
   const loaded = await loadPage(req, lookup, { inCommon: false });
-  return { ctx: loaded.ctx, page: composePage(loaded.ctx, loaded.sources, loaded.extras) };
+  return { ctx: loaded.ctx, page: composePage(loaded.ctx, loaded.sources, loaded.extras, { wall: false }) };
 }
 const askBox = (req, lookup) => require('./ask').askBox(req, lookup, loadAndCompose);
 const askRecord = (req, lookup) => require('./ask').ask(req, lookup, req.body, loadAndCompose);
