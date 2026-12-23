@@ -67,6 +67,10 @@ const STAMPS = {
   heart: { word: 'VALENTINE', bar: '#7c1d33', ink: '#ffe3dc', art: `${ground('#b5384f')}
     ${heart(18, 19.4, 1.24, '#ffd9cf')}${heartHalf(18, 19.4, 1.24, '#f6b9ae')}${heart(18, 19.1, 0.76, '#b5384f')}${heart(18, 18.9, 0.39, '#ffd9cf')}
     ${heart(4.6, 7.4, 0.17, '#e98f8c')}${heart(31.2, 6.6, 0.2, '#e98f8c')}${heart(5, 33.2, 0.2, '#e98f8c')}${heart(30.8, 33.8, 0.17, '#e98f8c')}` },
+  // For whatever has no stamp of its own: a pencil, and a line just begun.
+  pencil: { word: 'FOR YOU', light: true, bar: '#2b3f63', ink: '#fdf3dc', art: `${ground('#f3e8cf')}
+    <path d="M4 31C6.7 27.6 8.1 33.6 10.7 30.4C12.9 27.8 13.6 33 16 30.6" fill="none" stroke="#2b3f63" stroke-width="1" stroke-linecap="round"/><path d="M19.4 31H31.6" stroke="#cdbb94" stroke-width=".8" stroke-dasharray="1.6 1.45"/>
+    <g transform="translate(16.8 29.6) rotate(33)"><path d="M0 0L-2.7 -7.4H2.7Z" fill="#d9b25c"/><path d="M0 0L-.7 -2.2H.7Z" fill="#2b3f63"/><path d="M-2.7 -7.4H2.7V-22.6H-2.7Z" fill="#c4583a"/><path d="M0 -7.4H2.7V-22.6H0Z" fill="#a8482f"/><path d="M-2.7 -20.4H2.7V-18.8H-2.7Z" fill="#f2c14b"/><path d="M-2.7 -22.6H2.7V-25.2Q2.7 -26.4 0 -26.4T-2.7 -25.2Z" fill="#2b3f63"/></g>` },
 };
 
 // ---- A front door, 404 × 430: the wall, the door in its frame, the step and the mat ----
@@ -88,10 +92,13 @@ function porch({ wall, line, trim = '#fff6e6', door, number, mat = 'WELCOME', dr
 const present = '<g transform="translate(66 330)"><rect width="58" height="62" fill="#e2b04a"/><rect x="29" width="29" height="62" fill="rgba(0,0,0,.09)"/><rect x="-4" y="-6" width="66" height="15" fill="#edc05e"/><rect x="24" y="-6" width="11" height="68" fill="#c0392f"/><path d="M29 -6C14 -28 -2 -20 6 -8ZM29 -6C44 -28 60 -20 52 -8Z" fill="#c0392f"/><path d="M29 -6C20 -18 12 -18 12 -11ZM29 -6C38 -18 46 -18 46 -11Z" fill="#8f261f"/></g>';
 const jar = '<g transform="translate(202 322) scale(2.5)"><path d="M-12 5H12C14 6.4 15 8.4 15 10.6V24C15 26.6 13.4 28 11 28H-11C-13.4 28 -15 26.6 -15 24V10.6C-15 8.4 -14 6.4 -12 5Z" fill="#a82b41"/><path d="M0 5H12C14 6.4 15 8.4 15 10.6V24C15 26.6 13.4 28 11 28H0Z" fill="#8c2036"/><path d="M-14 -3H14C15 0 15 3 14 6H-14C-15 3 -15 0 -14 -3Z" fill="#fff6e6"/><path d="M-10.6 -3H-7V6H-10.6ZM-3.6 -3H0V6H-3.6ZM3.4 -3H7V6H3.4ZM10.4 -3H13.6V6H10.4Z" fill="#c9455a"/><path d="M-14.6 .4H14.6V3H-14.6Z" fill="#c9455a" opacity=".5"/><rect x="-9" y="11" width="18" height="11.4" rx=".8" fill="#fff6e6"/><path d="M-5.4 14.8H5.4M-5.4 18H2.6" stroke="#a82b41" stroke-width="1.3" stroke-linecap="round"/></g>';
 const roses = `<g transform="translate(74 0)"><path d="M-24 340H24L18 392H-18Z" fill="#7c3f34"/><path d="M0 340H24L18 392H0Z" fill="rgba(0,0,0,.14)"/><rect x="-27" y="334" width="54" height="11" rx="2" fill="#7c3f34"/><path d="M-4 336C-30 320 -34 296 -22 280C-8 262 14 264 24 282C34 300 26 326 4 336Z" fill="#3f7a4a"/><path d="M4 336C26 326 34 300 24 282C18 271 8 266 0 266V336Z" fill="rgba(0,0,0,.12)"/>${[[-16, 288], [4, 276], [18, 296], [-6, 306], [12, 318], [-20, 312]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" fill="${i % 2 ? '#d94a5c' : '#f0a3a3'}"/><path d="M${x - 5} ${y}A5 5 0 0 1 ${x + 5} ${y}M${x - 2.4} ${y + 1}A2.4 2.4 0 0 0 ${x + 2.4} ${y + 1}" stroke="rgba(80,10,20,.38)" stroke-width="1.8" fill="none"/>`).join('')}</g>`;
+// A note taped to the door, with the pencil it was written with.
+const doorNote = `<g transform="rotate(-2.4 202 116)"><rect x="165" y="70" width="74" height="90" fill="rgba(0,0,0,.22)" transform="translate(2.4 3)"/><rect x="165" y="70" width="74" height="90" fill="#fff6e6"/><path d="M174 92C180 86 184 98 190 91C195 85.6 198 97 204 91C209 86 212 96 217 91M174 106H229M174 118H226M174 130H206" fill="none" stroke="#2b3f63" stroke-width="2.6" stroke-linecap="round"/>${heart(222, 143, 0.62, '#c4583a')}<rect x="188" y="62" width="28" height="13" fill="#f0cf7c" opacity=".86" transform="rotate(4 202 68)"/></g>`;
 const PORCHES = {
   'birthday-02': { wall: '#a9bccb', line: '#95abbc', door: '#1f4a6b', number: '16', mat: 'MAKE A WISH', dress: `${balloon(166, 104, '#e4654a', [202, 166])}${balloon(238, 98, '#f2c14b', [202, 166])}${balloon(202, 76, '#5fb0b8', [202, 166])}`, left: present, right: fern(336, '#b5583a', '#5f9a5c', '#467e4b') },
   'thanks-02': { wall: '#ead9b8', line: '#d9c69f', door: '#8c2f2a', number: '58', left: fern(68, '#4d7487', '#6aa062', '#4d8450'), right: '', onMat: jar },
   'moved-02': { wall: '#b9c7ab', line: '#a5b596', door: '#1f6d5b', number: '214', mat: 'HELLO', key: true, left: `${box(16, 330, 74, 62)}${box(28, 278, 54, 52, '#dcb37a')}`, right: fern(338, '#d9d2c0', '#5f9a5c', '#467e4b') },
+  'any-occasion-02': { wall: '#d9cdb6', line: '#c7b99d', door: '#2b3f63', number: '33', dress: doorNote, left: fern(68, '#c4583a', '#6aa062', '#4d8450') },
   'valentines-02': { wall: '#e3b9a4', line: '#d2a48e', door: '#9c2436', number: '7', dress: `<g transform="translate(202 112) scale(4.6)"><path d="${HEART}" fill="none" stroke="#f3a9a6" stroke-width="3.1"/><path d="${HEART}" fill="none" stroke="#fff0ea" stroke-width="1" stroke-dasharray="1.2 1.9"/></g>`, left: roses, right: '' },
 };
 
@@ -133,6 +140,7 @@ const OCCASIONS = [
   { kind: 'thanks', stamp: 'jam', fronts: ['thanks-01', 'thanks-02'], link: 'thank-you' },
   { kind: 'moved', stamp: 'house', fronts: ['moved-01', 'moved-02'], link: 'weve-moved' },
   { kind: 'valentines', stamp: 'heart', fronts: ['valentines-01', 'valentines-02'], link: 'valentines-day', envelope: 'blush-' },
+  { kind: 'any_occasion', stamp: 'pencil', fronts: ['any-occasion-01', 'any-occasion-02'], link: 'any-occasion' },
 ];
 
 // ---- Drawing ----
@@ -155,9 +163,11 @@ for (const dir of ['card', 'table', 'share']) mkdirSync(join(PUB, dir), { recurs
 
 /** A stamp over the site's own (stamp-star.webp), so its paper, teeth, shadow and lean are every other stamp's. */
 async function stampFile(name) {
-  const { art, bar, ink, word, small } = STAMPS[name];
+  const { art, bar, ink, word, small, light } = STAMPS[name];
+  // On a light one the dark picture under it would show at the edges: it reaches a hair further.
+  const over = light ? 1.6 : 0;
   const size = small ? 2.5 : 2.9;
-  const body = `<img src="${data('stamp-star.webp')}" style="position:absolute;left:0;top:0"><div style="position:absolute;left:28.4px;top:28.3px;width:185.8px;height:243.8px;transform:rotate(-2deg);overflow:hidden"><svg viewBox="0 0 36 47.33" width="185.8" height="243.8" preserveAspectRatio="none">${art}<rect y="40" width="36" height="7.4" fill="${bar}"/><text x="18" y="44.8" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-weight="600" font-size="${size}" letter-spacing="${(size * 0.12).toFixed(2)}" fill="${ink}">${word}</text></svg>${grain(0.2, 5, 1.1)}</div>`;
+  const body = `<img src="${data('stamp-star.webp')}" style="position:absolute;left:0;top:0"><div style="position:absolute;left:${28.4 - over}px;top:${28.3 - over}px;width:${185.8 + 2 * over}px;height:${243.8 + 2 * over}px;transform:rotate(-2deg);overflow:hidden"><svg viewBox="0 0 36 47.33" width="${185.8 + 2 * over}" height="${243.8 + 2 * over}" preserveAspectRatio="none">${art}<rect y="40" width="36" height="7.4" fill="${bar}"/><text x="18" y="44.8" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-weight="600" font-size="${size}" letter-spacing="${(size * 0.12).toFixed(2)}" fill="${ink}">${word}</text></svg>${grain(0.2, 5, 1.1)}</div>`;
   await sharp(await shot(242, 300, body, true)).webp({ quality: 92 }).toFile(join(PUB, `table/stamp-${name}.webp`));
 }
 

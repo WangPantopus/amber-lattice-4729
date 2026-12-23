@@ -305,6 +305,8 @@ export interface GuestCardDraft {
   opens_day?: string | null;
   /** "We've moved": the new address, as typed. Kept with the note, and shown only once the card is opened. */
   new_address?: string | null;
+  /** A card for any occasion: what it's for, in their own words ("Good luck, Mina"), written under its picture. Kept the same way. */
+  own_words?: string | null;
   /** Its sender's own picture on the front (`design` "photo-card", the file beside it): its frame and the line under it. */
   front?: { frame: CardFrame; caption: string | null };
   /** One per card: a repeat (a double tap, a lost answer) answers the card it made. */
