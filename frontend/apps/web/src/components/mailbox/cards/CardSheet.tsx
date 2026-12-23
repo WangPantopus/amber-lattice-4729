@@ -16,7 +16,7 @@ import * as api from '@pantopus/api';
 import type { CardSheetList, SheetKind } from '@/lib/publicShare';
 import { cardPicture } from './cardArt';
 import { goToCard, type Going } from './cardGoing';
-import { withRef } from './cardLinks';
+import { onPicture, withRef, YOURS } from './cardLinks';
 import { dayFromHere, QUIET_CARD } from './cardOccasions';
 import { comingUp, dayLabel, findCards, whenWords } from './cardSearch';
 import Stamp from './Stamp';
@@ -73,8 +73,8 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   const groups = (few ? [{ id: 'more', name: 'More cards', kinds: others }] : sheet.groups.filter((group) => group.id !== 'any').map((group) => ({ ...group, kinds: others.filter((kind) => kind.group === group.id) })))
     .filter((group) => group.kinds.length);
 
-  /** `on`: which of its page's pictures it opens on, or "yours" (OccasionCards). */
-  const link = (kind: SheetKind, going: Going = {}, on = '') => ({ href: `${withRef(`/cards/${kind.slug}`, inviteCode)}${on && `#${on}`}`, prefetch: false,
+  /** `picture`: which of its page's pictures it opens on, or `YOURS`. */
+  const link = (kind: SheetKind, going: Going = {}, picture = '') => ({ href: onPicture(withRef(`/cards/${kind.slug}`, inviteCode), picture), prefetch: false,
     onClick: (event: MouseEvent<HTMLAnchorElement>) => goToCard(kind, going, event.currentTarget) });
   const real = (kind: SheetKind, line: string | undefined, id: string) => (
     <li key={kind.kind}>
@@ -174,7 +174,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
                     {birthday ? real(birthday, birthday.line, `sheet.${birthday.slug}`) : null}
                     {yours && sheet.own_picture ? (
                       <li>
-                        <Link {...link(yours, {}, 'yours')} className={styles.card} data-testid="sheet.yours">
+                        <Link {...link(yours, {}, YOURS)} className={styles.card} data-testid="sheet.yours">
                           <span className={`${styles.picture} ${styles.frame}`} aria-hidden="true" data-card><span><Picture />Your photo here</span></span>
                           <span><b>{sheet.own_picture.name}</b><span>{sheet.own_picture.line}</span></span>
                         </Link>

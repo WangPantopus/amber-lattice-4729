@@ -38,7 +38,7 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 - `backend/services/cardSheet.js` is the list: a row for each occasion, with its name, place, days, lead, and the words people type for it. `GET /api/mailbox/cards/designs` sends it as `sheet`, for the website and for the apps, so a new kind, day or word needs no app build.
 - `GET /api/mailbox/cards` sends the same `sheet` to someone signed in, by their own clock: Mail, search and the apps read it there.
 - Each occasion's `picture` there is its real card: the one its own page opens on, unless the row names another of that page's (Birthday, Christmas). `own_picture` is there while a card can have its sender's own.
-- The end of the address says which picture a card's page opens on: `/cards/birthday#thank-you-27`, and `/cards/any-occasion#yours` for one's own.
+- The address can say which picture a card's page opens on: `/cards/birthday?picture=thank-you-27`, and `/cards/any-occasion?picture=yours` for one's own.
 - `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped card or stamp to its place on the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
 - The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
 - From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.

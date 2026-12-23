@@ -7,7 +7,7 @@
 // strip are the server's (lib/publicShare `occasions`); the words are cardOccasions'. And the stamps that lead here.
 // ============================================================
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ImagePlus } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { CardKind, EscrowedMailView } from '@pantopus/api';
@@ -24,6 +24,7 @@ import GuestCardMaker, { CardsMadeHere, LyingEnvelope } from './GuestCardMaker';
 import { FRAME_NAMES, PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import PhotoCardStudio, { type PhotoCardMade } from './PhotoCardStudio';
 import { readPublicCardDraft } from './cardDraft';
+import { YOURS } from './cardLinks';
 import { cardWordsHere, quietCardHere, rememberCardWords } from './guestCards';
 import { CardTop, Foot, MoreThankYouCards, TablePage, type PublicDesign } from './PublicCards';
 import { landHere } from './stampTravel';
@@ -104,9 +105,11 @@ function FrameWaits({ table, mailedOn, onChoose }: { table: TableCard; mailedOn:
   );
 }
 
-export function OccasionCardPage({ occasion, inviteCode, before: server, today, more = [] }: {
+export function OccasionCardPage({ occasion, inviteCode, picture: tapped = null, before: server, today, more = [] }: {
   occasion: PublicOccasion;
   inviteCode: string | null;
+  /** The picture it opens on, by the address: the real card tapped on the sheet, or `YOURS` for a frame for their own. */
+  picture?: string | null;
   /** Its day hasn't come, by the server's clock (beforeDayPacific). */
   before: boolean;
   /** The day the server draws the page for, for a postmark that is the same in the browser. */
@@ -116,26 +119,17 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today, 
 }) {
   const words = occasionWords(occasion.kind);
   const before = useBeforeDay(occasion.sealed_day, occasion.sealed_hour ?? 0, server);
-  const [picked, setPicked] = useState(occasion.designs[0].id);
+  const [picked, setPicked] = useState((occasion.designs.find((one) => one.id === tapped) ?? occasion.designs[0]).id);
   // Their own picture on the front, while the server offers it: nothing of it leaves this device before the card is sealed.
   const { photo } = occasion;
   const [own, setOwn] = useState<OwnPicture | null>(null);
   const [framing, setFraming] = useState<ComponentProps<typeof PhotoCardStudio>['initial']>(null);
   const chooser = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (own) URL.revokeObjectURL(own.url); }, [own]);
-  // The real card they tapped on the sheet, by the end of the address: that picture, or a frame for their own ("#yours").
-  const [asked, setAsked] = useState(false);
-  useLayoutEffect(() => {
-    const tapped = window.location.hash.slice(1);
-    if (tapped === 'yours') setAsked(true);
-    else if (occasion.designs.some((one) => one.id === tapped)) setPicked(tapped);
-  }, [occasion.designs]);
+  // They came to use their own: a frame waits for it, until they choose it or one of ours.
+  const [asked, setAsked] = useState(tapped === YOURS);
   const page = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // The frame comes up a moment after the page does.
-    if (photo && !asked && window.location.hash === '#yours') return;
-    landHere('card', occasion.slug, page.current?.querySelector<HTMLElement>('[data-lands]') ?? null);
-  }, [occasion.slug, photo, asked]);
+  useEffect(() => { landHere('card', occasion.slug, page.current?.querySelector<HTMLElement>('[data-lands]') ?? null); }, [occasion.slug]);
   // A card for any occasion says what it's for, as they put it here or where they came from (rememberCardWords): the line
   // under its picture, their own picture's too.
   const [said, setSaid] = useState('');
