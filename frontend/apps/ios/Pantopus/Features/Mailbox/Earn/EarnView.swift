@@ -24,7 +24,6 @@ public struct EarnView: View {
     /// Backs the `Offers` tab — the paid-offer wall. Held here (not in
     /// `EarnOffersTab`) so a running dwell timer survives a tab switch.
     @State private var offersViewModel: EarnOffersViewModel
-    @State private var selectedTab: EarnTab = .offers
     private let onBack: () -> Void
     private let onHelp: () -> Void
     private let onCashOut: () -> Void
@@ -64,10 +63,10 @@ public struct EarnView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             EarnTopBar(onBack: onBack, onHelp: onHelp)
-            EarnTabStrip(selected: $selectedTab)
+            EarnTabStrip(selected: $viewModel.selectedTab)
                 // Under the top bar, across an iPad window as it is.
                 .topBarSpansWindow()
-            switch selectedTab {
+            switch viewModel.selectedTab {
             case .offers:
                 EarnOffersTab(viewModel: offersViewModel)
             case .earnings:
@@ -82,8 +81,8 @@ public struct EarnView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // The earnings dashboard only pays for its fetch once the user
         // asks for it — the Offers tab is what opens by default.
-        .task(id: selectedTab) {
-            guard selectedTab == .earnings, case .loading = viewModel.state else { return }
+        .task(id: viewModel.selectedTab) {
+            guard viewModel.selectedTab == .earnings, case .loading = viewModel.state else { return }
             await viewModel.load()
         }
         .onDisappear { offersViewModel.cancelDwellTimers() }

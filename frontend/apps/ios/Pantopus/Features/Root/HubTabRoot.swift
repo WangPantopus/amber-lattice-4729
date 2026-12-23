@@ -4324,7 +4324,7 @@ public struct HubTabRoot: View {
         case .mailboxRoot:
             makeMailboxRoot(push: push)
         case .communityMail:
-            CommunityMailView(viewModel: CommunityMailViewModel { pop() })
+            CommunityMailView(viewModel: mailScreenModels.model(for: route) { CommunityMailViewModel { pop() } })
         case .homeRecords:
             HomeRecordsView(
                 viewModel: mailScreenModels.model(for: route) {
@@ -4338,7 +4338,7 @@ public struct HubTabRoot: View {
             )
         case let .ceremonialMail(draft):
             CeremonialMailWizardView(
-                viewModel: CeremonialMailViewModel(draft: draft),
+                viewModel: mailScreenModels.model(for: route) { CeremonialMailViewModel(draft: draft) },
                 onDismiss: { Task { @MainActor in pop() } },
                 onOpenMail: { _ in Task { @MainActor in pop() } }
             )
@@ -4383,7 +4383,9 @@ public struct HubTabRoot: View {
             // The welcome moment is full screen: no tab bar (founder, 11-09).
             .hidesTabBar()
         case .mailRoutingQueue:
-            MailRoutingQueueView { Task { @MainActor in pop() } }
+            MailRoutingQueueView(viewModel: mailScreenModels.model(for: route) { MailRoutingQueueViewModel() }) {
+                Task { @MainActor in pop() }
+            }
         case let .christmasCards(design, toUserId, toName, samePicture, draft):
             HolidayCardFlowView(
                 viewModel: mailScreenModels.model(for: route) {
@@ -4435,13 +4437,12 @@ public struct HubTabRoot: View {
             .id(id)
         case .mailParty:
             MailPartyView(
-                onOpenMail: { mailId in
-                    Task { @MainActor in push(.mailItemDetail(mailId: mailId)) }
-                },
-                onClose: { Task { @MainActor in pop() } }
-            )
+                viewModel: mailScreenModels.model(for: route) {
+                    MailPartyViewModel { mailId in Task { @MainActor in push(.mailItemDetail(mailId: mailId)) } }
+                }
+            ) { Task { @MainActor in pop() } }
         case .mailboxMap:
-            MailboxMapView { pop() }
+            MailboxMapView(viewModel: mailScreenModels.model(for: route) { MailboxMapViewModel() }) { pop() }
         case .vacationHold:
             VacationHoldView(
                 // Keep the `onBack:` label: as a trailing closure it binds to
@@ -4537,7 +4538,7 @@ public struct HubTabRoot: View {
             )
         case let .mailTranslation(mailId):
             MailTranslationView(
-                mailId: mailId,
+                viewModel: mailScreenModels.model(for: route) { MailTranslationViewModel(mailId: mailId) },
                 onBack: { if !path.isEmpty { path.removeLast() } },
                 onReply: { _ in Task { @MainActor in push(.placeholder(label: "Reply in English")) } }
             )
@@ -4550,24 +4551,29 @@ public struct HubTabRoot: View {
                 Task { @MainActor in push(.mailboxVault) }
             }
             UnboxingView(
-                viewModel: UnboxingViewModel(mailId: mailId, onOpenDrawer: openDrawer)
+                viewModel: mailScreenModels.model(for: route) { UnboxingViewModel(mailId: mailId, onOpenDrawer: openDrawer) }
             ) { if !path.isEmpty { path.removeLast() } }
         case let .packageGig(mailId, isPreDelivery):
             // A17.8 → "Ask a Neighbor" — posts the package-help gig via
             // `POST /api/mailbox/v2/p2/package/:mailId/gig` and deep-links
             // into the created gig, matching RN `mailbox/gig.tsx`.
             PackageGigView(
-                viewModel: PackageGigViewModel(
-                    mailId: mailId,
-                    isPreDelivery: isPreDelivery,
-                    onBack: { if !path.isEmpty { path.removeLast() } },
-                    onOpenGig: { gigId in
-                        Task { @MainActor in push(.gigDetail(gigId: gigId)) }
-                    }
-                )
+                viewModel: mailScreenModels.model(for: route) {
+                    PackageGigViewModel(
+                        mailId: mailId,
+                        isPreDelivery: isPreDelivery,
+                        onBack: { if !path.isEmpty { path.removeLast() } },
+                        onOpenGig: { gigId in
+                            Task { @MainActor in push(.gigDetail(gigId: gigId)) }
+                        }
+                    )
+                }
             )
         case .earn:
+            let models = mailScreenModels.model(for: route) { EarnScreenModels() }
             EarnView(
+                viewModel: models.earnings,
+                offersViewModel: models.offers,
                 onBack: pop,
                 onHelp: { Task { @MainActor in push(.helpCenter) } },
                 onCashOut: { Task { @MainActor in push(.paymentsSettings) } },

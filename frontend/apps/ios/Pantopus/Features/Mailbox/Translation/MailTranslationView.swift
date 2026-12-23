@@ -30,7 +30,15 @@ public struct MailTranslationView: View {
         onBack: @escaping () -> Void,
         onReply: (@MainActor (String) -> Void)? = nil
     ) {
-        _viewModel = State(initialValue: MailTranslationViewModel(mailId: mailId, seedConfirmed: seedConfirmed))
+        self.init(
+            viewModel: MailTranslationViewModel(mailId: mailId, seedConfirmed: seedConfirmed),
+            onBack: onBack,
+            onReply: onReply
+        )
+    }
+
+    init(viewModel: MailTranslationViewModel, onBack: @escaping () -> Void, onReply: (@MainActor (String) -> Void)? = nil) {
+        _viewModel = State(initialValue: viewModel)
         self.onBack = onBack
         self.onReply = onReply
     }
