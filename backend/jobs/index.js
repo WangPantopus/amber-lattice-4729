@@ -129,6 +129,7 @@ const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 const autoRemindWorker = require('./autoRemindWorker');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
+const lapseGigOffers = require('./lapseGigOffers');
 const deliverGigAcceptance = require('./deliverGigAcceptance');
 const deliverWalletSettlement = require('./deliverWalletSettlement');
 const reconcileGigAuthorizationExpiry = require('./reconcileGigAuthorizationExpiry');
@@ -194,6 +195,7 @@ const PGBOSS_BACKED_CRON_JOBS = new Set([
   'organicMatch',
   'refreshDiscoveryCache',
   'expirePendingPaymentBids',
+  'lapseGigOffers',
   'deliverGigAcceptance',
   'deliverWalletSettlement',
   'reconcileGigAuthorizationExpiry',
@@ -904,6 +906,14 @@ function startJobs(options = {}) {
   // Runs every 2 minutes.
   // Reverts bids stuck in pending_payment past their 10-minute expiry.
   scheduleCron('*/2 * * * *', wrapJob('expirePendingPaymentBids', expirePendingPaymentBids), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Lapse Task Offers ───
+  // Runs every 10 minutes.
+  // Offers nobody picked within 12 hours lapse and the helper is told; the poster is reminded 3 hours before.
+  scheduleCron('*/10 * * * *', wrapJob('lapseGigOffers', lapseGigOffers), {
     scheduled: true,
     timezone: 'UTC',
   });

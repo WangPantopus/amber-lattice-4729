@@ -2375,14 +2375,17 @@ You asked for every business Pantopus knows to be found from every search. It is
 
 ## Gigs again (added December 23)
 
-You asked on December 23 what stops the old Gigs (tasks people post and others bid on, launch key `open_gigs`) from coming back, then said to start the fixes. With the key on, the old flow still works on `dev`: checked in Chrome on a local server and database with a stand-in for Stripe, a $50 task went from posting to bid, card hold, work done and charge ($7.50 to Pantopus, $42.50 to the worker).
+You asked on December 23 what stops the old Gigs (tasks people post for others to do, launch key `open_gigs`) from coming back, then said to start the fixes. With the key on, the old flow still works on `dev`: checked in Chrome on a local server and database with a stand-in for Stripe, a $50 task went from posting to bid, card hold, work done and charge ($7.50 to Pantopus, $42.50 to the worker).
 
 - [x] **Adults only.** Posting, bidding on and taking a task need a date of birth that says 18 or older, or one tap on "I'm 18 or older" (the same answer Pulse, Moments and money between people use). Someone a home lists as a child or a teen is refused whatever they say.
 - [x] **Licensed work goes only to licensed businesses,** as in Real-World Dispatch: the bidder must own a business whose licence for that trade is in force in the state records, checked when they bid and again when the bid is accepted. The category, the task's words ("Fix leaking faucet") or the poster can make a task licensed work.
 - [x] **Tasks is open on "Verified homes nearby"** whatever the meter says (your September 16 decision: the meter never gates access), and "Post a task" is in "Create or ask" and in the new Pulse's +.
 
+**Set prices instead of bidding (your "Yes, build it", December 23).** The poster names a price beside a typical range, helpers say yes to it or suggest a higher one once, and the poster picks within 12 hours. "Need now" goes to the first person with a verified home, and the money is held on the poster's saved card the moment they accept. If a job is bigger than described the helper can ask for one new price before starting, or leave without a mark. Quotes stay for licensed and large work. The older bidding stays in the code, unused. Rules: [docs/product/gigs-set-prices](docs/product/gigs-set-prices/README.md).
+
 These are yours, before the key goes on in production:
 
+- [ ] **The typical prices** shown before a neighborhood has finished tasks of its own, in `backend/config/gigStartingPrices.js` (for example a 30-minute dog walk $16 to $30, an hour of cleaning $35 to $55). They are our estimates from published rates and the apps say so. Change any of them, or say yes.
 - [ ] **Counsel** on paid help by independent people, now for Gigs (the review written under Real-World Dispatch).
 - [ ] **The real-money check** in section 0 (one real card payment, a refund, the bank payout).
 - [x] **Gigs handles paid help from people nearby** (your decision, December 23). Real-World Dispatch keeps asking businesses, free favors, Crew Days, and lending and giving away; its own paid help (`real_world_dispatch_paid_help`) stays off.

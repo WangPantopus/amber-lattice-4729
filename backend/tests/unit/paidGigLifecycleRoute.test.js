@@ -396,6 +396,7 @@ describe('stale bid mutations cannot overtake checkout reservation', () => {
   ])('%s %s preserves frozen terms after a concurrent reservation', async (method, path, user, body, status) => {
     Object.assign(getTable('GigBid')[0], { status, counter_status: 'pending', counter_amount: 99 });
     if (path.endsWith('/counter')) getTable('GigBid')[0].counter_status = null;
+    getTable('Gig')[0].pay_type = 'offers'; // counter-offers and changed amounts belong to the older bidding
     const from = db.from.bind(db);
     jest.spyOn(db, 'from').mockImplementation((table) => {
       const query = from(table);
