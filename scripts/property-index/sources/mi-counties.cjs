@@ -4,7 +4,7 @@
 //   Jackson, the Equalization office's tax parcels, posted again under a new name every few months: no terms stated
 //   Eaton, tagged open data, credit "ECGIS": no terms stated
 //   Grand Traverse, "intended to be used for public facing web maps and web applications", with the last sale
-//   Mason, Oceana, Osceola, Cheboygan and Huron, each its Equalization office's: no limit on use stated on them or on the county's own pages
+//   Mason, Oceana, Osceola, Cheboygan, Huron and Presque Isle, each its Equalization office's: no limit on use stated on them or on the county's own pages
 // Address, class, assessed value (half of market value by law) and lot. No year built, size, bedrooms or baths. Owner, mailing, taxable value and principal
 // residence columns are never asked for.
 
@@ -123,5 +123,16 @@ module.exports = severalLayers('mi-counties', [
     key: (row) => row.PIN,
     said: (row) => ({ number: row.PIN, line: [row.STNUM, row.STDIR, row.STNAME, /\b(?:ROAD|STREET|DRIVE|AVENUE|LANE)$/i.test(row.STNAME || '') ? null : row.STSUFFIX].map(word).filter(Boolean).join(' '), city: row.CITY, zip: row.ZIP, drawnSqft: row.area }),
     facts: { lot_sqft: 'its shape' },
+  }),
+  county('26141', 'Presque Isle County', {
+    layer: ONLINE('services8.arcgis.com/RUvpXNNUNSmVfBiQ', 'parcels/FeatureServer/0'),
+    columns: ['Parcel_ID', 'PROP_ADDRE', 'ParClass'],
+    read: { oid: 'FID' },
+    zones: () => censusZones('497'),
+    areas: '2251',
+    least: 11000,
+    key: (row) => row.Parcel_ID,
+    said: (row) => ({ number: row.Parcel_ID, line: row.PROP_ADDRE, code: row.ParClass, drawnSqft: row.area }),
+    facts: { lot_sqft: 'its shape', county_use_code: 'ParClass' },
   }),
 ]);

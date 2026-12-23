@@ -399,6 +399,41 @@ describe('Post visibility contract', () => {
     expect(res.body.posts[0].id).toBe(POST_ID);
   });
 
+  // Who the author lets see a new post decides where it goes, whatever audience or targets the app sent with it.
+  it.each([
+    ['one for connections stays with them', { visibility: 'connections', audience: 'nearby' }, 'connections'],
+    ['so does one for followers, their older name', { visibility: 'followers', audience: 'nearby' }, 'connections'],
+    ['and one sent with the place as its target', { visibility: 'connections', distributionTargets: ['place'] }, 'connections'],
+    ['and one sent with a public audience', { visibility: 'connections', audience: 'public' }, 'connections'],
+    ['one for people nearby reaches them', { visibility: 'neighborhood', audience: 'nearby' }, 'place'],
+  ])('%s', async (_name, choice, target) => {
+    const app = createApp();
+    const here = { latitude: 45.5871, longitude: -122.3995 };
+    const created = await request(app)
+      .post('/api/posts')
+      .set('x-test-user-id', AUTHOR_ID)
+      .send({
+        content: 'Does anyone know a good plumber?',
+        postType: 'ask_local',
+        ...here,
+        gpsTimestamp: new Date().toISOString(),
+        gpsLatitude: here.latitude,
+        gpsLongitude: here.longitude,
+        ...choice,
+      });
+    expect(created.status).toBe(201);
+    const { id } = created.body.post;
+    expect(getTable('Post').find((post) => post.id === id).distribution_targets).toEqual([target]);
+
+    // Someone who isn't connected, then the same person once they are.
+    const readAsViewer = () => request(app).get(`/api/posts/${id}/likes`).set('x-test-user-id', VIEWER_ID);
+    expect((await readAsViewer()).status).toBe(target === 'place' ? 200 : 403);
+    seedTable('Relationship', [
+      { id: 'r-va', requester_id: VIEWER_ID, addressee_id: AUTHOR_ID, status: 'accepted' },
+    ]);
+    expect((await readAsViewer()).status).toBe(200);
+  });
+
   it('allows deleting your own comment', async () => {
     const app = createApp();
     seedTable('PostComment', [

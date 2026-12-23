@@ -15,7 +15,9 @@ const { positive, put, word } = require('../lib/values.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
-const { slowly } = require('../lib/one-layer.cjs');
+const { slowly, severalLayers } = require('../lib/one-layer.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
+const { censusZones } = require('../lib/zip-zones.cjs');
 const { placeRecords } = require('../lib/address-places.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -72,20 +74,24 @@ const USES = { house: HOUSE, townhouse: 'Townhouse', condo: 'Condominium', mobil
 // The system's improvement types: 01, 05 and 51 "Single Family", 03 "Special_Res", 07 "Rental", 09 "Exceptional", 47 "Prefab", 04 "Townhouse", 08 "Condo
 // Res", 12 "Condo Com" (condominiums rented by the night, in Sevier), 02 "Duplex", 06 and 10 "Apartment", 50 "Manufactured". A cabin let to visitors
 // is assessed as commercial, so the building's type says what it is, not the parcel's class.
-function kindOf(type, unit, { vacant, mobile }) {
+// Land classed 00 (homes), 10 and 11 (farms), 12 (forest) or 13 (open space).
+const HOME_LAND = /^(?:00|10|11|12|13)\b/;
+function kindOf(type, unit, { vacant, mobile, built, landClass }) {
   if (/^(?:01|03|05|07|09|47|51)$/.test(type)) return ['property', 'house'];
   if (type === '04') return ['property', 'townhouse'];
   if (type === '08' || type === '12') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (type === '50' || (!type && mobile)) return ['property', 'mobile_home'];
   if (type === '02') return ['building', 'multi_unit'];
   if (type === '06' || type === '10') return ['building', 'apartment'];
+  // Some buildings are only a value. Worth $20,000 or more on land classed for homes or farms, what stands there isn't said.
+  if (!type && built >= 20000 && HOME_LAND.test(landClass)) return ['property', null];
   return !type && vacant ? ['parcel', null] : ['other', null];
 }
 
-/** What stands on a parcel whose layer says nothing of its building: a value for one, on land classed 00 (homes), 10 or 11 (farms). */
+/** What stands on a parcel whose layer says nothing of its building: a value for one, on land classed for homes or farms. */
 function plainKind(row) {
   if (!positive(row.IMPVAL)) return positive(row.NUM_MH) ? ['property', 'mobile_home'] : ['parcel', null];
-  return /^(?:00|10|11|12|13)\b/.test(String(row.CLASS ?? '').trim()) ? ['property', null] : ['other', null];
+  return HOME_LAND.test(String(row.CLASS ?? '').trim()) ? ['property', null] : ['other', null];
 }
 
 // "059G A 007.00", with the interest's number after it when the parcel holds several: from "090 059G A 00700 000 2027", which ends in the tax year.
@@ -123,7 +129,7 @@ function sharedSystem(fips, county, row, { pieces, today, read, old, dash, acres
   const address = line && parse(line);
   if (!address?.name) return null;
   const type = String(row.IMPTYPE ?? '').trim();
-  const [kind, homeType] = read === 'plain' ? plainKind(row) : kindOf(type, address.unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH) });
+  const [kind, homeType] = read === 'plain' ? plainKind(row) : kindOf(type, address.unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH), built: positive(row.IMPVAL), landClass: String(row.CLASS ?? row.PROPTYPE ?? '').trim() });
   const home = kind === 'property' || kind === 'unit';
   // The columns describe the first building. Where a parcel has several, which one the address means isn't said.
   const one = Number(row.BLDGS) <= 1;
@@ -227,6 +233,23 @@ async function countyRelease(work, fips, today) {
   };
 }
 
+/** "MAIN ST 123": the number ends the line. A road's own number standing alone ("HWY 66") is no house's. */
+const numberLast = (column) => ({ columns: [column], of: (row) => siteLine({ ADDRESS: row[column] }) || '' });
+// Two counties whose layers aren't from the shared system, on their towns' accounts: Chester's from a table of the county's own, Hardin's with nothing but addresses, whose lots are measured on the map.
+// The Comptroller says any company may use Hardin's parcels; it doesn't keep Chester's, and no limit on use is stated on them or on the county's own pages.
+const OTHERS = severalLayers('tn-counties', [
+  mapped({
+    fips: '47023', state: 'TN', name: 'Chester County', publisher: 'Chester County and the City of Henderson', dataset: 'parcels and assessments',
+    layer: 'https://services5.arcgis.com/MIyIwJK6ULSfzkuo/arcgis/rest/services/CHESTER_COUNTY_DATA/FeatureServer/3', zones: () => censusZones('383'), least: 6000, slow: true,
+    number: 'GISLINK', line: numberLast('PROPADDR'), market: 'APRVAL', land: 'LNDVALMKT', building: 'IMPVAL', drawnAcres: 'CALC_ACRE',
+  }),
+  mapped({
+    fips: '47071', state: 'TN', name: 'Hardin County', publisher: 'Hardin County and the City of Savannah', dataset: 'parcels',
+    layer: 'https://services8.arcgis.com/QuuhNNKD3xQ6RqEv/arcgis/rest/services/Hardin_Parcels_(Public)/FeatureServer/12', zones: () => censusZones('383', '384'), areas: '2274', least: 12000, slow: true,
+    number: 'ID', line: numberLast('ADDRESS'),
+  }),
+]);
+
 async function* build({ work, today }) {
   const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
   const wanted = Object.keys(COUNTIES).filter((fips) => !only.length || only.includes(fips));
@@ -243,7 +266,15 @@ async function* build({ work, today }) {
     }
     if (county) yield county;
   }
+  let rest = null;
+  try {
+    yield* OTHERS.build({ work, today });
+  } catch (err) {
+    if (err.constructor !== Error) throw err;
+    rest = err;
+  }
   if (failed.length) throw new Error(`${failed.length} of ${wanted.length} counties weren't built: ${failed.join(', ')}`);
+  if (rest) throw rest;
 }
 
 module.exports = {

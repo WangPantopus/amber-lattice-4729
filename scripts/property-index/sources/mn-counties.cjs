@@ -5,6 +5,8 @@
 //   Todd (Long Prairie): the county's parcels, with values
 //   Brown (New Ulm): the county's tax parcels, with use and the last sale
 //   Meeker (Litchfield): the county's open data parcels, whose lots are measured on the map
+//   Nicollet (North Mankato, St. Peter): the county's parcels, "no credits required"
+//   Faribault (Blue Earth): the county's public tax parcels, to be used and passed on freely, commercially too; it encourages credit, given on the data sources page
 // None of them limits use, on the layer or on the county's own pages. No size, bedrooms or baths. Taxpayer, mailing and homestead columns are never asked for, and a class that would say
 // whether a home is someone's homestead is left unsaid.
 
@@ -60,5 +62,15 @@ module.exports = severalLayers('mn-counties', [
     fips: '27093', state: 'MN', name: 'Meeker County', publisher: 'Meeker County', dataset: 'parcels',
     layer: 'https://services2.arcgis.com/pHb2Lre5eSy5plfE/arcgis/rest/services/Parcels_hub/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('553', '562'), areas: '102693', least: 8000,
     number: 'PID', line: ['HOUSENUM', 'DIRECTION', 'STREET'], zip: fiveOf('ZIP'),
+  }),
+  mapped({
+    fips: '27103', state: 'MN', name: 'Nicollet County', publisher: 'Nicollet County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/lW9hodRNvYTND4RK/arcgis/rest/services/ParcelsTaxData/FeatureServer/55', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('560', '553', '562'), least: 10000, slow: true,
+    number: 'PARCELID', line: 'SITEADDRESS', city: 'SITEADDR_CITY', zip: 'SITEADDR_ZIP', acres: 'DEEDEDAC', drawnAcres: 'GISACRES',
+  }),
+  mapped({
+    fips: '27043', state: 'MN', name: 'Faribault County', publisher: 'Faribault County GIS', dataset: 'tax parcels, public',
+    layer: 'https://services2.arcgis.com/fxB2C8mQfjMb1848/arcgis/rest/services/Tax_Parcels_(Public)/FeatureServer/0', zones: () => censusZones('560', '561'), least: 5500,
+    number: 'COUNTY_PIN', line: 'PropAddr', city: 'POSTCOMM', acres: 'ACRES_DEED', drawnAcres: 'ACRES_POLY',
   }),
 ]);

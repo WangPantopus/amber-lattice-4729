@@ -45,7 +45,7 @@ struct BusinessMapListContent: View {
             }
         }
         .sheet(isPresented: $suggesting) {
-            BusinessMapSuggestSheet(initialName: list.searched)
+            BusinessMapSuggestSheet(initialName: list.searched, near: map.regionCenter)
                 .presentationDetents([.large])
         }
         .accessibilityIdentifier("businessMap.list")

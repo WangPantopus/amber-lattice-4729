@@ -25,12 +25,14 @@ const ADDRESS_COLUMNS = ['APN', 'HouseNumber', 'PreDirectionalStreet', 'StreetNa
 // The county publishes no key to the Assessor's use codes. What each holds is plain from its parcels (read December 22, 2026): 0100 homes on
 // lots, 0150 a home with a second one (one in six has a guest house), 0200 homes in mobile home parks, 0220 manufactured homes on their own land (all but
 // three built since 1960), 0300 condominiums and townhomes by their legal descriptions, 0400 two or three units; 0000, 0050 and 0080 lots with no home.
-function useOf(code, unit) {
+function useOf(code, unit, bedrooms) {
   const c = String(code ?? '').trim();
   if (c === '0100' || c === '0150') return ['property', 'house'];
   if (c === '0200' || c === '0220') return ['property', 'mobile_home'];
   if (c === '0300') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '0400') return ['building', 'multi_unit'];
+  // Bedrooms in a building with a value under any other code: a home, of a kind the code doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (c === '0000' || c === '0050' || c === '0080') return ['parcel', null];
   return ['other', null];
 }
@@ -57,7 +59,7 @@ function addressOf(row) {
 
 function fromRow(row, { line, ...address }) {
   const parcel = word(row.APN);
-  const [kind, homeType] = useOf(row.UseCode, address.unit);
+  const [kind, homeType] = useOf(row.UseCode, address.unit, positive(row.TotalImproveValue) && positive(row.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', line);

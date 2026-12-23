@@ -1,7 +1,7 @@
 'use strict';
 // South Dakota's two largest counties (both read December 22, 2026):
 //   Pennington (Rapid City): the Rapid City and Pennington County open data site's tax parcels and address points, "as is", for the user to judge, with no limit on use.
-//     Address, market values and acres; its land codes aren't explained and are only read to tell land from a building
+//     Address, market values and acres. No use: its land code splits houses worth the same in two, and may say which are their owners', so it's never asked for
 //   Minnehaha (Sioux Falls): the City of Sioux Falls' addresses and parcels, CC BY 4.0, credited on the data sources page, with kind of home, year built and lot, and the
 //     county's own parcels outside the city, "as is", with address and lot. The county's values are left out: most say 2012, and the city's copy doesn't say when
 // No size, bedrooms, baths or sales. Owner, mailing and owner-occupied columns are never asked for.
@@ -45,6 +45,7 @@ function cityKind(activity, unit) {
   const code = Number(String(activity || '').slice(0, 2));
   if (code === 11) return ['property', 'house'];
   if (code === 12) return ['building', 'multi_unit'];
+  if (code === 13) return ['property', 'mobile_home'];
   if (code === 15) return ['property', 'townhouse'];
   if (/^2\d - Multi-Family/.test(activity || '')) return ['building', 'apartment'];
   if (/Condo/i.test(activity || '')) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -55,13 +56,13 @@ module.exports = severalLayers('sd-counties', [
   {
     fips: '46103', state: 'SD', name: 'Pennington County', publisher: 'Pennington County and Rapid City', dataset: 'tax parcels',
     layer: 'https://gis.rcgov.org/server/rest/services/OpenData/TaxParcels/FeatureServer/0',
-    columns: ['TaxID', 'PropAddress', 'Acres', 'LandType', 'ValueNAStructure', 'ValueAgStructure', 'ValueLand', 'ValueTotal'],
+    columns: ['TaxID', 'PropAddress', 'Acres', 'ValueNAStructure', 'ValueAgStructure', 'ValueLand', 'ValueTotal'],
     least: 38000,
     place: rapidCityPoints,
     key: (row) => row.TaxID,
     record: (row, { today }) => {
       const building = (row.ValueNAStructure || 0) + (row.ValueAgStructure || 0);
-      const kind = !building ? ['parcel', null] : row.LandType === 'C' ? ['other', null] : ['property', null];
+      const kind = [building ? 'property' : 'parcel', null];
       return homeRecord({
         fips: '46103', county: 'Pennington County', number: row.TaxID, line: row.PropAddress, kind: () => kind, words: building ? null : 'Vacant land', market: row.ValueTotal, land: row.ValueLand, building, acres: row.Acres,
       }, today);

@@ -26,12 +26,14 @@ const LAYER = 'https://services3.arcgis.com/3Ukh5HzAdI6WZ3KP/arcgis/rest/service
 const COLUMNS = ['PARCELID', 'LOWPARCELID', 'UNIT', 'SITEADDRESS', 'CVTTXDSCRP', 'USECD', 'PRPRTYDSCRP', 'FLOORCOUNT', 'RESFLRAREA', 'RESYRBLT', 'LNDVALUE', 'CNTASSDVAL', 'cntmarval', 'bldgvalue'];
 const USE_WORDS = { 500: 'Residential vacant land', 510: 'Single-family dwelling', 520: 'Two-family dwelling', 530: 'Three-family dwelling', 550: 'Condominium', 560: 'Mobile home', 599: 'Other residential' };
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, dwelling) {
   const c = String(code ?? '').trim();
   if (c === '510') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '520' || c === '530') return ['building', 'multi_unit'];
   if (c === '560') return ['property', 'mobile_home'];
+  // A farm, a lot called vacant or a shop with a residential floor area: a home, of a kind the class doesn't say.
+  if (dwelling) return [hasUnit ? 'unit' : 'property', null];
   if (c === '500' || c === '400' || c === '300' || c === '600') return ['parcel', null];
   return ['other', null];
 }
@@ -44,7 +46,7 @@ function fromRow(row) {
   const address = line ? parse(line, realUnit(row.UNIT)) : null;
   const parcel = word(row.PARCELID) || word(row.LOWPARCELID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.USECD, address.unit);
+  const [kind, homeType] = useOf(row.USECD, address.unit, positive(row.bldgvalue) && positive(row.RESFLRAREA));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(line, row.UNIT));

@@ -95,7 +95,7 @@ module.exports = oneLayer({
     // A manufactured home in a park has an account of its own, under the park's class.
     const kind = (unit) => {
       if (/^9[4-7]\d$/.test(building)) return ['property', 'mobile_home'];
-      return /^2[34]\d$/.test(building) ? ['building', 'multi_unit'] : oregonKind(code, unit, row.YEARBLT > 0);
+      return /^2[34]\d$/.test(building) ? ['building', 'multi_unit'] : oregonKind(code, unit, row.YEARBLT > 0, row.IMPVALUE);
     };
     return homeRecord({
       // "BUTTE CR RD" is Butte Creek Road.

@@ -430,10 +430,12 @@ function lotChip(copy) {
   return tile ? `Lot \u00b7 ${tile.value} ${tile.unit}` : null;
 }
 
-/** "Clark County", from the copy's county fact; null without one. */
+/** "Clark County", or "the City of Norfolk" where a city, a district or a region keeps the records, from the copy's county fact; null without one. */
 function countyName(copy) {
   const county = copy?.facts?.county && typeof copy.facts.county === 'string' ? copy.facts.county : null;
-  return county && !/county|parish|borough/i.test(county) ? `${county} County` : county;
+  if (!county || /county|parish|borough/i.test(county)) return county;
+  if (/^(?:city|district|municipality) of | region$/i.test(county)) return `the ${county}`;
+  return / city$/i.test(county) ? county : `${county} County`;
 }
 
 /** The header's chip: where the record was found. */

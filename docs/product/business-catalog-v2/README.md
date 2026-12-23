@@ -57,7 +57,7 @@ All recommendations in this folder are grounded in live measurements of Overture
 
 | Step | Deliverable | Status on `dev` | Blocker / Next Action |
 | --- | --- | --- | --- |
-| **Step 1** | Freshness-aware merge rules (`build.cjs`) + Foursquare OS Places activation | **Code merged (`#6415`)** | Founder decides about Foursquare's old entries first ([06](06-handoff-and-status.md), end of section 4), then adds the free `FSQ_PORTAL_TOKEN` secret & triggers catalog publish on `master`. |
+| **Step 1** | Freshness-aware merge rules (`build.cjs`) + Foursquare OS Places activation | **Code merged (`#6415`)** | Founder adds the free `FSQ_PORTAL_TOKEN` secret & triggers catalog publish on `master`. Its old entries stay visible (decided December 22; [06](06-handoff-and-status.md), end of section 4). |
 | **Step 1.5** | Worker pool, versioned `ex` snapshot push, SQLite tuning, pre-swap warmup, Prometheus metrics, load-test gate, 100 GB gp3 volume | **Code merged (`#6423`)**, optional shared cache (`#6616`) | Production's 80 GB volume holds one change at a time even with Foursquare; 100 GB would leave room for a second build within a day. The shared cache waits for a second API server. |
 | **Step 2** | Actionable `wrong_place` overrides + L1 LRU / `singleFlight` / Postgres `LISTEN/NOTIFY` invalidation + HTTP `ETag` | **Merged (`#6432`)**, admin pages (`#6473`) | None. Reports, suggestions and corrections are answered at `/app/admin/listings`. |
 | **Step 3** | Read-time OSM storefront fallback layer + local SSD/S3 mirror for `venues.bin` (off GitHub Releases) | **Merged (`#6433`)** | Run `places-index.yml` (`publish: true`) on `master` after promotion to seed S3 mirror. |

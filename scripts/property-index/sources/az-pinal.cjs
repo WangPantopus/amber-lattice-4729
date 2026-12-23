@@ -34,6 +34,8 @@ module.exports = oneLayer({
     const type = word(row.RESSTRTYP);
     const kind = (unit) => {
       if (type === 'Condo') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+      // A building of the commercial kind on land used for homes: apartments, or a house made into something else. Which isn't said.
+      if (type === 'Commercial' && row.USEDSCRP === 'Residential') return [unit ? 'unit' : 'property', null];
       return HOMES[type] || (!type && row.USEDSCRP === 'Vacant Land' ? ['parcel', null] : ['other', null]);
     };
     const [what, home] = kind('1');

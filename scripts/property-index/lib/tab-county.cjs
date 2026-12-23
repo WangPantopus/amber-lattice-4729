@@ -40,7 +40,9 @@ function tabCounty({ fips, county, publisher, source, page, pattern, table = 'ex
     const code = String(pick('use') || '').trim().toUpperCase();
     const living = positive(pick('living'));
     const custom = useOfRow?.(code, row, unit);
-    const [kind, homeType] = uses[code] ? USES[uses[code]](address.unit) : custom || useOf(code, address.unit, Boolean(living));
+    let [kind, homeType] = uses[code] ? USES[uses[code]](address.unit) : custom || useOf(code, address.unit, Boolean(living));
+    // Bedrooms in a building with a value (not a business's of over 8,000 square feet): a home, of a kind the code doesn't say. A heated area alone can be a farm's workshop.
+    if ((kind === 'parcel' || (kind === 'other' && !(living > 8000))) && positive(pick('building')) && whole(element?.bedrooms, 15)) [kind, homeType] = [address.unit ? 'unit' : 'property', null];
     const facts = { parcel_number: account, county, fips };
     const home = kind === 'property' || kind === 'unit';
     put(facts, 'address_on_record', onRecord([pick('number'), pick('pre'), pick('street'), pick('suffix')].map(word).filter(Boolean).join(' '), unit));

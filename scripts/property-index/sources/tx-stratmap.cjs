@@ -34,9 +34,17 @@ function useOf(code, hasUnit) {
   if (c.startsWith('A') || c === 'E' || c === 'E1') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === 'B2' || c === 'B3' || c === 'B4') return ['building', 'multi_unit'];
   if (c.startsWith('B')) return ['building', 'apartment'];
-  if (c.startsWith('C') || c.startsWith('D') || c === 'E3' || c === 'E4' || !c) return ['parcel', null];
+  if (c.startsWith('C') || c.startsWith('D') || c === 'E3' || c === 'E4') return ['parcel', null];
   return ['other', null];
 }
+
+// Somervell's September 2026 file has the owner's mailing state where the category goes: "TX", and "CA" that would read as a vacant lot.
+const MAIL_STATES = new Set(['48425']);
+/**
+ * What stands on a parcel its district gives no category, as more than half of these districts do for every one: a building, by its value or year, that may be a home or not; bare land, where the land has a value and
+ * no building does; and what isn't said, where neither has.
+ */
+const uncoded = (row) => (positive(row.IMP_VALUE) || year(row.YEAR_BUILT) || !positive(row.LAND_VALUE) ? ['property', null] : ['parcel', null]);
 
 function fromRow(row, fips, county) {
   const number = word(row.SITUS_NUM);
@@ -46,8 +54,8 @@ function fromRow(row, fips, county) {
   if (!parsed || !account) return null;
   const address = { ...parsed, city: String(word(row.SITUS_CITY) || '').toUpperCase(), zip: zipCode(row.SITUS_ZIP) };
   if (PROTECTED.test(row.OWNER_NAME || '')) return { id: `pp:property:${fips}:${account}`, kind: 'property', home_type: null, address, facts: {}, restricted: true };
-  const code = String(row.STAT_LAND_ ?? '').trim();
-  const [kind, homeType] = useOf(code, parsed.unit);
+  const code = MAIL_STATES.has(fips) ? '' : String(row.STAT_LAND_ ?? '').trim();
+  const [kind, homeType] = code ? useOf(code, parsed.unit) : uncoded(row);
   const facts = { parcel_number: account, county, fips };
   const on = kind === 'property' || kind === 'unit' || kind === 'building';
   put(facts, 'address_on_record', word(row.SITUS_ADDR));
@@ -106,6 +114,10 @@ async function* build({ work, compare = null }) {
     if (!records.length || useful / records.length < 0.2 || !asOf) {
       log(`${county}: not published, too little in its file`);
       continue;
+    }
+    // A district that values no building and gives no year anywhere doesn't tell land from a home.
+    if (!records.some(({ facts }) => facts.market_building_value || facts.year_built)) {
+      for (const record of records) if (record.kind === 'parcel' && !record.facts.land_use) Object.assign(record, { id: record.id.replace(':parcel:', ':property:'), kind: 'property' });
     }
     for (const building of condoBuildings(records, { fips: file.fips, county })) records.push(building);
     yield {

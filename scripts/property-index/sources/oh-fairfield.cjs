@@ -28,13 +28,15 @@ const BASEMENTS = { 2: 'Crawl space', 3: 'Part basement', 4: 'Full basement' };
 
 // Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit, 560 a mobile home, 520 and 530 two and three
 // families, 401-403 apartments, 500-505 residential vacant land.
-function useOf(code, unit) {
+function useOf(code, unit, dwelling) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '560') return ['property', 'mobile_home'];
   if (c === '520' || c === '530') return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // A farm, a lot called vacant or a shop whose card has a dwelling: a home, of a kind the class doesn't say.
+  if (dwelling) return unit ? ['unit', null] : ['property', null];
   if (/^50[0-5]$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -59,7 +61,7 @@ function fromRow(row) {
   const address = siteOf(row);
   const parcel = word(row.PARID) || word(row.PIN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.LUC, address.unit);
+  const [kind, homeType] = useOf(row.LUC, address.unit, positive(row.APRBLDG) && (positive(row.SFLA) || positive(row.RMBED)));
   const facts = { parcel_number: word(row.PIN) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.PADDR1, ''));

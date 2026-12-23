@@ -43,7 +43,8 @@ function useOf(code, condo) {
   if ([202, 203, 204, 205, 206, 207, 208, 209, 218, 219, 234, 278].includes(number)) return ['property', 'house'];
   if (number === 210 || number === 295) return ['property', 'townhouse'];
   if (number === 211 || number === 212) return ['building', 'multi_unit'];
-  if (number === 225 || (number >= 313 && number <= 397 && number !== 390)) return ['building', 'apartment'];
+  // Class 9 is apartments too, under a program for renters with lower incomes, so its code isn't kept.
+  if (number === 225 || (number >= 313 && number <= 397 && number !== 390) || (number >= 913 && number <= 959)) return ['building', 'apartment'];
   if (number === 213 || number === 299 || number === 399) return condo && (condo.is_parking_space === true || condo.is_common_area === true) ? ['other', null] : ['unit', 'condo'];
   if (number === 200 || number === 241 || number === 239 || number === 240 || (number >= 100 && number < 200) || number === 300) return ['parcel', null];
   return ['other', null];
@@ -78,7 +79,7 @@ function fromRow(pin, { place, universe, home, condo, values, sale: homeSale, la
   put(facts, 'tax_code_area', word(universe?.tax_code));
   put(facts, 'school_district', word(universe?.school_unified_district_name) || word(universe?.school_elementary_district_name));
   put(facts, 'land_use', CLASS_WORDS[Number(code)]);
-  put(facts, 'county_use_code', code);
+  put(facts, 'county_use_code', /^9\d\d/.test(code) ? null : code);
   if (on && home) {
     put(facts, 'year_built', year(Math.trunc(Number(home.char_yrblt))));
     put(facts, 'style', word(home.char_type_resd));

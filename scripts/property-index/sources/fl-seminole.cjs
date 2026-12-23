@@ -24,7 +24,7 @@ const NOT_A_DEED_OF_SALE = new Set(['QD', 'CR', 'AF', 'LE', 'RW', 'OT', 'OR']);
 const CITIES = 'ALTAMONTE SPRINGS|APOPKA|CASSELBERRY|CHULUOTA|FERN PARK|GENEVA|GOLDENROD|HEATHROW|LAKE MARY|LAKE MONROE|LONGWOOD|MAITLAND|MIDWAY|OSTEEN|OVIEDO|SANFORD|WINTER PARK|WINTER SPRINGS|ORLANDO';
 const SITUS = new RegExp(`^(.*?)\\s+(${CITIES})\\s+FL\\s+(\\d{5})`, 'i');
 
-function useOf(words, hasUnit) {
+function useOf(words, hasUnit, bedrooms) {
   const code = /^(\d+)/.exec(String(words ?? '').trim())?.[1] || '';
   if (code === '0103') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (code.startsWith('01')) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
@@ -33,7 +33,8 @@ function useOf(words, hasUnit) {
   if (code.startsWith('08')) return ['building', 'multi_unit'];
   if (code.startsWith('03')) return ['building', 'apartment'];
   if (code.startsWith('00')) return ['parcel', null];
-  return ['other', null];
+  // Bedrooms on a farm, over a shop or in another use, but not a hotel's (39), a hospital's (73) or a care home's (74, 78): a home, of a kind the use doesn't say.
+  return bedrooms && (hasUnit || !/^(?:39|73|74|78)/.test(code)) ? [hasUnit ? 'unit' : 'property', null] : ['other', null];
 }
 
 const inRange = (value, most) => {
@@ -46,7 +47,7 @@ function fromRow(row, sale, files) {
   const address = situs ? parse(situs[1]) : null;
   const parcel = word(row.Parcel);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.DORCode, address.unit);
+  const [kind, homeType] = useOf(row.DORCode, address.unit, positive(row.TotalBedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(situs[1]));

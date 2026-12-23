@@ -7,6 +7,7 @@
 //   St. Tammany (Slidell, Covington, Mandeville): the Assessor's parcels and the parish's 911 addresses, no terms stated
 //   Calcasieu (Lake Charles, Sulphur): the Police Jury's open data parcels and addresses, no terms stated
 //   Bossier (Bossier City): the parish's parcels on the City of Bossier City's account; the parish calls its information public domain
+//   Washington (Bogalusa, Franklinton): the parish's parcels from its 911 district, no terms stated
 // St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for.
 
 const path = require('node:path');
@@ -143,5 +144,10 @@ module.exports = severalLayers('la-parishes', [
     layer: 'https://services1.arcgis.com/jh7pbmmfSzUSNziy/arcgis/rest/services/parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('710', '711'), least: 38000,
     // StreetNumb, StreetName and Suffix are often where the owner's mail goes: PhysicalAd is the property's own address.
     number: 'Assessment', line: 'PhysicalAd', acres: 'Acreage',
+  }),
+  mapped({
+    fips: '22117', state: 'LA', name: 'Washington Parish', publisher: 'Washington Parish Communications District', dataset: 'parcels of March 2024',
+    layer: 'https://services7.arcgis.com/yE0LOKocwREqepjx/arcgis/rest/services/Parcels_Public_view_March_2024/FeatureServer/0', zones: () => censusZones('704'), least: 16000, slow: true,
+    number: 'PARCEL_ID', line: ['PHYSICAL_A', 'PHYSICAL_S'], drawnAcres: 'ACREAGE',
   }),
 ]);

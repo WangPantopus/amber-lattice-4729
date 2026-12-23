@@ -22,17 +22,24 @@ const COUNTY = 'Cumberland County';
 const LAYER = 'https://services1.arcgis.com/1Cfo0re3un0w6a30/arcgis/rest/services/Tax_Parcels/FeatureServer/0';
 const COLUMNS = ['PID', 'PIN', 'SITUS', 'SITUS2', 'SITUS_ZIP', 'LUC', 'SUBDIVISIO', 'NBHD_ID', 'DEEDED_AC', 'CalcAcre', 'SQFT', 'LAND_VAL', 'BLDG_VAL', 'TOTAL_VAL', 'SALEPRICE', 'SALEDATE', 'YEAR_BLT', 'MUNI_NAME', 'SCHOOL_DIST', 'STORY_HEIG', 'DWELLING_T', 'FINISHED_B', 'FULL_BATH_', 'HALF_BATH_', 'TOTAL_ROOM', 'BEDROOM_CO', 'PRIMARY_EX', 'AIR_CONDIT', 'TOTALTAX'];
 
-// Dwelling types as the county words them; a lot with no dwelling reads by its land use code (100, 600, 125 and 129 vacant, 2xx apartments).
-function useOf(dwelling, luc, unit) {
+// Dwelling types as the county words them; a lot with no dwelling reads by its land use code (100, 600, 125 and 129 vacant, 101 one family, 102 two, 107 a condominium,
+// 2xx apartments).
+function useOf(dwelling, luc, unit, row) {
   const d = String(dwelling || '').trim().toUpperCase();
+  const worth = positive(row.BLDG_VAL);
   if (d === 'SINGLE FAMILY' || d === 'MODULAR HOME ON FOUNDATION') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/TOWN HOUSE|ROW HOUSE|SEMI-DETACHED|DUPLEX HALF/.test(d)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (d === 'CONDOMINIUM UNIT') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/MANUFACTURED|MOBILE HOME/.test(d)) return ['property', 'mobile_home'];
   if (/DUPLEX|APARTMENTS/.test(d)) return ['building', 'multi_unit'];
   const code = /\((\d+)\)\s*$/.exec(String(luc || ''))?.[1];
+  if (worth && code === '101') return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (worth && code === '102') return ['building', 'multi_unit'];
+  if (worth && code === '107') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  if (/^2[01]\d$/.test(code || '') && /APARTMENT|^APT\b/i.test(String(luc))) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, or its size where the use names a farm or homes ("Mixed Commercial/Residential", a planned community's lot): a home, of a kind it doesn't say.
+  if (worth && (positive(row.BEDROOM_CO) || (/RESIDENTIAL|^RES\.|FEE SIMPLE|AG USE|AGRICULTUR|FOREST/i.test(String(luc)) && positive(row.SQFT)))) return [unit ? 'unit' : 'property', null];
   if (['100', '600', '125', '129'].includes(code)) return ['parcel', null];
-  if (/^2[01]\d$/.test(code || '') && /APARTMENT/i.test(String(luc))) return ['building', 'apartment'];
   return ['other', null];
 }
 
@@ -48,7 +55,7 @@ function fromRow(row) {
   const address = parse(String(row.SITUS ?? ''), unit);
   const parcel = word(row.PID) || word(row.PIN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.DWELLING_T, row.LUC, address.unit);
+  const [kind, homeType] = useOf(row.DWELLING_T, row.LUC, address.unit, row);
   const facts = { parcel_number: word(row.PIN) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.SITUS, unit.replace(/^(UNIT|APT|STE|SUITE|#)\s*/i, '')));

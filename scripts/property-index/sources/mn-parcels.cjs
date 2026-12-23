@@ -43,21 +43,34 @@ const SQUARE_METERS_PER_ACRE = 4046.8564;
 // person types leads.
 const ALSO_AS_TYPED = new Set(['27161']);
 
+// A building worth more than this is something a person could live in.
+const BUILT = 20000;
+
 function useOf(row, unit) {
   const use = `${row.useclass1 || ''} ${row.dwell_type || ''}`.toUpperCase();
-  if (/GARAGE|MISCELL/.test(use) && /CONDO/.test(use)) return ['other', null];
+  const built = positive(row.emv_bldg) || year(row.year_built);
+  const worth = positive(row.emv_bldg) >= BUILT || year(row.year_built);
+  const house = unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (/GARAGE|MISCELL|STORAGE/.test(use) && /CONDO/.test(use)) return ['other', null];
+  if (/COMMON|RESORT|HOME PARK|COM SEAS/.test(use)) return ['other', null];
+  if (/^VACANT LAND/.test(use)) return ['parcel', null];
   if (/CONDO|CO-OP|COOP/.test(use)) return ['unit', 'condo'];
   if (/TOWN ?H|TWIN/.test(use)) return ['property', 'townhouse'];
-  if (/MANUF|MOBILE/.test(use)) return ['property', 'mobile_home'];
-  if (/DOUBLE BUNG|DUPLEX|TRIPLEX|2-3 UNIT|TWO|THREE/.test(use)) return ['building', 'multi_unit'];
-  if (/APART/.test(use)) return ['building', 'apartment'];
-  if (/VACANT/.test(use)) return ['parcel', null];
-  if (/RESID|S\.FAM|\bRES\b|SINGLE/.test(use)) return unit ? ['unit', 'condo'] : ['property', 'house'];
-  // Some counties send the state's class number alone. 100 and 151 are land or a home: a building says which.
+  if (/MANUF|MOBILE/.test(use) && !/MANUFACTURING/.test(use)) return ['property', 'mobile_home'];
+  if (/DOUBLE BUNG|DUPLEX|TRIPLEX|2-3 UNIT|TWO|THREE|\bRES [23]\b/.test(use)) return ['building', 'multi_unit'];
+  if (/APART|\bAPT\b|4\+ UNIT|4 OR MORE UNIT|> 3 UNIT/.test(use)) return ['building', 'apartment'];
+  if (/SINGLE|\b1 UNIT|S\.FAM|DWELLING|(^|[^N] )HGA\b|\(HOUSE/.test(use) && !/1 TO 3/.test(use)) return house;
+  if (/VACANT|UNIMPR|LAND ONLY|\bV LAND\b/.test(use)) return worth ? ['property', null] : ['parcel', null];
+  // One, two or three homes, a short-term rental, or a class for the people in it: a home, of a kind it doesn't say.
+  if (/1 ?(-|TO) ?3 UNIT|3 UNITS OR LESS|SHORT TERM|< 4 UNIT|\bHOUSING\b|LOW INC|LAND TRUST|DISABLED|BLIND|^1BNA|INDIAN RESER/.test(use)) return ['property', null];
+  if (/RESID|\bRES\b|\bSRR\b/.test(use)) return house;
+  if (/\bAG(RI\w*)?\b|FARM|\b2A\w*/.test(use)) return worth ? ['property', null] : ['parcel', null];
+  // Some counties send the state's class number alone. 100, 151 and 201 are a home, or the land for one: a building says which.
   const code = String(row.useclass1 ?? '').trim();
-  const built = positive(row.emv_bldg) || year(row.year_built);
-  if (code === '201' || ((code === '100' || code === '151') && built)) return unit ? ['unit', 'condo'] : ['property', 'house'];
-  if (code === '100' || code === '151') return ['parcel', null];
+  if (/^(100|151|201)$/.test(code)) return built || code === '201' ? house : ['parcel', null];
+  // A third of the counties give no class for any parcel, and most of those no values, so what stands on one isn't said. Another number says no more (203 and 204 are one to three homes, 101 a farm), but 210
+  // is storage, 220 a home park, the 230s and up business, and the 900s public or exempt.
+  if (!use.trim() || /^(0|[12]\w*|SITE\d?)$/.test(use.trim())) return /^2(1[05]|20|[34]\d)/.test(code) ? ['other', null] : built || !positive(row.emv_land) ? ['property', null] : ['parcel', null];
   return ['other', null];
 }
 const said = (text) => {
@@ -84,7 +97,7 @@ function streetsOwn(letters, direction) {
   return Boolean(DIRECTIONS[short]) && (street === short || street === DIRECTIONS[short]);
 }
 
-function fromRow(row, fips, county) {
+function fromRow(row, fips, county, unbuilt) {
   const unit = realUnit(row.sub_id1) ? [row.sub_type1, row.sub_id1].map((part) => String(part ?? '').trim()).filter(Boolean).join(' ') : '';
   const prefix = streetsOwn(row.anumberpre, row.st_pre_dir) ? '' : row.anumberpre || '';
   const numberSuffix = streetsOwn(row.anumbersuf, row.st_pos_dir) ? '' : row.anumbersuf || '';
@@ -114,8 +127,9 @@ function fromRow(row, fips, county) {
   const mapped = positive(row.acres_deed) ? null : 'lot_acres';
   put(facts, 'subdivision', word(row.plat_name));
   put(facts, 'school_district', word(row.school_dst));
-  // A class number isn't a word for a screen, and "homestead" says something about a person.
-  put(facts, 'land_use', /[a-z]{3}/i.test(row.useclass1 || '') && !/homestead/i.test(row.useclass1) ? word(row.useclass1) : null);
+  // A class number isn't a word for a screen.
+  // "1a/1b/4bb Residential Single Unit": the state's tax classes before the words can say whose home it is (1a its owner's, 1b a blind or disabled owner's), so only the words are kept.
+  put(facts, 'land_use', /[a-z]{3}/i.test(row.useclass1 || '') ? word(String(row.useclass1).trim().replace(/^(?:\d(?!st|nd|rd|th)[a-z]{1,2}\d?(?:\(\d\))?\/?)+[ -]+(?=[a-z])/i, '')) : null);
   put(facts, 'value_year', positive(row.mkt_year) || positive(row.tax_year));
   put(facts, 'market_value', positive(row.emv_total));
   put(facts, 'market_land_value', positive(row.emv_land));
@@ -125,6 +139,7 @@ function fromRow(row, fips, county) {
     facts.sale_price = positive(row.sale_value);
     facts.sale_date = sold;
   }
+  if (kind === 'property' && !positive(row.emv_bldg) && !year(row.year_built) && positive(row.emv_land)) unbuilt.add(`pp:${kind}:${fips}:${parcel}`);
   return { id: `pp:${kind}:${fips}:${parcel}`, kind, home_type: homeType, address: { ...parsed, city: String(word(row.postcomm) || word(row.ctu_name) || '').toUpperCase(), zip: zipCode(row.zip) }, facts, ...mapLot(facts, mapped) };
 }
 
@@ -144,11 +159,12 @@ async function countyEntry(work, layers, { countyfips: code, countyname: name, a
   const county = `${name} County`;
   const records = [];
   const seen = new Set();
+  const unbuilt = new Set();
   let noAddress = 0;
   const area = NO_POLYGON_ACRES.has(fips) ? ['Shape__Area'] : [];
   const rows = cached(path.join(work, 'mn-parcels', `${fips}.jsonl.gz`), () => layerRows(layers.parcels, [...COLUMNS, ...area], { where: `co_name = '${name.replace(/'/g, "''")}'`, oid: 'objectid', optional: area }));
   for await (const row of rows) {
-    const record = fromRow(row, fips, county);
+    const record = fromRow(row, fips, county, unbuilt);
     if (!record) noAddress += 1;
     else if (!seen.has(record.id)) {
       seen.add(record.id);
@@ -160,6 +176,10 @@ async function countyEntry(work, layers, { countyfips: code, countyname: name, a
   if (!asOf) throw new Error(`${county}'s row no longer says when it was acquired`);
   // A county whose file has no street numbers has nothing to look up.
   if (!records.length) return null;
+  // Where the county values buildings, a home's class on a parcel with a land value and no building's is a lot. Becker and some others value none.
+  if (records.filter(({ facts }) => facts.market_building_value).length > records.length / 20) {
+    for (const record of records) if (unbuilt.has(record.id)) Object.assign(record, { id: record.id.replace(':property:', ':parcel:'), kind: 'parcel', home_type: null });
+  }
   for (const building of condoBuildings(records, { fips, county })) records.push(building);
   return {
     fips, state: 'MN', name: county, publisher: `${county} and MnGeo`, dataset: 'open county parcels', method: 'state', source: 'mn-parcels', title: 'State records', as_of: asOf, stale_after_days: 730, records,

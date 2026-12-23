@@ -37,6 +37,8 @@ function useOf(row, unit) {
     return ['property', lived && type !== TWO_FLATS ? 'house' : null];
   }
   if (use === '43') return ['building', 'apartment'];
+  // A home on land classed for business, a farm or a preserve, or that no tax is paid on (which has no value): it has living area, and what kind it is isn't said.
+  if (lived && (use === '90' || positive(row.assess_bldg_assyr))) return [unit ? 'unit' : 'property', null];
   return use === '30' || use === '32' || use === '42' ? ['parcel', null] : ['other', null];
 }
 

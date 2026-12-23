@@ -1,12 +1,15 @@
 'use strict';
 
 /**
- * Which OpenStreetMap storefronts of one map cell the catalog already has (osmFallback.js shows only the others). Asked
- * once for a cell and a catalog file, in a reading thread (readsWorker.js).
+ * Which OpenStreetMap storefronts of one map cell the catalog already has (osmFallback.js shows only the others, and lets
+ * the name OpenStreetMap has for one of ours find our listing). Asked once for a cell and a catalog file, in a reading
+ * thread (readsWorker.js).
  *
  * The catalog has a storefront when one of its listings
  *   - is within 120 m under an agreeing name (utils/businessTieRule.js), or
  *   - is at the same street address under an agreeing name, wherever its point was put, or
+ *   - is at the same street address, the same kind of shop, and nearly the same name ("Jones Creek Brewery" and "Jones Creek
+ *     Brewing"). Not in health care, where a hospital's departments share its door and its name, or
  *   - is within 300 m under the same name, unless it is a chain's: two of those can stand that close.
  * Listings the map itself doesn't show count too. One that closed is closed; and one that serves an area from a home stays
  * without a point, so for those (kept at their ZIP's middle) the same name in the same ZIP is enough, or within 12 km when
@@ -15,7 +18,9 @@
  */
 
 const catalog = require('../businessCatalog');
-const { namesAgree, normalizeStreet, foldName } = require('../../utils/businessTieRule');
+const { namesAgree, insideOther, normalizeStreet, foldName } = require('../../utils/businessTieRule');
+const { nearlySameName } = require('../../utils/businessNameMatch');
+const searchWords = require('./searchWords');
 const { decodeGeohashBbox } = require('../../utils/geohash');
 
 const NEAR_M = 120;
@@ -113,8 +118,10 @@ function homesAround(handle, box, cos) {
 /**
  * @param {object} handle  an open catalog file
  * @param {string} cell    a geohash-5 cell
- * @param {Array<{ id, name, lat, lng, street, zipcode }>} stores  the cell's storefronts
- * @returns {string[]} the ids of the ones the catalog has
+ * @param {Array<{ id, name, group, lat, lng, street, city, zipcode }>} stores  the cell's storefronts
+ * @returns {{ had: string[], renamed: Array<[string, string]> }}  the ids of the ones the catalog has: `had`, those whose
+ *   name finds the listing; `renamed`, those whose name doesn't ("Shanghai", our "Shang Hai Restaurant"), each with its
+ *   listing's id
  */
 function twinsIn(handle, cell, stores) {
   const box = decodeGeohashBbox(cell);
@@ -131,31 +138,49 @@ function twinsIn(handle, cell, stores) {
   for (const row of catalog.everyPlaceIn(handle, beside)) {
     const place = told(row);
     into(squares, `${Math.floor(row.lat / dLat)}:${Math.floor(row.lng / dLng)}`, place);
+    Object.assign(place, { rid: row.rid, group: row.category_group });
     const at = streetKey(row.street);
     if (at) into(streets, at, place);
     if (!row.brand) into(starts, place.start, place);
   }
   const around = homesAround(handle, box, cos);
 
-  const has = (raw) => {
-    const store = told(raw);
+  /** The listing a storefront is, `true` when that one serves an area, or undefined. */
+  const twinOf = (raw, store) => {
     const isOneOf = (row) => (row.zipcode && raw.zipcode ? row.zipcode === raw.zipcode : metres(row, raw) <= HOME_M)
       && !(row.brand && catalog.isChain(handle, row.brand));
     if (around.some((there) => (there.get(store.joined) || []).some(isOneOf))) return true;
     const agrees = (place) => mayAgree(store, place) && namesAgree(store.name, place.name);
-    if ((streets.get(streetKey(raw.street)) || []).some(agrees)) return true;
-    if ((starts.get(store.start) || []).some((place) => sameStart(store, place) && metres(place, store) <= BESIDE_M)) return true;
+    const sameDoor = streets.get(streetKey(raw.street)) || [];
+    const alike = (place) => raw.group === place.group && metres(place, store) <= BESIDE_M && !insideOther(store.name, place.name)
+      && nearlySameName(store.name, place.name,
+        `${raw.street.replace(/^\S+/, '')} ${raw.city || catalog.textByRid(handle, place.rid).city || ''}`);
+    const found = sameDoor.find(agrees) || (raw.group !== 'health' && sameDoor.find(alike))
+      || (starts.get(store.start) || []).find((place) => sameStart(store, place) && metres(place, store) <= BESIDE_M);
+    if (found) return found;
     const y = Math.floor(raw.lat / dLat);
     const x = Math.floor(raw.lng / dLng);
     for (let dy = -1; dy <= 1; dy += 1) {
       for (let dx = -1; dx <= 1; dx += 1) {
-        const near = squares.get(`${y + dy}:${x + dx}`);
-        if (near && near.some((place) => mayAgree(store, place) && metres(place, store) <= NEAR_M && namesAgree(store.name, place.name))) return true;
+        const near = (squares.get(`${y + dy}:${x + dx}`) || [])
+          .find((place) => mayAgree(store, place) && metres(place, store) <= NEAR_M && namesAgree(store.name, place.name));
+        if (near) return near;
       }
     }
-    return false;
+    return undefined;
   };
-  return stores.filter(has).map((store) => store.id);
+
+  const had = [];
+  const renamed = [];
+  for (const raw of stores) {
+    const store = told(raw);
+    const twin = twinOf(raw, store);
+    if (!twin) continue;
+    const listing = twin === true || twin.joined === store.joined ? null : catalog.textByRid(handle, twin.rid);
+    if (!listing || searchWords.matches(listing, searchWords.termsOf(raw.name))) had.push(raw.id);
+    else renamed.push([raw.id, listing.pantopus_id]);
+  }
+  return { had, renamed };
 }
 
 module.exports = { twinsIn, told, mayAgree };

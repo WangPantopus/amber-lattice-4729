@@ -1017,15 +1017,21 @@ function rowsInView(handle, view, { groups: wanted = null, most = Infinity, with
 }
 
 /**
- * Every business with a place in a view, the closed ones included: name, brand, street, ZIP and point, for telling
- * whether the catalog has a business at all (businessMap/osmTwins.js). Those that serve an area from a home are homeLikeIn.
+ * Every business with a place in a view, the closed ones included: `rid`, name, brand, kind, address and point, for
+ * telling whether the catalog has a business at all (businessMap/osmTwins.js), which reads the rest of one with textByRid.
+ * Those that serve an area from a home are homeLikeIn.
  */
 function* everyPlaceIn(handle, view) {
-  const statement = prepared(handle, `SELECT name, brand, street, zipcode, lat, lng FROM places
+  const statement = prepared(handle, `SELECT rid, name, brand, street, zipcode, lat, lng${
+    extrasOf(handle).group ? ', category_group' : ''} FROM places
     WHERE ${IN_CELL} AND geohash6 IS NOT NULL AND ${onMapSql(handle)}
       AND is_home_like = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`);
   yield* eachInCells(statement, cellsCovering(view, 6), [view.south, view.north, view.west, view.east]);
 }
+
+/** What the search looks in for one of those (businessMap/searchWords.js, textOf), and its Pantopus id. */
+const textByRid = (handle, rid) => prepared(handle, `SELECT pantopus_id, name, brand, category, street, city, zipcode
+  FROM places WHERE rid = ?`).get(rid);
 
 /** The businesses of a map cell that serve an area, closed ones included; their point is their ZIP's middle. */
 function homeLikeIn(handle, cell) {
@@ -1667,7 +1673,7 @@ module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
-  foldedNames, rowsInCells, everyPlaceIn, homeLikeIn, isChain, onMap, storefrontsAt,
+  foldedNames, rowsInCells, everyPlaceIn, textByRid, homeLikeIn, isChain, onMap, storefrontsAt,
   countsPlan, countsInPrefixes, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds,
   hasFlags, flaggedListings, listingsById, listingsOnSite, placesBeside,
   rawById, rawByIdInHandle, viewOf, groupOfRow,

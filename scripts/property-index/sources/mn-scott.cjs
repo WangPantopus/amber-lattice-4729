@@ -20,13 +20,17 @@ const LAYER = 'https://services.arcgis.com/DqIh9WAsIZcPlBEF/arcgis/rest/services
 const COLUMNS = ['PID', 'SchoolDistrict', 'CityDistrict', 'PropertyAddress1', 'PropertyCity', 'PropertyZip', 'PlatName', 'GISAcres', 'DeededAcres', 'Legal1', 'AssessmentYear', 'EMVLand', 'EMVImprove', 'EMVTotal', 'Classification', 'ModelDesc', 'ArchitectureDesc', 'NumBathRooms', 'NumBedrooms', 'YearBuilt', 'AGLASqFt', 'BasementFinishedSqft', 'GarageSqft', 'LastSaleDate', 'LastSalePrice', 'Neighborhood', 'SalesQualifier', 'PropertyZip4'];
 
 // The Assessor's model names the home; a parcel with none is land (by Minnesota's class: unimproved residential, agricultural) or something else.
-function useOf(model, classification, unit) {
+// Some homes, farms and tribal land have a building the Assessor hasn't modeled: what stands there may be a home or not.
+const MAYBE_HOMES = new Set(['201', '203', '151', '224', '101', '105', '942']);
+const BUILT = 20000;
+function useOf(model, classification, unit, building) {
   const m = String(model || '').trim().toUpperCase();
   const cls = String(classification || '').trim().split(/\s+/)[0];
   if (m === 'SINGLE-FAMILY') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (m === 'TOWNHOUSE' || m === 'CONDO') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (m === 'DUPLEX/TRIPLEX') return ['building', 'multi_unit'];
   if (cls === '205') return ['building', 'apartment'];
+  if (!m && MAYBE_HOMES.has(cls) && building >= BUILT) return ['property', null];
   if (!m && ['206', '101', '105', '111'].includes(cls)) return ['parcel', null];
   return ['other', null];
 }
@@ -41,7 +45,7 @@ function fromRow(row) {
   const parcel = word(row.PID);
   if (!parsed || parsed.form !== 'street' || !parsed.number || !parcel) return null;
   const { form, ...street } = parsed;
-  const [kind, homeType] = useOf(row.ModelDesc, row.Classification, street.unit);
+  const [kind, homeType] = useOf(row.ModelDesc, row.Classification, street.unit, positive(row.EMVImprove));
   const classification = String(row.Classification || '').trim();
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';

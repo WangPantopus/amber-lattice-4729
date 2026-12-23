@@ -322,3 +322,23 @@ data class BusinessFilePatchRequest(
     @Json(name = "action") val action: String,
     @Json(name = "value") val value: String? = null,
 )
+
+/** `POST …/file/website-check`: what the business's own website says differently from its page. Nothing is saved yet. */
+@JsonClass(generateAdapter = true)
+data class BusinessWebsiteCheck(
+    @Json(name = "read") val read: Boolean = false,
+    @Json(name = "message") val message: String? = null,
+    @Json(name = "changes") val changes: List<BusinessWebsiteChange> = emptyList(),
+)
+
+/** One line of it. Hours carry the location and the rows its save takes; the other lines, the value a `fix` takes. */
+@JsonClass(generateAdapter = true)
+data class BusinessWebsiteChange(
+    @Json(name = "key") val key: String,
+    @Json(name = "label") val label: String,
+    @Json(name = "now") val now: String? = null,
+    @Json(name = "found") val found: String,
+    @Json(name = "value") val value: String? = null,
+    @Json(name = "location_id") val locationId: String? = null,
+    @Json(name = "hours") val hours: List<SetBusinessHoursDayRequest>? = null,
+)

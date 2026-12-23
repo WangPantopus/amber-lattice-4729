@@ -4,6 +4,9 @@
 //   Montgomery (Independence, Coffeyville): the county's parcels, with year built, value and the last sale
 //   Geary (Junction City), Ford (Dodge City), Harvey (Newton): the county's parcels, the first and last with values
 //   Franklin (Ottawa): the county's parcels, whose lots are measured on the map
+//   Cowley (Winfield, Arkansas City): the county's parcels on the City of Arkansas City's account, with year built and value
+//   Atchison: the county's parcels, with values
+//   Butler (El Dorado, Andover, Augusta) and Dickinson (Abilene): the counties' parcels, any lawful use, with credit on the data sources page
 // None of them limits use, on the layer or on the county's own pages. No bedrooms or baths.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -56,5 +59,26 @@ module.exports = severalLayers('ks-counties', [
     fips: '20059', state: 'KS', name: 'Franklin County', publisher: 'Franklin County', dataset: 'parcels',
     layer: 'https://services5.arcgis.com/pGKexH20POOTuMnI/arcgis/rest/services/Franklin_Parcels_NoPII/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('660', '665'), areas: '3420', least: 9000,
     number: 'PropertyNu', ...wholeAddress('SitusAddre', 'KS'),
+  }),
+  mapped({
+    fips: '20015', state: 'KS', name: 'Butler County', publisher: 'Butler County GIS Department and Butler County Appraiser\u2019s Office', dataset: 'parcels',
+    layer: 'https://ww1.bucoks.com/bucogis1/rest/services/PublicOutreach/Parcels_Data_BldgLL_Condos_v2/FeatureServer/0', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('670', '671', '672', '668'), least: 24000,
+    number: 'PropertyNu', line: [{ columns: ['Situs_No'], of: (row) => String(row.Situs_No ?? '').replace(/^0+/, '') }, 'Situs_Dir', 'Situs_St', 'Situs_Type', 'Situs_Sfx'], city: 'Situs_City', zip: 'Situs_Zip', acres: 'Acres_1', drawnAcres: 'ACRES', kind: byLetter('Class'),
+  }),
+  mapped({
+    fips: '20035', state: 'KS', name: 'Cowley County', publisher: 'Cowley County and the City of Arkansas City', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/duYcbdxVVOdnGdbq/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('670', '671', '673', '740', '746'), least: 14000,
+    number: 'PIN', line: 'Situs', city: 'SitusCity', market: 'Value', year: 'YearBuilt', acres: 'Acreage', drawnAcres: 'AREA_ACRES', kind: byLetter('Class'),
+  }),
+  mapped({
+    fips: '20041', state: 'KS', name: 'Dickinson County', publisher: 'Dickinson County, Kansas (GIS)', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/XBUaJ9z59sKeDhyY/arcgis/rest/services/Data_Dictionary/FeatureServer/15', zones: () => censusZones('674', '668', '664', '669'), least: 8000,
+    number: 'PropertyNumber', ...wholeAddress('SitusAddress', 'KS'), acres: 'vproplevel_TotalAcres', kind: { columns: ['PropTypeDesc'], of: (row, unit) => (/^Farm|^Resid/.test(row.PropTypeDesc || '') ? ['property', null] : /^Agri|^Vacant/.test(row.PropTypeDesc || '') ? ['parcel', null] : kindInWords(row.PropTypeDesc, unit)) },
+    words: 'PropTypeDesc',
+  }),
+  mapped({
+    fips: '20005', state: 'KS', name: 'Atchison County', publisher: 'Atchison County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/gP4crPvPyCTHFhOo/arcgis/rest/services/AT24_Parcel/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('660', '664', '665'), least: 6500,
+    number: 'PropertyNu', ...wholeAddress('SitusAddre', 'KS'), market: 'RP_AprTot', land: 'RP_AprLand', building: 'RP_AprBldg', drawnSqft: 'SqFt', kind: byLetter('fpropclass'),
   }),
 ]);
