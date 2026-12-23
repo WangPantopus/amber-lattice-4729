@@ -825,7 +825,7 @@ async function main() {
       (place_phone_e164 IS NULL AND reg_phone_e164 IS NOT NULL) AS phone_is_registry,
       CASE WHEN place_phone_e164 IS NOT NULL AND reg_phone_e164 IS NOT NULL THEN reg_phone_e164 ELSE NULL END AS extra_reg_phone_e164,
       (is_individual
-        OR g.g IN (SELECT g FROM only_people)
+        OR o.listing IS NOT NULL
         OR addr.street IS NULL
         OR NOT regexp_matches(addr.street, '^\\s*\\d')
         OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS no_street_to_show,
@@ -835,7 +835,7 @@ async function main() {
       (no_street_to_show OR (home_like_kind AND NOT on_store_list)) AS home_like,
       -- Hidden only by such a guess. A permit for a storefront at the address can still show it (step 5.5).
       (has_place_listing AND NOT no_street_to_show AND home_like_kind AND NOT home_like_sure AND NOT on_store_list) AS home_like_guessed
-      FROM grouped g;
+      FROM grouped g LEFT JOIN only_people o ON o.listing = g.g;
     CREATE TABLE zip_middle AS SELECT zipcode, median(lat_raw) AS lat, median(lng_raw) AS lng
       FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
     CREATE TABLE zip3_middle AS SELECT substr(zipcode, 1, 3) AS zip3, median(lat_raw) AS lat, median(lng_raw) AS lng

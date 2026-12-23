@@ -651,9 +651,10 @@ function storefrontPins({ run, workDir, log }) {
         AND brand IS NULL AND place_phone_e164 IS NULL AND website_domain IS NULL AND hours_json IS NULL AND store_url IS NULL
       ) TO ${literal(file('bare.ndjson'))} (FORMAT JSON);`);
     const found = [];
-    for await (const { g, name } of readRows(file('bare.ndjson'))) if (isPersonName(name, people)) found.push({ g });
+    for await (const { g, name } of readRows(file('bare.ndjson'))) if (isPersonName(name, people)) found.push({ listing: g });
     writeRows(file('only-people.ndjson'), found);
-    await run(`CREATE TABLE only_people AS SELECT g FROM read_json(${literal(file('only-people.ndjson'))}, format='newline_delimited', columns={g: 'BIGINT'});`);
+    await run(`CREATE TABLE only_people AS SELECT * FROM read_json(${literal(file('only-people.ndjson'))}, format='newline_delimited',
+      columns={listing: 'BIGINT'});`);
     log(`listings that are only a person's name, shown with no street and no pin: ${found.length}`);
   }
 
