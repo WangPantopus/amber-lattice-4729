@@ -201,6 +201,9 @@ struct MomentGuessSheet: View {
                 guessColumn
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            // Up under the bar too: on an iPad the sheet's own ground is as light as the app, and the title, in the viewer's
+            // dark, was white on white over the picture's half.
+            .background(Theme.Color.appBg)
             .navigationTitle("Where is this?")
             .navigationBarTitleDisplayMode(.inline)
             // Over the two halves the bar has its own background: the map runs up under it on its half only, and the title
