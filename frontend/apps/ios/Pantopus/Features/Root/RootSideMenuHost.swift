@@ -5,7 +5,8 @@
 //  The side menu around the tabs. On an iPad window with the room for it
 //  (`WideLayout.showsSidebar`, founder, 2026-12-20: "Side menu as a sidebar")
 //  the menu stays open on the left as a sidebar, the tabs and their bar beside
-//  it, and ☰ folds it away or brings it back. Phones, the iPhone Duo and
+//  it, and ☰ folds it away or brings it back; a swipe to the left on it folds
+//  it away too (founder, 2026-12-22). Phones, the iPhone Duo and
 //  narrower iPad windows keep the menu that slides over (founder, 2026-10-20).
 //
 //  In Business Mode the sidebar also lists the sub-tabs of the tab on screen
@@ -195,6 +196,7 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
                         if shows {
                             sidebar()
                                 .frame(width: RootSidebar.width)
+                                .menuSwipesAway { model.sidebarFolded = true }
                                 // VoiceOver reads it before the tabs, as it is drawn.
                                 .accessibilitySortPriority(1)
                                 .transition(.move(edge: .leading))

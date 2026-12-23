@@ -273,7 +273,7 @@ public final class RootTabModel {
         }
     }
 
-    /// ☰ folded the sidebar away; kept on this iPad.
+    /// ☰ or a swipe folded the sidebar away; kept on this iPad.
     var sidebarFolded = UserDefaults.standard.bool(forKey: "navSidebar.folded") {
         didSet { UserDefaults.standard.set(sidebarFolded, forKey: "navSidebar.folded") }
     }

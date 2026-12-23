@@ -63,6 +63,7 @@ struct NavigationDrawerView: View {
                     panel(bottomInset: geo.safeAreaInsets.bottom)
                         .frame(width: min(geo.size.width * 0.82, Self.maxPanelWidth))
                         .frame(maxHeight: .infinity, alignment: .top)
+                        .menuSwipesAway { dismiss() }
                         .transition(.move(edge: .leading))
                         // Each opening, and each Home or Business picked: what
                         // the person may open there decides its rows.
