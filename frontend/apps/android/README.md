@@ -44,6 +44,9 @@ build needs (the numbers are in [`gradle.properties`](gradle.properties)). The a
   `widget/` and `api/models/mailbox/v2/MailboxCategoryPayload.kt`.
 - **Tests of the data layer** are in `data/src/test`. `./gradlew :data:testDebugUnitTest` runs them without compiling the
   screens.
+- **When `:app` gets too big again**, the shared UI can go next: about 135 files of `ui/theme`, `ui/components` and
+  `ui/screens/shared` (28,000 lines) need nothing from the rest of the screens. After it comes `ui/screens/scheduling`
+  (85,000 lines), of which 74,000 need only `:data` and that shared UI (counted December 23, 2026).
 
 ## Design tokens
 
