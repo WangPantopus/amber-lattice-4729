@@ -33,6 +33,9 @@
 //   Cambria (Johnstown, Ebensburg), Columbia (Bloomsburg), Montour (Danville) and Venango (Oil City, Franklin): the parcels and addresses each county gives the state's open catalog, where their use has no constraint but, in Cambria, a
 //     disclaimer (read December 23, 2026), with address and lot. Bucks, Chester and Fayette are there on the same terms, but their own sites limit use, and Lehigh's is of 2021: none of the four is read
 
+//   Dauphin (Harrisburg, Hershey, Middletown): the county's "Parcel Boundaries", "for reference use only", with assessed value and lot (read December 23, 2026). The county ties a license that passes its own terms on to every later user
+//     to other items (its Tax Roll Table, its list of use codes, its buildings), and those aren't read. One of the codes that pay no tax holds some 560 ordinary houses, so no code is kept and none of them is called anything but a home
+
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -138,6 +141,18 @@ function venango(row) {
   if (/^[RA]/.test(said)) return ['property', null, said[0] === 'R' ? 'Residential' : 'Farm'];
   return /^(?:V|L\d|LX)/.test(said) ? ['parcel', null, 'Vacant land'] : [said ? 'other' : 'property', null, null];
 }
+
+/** Dauphin writes 0 for a blank, and a lot or a unit after the street ("MAIN ST L5", "OAK DR UT12"). */
+const said = (text) => (String(text ?? '').trim() === '0' ? '' : String(text ?? '').trim());
+const DAUPHIN_UNIT = /\s+(?:UT|UNIT)[\s-]*([A-Z0-9][A-Z0-9.-]*)$/;
+const dauphinStreet = (row) => [said(row.house_numb), said(row.prefix_dir), said(row.street_nam).replace(DAUPHIN_UNIT, '').replace(/\s+(?:(?:L|LC|LI|P|T|TR|TRACT|LOT)[\s-]*\d.*|BLDG\s?\d.*|LA|-\s.*)$/, '').replace(/ WY$/, ' WAY'), said(row.street_suf).replace(/^WY$/, 'WAY'), /^[NSEW]$/.test(said(row.post_direc)) ? said(row.post_direc) : ''].filter(Boolean).join(' ');
+/** Its codes' first letters: R homes, L land, C business. The rest pay no tax or aren't explained: what stands there isn't said. */
+const dauphin = (row) => {
+  const [letter] = said(row.py_used_co); const built = positive(row.building);
+  if (letter === 'R') return [built ? 'property' : 'parcel', null, built ? 'Residential' : 'Vacant land'];
+  if (letter === 'L') return ['parcel', null, null];
+  return letter === 'C' ? ['other', null, 'Commercial'] : [built ? 'property' : 'parcel', null, null];
+};
 
 module.exports = severalLayers('pa-counties', [
   {
@@ -352,5 +367,12 @@ module.exports = severalLayers('pa-counties', [
     fips: '42121', state: 'PA', name: 'Venango County', publisher: 'Venango County and Pennsylvania Spatial Data Access', dataset: 'parcels of June 2023',
     layer: `${PASDA}VenangoCounty/MapServer/1`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('163', '160', '162', '164'), slow: true, asOf: () => '2023-06-30', least: 22000,
     number: 'ParcelNumb', line: 'Situs', acres: 'TotalDeede', kind: { columns: ['PropertyTy'], of: (row) => venango(row).slice(0, 2) }, words: { columns: ['PropertyTy'], of: (row) => venango(row)[2] },
+  }),
+  mapped({
+    fips: '42043', state: 'PA', name: 'Dauphin County', publisher: 'Dauphin County', dataset: 'parcel boundaries',
+    layer: 'https://services2.arcgis.com/EEtiX55QzkHKYQKY/arcgis/rest/services/DC_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('170', '171', '178', '179'), least: 85000,
+    number: 'PID', line: { columns: ['house_numb', 'prefix_dir', 'street_nam', 'street_suf', 'post_direc'], of: dauphinStreet }, unit: { columns: ['street_nam'], of: (row) => DAUPHIN_UNIT.exec(said(row.street_nam))?.[1] || '' },
+    acres: 'acres', assessed: { columns: ['land', 'building'], of: (row) => (Number(row.land) || 0) + (Number(row.building) || 0) || null }, land: 'land', building: 'building',
+    kind: { columns: ['py_used_co', 'building'], of: (row) => dauphin(row).slice(0, 2) }, words: { columns: ['py_used_co', 'building'], of: (row) => dauphin(row)[2] },
   }),
 ]);
