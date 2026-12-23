@@ -338,7 +338,9 @@ extension CardSheetSearch {
 
     /// What they typed, as it can stand on a card: "a good luck card for my brother" is "Good luck".
     static func asWritten(_ text: String, person: Set<String>, limit: Int) -> String {
-        var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        var words = text
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
             .filter { $0.range(of: "^e?-?cards?$", options: [.regularExpression, .caseInsensitive]) == nil }
         if let last = words.last, person.contains(plain(last)), words.firstIndex(where: { person.contains(plain($0)) }) == words.count - 1 {
             words.removeLast()

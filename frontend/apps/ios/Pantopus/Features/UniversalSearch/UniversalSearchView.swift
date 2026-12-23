@@ -241,33 +241,6 @@ public struct UniversalSearchView: View {
         }
     }
 
-    // MARK: - A card to send
-
-    /// The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
-    private var card: CardSearchAnswer.Answer? {
-        guard onOpenCard != nil, viewModel.activeTab == .all else { return nil }
-        return CardSearchAnswer.Answer(viewModel.query, in: HolidayCardDoors.shared.sheet)
-    }
-
-    /// It stands over whatever else the words find, and while they are still being looked for.
-    @ViewBuilder private var cardAnswer: some View {
-        if let card, let onOpenCard {
-            CardSearchAnswer(
-                answer: card,
-                onOpen: { kind, going in
-                    fieldFocused = false
-                    onOpenCard(kind, going)
-                },
-                onAll: {
-                    fieldFocused = false
-                    onOpenCard(nil, CardGoing())
-                }
-            )
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-        }
-    }
-
     private func promptSection(
         identifier: String,
         headline: String,
@@ -371,6 +344,35 @@ public struct UniversalSearchView: View {
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
+    }
+}
+
+// MARK: - A card to send
+
+extension UniversalSearchView {
+    /// The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
+    private var card: CardSearchAnswer.Answer? {
+        guard onOpenCard != nil, viewModel.activeTab == .all else { return nil }
+        return CardSearchAnswer.Answer(viewModel.query, in: HolidayCardDoors.shared.sheet)
+    }
+
+    /// It stands over whatever else the words find, and while they are still being looked for.
+    @ViewBuilder private var cardAnswer: some View {
+        if let card, let onOpenCard {
+            CardSearchAnswer(
+                answer: card,
+                onOpen: { kind, going in
+                    fieldFocused = false
+                    onOpenCard(kind, going)
+                },
+                onAll: {
+                    fieldFocused = false
+                    onOpenCard(nil, CardGoing())
+                }
+            )
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+        }
     }
 }
 

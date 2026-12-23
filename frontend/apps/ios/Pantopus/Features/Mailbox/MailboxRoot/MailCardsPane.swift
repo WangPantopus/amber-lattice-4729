@@ -47,19 +47,34 @@ struct MailCardsPane: View {
                 .padding(.horizontal, Spacing.s6)
                 .padding(.top, Spacing.s2)
             }
-            if mailbox.showsChristmasCardRow, let cards = mailbox.christmasCards {
-                HolidayCardRow(cards: cards) { mailbox.openChristmasCards() }
-                    .frame(maxWidth: 600)
-                    .padding(.horizontal, Spacing.s6)
-                    .padding(.top, Spacing.s6)
-            }
-            if let sheet = mailbox.cardStamps {
-                CardStampsRow(sheet: sheet, onOpen: { mailbox.onOpenCard?($0) }, onAll: { mailbox.onOpenCard?(nil) })
-                    .frame(maxWidth: 600)
-                    .padding(.horizontal, Spacing.s6)
-                    .padding(.top, Spacing.s4)
-            }
+            MailCardRows(mailbox: mailbox, inPane: true)
         }
+    }
+}
+
+/// The ways to a card in your own mail: Christmas while sending is open, then four stamps for the other days, all year.
+struct MailCardRows: View {
+    let mailbox: MailboxRootViewModel
+    /// In the pane beside the Mailbox on an iPad, with more room around them.
+    var inPane = false
+
+    var body: some View {
+        if mailbox.showsChristmasCardRow, let cards = mailbox.christmasCards {
+            placed(HolidayCardRow(cards: cards) { mailbox.openChristmasCards() }, top: inPane ? Spacing.s6 : Spacing.s4)
+        }
+        if let sheet = mailbox.cardStamps {
+            placed(
+                CardStampsRow(sheet: sheet, onOpen: { mailbox.onOpenCard?($0) }, onAll: { mailbox.onOpenCard?(nil) }),
+                top: inPane ? Spacing.s4 : Spacing.s3
+            )
+        }
+    }
+
+    private func placed(_ row: some View, top: CGFloat) -> some View {
+        row
+            .frame(maxWidth: inPane ? 600 : nil)
+            .padding(.horizontal, inPane ? Spacing.s6 : Spacing.s4)
+            .padding(.top, top)
     }
 }
 

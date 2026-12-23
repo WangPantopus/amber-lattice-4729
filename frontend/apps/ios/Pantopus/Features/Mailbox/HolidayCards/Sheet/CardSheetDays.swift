@@ -79,13 +79,14 @@ extension CardSheetList {
     /// then a season that is on. Never a quiet one, and never one that can't be made now.
     func comingUp(today: String) -> [Kind] {
         let open = kinds.filter { $0.open && $0.quiet != true }
-        let days = open.enumerated()
-            .compactMap { index, kind -> (kind: Kind, away: Int, index: Int)? in
+        let days = open
+            .compactMap { kind -> (kind: Kind, away: Int)? in
                 guard let next = kind.nextDay(from: today), let lead = kind.lead, next.away <= lead else { return nil }
-                return (kind, next.away, index)
+                return (kind, next.away)
             }
-            .sorted { ($0.away, $0.index) < ($1.away, $1.index) }
-            .map(\.kind)
+            .enumerated()
+            .sorted { ($0.element.away, $0.offset) < ($1.element.away, $1.offset) }
+            .map(\.element.kind)
         let seasons = open.filter { kind in
             (kind.season ?? []).contains { $0.count == 2 && today >= $0[0] && today <= $0[1] }
         }
