@@ -70,6 +70,8 @@ extension MomentsViewerModel {
 /// on and the Moment is a guess-the-spot one.
 struct MomentsViewerPills: View {
     let model: MomentsViewerModel
+    /// In a picture smaller than a phone's no face stands before them.
+    @Environment(\.momentWordsBeside) private var isSmall
 
     var body: some View {
         if let meta = model.metaPills {
@@ -85,7 +87,7 @@ struct MomentsViewerPills: View {
         if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
             MomentGuessPill(guess: guess, mine: model.isMine) { model.over = .guess(moment) }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 58)
+                .padding(.leading, isSmall ? Spacing.s3 : 58)
                 .padding(.top, 2)
         }
         // "Pulse, reinvented" phase 2: the Moment's voice or place sound (`MomentSoundLayer`).
@@ -127,6 +129,8 @@ struct MomentGuessPill: View {
                     Text("Where is this? Drop a pin")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

@@ -19,6 +19,7 @@
 //  sheet is as tall as what it holds, and can be pulled up.
 //
 
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -56,6 +57,26 @@ public extension View {
     func presentationSizingPageOnIPad() -> some View {
         modifier(PageSheetOnIPad())
     }
+}
+
+/// A web page in Safari's view, as the content of a sheet (`presentationSizingPageOnIPad`). On an iPad it stands inside a
+/// controller of the app's own: by itself iPadOS 27 makes any sheet it is in a small card, whatever size was asked for.
+struct SafariPage: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context _: Context) -> UIViewController {
+        let safari = SFSafariViewController(url: url)
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return safari }
+        let page = UIViewController()
+        page.addChild(safari)
+        safari.view.frame = page.view.bounds
+        safari.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        page.view.addSubview(safari.view)
+        safari.didMove(toParent: page)
+        return page
+    }
+
+    func updateUIViewController(_: UIViewController, context _: Context) {}
 }
 
 private struct PageSheetOnIPad: ViewModifier {

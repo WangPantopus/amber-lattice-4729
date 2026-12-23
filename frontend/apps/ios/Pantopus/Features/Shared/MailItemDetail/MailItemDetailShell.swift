@@ -289,7 +289,14 @@ public struct MailItemDetailShell<
             .padding(.bottom, Spacing.s4)
             .padding(.top, Spacing.s3)
             .frame(maxWidth: .infinity)
-            .background(actionsShelfBackground)
+            .background {
+                if wideLayout == .oneColumn, WideLayout.isBigScreen {
+                    // A booklet laid open takes the page's whole width, wider than this column: its words showed beside the shelf.
+                    actionsShelfBackground.containerRelativeFrame(.horizontal)
+                } else {
+                    actionsShelfBackground
+                }
+            }
     }
 
     /// When the actions slot is `EmptyView` (`Actions == EmptyView`) the

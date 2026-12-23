@@ -35,6 +35,7 @@ struct HolidayCardPhotoStudio: View {
     @State private var caption: String
     @State private var zoom: CGFloat = 1
     @State private var offset: CGSize = .zero
+    @State private var keptWidth: CGFloat
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag: CGSize = .zero
     @State private var cutting = false
@@ -51,7 +52,6 @@ struct HolidayCardPhotoStudio: View {
     private let openedFrame: CardPhotoFrame
     private let openedStyleId: String?
 
-    private static let maxZoom: CGFloat = 4
     /// What the window keeps above and below the card in two columns: the status bar, the title row and its gap, and
     /// a bottom margin.
     private static let aboveAndBelowCard: CGFloat = 150
@@ -60,13 +60,18 @@ struct HolidayCardPhotoStudio: View {
         self.viewModel = viewModel
         self.spec = spec
         self.year = year
-        _image = State(initialValue: viewModel.photoCardSource)
+        let work = viewModel.photoStudioWork
+        _image = State(initialValue: work?.image ?? viewModel.photoCardSource)
         openedFrame = CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame)
-        _frame = State(initialValue: openedFrame)
+        _frame = State(initialValue: work?.look.frame ?? openedFrame)
+        _shapeId = State(initialValue: work?.shapeId)
+        _zoom = State(initialValue: work?.crop.zoom ?? 1)
+        _offset = State(initialValue: work?.crop.offset ?? .zero)
+        _keptWidth = State(initialValue: work?.crop.cardWidth ?? 0)
         let kept = viewModel.photoFront?.style
         openedStyleId = viewModel.photoCardStyles.contains { $0.id == kept } ? kept : nil
-        _styleId = State(initialValue: openedStyleId)
-        _caption = State(initialValue: viewModel.photoFront?.caption ?? "")
+        _styleId = State(initialValue: work.map(\.look.styleId) ?? openedStyleId)
+        _caption = State(initialValue: work?.look.caption ?? viewModel.photoFront?.caption ?? "")
     }
 
     var body: some View {
@@ -120,9 +125,14 @@ struct HolidayCardPhotoStudio: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // Turned or resized into a card of another size: the crop keeps showing the same part of the photo.
         .onChange(of: shownCardWidth) { old, new in
+            // Its first size: an offset kept from the studio before is in that one's points.
+            let old = old > 0 ? old : keptWidth
             guard old > 0, new > 0 else { return }
             offset = CGSize(width: offset.width * new / old, height: offset.height * new / old)
         }
+        // At every change: a studio drawn anew is made before this one goes.
+        .onChange(of: work) { _, work in viewModel.photoStudioWork = work }
+        .onDisappear { if !viewModel.makesPhotoCard { viewModel.photoStudioWork = nil } }
         .background { HolidayCardTableCloth(table: viewModel.photoCardDesign(id: spec.design).table) }
         .environment(\.colorScheme, .dark)
         .photosPicker(isPresented: $picking, selection: $picked, matching: .images, preferredItemEncoding: .current)
@@ -142,6 +152,15 @@ struct HolidayCardPhotoStudio: View {
         .task(id: image.map(ObjectIdentifier.init)) { rowPhoto = await HolidayCardPhotoShapes.small(image) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("photoStudio")
+    }
+
+    private var work: CardPhotoStudioWork {
+        CardPhotoStudioWork(
+            image: image,
+            shapeId: shapeId,
+            look: .init(frame: frame, styleId: styleId, caption: caption),
+            crop: .init(zoom: zoom, offset: offset, cardWidth: shownCardWidth)
+        )
     }
 
     // MARK: Parts
@@ -282,8 +301,8 @@ struct HolidayCardPhotoStudio: View {
     }
 
     private func crop(_ image: UIImage, place: CGSize) -> some View {
-        let scale = clampZoom(zoom * pinch)
-        let moved = clampOffset(CGSize(width: offset.width + drag.width, height: offset.height + drag.height), image, place, scale)
+        let scale = CardPhotoCrop.zoom(zoom * pinch)
+        let moved = CardPhotoCrop.within(CGSize(width: offset.width + drag.width, height: offset.height + drag.height), image, place, scale)
         return Image(uiImage: image)
             .resizable()
             .scaledToFill()
@@ -297,14 +316,14 @@ struct HolidayCardPhotoStudio: View {
                     MagnifyGesture()
                         .updating($pinch) { value, state, _ in state = value.magnification }
                         .onEnded { value in
-                            zoom = clampZoom(zoom * value.magnification)
-                            offset = clampOffset(offset, image, place, zoom)
+                            zoom = CardPhotoCrop.zoom(zoom * value.magnification)
+                            offset = CardPhotoCrop.within(offset, image, place, zoom)
                         },
                     DragGesture(minimumDistance: 1)
                         .updating($drag) { value, state, _ in state = value.translation }
                         .onEnded { value in
                             let moved = value.translation
-                            offset = clampOffset(
+                            offset = CardPhotoCrop.within(
                                 CGSize(width: offset.width + moved.width, height: offset.height + moved.height),
                                 image,
                                 place,
@@ -336,7 +355,7 @@ struct HolidayCardPhotoStudio: View {
 
     private var styles: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            label("STYLE")
+            HolidayCardPhotoLabel(text: "STYLE")
             if viewModel.photoCardStyles.isEmpty {
                 HStack(spacing: Spacing.s2) {
                     ForEach(frames) { each in
@@ -390,7 +409,7 @@ struct HolidayCardPhotoStudio: View {
     private var captionField: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack {
-                label(style == nil ? "FRONT CAPTION" : "FAMILY LINE")
+                HolidayCardPhotoLabel(text: style == nil ? "FRONT CAPTION" : "FAMILY LINE")
                 Spacer()
                 Text("\(HolidayCardNote.letters(caption)) of \(spec.captionLimit)")
                     .font(.system(size: 12))
@@ -423,31 +442,12 @@ struct HolidayCardPhotoStudio: View {
         }
     }
 
-    private func label(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(.system(size: 12, weight: .semibold))
-            .tracking(1.2)
-            .foregroundStyle(HolidayCardDesk.muted(.dark))
-    }
-
     // MARK: Doing
 
     /// Closing would lose nothing: the photo, its crop, shape, frame, style and caption are as the studio opened with them.
     private var losesNothing: Bool {
         image === viewModel.photoCardSource && zoom == 1 && offset == .zero && shapeId == nil
             && frame == openedFrame && styleId == openedStyleId && caption == viewModel.photoFront?.caption ?? ""
-    }
-
-    private func clampZoom(_ value: CGFloat) -> CGFloat {
-        min(Self.maxZoom, max(1, value))
-    }
-
-    private func clampOffset(_ value: CGSize, _ image: UIImage, _ place: CGSize, _ scale: CGFloat) -> CGSize {
-        let limit = CardPhotoCrop.limit(image, place: place, zoom: scale)
-        return CGSize(
-            width: min(limit.width, max(-limit.width, value.width)),
-            height: min(limit.height, max(-limit.height, value.height))
-        )
     }
 
     /// The photo picked or dropped here, as it loads.

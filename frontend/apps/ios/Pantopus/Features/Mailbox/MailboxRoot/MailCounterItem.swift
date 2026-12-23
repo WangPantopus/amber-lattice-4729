@@ -29,6 +29,11 @@ struct MailCounterItem: Identifiable {
         piece.id
     }
 
+    /// Its name on "Waiting on you", over the Mailbox's list, which goes to a piece by the piece's own.
+    var shelfId: String {
+        "waiting.\(id)"
+    }
+
     /// One sentence for VoiceOver.
     var spokenLabel: String {
         [piece.accessibilityLabel, [lineTitle, lineDetail].compactMap(\.self).joined(separator: ", ")]

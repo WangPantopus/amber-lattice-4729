@@ -44,6 +44,8 @@ struct MomentDeckStrip: View {
     @State private var flags = PulseReinventedFlags.shared
     private let saves = MomentDeckSaves.shared
     @Environment(\.appSceneID) private var sceneID
+    /// A small picture (the window on the open Duo): Save is its icon alone there, so both ends of the row are whole.
+    @Environment(\.momentWordsBeside) private var isSmall
 
     var body: some View {
         if flags.isOn, model.load == .ready, let moment = model.moment, let deck = moment.layers.deck {
@@ -63,7 +65,7 @@ struct MomentDeckStrip: View {
                     bars(deck, showing: moment.id)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .padding(.horizontal, isSmall ? Spacing.s3 : Spacing.s4)
             .padding(.top, Spacing.s2)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("moments.viewer.deck")
@@ -121,9 +123,11 @@ struct MomentDeckStrip: View {
         } label: {
             HStack(spacing: 5) {
                 Icon(saved ? .check : .bookmark, size: 13, strokeWidth: 2.4, color: .white)
-                Text(saved ? "Steps saved" : "Save the steps")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
+                if !isSmall {
+                    Text(saved ? "Steps saved" : "Save the steps")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)

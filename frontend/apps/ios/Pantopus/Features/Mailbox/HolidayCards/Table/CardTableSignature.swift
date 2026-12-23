@@ -153,6 +153,8 @@ struct CardTableSignPad: View {
     let onDone: (CardSignature, Bool) -> Void
     let onTyped: () -> Void
     var keeping: Keeping?
+    /// What is drawn so far, for a pad that opens again where it was (its page is drawn anew as an iPad or the Duo turns).
+    var drawn: Binding<[[CGPoint]]?>?
     @Environment(\.dismiss) private var dismiss
     @State private var strokes: [[CGPoint]] = []
     @State private var tooLong = false
@@ -258,8 +260,13 @@ struct CardTableSignPad: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if let initial { strokes = CardTableSignature.points(initial) }
+            if let drawn = drawn?.wrappedValue {
+                strokes = drawn
+            } else if let initial {
+                strokes = CardTableSignature.points(initial)
+            }
         }
+        .onChange(of: strokes) { _, strokes in drawn?.wrappedValue = strokes }
     }
 
     private var isUntouched: Bool {

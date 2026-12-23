@@ -84,7 +84,6 @@ struct StoryReaderView: View {
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 100
     @State private var showsAa = false
     @State private var sharing = false
-    @State private var openedLink: MagazineLink?
     @State private var calendarDenied: MagazineCalendarEvent?
     @State private var width: CGFloat = 0
     /// The room the chrome's words need at this text size; in a narrower reader its buttons show only their icons.
@@ -100,9 +99,9 @@ struct StoryReaderView: View {
         .background(paper.ink.surface.ignoresSafeArea())
         .environment(\.colorScheme, paper.colorScheme)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .sheet(item: $openedLink) { link in
+        .sheet(item: Binding { reader.openedLink } set: { reader.openedLink = $0 }) { link in
             // A web page: page-sized on an iPad, not a narrow form.
-            MagazineSafari(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
+            SafariPage(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         .modifier(MagazineCalendarFlow(deniedEvent: $calendarDenied))
         .modifier(StoryReaderTalkSurfaces(talk: reader.talk))
@@ -254,7 +253,7 @@ struct StoryReaderView: View {
     }
 
     private func openLink(_ url: URL) {
-        openedLink = MagazineLink(url: url)
+        reader.openedLink = MagazineLink(url: url)
     }
 
     /// "Mute <topic>" on a sensitive story: the topic is muted and the reader goes back to the edition.

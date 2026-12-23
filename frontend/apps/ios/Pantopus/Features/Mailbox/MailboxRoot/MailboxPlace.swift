@@ -83,13 +83,16 @@ private struct MailboxPiecePlace: ViewModifier {
                 go(to: piece, goal?.anchor ?? .top)
             }
             // The list only guesses how tall the mail is that it hasn't drawn yet, so it looks where it came out and
-            // goes again; until an animated change is over, for rows on their way out still count as in view.
+            // goes again; until an animated change is over, for rows on their way out still count as in view. It is over
+            // once the piece has stood there for a while: a turn of the Duo can take longer than any fixed time.
             .task(id: goal) {
                 guard let goal else { return }
-                for _ in 0..<8 {
+                var rests = 0
+                for _ in 0..<40 where rests < 8 {
                     try? await Task.sleep(for: .milliseconds(80))
                     guard !Task.isCancelled else { return }
-                    if !isThere(goal) { scroll(to: goal) }
+                    rests = isThere(goal) ? rests + 1 : 0
+                    if rests == 0 { scroll(to: goal) }
                 }
                 self.goal = nil
             }

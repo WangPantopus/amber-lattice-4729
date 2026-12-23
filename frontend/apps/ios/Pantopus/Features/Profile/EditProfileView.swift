@@ -169,8 +169,8 @@ public struct EditProfileView: View {
             onClose: { dismiss() },
             onCommit: { Task { await viewModel.save() } },
             content: {
-                if WideLayout.isPad {
-                    padColumns
+                if WideLayout.mayBeBigScreen {
+                    columns
                 } else {
                     previewSection
                     neighborsHeader
@@ -206,10 +206,10 @@ public struct EditProfileView: View {
         .accessibilityIdentifier("editProfileShell")
     }
 
-    /// On an iPad window wide enough: the live preview and what others see in one column, what only you see beside
-    /// it, so the preview stays in view while the fields beside it change. A narrower window keeps one column, in the
-    /// phone's order.
-    private var padColumns: some View {
+    /// On an iPad window wide enough, and the open Duo held sideways: the live preview and what others see in one column,
+    /// what only you see beside it, so the preview stays in view while the fields beside it change. A narrower window, and
+    /// the Duo upright or closed, keep one column, in the phone's order.
+    private var columns: some View {
         WideColumns {
             previewSection
                 .placeColumn(.leading, order: 0)

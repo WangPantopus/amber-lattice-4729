@@ -2,8 +2,7 @@
 //  MailDayViewModel.swift
 //  Pantopus
 //
-//  A13.16 — Backs the My Mail Day editor. Two variants seeded by the
-//  caller:
+//  A13.16 — Backs the My Mail Day editor. Two variants seeded by the caller:
 //
 //    `.populated` — mid-afternoon triage. The latest reviewed row pulses
 //      a 5-second undo countdown; `tickUndo()` (driven by `MailDayView`)
@@ -16,8 +15,7 @@
 //  `acceptSuggestion` optimistically moves a piece to the reviewed rail
 //  and POSTs `/items/:id/route` (rolling back on failure); `finishDay`
 //  POSTs `/finish` and reflects the bumped streak. The fixture
-//  (`MailDaySampleData`, keyed by `variant`) is the offline / preview /
-//  test fallback when the fetch can't complete.
+//  (`MailDaySampleData`, keyed by `variant`) is the offline / preview / test fallback when the fetch can't complete.
 //
 
 // swiftlint:disable type_body_length
@@ -77,7 +75,9 @@ public final class MailDayViewModel {
     // MARK: - Lifecycle
 
     public func load() async {
-        state = .loading
+        // Drawn anew by a turn or a fold, the page keeps what it shows while it reads again.
+        if case .error = state { state = .loading }
+        if !WideLayout.mayBeBigScreen { state = .loading }
         await fetch()
     }
 

@@ -66,7 +66,7 @@ struct MailWaitingTray: View {
                 .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             PlaceColumnsLayout(splits: !dynamicTypeSize.isAccessibilitySize, gap: Spacing.s5, oneColumnWhenOneSided: true) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                ForEach(Array(items.enumerated()), id: \.element.shelfId) { index, item in
                     MailCounterRow(item: item, onOpen: { mailbox.openMail(item.id) }, onAction: { mailbox.act(on: item) })
                         .padding(.top, Spacing.s5)
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)

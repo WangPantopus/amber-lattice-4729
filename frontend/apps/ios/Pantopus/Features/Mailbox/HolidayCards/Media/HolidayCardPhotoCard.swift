@@ -237,3 +237,53 @@ struct HolidayCardPhotoStudioCover: ViewModifier {
         }
     }
 }
+
+/// What the photo studio holds, for one that opens again where it was: the Mail tab draws its page anew under it when an
+/// iPad or the open Duo turns.
+struct CardPhotoStudioWork: Equatable {
+    struct Look: Equatable {
+        let frame: CardPhotoFrame
+        let styleId: String?
+        let caption: String
+    }
+
+    /// `offset` is in the points of a card `cardWidth` wide.
+    struct Crop: Equatable {
+        let zoom: CGFloat
+        let offset: CGSize
+        let cardWidth: CGFloat
+    }
+
+    let image: UIImage?
+    let shapeId: String?
+    let look: Look
+    let crop: Crop
+}
+
+extension CardPhotoCrop {
+    /// Up to four times as large.
+    static func zoom(_ value: CGFloat) -> CGFloat {
+        min(4, max(1, value))
+    }
+
+    /// A photo's offset, no farther than its frame stays filled.
+    static func within(_ value: CGSize, _ image: UIImage, _ place: CGSize, _ scale: CGFloat) -> CGSize {
+        let limit = limit(image, place: place, zoom: scale)
+        return CGSize(
+            width: min(limit.width, max(-limit.width, value.width)),
+            height: min(limit.height, max(-limit.height, value.height))
+        )
+    }
+}
+
+/// A heading in the photo studio.
+struct HolidayCardPhotoLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 12, weight: .semibold))
+            .tracking(1.2)
+            .foregroundStyle(HolidayCardDesk.muted(.dark))
+    }
+}

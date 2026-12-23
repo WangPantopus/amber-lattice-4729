@@ -946,10 +946,6 @@ struct HolidayCardWriteStep: View {
     /// The back on the desk, which the flow scrolls to.
     static let deskBackId = "sendCardDeskBack"
     @State private var showBack = true
-    /// The pad for signing beside FROM is up (plan 8.2).
-    @State private var signing = false
-    /// The "Help me write it" sheet is up.
-    @State private var helping = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -988,14 +984,15 @@ struct HolidayCardWriteStep: View {
             Keyboard.close()
             if needsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }
         }
-        .sheet(isPresented: $signing) {
+        .sheet(isPresented: $viewModel.isSigning) {
             CardTableSignPad(
                 initial: viewModel.signature,
                 onDone: { viewModel.signed($0, keep: $1) },
                 onTyped: { viewModel.signature = nil },
                 keeping: viewModel.signatureSaves
                     ? CardTableSignPad.Keeping(saved: viewModel.savedSignature) { await viewModel.forgetSavedSignature() }
-                    : nil
+                    : nil,
+                drawn: Binding { viewModel.signingStrokes } set: { viewModel.signingStrokes = $0 }
             )
             .presentationDetentsFittingContentOnIPad([.medium, .large])
             .presentationBackground(MailPaper.cardPaper(nil))
@@ -1187,11 +1184,11 @@ struct HolidayCardWriteStep: View {
         return HolidayCardNoteHelpRow(help: help, message: viewModel.message) {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             help.opened(for: HolidayCardNoteHelp.cardKey(design: design.id, names: names, count: count))
-            helping = true
+            viewModel.getsNoteHelp = true
         } onUndo: {
             if let before = help.undo() { viewModel.message = before }
         }
-        .sheet(isPresented: $helping) {
+        .sheet(isPresented: $viewModel.getsNoteHelp) {
             HolidayCardNoteHelpSheet(
                 help: help,
                 forWhom: HolidayCardNoteHelp.forLine(names: names, count: count),
@@ -1219,7 +1216,8 @@ struct HolidayCardWriteStep: View {
             HolidayCardPaperButton(title: signed ? "Sign again" : "Sign your name", isPressed: false) {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 showBack = true
-                signing = true
+                viewModel.signingStrokes = nil
+                viewModel.isSigning = true
             }
             .accessibilityIdentifier("sendCardSign")
             Text(signHint)

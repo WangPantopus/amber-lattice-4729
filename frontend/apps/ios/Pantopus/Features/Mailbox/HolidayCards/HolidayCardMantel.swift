@@ -15,6 +15,12 @@ struct HolidayCardMantel: View {
     struct Card: Identifiable, Equatable {
         /// The mail piece, which a tap opens.
         let id: String
+        /// Its name on the shelf. The Mailbox goes back to a piece by the piece's own, which found the card up here instead
+        /// and left the list at its top.
+        var shelfId: String {
+            "mantel.\(id)"
+        }
+
         let design: String
         let number: Int?
         let caption: String
@@ -100,7 +106,7 @@ struct HolidayCardMantel: View {
         ScrollView(.horizontal, showsIndicators: false) {
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .bottom, spacing: 13) {
-                    ForEach(cards) { card in
+                    ForEach(cards, id: \.shelfId) { card in
                         standing(card)
                     }
                 }

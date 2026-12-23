@@ -50,6 +50,8 @@ struct ReinventedPulseOverHost: ViewModifier {
         @Bindable var over = pulse.over
         content
             .environment(over)
+            // A photo or a link opened from a card stays when the list is laid out anew: an iPad turned, the Duo folded.
+            .modifier(PulsePostPagePresentations(outer: nil))
             .modifier(ProfilePostQuoteComposer(model: pulse.cards))
             .sheet(item: $over.shown) { sheet($0, over: over) }
             .sheet(item: $over.relic) { moment in

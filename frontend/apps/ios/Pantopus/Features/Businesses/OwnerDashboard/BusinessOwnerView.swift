@@ -650,7 +650,7 @@ struct OwnerEditFrame: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
         .wideColumnsScreen()
-        .overlay(alignment: .bottom) {
+        .footBar {
             OwnerDock(onPreview: onPreview, onEditPage: onEditPage, canEdit: content.allows("profile.edit"))
         }
         .accessibilityIdentifier("businessOwner.edit")

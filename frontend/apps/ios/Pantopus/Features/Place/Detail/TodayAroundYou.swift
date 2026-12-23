@@ -25,7 +25,6 @@
 //  Parity twin of Android's `TodayAroundYou.kt`.
 //
 
-import SafariServices
 import SwiftUI
 
 /// The Around you page: under each section's name, its headlines as Pulse
@@ -94,7 +93,7 @@ struct TodayAroundYouPage: View {
         }
         .sheet(item: $opened) { story in
             // A web page: page-sized on an iPad, not a narrow form.
-            StoryBrowser(url: story.url).ignoresSafeArea().presentationSizingPageOnIPad()
+            SafariPage(url: story.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         // "Repost with your words" opens the composer over Today, once for the page's cards.
         .modifier(ProfilePostQuoteComposer(model: model.cards))
@@ -396,15 +395,4 @@ private extension TodayAroundYouPage {
             url.absoluteString
         }
     }
-}
-
-/// The story at its outlet, in the app's own browser sheet (as a link in a post opens).
-private struct StoryBrowser: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

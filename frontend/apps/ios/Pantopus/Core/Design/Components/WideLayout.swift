@@ -344,3 +344,26 @@ final class BigScreenWatch {
         return false
     }
 }
+
+extension View {
+    /// A page's bar at its foot, over everything on it. On a big screen it steps aside while the on-screen keyboard leaves
+    /// the page little room (the open Duo held sideways, a smaller iPad): there it lay on the box being typed in, or on
+    /// what a search found. Phones and the closed Duo keep it over the keyboard.
+    func footBar(@ViewBuilder _ bar: () -> some View) -> some View {
+        modifier(FootBar(bar: bar()))
+    }
+}
+
+private struct FootBar<Bar: View>: ViewModifier {
+    let bar: Bar
+    /// The page's height, less the keyboard's.
+    @State private var room: CGFloat = .infinity
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+            .overlay(alignment: .bottom) {
+                if !(WideLayout.isBigScreen && room < 480) { bar }
+            }
+    }
+}

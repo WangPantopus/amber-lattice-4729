@@ -1,4 +1,3 @@
-import SafariServices
 import SwiftUI
 
 /// Uses the same URL detector as chat; user text is never interpreted as markup.
@@ -57,16 +56,7 @@ extension View {
     func postLinkBrowser(_ opened: Binding<PostTextLink?>) -> some View {
         sheet(item: opened) { link in
             // Page-sized on an iPad, so a web page isn't phone-sized there.
-            PostLinkBrowser(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
+            SafariPage(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
     }
-}
-
-private struct PostLinkBrowser: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

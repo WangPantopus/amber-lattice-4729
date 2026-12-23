@@ -166,7 +166,9 @@ public final class MailRoutingQueueViewModel {
     // MARK: - Lifecycle
 
     public func load() async {
-        state = .loading
+        // Drawn anew by a turn or a fold, the page keeps what it shows while it reads again.
+        if case .error = state { state = .loading }
+        if !WideLayout.mayBeBigScreen { state = .loading }
         await fetch()
     }
 
