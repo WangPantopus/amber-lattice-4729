@@ -318,6 +318,9 @@ object PantopusColors {
     /** The edge of a chip that says something in wax red (Pick a card's stamps, card shelves) — `#D9B9B0`. */
     val cardWaxEdge = Color(0xFFD9B9B0)
 
+    /** The pencil stamp's foot, where the words go. */
+    val cardStampFoot = Color(0xFF2B3F63)
+
     /** The desk's words: strong `#111827`, body `#374151`, quiet `#4E5563`, a problem `#A81A1A`. */
     val cardTextStrong = Color(0xFF111827)
     val cardTextBody = Color(0xFF374151)

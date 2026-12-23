@@ -84,6 +84,8 @@ class AccountDeviceData
             moments.clearAccount()
             MailboxRepository.forgetAccount()
             HolidayCardsRepository.forgetAccount()
+            runCatching { HolidayCardsRepository.forgetCardPages(context) }
+                .onFailure { Timber.w(it, "Sign-out could not empty the cards' pages") }
             // The city's Today read before an address (TABCARD §4); the area itself stays under the account's own id.
             TodayAreaStore.forgetAnswers()
             chatBadges.reset()

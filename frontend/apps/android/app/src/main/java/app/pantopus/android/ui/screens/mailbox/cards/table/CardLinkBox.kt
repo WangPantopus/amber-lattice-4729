@@ -223,7 +223,7 @@ internal fun shareLink(
 }
 
 /** Hears from the share sheet that a place for the link was picked. One at a time: a new share replaces the last one. */
-private object LinkPicked {
+internal object LinkPicked {
     private var waiting: BroadcastReceiver? = null
 
     fun sender(
