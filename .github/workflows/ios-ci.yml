@@ -238,9 +238,6 @@ jobs:
   test:
     name: Tests on ${{ matrix.simulator }}
     needs: build
-    # Pull requests into the big screens build's shared branch run lint and the build only (founder, 2026-12-20):
-    # the full suite runs on that branch after its merges and on its pull request into dev. Remove with the branch.
-    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'feature/big-screens') }}
     runs-on: macos-15
     timeout-minutes: 35
     strategy:

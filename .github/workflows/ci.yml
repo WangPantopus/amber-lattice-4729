@@ -12,9 +12,7 @@ name: CI
 on:
   pull_request:
   push:
-    # feature/big-screens: the full suite after merges into the big screens build's shared branch (founder,
-    # 2026-12-20); a newer merge waits as the single pending run. Remove with the branch.
-    branches: [master, dev, feature/big-screens]
+    branches: [master, dev]
   workflow_dispatch:
 
 # A new PR push cancels its older run. On master the running build always
