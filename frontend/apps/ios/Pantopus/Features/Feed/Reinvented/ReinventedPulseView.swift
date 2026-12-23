@@ -51,7 +51,7 @@ struct ReinventedPulseView: View {
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
         GeometryReader { geo in
-            let sideBySide = ReinventedPulseColumns.listWindowFits(width: geo.size.width)
+            let sideBySide = ReinventedPulseColumns.listWindowFits(width: geo.size.width) || wide
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
                     .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
@@ -72,6 +72,7 @@ struct ReinventedPulseView: View {
                     besides: folded ? nil : map.listWindow.frame,
                     onRoute: onRoute,
                     onOpenPost: onOpenPost,
+                    onKept: { if $1 { atlasItem = $0 } else { keptItem = $0 } },
                     map: map,
                     pulse: model
                 )
@@ -97,7 +98,7 @@ struct ReinventedPulseView: View {
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
             .onChange(of: map.listWindow.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
-            .onChange(of: sideBySide, initial: true) { _, now in wide = now }
+            .modifier(ReinventedStaysWide(fits: ReinventedPulseColumns.listWindowFits(width: geo.size.width), wide: $wide))
             .modifier(ReinventedOpenedRemembered(open: height == .full && !sideBySide))
         }
         .modifier(ReinventedKeyboardAside(on: !wide && !inAtlas))
@@ -129,7 +130,7 @@ struct ReinventedPulseView: View {
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
         // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).
-        .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
+        .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { if !wide { showsFilters = $0 } })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
         .sheet(item: $keptItem) { moment in
