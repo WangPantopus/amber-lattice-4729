@@ -441,13 +441,15 @@ struct ReinventedPostWindowHost: View {
         return fold.offsetBy(dx: -duo.insets.leading, dy: -duo.insets.top)
     }
 
-    /// Where the window may open: on the open Duo the screen half away from the list (held wide the right one, clear of
-    /// the rail at its right edge; held tall the upper one), else the whole screen.
+    /// Where the window may open: on the open Duo the screen half away from the list (held wide the right one; held tall
+    /// the upper one), else the whole screen. The right one is clear of the rail at its right edge only where that leaves
+    /// the window its 360 pt: at 291 a post's title and the word of its kind were cut.
     var halves: (window: CGRect, whole: CGRect) {
         let whole = CGRect(origin: .zero, size: size)
         guard let fold else { return (whole, whole) }
         if fold.height > fold.width {
-            let width = max(size.width - fold.maxX - Self.rail, 0)
+            let half = max(size.width - fold.maxX, 0), clear = half - Self.rail
+            let width = clear - 2 * Self.gap >= Self.column ? clear : half
             return (CGRect(x: fold.maxX, y: 0, width: width, height: size.height), whole)
         }
         return (CGRect(x: 0, y: 0, width: size.width, height: max(fold.minY, 0)), whole)
