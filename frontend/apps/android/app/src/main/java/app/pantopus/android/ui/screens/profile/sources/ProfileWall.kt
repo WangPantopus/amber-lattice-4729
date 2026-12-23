@@ -125,7 +125,9 @@ internal fun ProfileWallBlock(
     var gone by remember(block) { mutableStateOf(emptySet<String>()) }
     val frames = block.frames.filter { it.id !in gone }
     val add = block.add?.takeIf { onAdd != null }
-    val fresh = freshPicture(frames.filter { it.kind == WallFrameKind.Picture }.map { it.id }, own = add != null)
+    // The empty place was tapped: the next new picture is the one hung from there.
+    var asked by remember { mutableStateOf(false) }
+    val fresh = freshPicture(frames.filter { it.kind == WallFrameKind.Picture }.map { it.id }, own = add != null, asked = asked)
     // The rings alone would only repeat the header.
     if (add == null && frames.none { it.kind != WallFrameKind.Rings }) return
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
@@ -151,7 +153,10 @@ internal fun ProfileWallBlock(
                     WallSpot(frame, rings, look, index, onOpen(frame.link), comesIntoView = frame.id == fresh) { gone = gone + frame.id }
                 }
                 if (add != null && onAdd != null) {
-                    EmptyPlace(add, look, onAdd)
+                    EmptyPlace(add, look) {
+                        asked = true
+                        onAdd()
+                    }
                     if (frames.isEmpty()) {
                         block.note?.let {
                             Box(Modifier.width(introWidth(look)).height(look.hang), contentAlignment = Alignment.CenterStart) {
@@ -183,13 +188,15 @@ private fun introWidth(look: WallLook): Dp {
 }
 
 /**
- * The picture just hung on your own wall while the page is open, to bring into view: you were at the empty place, past
- * the last frame. One that only fills the place of a picture taken down is null, and the wall stays where it is.
+ * The picture just hung from the empty place of your own wall, to bring into view: you were past the last frame. Any
+ * other change (one that fills the place of a picture taken down, one added on the web) is null, and the wall and the
+ * page stay where they are.
  */
 @Composable
 private fun freshPicture(
     pictures: List<String>,
     own: Boolean,
+    asked: Boolean,
 ): String? {
     var hung by remember { mutableStateOf<List<String>?>(null) }
     var fresh by remember { mutableStateOf<String?>(null) }
@@ -198,7 +205,7 @@ private fun freshPicture(
         val was = hung
         hung = pictures
         val new = was?.let { before -> pictures.firstOrNull { it !in before } }
-        fresh = new?.takeUnless { it == pictures.last() && was.any { old -> old !in pictures } }
+        fresh = new?.takeUnless { !asked || (it == pictures.last() && was.any { old -> old !in pictures }) }
     }
     return fresh
 }

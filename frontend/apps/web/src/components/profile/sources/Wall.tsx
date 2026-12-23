@@ -173,17 +173,19 @@ export default function Wall({ block, rings, target, onAdd, className = '' }: {
   }, [look, frames.length]);
   const step = (way: 1 | -1) => walk.current?.scrollBy({ left: way * walk.current.clientWidth * 0.72, behavior: smooth() });
 
-  // A picture hung while the page is open comes into view: its owner was at the empty place, past the last frame. One
-  // that only fills the place of a picture taken down leaves the wall where it is.
+  // A picture hung from the empty place comes into view: its owner was past the last frame. Any other change (one that
+  // fills the place of a picture taken down, one added on their phone) leaves the wall and the page where they are.
   const pictures = frames.filter((f) => f.kind === 'picture').map((f) => f.id).join(' ');
   const hung = useRef<string[] | null>(null);
+  const asked = useRef(false);
   useEffect(() => {
     if (!add) return;
     const was = hung.current;
     const now = pictures.split(' ').filter(Boolean);
     hung.current = now;
     const fresh = was ? now.find((id) => !was.includes(id)) : undefined;
-    if (!was || !fresh || (fresh === now[now.length - 1] && was.some((id) => !now.includes(id)))) return;
+    if (!was || !fresh || !asked.current || (fresh === now[now.length - 1] && was.some((id) => !now.includes(id)))) return;
+    asked.current = false;
     [...(walk.current?.children ?? [])].find((spot) => (spot as HTMLElement).dataset.frame === fresh)
       ?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: smooth() });
   }, [add, pictures]);
@@ -227,7 +229,7 @@ export default function Wall({ block, rings, target, onAdd, className = '' }: {
         {add ? (
           <li className={styles.spot} style={{ '--i': frames.length } as CSSProperties}>
             <span className={styles.hang}>
-              <button type="button" onClick={onAdd!} className={styles.ghost}>
+              <button type="button" onClick={() => { asked.current = true; onAdd!(); }} className={styles.ghost}>
                 <Plus aria-hidden="true" className="w-6 h-6" strokeWidth={1.5} />
                 {add}
               </button>
