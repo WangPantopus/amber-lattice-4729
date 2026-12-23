@@ -184,15 +184,25 @@ struct ReinventedPulseWindowArea: Equatable {
     /// The map's open part beside a window, in a screen of `screen`'s size (PHASE-6 §8 M: "on the map" counts only
     /// what the window leaves uncovered): the largest of the four bands to its left, right, top and bottom.
     static func openPart(of screen: CGSize, besides window: CGRect?) -> CGRect {
+        bands(of: screen, besides: window).max { $0.width * $0.height < $1.width * $1.height } ?? CGRect(origin: .zero, size: screen)
+    }
+
+    /// Everything that shows beside a window with room both at its side and above or under it (the open Duo held upright, a
+    /// list made short): every pin in sight counts, so the list follows both bands, and what lies under the window with them.
+    static func openParts(of screen: CGSize, besides window: CGRect?) -> CGRect {
+        bands(of: screen, besides: window).filter { min($0.width, $0.height) >= 140 }
+            .reduce(openPart(of: screen, besides: window)) { $0.union($1) }
+    }
+
+    private static func bands(of screen: CGSize, besides window: CGRect?) -> [CGRect] {
         let whole = CGRect(origin: .zero, size: screen)
-        guard let window, !window.isEmpty else { return whole }
-        let bands = [
+        guard let window, !window.isEmpty else { return [whole] }
+        return [
             CGRect(x: 0, y: 0, width: window.minX, height: screen.height),
             CGRect(x: window.maxX, y: 0, width: screen.width - window.maxX, height: screen.height),
             CGRect(x: 0, y: 0, width: screen.width, height: window.minY),
             CGRect(x: 0, y: window.maxY, width: screen.width, height: screen.height - window.maxY)
         ].map { $0.intersection(whole) }.filter { !$0.isNull && !$0.isEmpty }
-        return bands.max { $0.width * $0.height < $1.width * $1.height } ?? whole
     }
 
     /// How far a pin's picture reaches from its spot: a pin stands on its spot (its bottom middle), 48 pt tall and 48
@@ -208,8 +218,8 @@ struct ReinventedPulseWindowArea: Equatable {
             .intersection(CGRect(origin: .zero, size: screen))
     }
 
-    /// The part of the map's `region` that shows beside the window (`openPart`), for the list to follow; `pins`: grown
-    /// to every pin whose picture shows there (`reachingPins`).
+    /// The part of the map's `region` that shows beside the window (`openPart`), for a flight to aim at; `pins`: all of it
+    /// (`openParts`), grown to every pin whose picture shows there (`reachingPins`), for the list to follow.
     static func shown(
         _ region: MKCoordinateRegion,
         screen: CGSize,
@@ -217,8 +227,9 @@ struct ReinventedPulseWindowArea: Equatable {
         pins: Bool = false
     ) -> MKCoordinateRegion {
         guard screen.width > 0, screen.height > 0 else { return region }
-        let part = openPart(of: screen, besides: window)
-        let open = pins ? reachingPins(part, screen: screen) : part
+        let open = pins
+            ? reachingPins(openParts(of: screen, besides: window), screen: screen)
+            : openPart(of: screen, besides: window)
         let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
         let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2
         let x0 = open.minX / screen.width, x1 = open.maxX / screen.width
@@ -395,6 +406,24 @@ extension View {
         .unseenShortcut("Show or close Filters", KeyboardShortcut("f")) {
             if enabled || shown.wrappedValue { shown.wrappedValue.toggle() }
         }
+    }
+}
+
+/// Side by side as soon as the list's window fits, and no longer once it hasn't fitted for a moment: in the middle of a turn
+/// the open Duo lays Pulse out narrow for an instant, and the phone's sheet drawn for it closed Filters and sent the list back
+/// to its top.
+struct ReinventedStaysWide: ViewModifier {
+    let fits: Bool
+    @Binding var wide: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: fits, initial: true) { _, fits in if fits { wide = true } }
+            .task(id: fits) {
+                guard !fits, wide else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                if !Task.isCancelled { wide = false }
+            }
     }
 }
 

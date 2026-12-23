@@ -605,11 +605,20 @@ public struct ChatConversationView: View {
     /// A Christmas card can go to this chat's person now.
     @State private var canSendCard = false
     /// Invoices and requests: the send sheet, the toast, the cards' Pay.
-    @State private var money = ChatMoneyPresenter()
+    private var money: ChatMoneyPresenter {
+        viewModel.money
+    }
+
     /// Quotes: the quote sheet, the whole quote, the final bill.
-    @State private var quoting = ChatQuotePresenter()
+    private var quoting: ChatQuotePresenter {
+        viewModel.quoting
+    }
+
     /// "How was it?" under a paid bill.
-    @State private var reviewing = ChatReviewPresenter()
+    private var reviewing: ChatReviewPresenter {
+        viewModel.reviewing
+    }
+
     @Environment(\.openMoneyInvoice) private var openMoneyInvoice
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.

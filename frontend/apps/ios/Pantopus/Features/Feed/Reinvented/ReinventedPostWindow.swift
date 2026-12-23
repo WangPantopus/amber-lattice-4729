@@ -160,8 +160,8 @@ final class ReinventedPostWindowModel {
     }
 
     /// The screen turned narrow with the window open: the full-screen viewer takes the same watching, where it was; a
-    /// post or a kept Moment closes (a tap opens it again on the phone's shape).
-    fileprivate func became(wide: Bool) {
+    /// post, a board or a kept Moment goes on in its own page or sheet (`ReinventedPostWindowHost.became`).
+    func became(wide: Bool) {
         self.wide = wide
         guard !wide, isOpen else { return }
         let watching = watching
@@ -186,6 +186,8 @@ struct ReinventedPostWindowHost: View {
     /// profile goes by its link and Edit by the post's own screen.
     let onRoute: ((PulseRoute) -> Void)?
     let onOpenPost: (String) -> Void
+    /// A kept Moment (true: one's own, from My Atlas) in its sheet, as a narrower screen shows it.
+    let onKept: (MomentDTO, Bool) -> Void
     /// The map behind: it reads again when the window closes (what was watched is seen now), and flies to a Moment's
     /// pin when its place is tapped in the window.
     let map: ReinventedMapModel
@@ -236,7 +238,7 @@ struct ReinventedPostWindowHost: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
-        .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
+        .onChange(of: wide, initial: true) { _, wide in became(wide: wide) }
         .onAppear { model.hosts += 1 }
         .onDisappear { model.hosts -= 1 }
         .onChange(of: model.showing) { old, new in

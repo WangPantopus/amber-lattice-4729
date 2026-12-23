@@ -496,6 +496,10 @@ public final class ChatConversationViewModel {
     var isShowingReportForm = false
     var reportReason: String?
     var reportDetails = ""
+    /// What is open about money, a quote or a review, with what was typed in it: the thread's too, for the same reason.
+    let money = ChatMoneyPresenter()
+    let quoting = ChatQuotePresenter()
+    let reviewing = ChatReviewPresenter()
     public private(set) var isViewingSearchContext = false
     public private(set) var isViewingEarlierHistory = false
     private static let retainedMessageLimit = 600

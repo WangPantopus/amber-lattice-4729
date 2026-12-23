@@ -183,3 +183,16 @@ extension ReinventedPostWindowHost {
         }
     }
 }
+
+extension ReinventedPostWindowHost {
+    /// The open Duo held upright, or an iPad window made narrower: what was open in the window goes on as that shape shows
+    /// it, a post on its page with the words typed under it, a board or a kept Moment in its sheet.
+    func became(wide: Bool) {
+        let (post, board, kept, own) = (model.post, model.board, model.kept, model.atlas != nil)
+        model.became(wide: wide)
+        guard !wide else { return }
+        if let post { onOpenPost(post) }
+        if let board { PinboardPrompt.shared.fromList = .init(id: board) }
+        if let kept { onKept(kept, own) }
+    }
+}
