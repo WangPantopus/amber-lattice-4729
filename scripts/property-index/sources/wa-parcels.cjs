@@ -4,7 +4,8 @@
 // market value). Lots are measured from the parcels' shapes. The Geoportal's file geodatabase is read; it holds no owner columns. Since December 14, 2026 the state calls the layer open data, free to
 // copy, change and redistribute for any purpose, commercial use included. Snohomish's own terms bar only commercial use of lists of individuals,
 // which this isn't (both read December 22, 2026). King's own terms bar passing its data on without permission, and Spokane's
-// downloads ask for a signed statement about commercial use; nothing is read from either county, and the founder decided on December 23, 2026 that the state's copy of both may be used. Clark, Pierce, Skagit, Kitsap and Walla Walla keep their own connectors, which have building facts.
+// downloads ask for a signed statement about commercial use; nothing is read from either county, and the founder decided on December 23, 2026 that the state's copy of both may be used. Homes in
+// Seattle take their bedrooms, size, effective year and stories from the city's copy of King's building records (lib/local-rooms.cjs). Clark, Pierce, Skagit, Kitsap and Walla Walla keep their own connectors, which have building facts.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,6 +18,7 @@ const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { measure } = require('../lib/parcel-points.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addLocalRooms } = require('../lib/local-rooms.cjs');
 const { log } = require('../lib/log.cjs');
 
 const FILE = 'https://www.arcgis.com/sharing/rest/content/items/0f4c2ca4b589499c8df7779a01bef002/data';
@@ -157,10 +159,10 @@ async function* build({ work, compare = null }) {
     log(`${name}: ${records.length} records, ${noAddress} without a street number, ${addLots(records, shapes)} with a lot measured on the map`);
     if (!records.length) continue;
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
-    yield {
+    yield await addLocalRooms({
       fips, state: 'WA', name, publisher: `${name} Assessor, through the Washington State Geoportal (WaTech)`, dataset: 'Current Parcels', method: 'state', source: 'wa-parcels', title: 'State records', as_of: asOf, stale_after_days: 450,
       held_from: { mapped_lots: { lot_sqft: MEASURED, lot_acres: MEASURED } }, records,
-    };
+    }, work);
     counties.set(fips, null);
   }
 }
