@@ -345,23 +345,6 @@ struct OrderBookShopView: View {
         }
     }
 
-    /// The card the words ask for ("birthday card for my sister"), matched on this phone, over what the shops have.
-    @ViewBuilder private var card: some View {
-        if let answer = CardSearchAnswer.Answer(model.query, in: HolidayCardDoors.shared.sheet) {
-            CardSearchAnswer(
-                answer: answer,
-                onOpen: { kind, going in
-                    fieldFocused = false
-                    actions.openCard(kind, going)
-                },
-                onAll: {
-                    fieldFocused = false
-                    actions.openCard(nil, CardGoing())
-                }
-            )
-        }
-    }
-
     var globalSearch: some View {
         link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
             actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -400,5 +383,24 @@ struct OrderBookShopLine: ViewModifier {
             .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .besideFold()
+    }
+}
+
+private extension OrderBookShopView {
+    /// The card the words ask for ("birthday card for my sister"), matched on this phone, over what the shops have.
+    @ViewBuilder var card: some View {
+        if let answer = CardSearchAnswer.Answer(model.query, in: HolidayCardDoors.shared.sheet) {
+            CardSearchAnswer(
+                answer: answer,
+                onOpen: { kind, going in
+                    fieldFocused = false
+                    actions.openCard(kind, going)
+                },
+                onAll: {
+                    fieldFocused = false
+                    actions.openCard(nil, CardGoing())
+                }
+            )
+        }
     }
 }

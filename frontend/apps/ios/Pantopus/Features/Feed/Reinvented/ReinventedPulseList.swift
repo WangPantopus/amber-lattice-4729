@@ -88,8 +88,7 @@ struct ReinventedPulseList: View {
         }
     }
 
-    /// The rows as drawn: fading Moments two to a row, the odd one of a run with a row to itself. More pages come by
-    /// themselves except where Explore pauses; at the largest text sizes every Moment has a row to itself.
+    /// The rows as drawn: fading Moments two to a row, an odd one (at the largest text sizes every one) alone.
     private var lines: [ReinventedPulseLine] {
         ReinventedPulseLine.lines(
             of: model.rows,
@@ -355,8 +354,7 @@ struct ReinventedPulseList: View {
         .padding(.horizontal, Spacing.s3)
     }
 
-    /// The one line over a post that stays, and the only place its card says its kind (`ReinventedPostKind`); a story from
-    /// Around you says its topic.
+    /// The one line over a post that stays: its kind (`ReinventedPostKind`), or an Around you story's topic.
     static func status(of card: PulsePostCardContent) -> String {
         card.story?.topic ?? card.postKind.line(
             answers: card.commentCount,
