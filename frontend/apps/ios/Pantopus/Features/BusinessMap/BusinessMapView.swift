@@ -80,7 +80,7 @@ struct BusinessMapView: View {
                 }
             }
             .onChange(of: sides, initial: true) { before, now in sidesChanged(from: before, to: now, in: geo) }
-            .onChange(of: map.mapSize) { _, _ in flyThereAgain() }
+            .onChange(of: map.mapSize) { before, _ in resized(from: before, in: geo, beside: sides) }
             // Opened on a place: its pin is in the part the list leaves open from the first frame.
             .onAppear { aim(in: geo, beside: sides) }
             .onChange(of: map.chosen?.id) { _, _ in glide(to: map.chosen?.coordinate, in: geo, beside: sides) }

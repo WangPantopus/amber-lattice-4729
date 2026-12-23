@@ -47,6 +47,15 @@ extension BusinessMapView {
         flyThereAgain()
     }
 
+    /// The map was drawn at another size: with the list still a sheet too, the Duo opened to be held upright.
+    func resized(from before: CGSize, in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        if WideLayout.mayBeBigScreen, before.width > 0 {
+            changedSides = map.middle.map { ($0, Date()) }
+            map.openPart = openPart(in: geo, beside: sides)
+        }
+        flyThereAgain()
+    }
+
     /// The list's side of the window, and the map's own size, are known one after the other as the screen is laid out: a
     /// search made elsewhere in the app can have set the map off by then, and waits for the area it goes to.
     func flyThereAgain() {
