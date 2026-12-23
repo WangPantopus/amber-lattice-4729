@@ -45,6 +45,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // MARK: - The poster's list
 
@@ -148,7 +149,7 @@ private fun offerFacts(
                 "$finished finished ${if (finished == 1) "task" else "tasks"}",
             )
         }
-    val distance = offer.bidderDistanceMiles?.let { String.format(Locale.US, "%.1f mi away", it) }
+    val distance = offer.bidderDistanceMiles?.let { "${it.roundToInt()} mi away" }
     return (record + listOfNotNull(distance)).joinToString(" · ")
 }
 
