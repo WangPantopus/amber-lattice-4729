@@ -235,7 +235,7 @@ struct GigStopProgress: Decodable {
             default: return "The task action is pending. Check its status before continuing."
             }
         }
-        let result = request.action.resultingStatus == "open" ? "The task is open for bidding." : "The task is cancelled."
+        let result = request.action.resultingStatus == "open" ? "The task is open for offers again." : "The task is cancelled."
         switch financialStatus {
         case "released": return result + " The payment hold release is confirmed."
         case "refunded": return result + " The refund is confirmed; your bank may take additional time to show it."
