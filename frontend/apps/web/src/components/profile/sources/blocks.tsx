@@ -34,6 +34,8 @@ export interface BlockContext {
   inert: boolean;
   /** Where a server link goes on the web; null draws it without a tap. */
   target: (link: ProfileLink | null | undefined) => Target | null;
+  /** False while the page every visitor gets stands in for this viewer's own. */
+  settled: boolean;
   /** The month open over the page ("2026-08"), marked on the Record chart. */
   openedMonth?: string | null;
   /** A door or Leave your card (phase 3): the page decides (sign in first, a card, a link). */
@@ -402,10 +404,13 @@ function DoorsSection({ block, ctx, doors, leave, owner, leftAt }: {
   const leftLine = useRef<HTMLParagraphElement>(null);
   const hadLeft = useRef<boolean | null>(null);
   useEffect(() => {
+    // Not when their own page takes over from the one every visitor gets: that card was left before, and the page would
+    // jump down to it.
+    if (!ctx.settled) { hadLeft.current = null; return; }
     const was = hadLeft.current;
     hadLeft.current = Boolean(leftAt);
     if (was === false && leftAt && (!document.activeElement || document.activeElement === document.body)) leftLine.current?.focus();
-  }, [leftAt]);
+  }, [leftAt, ctx.settled]);
   return (
     <Section
       title={block.title || `Doors ${ctx.firstName} keeps open`}
