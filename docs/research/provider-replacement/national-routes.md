@@ -85,6 +85,9 @@ of a county's records may be used, even when the county sells its own file, if t
 the copy's terms nor the county's own terms forbid reuse or redistribution, nothing gets around a block, and owner
 columns are never read. The source line names the county office as the origin and the city or region as the copy's
 publisher. So a layer in the tables below is a candidate, not a cleared source: the origin office's terms count too.
+On December 22 the founder kept 24 counties whose own open layer is used although the county also sells the file, so
+the rule covers a county's own open layer on the same conditions. A price alone doesn't bar an open copy; words that
+forbid using it, passing it on or selling it do.
 
 **How the sweep worked.** ArcGIS Hub's public index lists every layer's column names. Twenty-one searches (parcels,
 assessor, CAMA, dwelling, tax roll and so on) read about 200,000 catalog entries and kept the layers with a bedroom
