@@ -35,7 +35,7 @@ struct PackageEditorView: View {
             case let .error(message):
                 errored(message)
             case .loading, .ready:
-                form
+                form.ownBarOnly()
             }
         }
         .task { await model.load() }

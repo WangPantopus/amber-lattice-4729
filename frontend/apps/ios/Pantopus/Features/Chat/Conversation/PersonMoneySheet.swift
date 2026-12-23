@@ -23,6 +23,19 @@ struct PersonMoneySheet: View {
     @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 440
     /// What a request adds: the lines of what they pay and what you get.
     @ScaledMetric(relativeTo: .body) private var quoteHeight: CGFloat = 100
+    /// A notice in the form's place (payouts first, they can't take payments) is short: the card is as tall as it says.
+    @State private var noticeHeight: CGFloat = 0
+
+    /// The form shows, not a notice in its place.
+    private var showsForm: Bool {
+        !viewModel.needsPayouts && viewModel.cannotReceiveText == nil && viewModel.blockedText == nil
+    }
+
+    /// The bar over what is shown, 56 pt, and no less than a card of a few lines.
+    private var cardHeight: CGFloat {
+        guard showsForm || noticeHeight == 0 else { return max(240, noticeHeight + 56) }
+        return viewModel.mode == .request ? formHeight + quoteHeight : formHeight
+    }
 
     var body: some View {
         NavigationStack {
@@ -39,6 +52,7 @@ struct PersonMoneySheet: View {
                     }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle(viewModel.title)
@@ -56,7 +70,7 @@ struct PersonMoneySheet: View {
                 perform: onClose
             )
         }
-        .frame(idealHeight: viewModel.mode == .request ? formHeight + quoteHeight : formHeight)
+        .frame(idealHeight: cardHeight)
         .keepsTypedWords(!viewModel.amountText.isEmpty || !viewModel.whatFor.isEmpty, isBusy: viewModel.isSending)
         .accessibilityIdentifier("personMoney.sheet")
     }
