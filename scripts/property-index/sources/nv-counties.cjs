@@ -10,7 +10,10 @@
 // Counties in Nevada share one list of use codes; Lincoln's layer gives its words beside them.
 // Read December 23, 2026:
 //   Lyon (Fernley, Dayton, Yerington): the county's own map server, "accessible by the public", with year built, bedrooms, baths, assessed value, use and lot. Columns on tax caps, exemptions and net value are never asked for
-//   Carson City: the city's own map server, with address, use, assessed value and lot. Its terms ask whoever uses the data to answer for claims, which the founder accepted that day. A layer there that sets owners beside addresses isn't read
+//   Carson City: the city's own map server, with address, use, assessed value, year built, living area and lot. Its terms ask whoever uses the data to answer for claims, which the founder accepted that day. A layer there that sets owners beside addresses isn't read
+
+//   Storey (Virginia City): the Assessor's parcels as the county's mapping contractor posts them for its photo viewer, no terms stated (read December 23, 2026), with use, living area and lot. Its value columns don't say whether they
+//     hold the taxable value or the assessed one, so none is read
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -56,6 +59,15 @@ async function carsonTables(work) {
     here.value = row;
     valued += 1;
   }
+  // Each home's year and living area, from the newest year's sheets: only where a parcel has one.
+  const sheets = new Map(); const now = `parcel_year >= ${new Date().getUTCFullYear()} AND gross_living_area > 0`;
+  for await (const row of table('sheets', 'ResidentialCosting', ['parcel_year', 'structure_id', 'year_built', 'gross_living_area'], { where: now })) {
+    const at = String(row.parcel_number ?? '').trim(); const held = sheets.get(at);
+    if (!held || row.parcel_year > held.year) sheets.set(at, { year: row.parcel_year, homes: new Map([[row.structure_id, row]]) });
+    else if (row.parcel_year === held.year) held.homes.set(row.structure_id, row);
+  }
+  for (const [at, { homes }] of sheets) if (homes.size === 1 && carson.has(at)) [carson.get(at).home] = homes.values();
+  if (sheets.size < 13000) throw new Error('Carson City\'s homes are no longer all there');
   if (carson.size < 18000 || valued < 15000) throw new Error('Carson City\'s addresses and values are no longer all there');
 }
 const carsonSays = (from, of) => ({ columns: [], from, of: (row) => { const here = carson.get(String(row.APN ?? '').trim()); return here && of(here); } });
@@ -107,7 +119,14 @@ module.exports = severalLayers('nv-counties', [
     number: 'APN', acres: 'ACRES', line: carsonSays([], (here) => (Number.parseInt(here.sa_house_number, 10) > 0 ? `${here.sa_house_number} ${here.sa_address ?? ''}` : '')),
     // Its columns are named for the market, but hold the state's assessed value: 35% of the taxable one, as Lyon's do.
     assessed: carsonSays(['market_total'], (here) => here.value?.market_total), land: carsonSays(['market_land'], (here) => here.value?.market_land), building: carsonSays(['market_building'], (here) => here.value?.market_building), valueYear: carsonSays(['parcel_year'], (here) => here.value?.parcel_year),
+    year: carsonSays(['year_built'], (here) => here.home?.year_built), sqft: carsonSays(['gross_living_area'], (here) => here.home?.gross_living_area),
     code: carsonSays(['land_use'], (here) => here.land_use),
     kind: { columns: [], of: (row, unit) => nevada(carson.get(String(row.APN ?? '').trim())?.land_use, unit) }, words: { columns: [], of: (row) => use('land_use').words.of(carson.get(String(row.APN ?? '').trim()) || {}) },
+  }),
+  mapped({
+    fips: '32029', state: 'NV', name: 'Storey County', publisher: 'Storey County', dataset: 'Assessor parcels',
+    layer: 'https://services6.arcgis.com/uqDdpZNvJheIun5o/arcgis/rest/services/StoreyCo_Pictometry/FeatureServer/2', zones: () => censusZones('894', '895'), least: 3100,
+    number: 'parcel_number', // "123 MAIN ST - VIRGINIA RANCHES", "123 MAIN ST #101 - 105": the street alone.
+    line: { columns: ['phys_addr'], of: (row) => String(row.phys_addr ?? '').replace(/(?:\s+#\d+)?\s+-\s+.*$/, '') }, drawnAcres: 'py_mapped_acres', sqft: 'ResSqFt', ...use('py_use_code'),
   }),
 ]);

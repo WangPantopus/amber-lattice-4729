@@ -72,6 +72,8 @@ export type PublicCardDesigns = {
     kind?: 'thank_you' }[];
   /** With digital stamps on: the free cards an account starts with. Absent: sending is free, one card a day. */
   free_cards?: number;
+  /** With them on: a card by link takes no stamp, a member's as well (December 23, 2026). */
+  link_free?: boolean;
   /** True while the card round of November 28 is on (CARD_IMPROVEMENTS); absent while it's off. */
   improved?: boolean;
   /** While the round is on with digital stamps: how many cards with a photo or voice greeting are free. Absent: none. */

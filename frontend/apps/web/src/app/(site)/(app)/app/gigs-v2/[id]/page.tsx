@@ -14,6 +14,7 @@ import dynamic from 'next/dynamic';
 // The mini map below renders react-leaflet directly, so it brings Leaflet's stylesheet itself.
 import 'leaflet/dist/leaflet.css';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -294,7 +295,7 @@ function InstantAcceptButton({
     setState('loading');
     setErrorMsg('');
     try {
-      const resp = await api.gigs.instantAccept(gigId);
+      const resp = await askingAdult(() => api.gigs.instantAccept(gigId));
       setState('success');
       if (resp?.requiresPaymentSetup) {
         toast.success("You're assigned! Waiting for the task owner to finish payment authorization.");
@@ -307,7 +308,7 @@ function InstantAcceptButton({
       if (status === 409) {
         setErrorMsg('This task was just taken by someone else');
         toast.warning('This task was just taken by someone else');
-      } else if (status === 403) {
+      } else if (err?.code === 'payout_required') {
         setErrorMsg('Set up your wallet to accept tasks');
         toast.error('Set up your wallet to accept tasks');
       } else {

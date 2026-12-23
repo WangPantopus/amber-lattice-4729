@@ -39,7 +39,7 @@ function body(): string {
     '- Free: the iPhone and Android apps, creating an account (no credit card required), looking up any U.S. address, letters between verified homes, and organizing or helping with a Support Train.',
     ...(CARDS_ON
       ? [
-          '- Christmas cards: every account starts with 7 free stamps (first 7 cards are free). Additional stamps on the web are sold in books of 5 ($2.99), 20 ($7.99) or 50 ($14.99).',
+          '- Cards: a card you send by its link is free, with or without an account. When Pantopus delivers a card (to a Pantopus mailbox, by email or to a list), an account’s first 7 are free and each one after that takes a stamp. Stamps on the web are sold in books of 5 ($2.99), 20 ($7.99) or 50 ($14.99).',
         ]
       : []),
     '',

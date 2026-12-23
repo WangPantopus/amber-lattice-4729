@@ -1627,6 +1627,7 @@ You asked on December 22 for cards for everything people send cards for, not jus
 - [x] Decided on December 23: a day's cards come down when it's over (Christmas after December 31); "Send a card" goes under +; "New neighbor" is now "New home" and "Congrats" is "Congratulations"; sympathy is the next occasion.
 - [x] A sympathy card, `/cards/sympathy`: paintings first, a slate envelope, one tap to open, and help with what to write. Please read its words once before you promote ([what it says and why](docs/product/any-day-cards-2026-12-22/README.md)).
 - [x] The red envelope for Lunar New Year (February 6): built on the website, and in both phone apps through the same page. [What it does](docs/product/red-envelope-2026-12-23/README.md).
+- [x] Decided on December 23 ("Yes, links free"): a card a member sends by link is free, with their own photo on it too, as it is for a visitor. A stamp is for a card we deliver (to a mailbox, by email, to a list) and for a voice greeting; everyone keeps their 7 free stamps ([the rules](docs/payments/christmas-stamp-books.md)). The server decides it, so it holds in the apps people already have; the apps' own words for it come with the next store builds.
 - [ ] **You:** have someone who speaks Chinese, someone who speaks Vietnamese and someone who speaks Korean read [its words](docs/product/red-envelope-2026-12-23/README.md#the-words-to-read-first), best by January 11. It stays off in production until then; say so, and it is one small change to turn on.
 - [ ] The other days by date.
 
@@ -2196,7 +2197,7 @@ These are yours:
 
 1. [ ] `DISPATCH_ACCESS_ENCRYPTION_KEY` is set (above).
 2. [ ] `real_world_dispatch`: asking businesses (2A), free favors and Crew Days (2B), and lending and giving away (2C). Start with chosen accounts, then everyone.
-3. [ ] After counsel: `real_world_dispatch_paid_help` (paid help by people near you).
+3. `real_world_dispatch_paid_help` (paid help by people near you) **stays off**: on December 23 you chose Gigs for that, so nobody sees two ways to ask for the same thing ("Gigs again").
 4. [ ] After counsel: `real_world_dispatch_paid_goods` (selling and renting things). It needs the first switch on as well.
 5. [ ] The search work for the day it goes on ([search guide](docs/seo/README.md)): words on `/businesses` and `/help`, and the store text. No page per request or item, ever.
 
@@ -2371,3 +2372,21 @@ You asked for every business Pantopus knows to be found from every search. It is
 - [ ] **Node 24 for the server and the scripts**, before April 30, when support for Node 22 ends.
 - [ ] **Claude Sonnet 5.6** for the assistant, released December 21 at the same price as 5.5. Nothing forces it: 5.5 stays until at least September 28, 2027. Check the assistant's requests first, since 5.6 always thinks and limits forced tools and prefilled answers.
 - [ ] **Android's libraries** date from late 2024, and the app still compiles against API 35, because the screenshot tests' tool (Paparazzi 1.3.5) goes no further.
+
+## Gigs again (added December 23)
+
+You asked on December 23 what stops the old Gigs (tasks people post and others bid on, launch key `open_gigs`) from coming back, then said to start the fixes. With the key on, the old flow still works on `dev`: checked in Chrome on a local server and database with a stand-in for Stripe, a $50 task went from posting to bid, card hold, work done and charge ($7.50 to Pantopus, $42.50 to the worker).
+
+- [x] **Adults only.** Posting, bidding on and taking a task need a date of birth that says 18 or older, or one tap on "I'm 18 or older" (the same answer Pulse, Moments and money between people use). Someone a home lists as a child or a teen is refused whatever they say.
+- [x] **Licensed work goes only to licensed businesses,** as in Real-World Dispatch: the bidder must own a business whose licence for that trade is in force in the state records, checked when they bid and again when the bid is accepted. The category, the task's words ("Fix leaking faucet") or the poster can make a task licensed work.
+- [x] **Tasks is open on "Verified homes nearby"** whatever the meter says (your September 16 decision: the meter never gates access), and "Post a task" is in "Create or ask" and in the new Pulse's +.
+
+These are yours, before the key goes on in production:
+
+- [ ] **Counsel** on paid help by independent people, now for Gigs (the review written under Real-World Dispatch).
+- [ ] **The real-money check** in section 0 (one real card payment, a refund, the bank payout).
+- [x] **Gigs handles paid help from people nearby** (your decision, December 23). Real-World Dispatch keeps asking businesses, free favors, Crew Days, and lending and giving away; its own paid help (`real_world_dispatch_paid_help`) stays off.
+- [ ] **Home inspectors:** no state record we read lists them, so nobody can bid on a "Home Inspector" task yet. Say if that category should go, or if a poster may choose anyone.
+- [ ] Then `open_gigs` on the staging server and website, a walk there, the promotion, the production server and website, and new store builds that carry the key.
+
+Not done yet: the search work for Gigs ([search guide](docs/seo/README.md)).

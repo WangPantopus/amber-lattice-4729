@@ -5,8 +5,8 @@
 //  The sheet with nothing typed: real cards first (the days that are near,
 //  Birthday and one's own picture; the founder's pick of December 23, 2026),
 //  then a stamp for every other occasion. With only a few occasions the
-//  stamps stand together; with many they stand in groups, where one never
-//  leaves its place and the near days above are copies.
+//  stamps stand together; with many they stand in groups, and the near days
+//  above are copies.
 //
 
 import SwiftUI
@@ -57,9 +57,16 @@ struct CardSheetPlaces: View {
         }
         .frame(maxWidth: isCentred ? .infinity : nil)
         if sheet.isFew {
-            let more = others(than: soon)
+            let left = others(than: soon)
+            let more = left.filter { $0.quiet != true }
             if !more.isEmpty {
                 part("More cards", id: "sheetGroup.more", isMiddle: isCentred) { stamps(more) }
+            }
+            // A hard day's card stands apart from the glad ones; "With care" is its group once there are many.
+            ForEach(left.filter { $0.quiet == true }) { kind in
+                CardSheetOwnRow(kind: kind, foot: nil, title: kind.name, line: kind.line, isCalm: true) { onOpen(kind, CardGoing()) }
+                    .accessibilityIdentifier("sheet.\(kind.slug)")
+                    .frame(maxWidth: isCentred ? .infinity : nil)
             }
         } else {
             ForEach(sheet.groups.filter { $0.id != "any" }) { group in
@@ -75,7 +82,7 @@ struct CardSheetPlaces: View {
 
     /// Every occasion but Birthday, which has a real card, and these.
     private func others(than above: [CardSheetList.Kind]) -> [CardSheetList.Kind] {
-        sheet.kinds.filter { $0 != sheet.birthday && !above.contains($0) }
+        sheet.up.filter { $0 != sheet.birthday && !above.contains($0) }
     }
 
     // MARK: Real cards

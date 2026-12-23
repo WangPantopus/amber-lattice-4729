@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { PRO_CATEGORIES } from '@pantopus/types';
@@ -309,7 +310,7 @@ function QuickComposerContent() {
       if (showProServices) finalEngagement = 'quotes';
       if (showUrgent) finalEngagement = 'instant_accept';
 
-      const result = await api.magicTask.magicPost({
+      const result = await askingAdult(() => api.magicTask.magicPost({
         text,
         draft: mergedDraft as any,
         location: selectedLocation ? {
@@ -327,7 +328,7 @@ function QuickComposerContent() {
         source_flow: 'magic',
         engagement_mode: finalEngagement as any,
         ai_confidence: draftResponse.confidence,
-      });
+      }));
       setPostResult(result);
       setScreen('posted');
     } catch (err: any) {

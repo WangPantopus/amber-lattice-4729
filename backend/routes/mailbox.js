@@ -1879,8 +1879,8 @@ async function cardsSentToday(senderId, timeZone, now = new Date()) {
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
   if (error) throw new Error(error.message);
-  // A card passed on (card_travel) is free and never the day's card.
-  return (data || []).filter((row) => !row.mail_extracted?.card?.travel?.parent);
+  // A card passed on (card_travel) and one by link that took no stamp (goesFreeByLink) are never the day's card.
+  return (data || []).filter((row) => !row.mail_extracted?.card?.travel?.parent && !row.mail_extracted?.card?.free_link);
 }
 
 // A card's stored note, removed with the card when it is taken back (or loses a same-day race). Best effort: the copy
@@ -1971,8 +1971,9 @@ async function cardOfRequest(rowId, senderId) {
  * it can't decide (a read or a write failed); a card with a request ID is then left for a retry to settle.
  */
 async function settleCard(mail, senderZone) {
-  // A card with a stamp is the database's to count, and a passed-on card (card_travel) is free: neither is the day's card.
-  if (mail.mail_extracted?.card?.postage_v1 || mail.mail_extracted?.card?.travel?.parent) return { outcome: mail.escrow_status === 'withdrawn' ? 'taken_back' : 'sent', mail };
+  // A card with a stamp is the database's to count, and a passed-on card (card_travel) or a free one by link
+  // (goesFreeByLink) takes none: none of them is the day's card.
+  if (mail.mail_extracted?.card?.postage_v1 || mail.mail_extracted?.card?.travel?.parent || mail.mail_extracted?.card?.free_link) return { outcome: mail.escrow_status === 'withdrawn' ? 'taken_back' : 'sent', mail };
   const request = cardRequestOf(mail);
   const day = await cardsSentToday(mail.sender_user_id, senderZone, new Date(mail.created_at));
   if (day[day.length - 1]?.id === mail.id) {
@@ -2052,8 +2053,9 @@ const MEDIA_NEEDS_STAMP_WORDS = 'Free stamps send your card and note. A photo or
 const cardMediaNeedsStamp = (words = MEDIA_NEEDS_STAMP_WORDS, more = null) =>
   ({ refusal: { status: 402, body: { error: words, code: 'CARD_MEDIA_NEEDS_STAMP', ...(more || {}) } } });
 // The same refusal once the free ones are used (`limit` of them; none while they are off), for one card or, on a list,
-// for `cards` of which `free` can still go free and `paid` need a bought stamp.
-function mediaNeedsStampWords({ limit = 0, cards = 1, free = 0, paid = 1 } = {}) {
+// for `cards` of which `free` can still go free and `paid` need a bought stamp. By link only a voice needs one.
+function mediaNeedsStampWords({ limit = 0, cards = 1, free = 0, paid = 1, byLink = false } = {}) {
+  if (byLink) return 'A voice greeting needs a bought stamp. Without it, your card by link is free.';
   if (limit <= 0) return MEDIA_NEEDS_STAMP_WORDS;
   const freeOnes = `${limit} free photo or voice ${limit === 1 ? 'card' : 'cards'}`;
   if (cards <= 1) return `You’ve used your ${freeOnes}. Adding more uses a bought stamp.`;
@@ -2087,6 +2089,29 @@ async function freeMediaAllowance(senderId) {
   const limit = mailStamps.enabled(senderId) ? cardMediaFreeLimit() : 0;
   if (limit <= 0) return null;
   return { limit, remaining: Math.max(0, limit - await freeMediaCardsUsed(senderId)) };
+}
+
+/**
+ * A card its sender hands on themselves: by link, with no voice on it (founder, December 23, 2026: "Yes, links free").
+ * It takes no stamp, not even a free one, and its sender's own photo on it needs none: a visitor with no account makes
+ * the same card for nothing. A stamp pays for what Pantopus delivers (to a mailbox, by email, to a list) and for a
+ * voice. It is stored with `free_link` in place of the postage mark, so the database takes no stamp for it. Only while
+ * digital stamps are on: without them a card by link is the day's card, as it always was.
+ */
+const goesFreeByLink = (senderId, to, media) => to?.link === true && !media?.voice && mailStamps.enabled(senderId);
+
+/**
+ * The cards by link that took no stamp, made by this person in the last 24 hours, taken back or not. The database's
+ * limit counts stamps (mail_stamp_card_accounting), so these are held to the same number here. Throws when unreadable.
+ */
+async function freeLinksInLastDay(senderId, now) {
+  const { count, error } = await supabaseAdmin.from('Mail').select('id', { count: 'exact', head: true })
+    .eq('sender_user_id', senderId)
+    .contains('tags', [holidayCards.CARD_TAG])
+    .eq('mail_extracted->card->>free_link', 'true')
+    .gt('created_at', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString());
+  if (error) throw new Error(error.message);
+  return Number(count) || 0;
 }
 
 /** The bought stamps a person has left now: none while stamp books aren't on for them. Throws when unreadable. */
@@ -2201,13 +2226,16 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
   // The database decides once more as it stores the card, so a send racing another can't spend a free one on it.
   // While the card round is on, the first cards with them are free (freeMediaAllowance): one card needs a bought stamp
   // only once those are used; a list counts its own cards against both (POST /cards/batch).
+  // A photo on a card by link needs no stamp at all (goesFreeByLink); a voice does.
+  const byLink = body.to?.link === true;
+  const freeLink = goesFreeByLink(senderId, body.to, media.media);
   let freeMedia = null;
-  if (media.media && cardImprovementsOn()) {
+  if (media.media && !freeLink && cardImprovementsOn()) {
     freeMedia = await freeMediaAllowance(senderId);
     if (!listRowIds && !(freeMedia?.remaining > 0) && (await boughtStampsLeft(senderId)) < 1) {
-      return cardMediaNeedsStamp(mediaNeedsStampWords({ limit: freeMedia?.limit || 0 }));
+      return cardMediaNeedsStamp(mediaNeedsStampWords({ limit: freeMedia?.limit || 0, byLink }));
     }
-  } else if (media.media && (await boughtStampsLeft(senderId)) < 1) return cardMediaNeedsStamp();
+  } else if (media.media && !freeLink && (await boughtStampsLeft(senderId)) < 1) return cardMediaNeedsStamp();
 
   // A person sends Christmas cards; a business account doesn't.
   const { data: sender, error: senderError } = await supabaseAdmin.from('User')
@@ -2230,6 +2258,9 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
   if (!mailStamps.enabled(senderId) && (await cardsSentToday(senderId, senderZone, now)).length) {
     return refuse(429, 'You’ve sent today’s card. You can send another tomorrow.', 'CARD_DAILY_LIMIT');
   }
+  if (freeLink && (await freeLinksInLastDay(senderId, now)) >= mailStamps.CARDS_PER_DAY) {
+    return refuse(429, STAMP_DAILY_LIMIT_WORDS, 'STAMP_DAILY_LIMIT');
+  }
   // "Let it travel" (card_travel): the journey starts in the sender's town, its first postmark. Asked once (D4).
   let travelFrom = null;
   if (body.travel === true && cardTravel.travelOn()) {
@@ -2239,6 +2270,7 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
   }
   return { design, message, sender, senderZone, signature: signed.signature, media: media.media, mediaFiles: media.files,
     ...(freeMedia ? { freeMedia } : {}),
+    ...(freeLink ? { freeLink } : {}),
     ...(front ? { front } : {}),
     ...(travelFrom ? { travelFrom } : {}) };
 }
@@ -2279,6 +2311,8 @@ const cardSameDay = (name) => refuseCard(429,
 
 // What checkCardSender found of the sender's free photo or voice cards, carried to storeCard (absent: none to have),
 const freeMediaOf = (from) => ({ ...(from.freeMedia ? { freeMedia: from.freeMedia } : {}),
+  // ...whether it takes no stamp at all (goesFreeByLink),
+  ...(from.freeLink ? { freeLink: true } : {}),
   // ...and a photo card's front, which storeCard puts in the card's private copy.
   ...(from.front ? { front: from.front } : {}) });
 
@@ -2344,8 +2378,8 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
   // two, since it goes when its sender shares it.
   const open = holidayCards.arrivalsFor({ byEmail: true, all: !byLink, timeZone: senderZone, now, nextRound: mailDelivery.nextRound });
   if (!open.includes(arrival)) return arrivalClosed();
-  // A link goes to no address, so the email limits don't count it; one card a day does. With digital stamps every card
-  // takes a stamp, so a list can go to as many new addresses as there are stamps for (checkEscrowRateLimits).
+  // A link goes to no address, so the email limits don't count it. With digital stamps every card we email takes a
+  // stamp, so a list can go to as many new addresses as there are stamps for (checkEscrowRateLimits).
   if (!byLink) {
     // A pass-on uses no stamp: three new addresses a week, as without stamps.
     const rateCheck = await checkEscrowRateLimits(senderId, toEmail, earlierAddresses, { stamps: !free && mailStamps.enabled(senderId) });
@@ -2526,6 +2560,9 @@ router.get('/cards', verifyToken, async (req, res) => {
       time_zone: timeZone,
       today: !postage && today ? holidayCards.sentSummary(today, now) : null,
       postage_enabled: postage,
+      // A card by link takes no stamp, with its sender's own photo too; a voice greeting on it does (goesFreeByLink).
+      // Absent: a link costs what any card does (stamps are off, or a server from before December 23, 2026).
+      ...(postage && cardTableOn() ? { link_free: true } : {}),
       stamps,
       max_recipients: postage ? CARD_LIST_MAX : 1,
       // "Help me write it" can be used now (launch key card_note_help). Absent: the apps show no button.
@@ -2646,7 +2683,8 @@ router.get('/cards/designs', (req, res) => {
     // time, so the pages can offer it. It has no page or picture of its own here (its front is the sender's photo).
     ...(holidayCards.everydayPhotoPublic(mailDelivery.FALLBACK_TIME_ZONE) ? { photo_card_everyday: holidayCards.everydayPhotoPublic(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
     // With digital stamps on for everyone: the free cards an account starts with, for the pages' "first 7 are free".
-    ...(mailStamps.enabled() ? { free_cards: mailStamps.FREE_CARDS } : {}),
+    // `link_free`: a card by link is free for members as well (goesFreeByLink), so the pages may say so.
+    ...(mailStamps.enabled() ? { free_cards: mailStamps.FREE_CARDS, ...(cardTableOn() ? { link_free: true } : {}) } : {}),
     // The card round (cardImprovementsOn), for the public pages (the pricing page, polish P1): `improved`, as on
     // GET /cards, and, while a person's first photo or voice cards are free (with digital stamps on for everyone and a
     // photo addable, as GET /cards gives `free_allowance`), how many. Both absent while the round is off.
@@ -3002,7 +3040,8 @@ function announceRightAwayCard(mail) {
 /**
  * Store a card that passed checkCard and answer as its send does ({ status, body }): 201 { card } (with { link } by
  * link), or why it didn't go. With digital stamps on, the database takes the card's stamp as it stores it, free ones
- * first, or refuses it (mail_stamp_card_accounting), so a card that isn't stored costs nothing. `listSize`: it went
+ * first, or refuses it (mail_stamp_card_accounting), so a card that isn't stored costs nothing. A card by link takes
+ * none (goesFreeByLink). `listSize`: it went
  * with others on one list (POST /cards/batch). Throws when it can't tell what became of the card.
  */
 async function storeCard(send) {
@@ -3011,7 +3050,7 @@ async function storeCard(send) {
   // is stored asking for a free place when one looks left (`mediaFree` says so for a card on a list), and the database,
   // counting under the sender's stamp lock, either gives it one or refuses with CARD_MEDIA_FREE_USED. Then it is
   // stored again as every such card was before: one that spends a bought stamp, or isn't stored.
-  const allowance = !free && (checked.media || checked.mediaFiles?.length) ? checked.freeMedia || null : null;
+  const allowance = !free && !checked.freeLink && (checked.media || checked.mediaFiles?.length) ? checked.freeMedia || null : null;
   if (allowance && (send.mediaFree ?? allowance.remaining > 0)) {
     const answer = await storeCardOnce({ ...send, mediaFreeOf: allowance.limit });
     if (answer !== MEDIA_FREE_USED) return answer;
@@ -3026,10 +3065,13 @@ const MEDIA_FREE_USED = Symbol('CARD_MEDIA_FREE_USED');
 async function storeCardOnce({ senderId, checked, requestId, rowId, digest, now, listSize = null, free = false, tied = false, mediaFreeOf = 0 }) {
   const { design, message, signature, media, mediaFiles = [], arrival, senderZone, toUserId, toEmail, card, delivery } = checked;
   // `free`: a card passed on (card_travel) is stored with no postage mark, so the database takes no stamp for it, and it
-  // is never the day's card (settled as it's stored).
-  const postage = !free && mailStamps.enabled(senderId);
-  if (requestId) card.request = { id: requestId, digest, ...(postage || free ? { settled_at: now.toISOString() } : {}) };
+  // is never the day's card (settled as it's stored). So is one by link that takes none (goesFreeByLink), which says so
+  // itself: `free_link`, the server's mark alone (its sender reads `no_stamp`, holidayCards.sentSummary).
+  const freeLink = checked.freeLink === true;
+  const postage = !free && !freeLink && mailStamps.enabled(senderId);
+  if (requestId) card.request = { id: requestId, digest, ...(postage || free || freeLink ? { settled_at: now.toISOString() } : {}) };
   if (postage) card.postage_v1 = true;
+  if (freeLink) card.free_link = true;
   // A card with its own photo or voice spends a bought stamp, or isn't stored (mail_stamp_card_accounting). The mark is
   // the server's alone: GET routes never show it (services/mailPiece). On one of the sender's free ones it carries
   // `media_free` instead, with how many they have (`media_free_limit`), and takes a stamp like a card without them;
@@ -3037,8 +3079,10 @@ async function storeCardOnce({ senderId, checked, requestId, rowId, digest, now,
   delete card.media_stamp;
   delete card.media_free;
   delete card.media_free_limit;
-  if ((media || mediaFiles.length) && mediaFreeOf > 0) Object.assign(card, { media_free: true, media_free_limit: mediaFreeOf });
-  else if (media || mediaFiles.length) card.media_stamp = 'paid';
+  // By link with no voice, a photo leaves no mark: it takes neither.
+  const marksMedia = !freeLink && Boolean(media || mediaFiles.length);
+  if (marksMedia && mediaFreeOf > 0) Object.assign(card, { media_free: true, media_free_limit: mediaFreeOf });
+  else if (marksMedia) card.media_stamp = 'paid';
   const byLink = Boolean(card.by_link);
   // A link's token, and an email's, come from the row's id (so a retry of the email carries the same link), so the id is
   // known before the insert. Without the server's secret an email's token is random, as it always was.
@@ -3121,7 +3165,7 @@ async function storeCardOnce({ senderId, checked, requestId, rowId, digest, now,
       if (!found && mediaFreeOf > 0 && insertError?.message === 'CARD_MEDIA_FREE_USED') return MEDIA_FREE_USED;
       if (!found) await untie();
       if (insertError?.message === 'CARD_MEDIA_NEEDS_STAMP') {
-        return cardMediaNeedsStamp(mediaNeedsStampWords({ limit: checked.freeMedia?.limit || 0 })).refusal;
+        return cardMediaNeedsStamp(mediaNeedsStampWords({ limit: checked.freeMedia?.limit || 0, byLink })).refusal;
       }
       if (['STAMPS_REQUIRED', 'STAMP_DAILY_LIMIT'].includes(insertError?.message)) {
         const needsStamp = insertError.message === 'STAMPS_REQUIRED';

@@ -58,7 +58,7 @@ export const christmasCard: Guide = {
       h2: 'Sending a card with Pantopus',
       blocks: [
         { p: 'Pantopus’s [Christmas cards](/cards/christmas) come in collections from the great paintings of the Nativity to Christmas with Santa. Pick one, turn it over, write a few words in ink, sign it with your finger and seal it by hand. You get a short link to text or email yourself, so the card comes from you. Nobody needs an account or an app, and it opens in any browser.' },
-        { p: 'With a free account you can also add your own photo or your voice, send to someone on Pantopus by name so it arrives with their 7 a.m. mail, keep a card sealed until Christmas morning, or send one card to a list of up to 20 people. An account’s first 7 cards are free. You can take any card back until someone saves it.' },
+        { p: 'With a free account you can also add your own photo or your voice, send to someone on Pantopus by name so it arrives with their 7 a.m. mail, keep a card sealed until Christmas morning, or send one card to a list of up to 20 people. A card by link is always free, your own photo included. When Pantopus delivers one, an account’s first 7 are free. You can take any card back until someone saves it.' },
       ],
     },
   ],
@@ -69,7 +69,7 @@ export const christmasCard: Guide = {
     { q: 'Does the person need the app to open my card?', a: 'No. They open it from the link or email in any browser, with no account and no code.' },
     { q: 'Can I send one card to many people?', a: 'Yes. On Pantopus one card can go to a list of up to 20 people at once.' },
     { q: 'Do I need an account to send a Christmas card?', a: 'No. On pantopus.com/cards you write a card and get its link without one. An account adds your own photo or voice, sending by name, and cards sealed until Christmas.' },
-    { q: 'Is it free to send a Christmas card on Pantopus?', a: 'A card you make on the website and send by its link is free. With an account, your first 7 cards are free; after that, each card takes a stamp, sold in books.' },
+    { q: 'Is it free to send a Christmas card on Pantopus?', a: 'A card you send by its link is always free, with or without an account. When Pantopus delivers it, to a mailbox or by email, your first 7 are free; after that, each takes a stamp, sold in books.' },
   ],
   sources: [],
   pantopus: {

@@ -202,7 +202,11 @@ private fun HolidayStampPromotion(
             )
         }
         Text(
-            "Free cards first. Then 1 stamp per recipient.",
+            if (cards.linkFree) {
+                "By link, always free. When we deliver it, free cards go first, then 1 stamp each."
+            } else {
+                "Free cards first. Then 1 stamp per recipient."
+            },
             fontSize = 12.5.sp,
             lineHeight = 18.sp,
             color = PantopusColors.cardTextQuiet,
@@ -239,12 +243,13 @@ private fun HolidayStampPromotion(
 
 /**
  * The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and there is a
- * free card or a stamp to send it with: making a card leads (polish P3, founder November 29), as the iPhone.
+ * free card or a stamp to send it with, or a link, which needs neither: making a card leads (polish P3, founder November
+ * 29), as the iPhone.
  */
 private fun leadsWithCreate(
     cards: HolidayCardsResponse,
     available: Int?,
-): Boolean = cards.improved && cards.sendsNow && (available ?: cards.stamps?.available ?: 0) > 0
+): Boolean = cards.improved && cards.sendsNow && (cards.linkFree || (available ?: cards.stamps?.available ?: 0) > 0)
 
 /** Making a card and the stamp books: making a card first while it [leadsWithCreate], else the stamp books, as before. */
 @Composable

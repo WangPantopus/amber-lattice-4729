@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { buildGigShareUrl } from '@pantopus/utils';
@@ -357,7 +358,7 @@ function PostTaskPageContent() {
       } else {
         // Step 1: Create the gig
         setUploadProgress('Creating task...');
-        const res = await api.gigs.createGigV2(payload as unknown as Parameters<typeof api.gigs.createGigV2>[0]);
+        const res = await askingAdult(() => api.gigs.createGigV2(payload as unknown as Parameters<typeof api.gigs.createGigV2>[0]));
         targetGigId = String(res?.gig?.id || '');
         if (targetGigId && checklistLink) {
           // The task stands even when its checklist item cannot be marked.

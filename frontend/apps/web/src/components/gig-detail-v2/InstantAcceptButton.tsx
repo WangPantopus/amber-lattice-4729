@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 
 interface InstantAcceptButtonProps {
@@ -18,7 +19,7 @@ export default function InstantAcceptButton({ gigId, onAccepted }: InstantAccept
     setState('loading');
     setErrorMsg('');
     try {
-      const resp = await api.gigs.instantAccept(gigId);
+      const resp = await askingAdult(() => api.gigs.instantAccept(gigId));
       setState('success');
       if ((resp as any)?.requiresPaymentSetup) {
         toast.success("You're assigned! Waiting for the task owner to finish payment authorization.");

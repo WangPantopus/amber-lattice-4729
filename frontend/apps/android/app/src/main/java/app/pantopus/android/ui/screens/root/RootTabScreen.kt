@@ -263,6 +263,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseScreen
 import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostLinks
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
 import app.pantopus.android.ui.screens.following.FollowingScreen
+import app.pantopus.android.ui.screens.gigs.GigAdultAskHost
 import app.pantopus.android.ui.screens.gigs.GigSearchScreen
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import app.pantopus.android.ui.screens.gigs.GigsFeedScreen
@@ -4506,6 +4507,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     val cardsForAnyDay by christmasCards.hasSheet.collectAsStateWithLifecycle()
     val sendCard: () -> Unit = { navController.navigate(ChildRoutes.CARD_SHEET) { launchSingleTop = true } }
+    // Post a task (Open Gigs, launch cut #4): the composer a `/gigs/new` link opens.
+    val postTask = ({ navController.navigate(ChildRoutes.composeGig(GigsCategory.All.key)) }).takeIf { LaunchFeatures.openGigs }
+    // "Are you 18 or older?", over any screen, while a task's post, bid or acceptance waits for the answer.
+    GigAdultAskHost()
     if (createOpen) {
         CreateAskSheet(
             options =
@@ -4514,6 +4519,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     onPostMoment = ({ navController.navigate(MomentsRoutes.compose()) }).takeIf { momentsOn || pulseReinvented },
                     onStartPlan = startPlan.takeIf { plansFlags.plans },
                     onSendCard = sendCard.takeIf { cardsForAnyDay },
+                    onPostTask = postTask,
                     onFindHelp = findHelp,
                     findHelpMatches = dispatchOnForCreate,
                     ownerBusiness = chipBusiness?.title,
@@ -4967,6 +4973,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                         app.pantopus.android.ui.screens.feed.reinvented.ReinventedCreateMore(
                                             onStartPlan = startPlan.takeIf { plansFlags.plans },
                                             onSendCard = sendCard.takeIf { cardsForAnyDay },
+                                            onPostTask = postTask,
                                             onFindHelp = findHelp,
                                             findHelpMatches = dispatchOnForCreate,
                                             ownerBusiness = chipBusiness?.title,

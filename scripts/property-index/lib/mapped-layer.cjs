@@ -26,6 +26,9 @@ const withoutUnit = (line, unit) => {
   return last && text.endsWith(` ${last}`) ? text.slice(0, -last.length).replace(/[\s#]*(?:\b(?:UNIT|APT|STE|LOT))?[\s#]*$/, '') : text;
 };
 
+/** A layer's address, given as it is or by a function that finds it, as oneLayer takes it. */
+const addressOf = async (layer) => (typeof layer === 'function' ? (await layer()).url : layer);
+
 /**
  * An address in one column, its parts told apart by commas or "~" ("103 N MAIN ST, NEWTON, KS 67114"): { line, city, zip } for a county.
  * @param {string} column
@@ -83,7 +86,8 @@ function mapped(county) {
   let addresses = null;
   const placed = async (work) => {
     await rest.before?.(work);
-    const { layer, ...how } = list;
+    const { layer: named, ...how } = list;
+    const layer = await addressOf(named);
     const dir = path.join(work, 'placed', rest.fips);
     if (list.parcel) {
       const { columns, parcel, line: street, unit: part = () => '', city: town = () => '', zip: code = () => '', use, options } = how;
@@ -91,9 +95,9 @@ function mapped(county) {
       addresses = await addressesByParcel(path.join(dir, 'points.jsonl.gz'), layer, { columns, parcel, address, least: 0.5 * rest.least, read: options });
       return;
     }
-    const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), layer, how);
+    const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), layer, { ...how, mapped: Boolean(rest.zones) });
     if (points.length < 0.5 * rest.least) throw new Error(`${rest.name}'s address list has only ${points.length} addresses: it has changed`);
-    addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), rest.layer, { field: number, points, read: { ...rest.read, outlines: undefined } });
+    addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), await addressOf(rest.layer), { field: number, points, read: { ...rest.read, outlines: undefined } });
   };
   return {
     ...rest,

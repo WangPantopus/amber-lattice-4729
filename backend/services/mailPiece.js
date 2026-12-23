@@ -112,12 +112,14 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
   // A travelling card's stored journey (its parent's id, who heard of it) is the server's too: apps read card.travel.
   // The same goes for the marks of a card on one of its sender's free photo or voice cards (media_free and how many
   // they have, media_free_limit), and the day a right-away card counts for (instant_day); the card round of November 28.
-  // And the mark that its reader uncovered a photo card's photo (photo_uncovered; holidayCardMedia.noteUncovered).
+  // And the mark that its reader uncovered a photo card's photo (photo_uncovered; holidayCardMedia.noteUncovered), and
+  // that a card by link took no stamp (free_link): what it cost its sender is theirs to know.
   if (rest.mail_extracted?.card?.media_stamp !== undefined || rest.mail_extracted?.card?.email !== undefined
     || rest.mail_extracted?.card?.travel !== undefined || rest.mail_extracted?.card?.media_free !== undefined
-    || rest.mail_extracted?.card?.instant_day !== undefined || rest.mail_extracted?.card?.photo_uncovered !== undefined) {
+    || rest.mail_extracted?.card?.instant_day !== undefined || rest.mail_extracted?.card?.photo_uncovered !== undefined
+    || rest.mail_extracted?.card?.free_link !== undefined) {
     const { media_stamp: _mediaStamp, media_free: _mediaFree, media_free_limit: _mediaFreeLimit, instant_day: _instantDay,
-      email: _email, travel: _storedTravel, photo_uncovered: _photoUncovered, ...card } = rest.mail_extracted.card;
+      email: _email, travel: _storedTravel, photo_uncovered: _photoUncovered, free_link: _freeLink, ...card } = rest.mail_extracted.card;
     rest.mail_extracted = { ...rest.mail_extracted, card };
   }
   return {

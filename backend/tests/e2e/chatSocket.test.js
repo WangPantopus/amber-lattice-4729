@@ -142,7 +142,7 @@ const ROOM_OBJ = { id: ROOM_1, type: 'direct', name: null, description: null, gi
 function seedData() {
   seedTable('User', [
     { id: U1, username: 'alice', name: 'Alice', first_name: 'Alice', last_name: 'A', profile_picture_url: null, account_type: 'personal' },
-    { id: U2, username: 'bob', name: 'Bob', first_name: 'Bob', last_name: 'B', profile_picture_url: null, account_type: 'personal' },
+    { id: U2, username: 'bob', name: 'Bob', first_name: 'Bob', last_name: 'B', profile_picture_url: null, account_type: 'personal', adult_attested_at: '2026-01-01T00:00:00Z' },
     { id: U3, username: 'charlie', name: 'Charlie', first_name: 'Charlie', last_name: 'C', profile_picture_url: null, account_type: 'personal' },
   ]);
   seedTable('ChatRoom', [ROOM_OBJ]);

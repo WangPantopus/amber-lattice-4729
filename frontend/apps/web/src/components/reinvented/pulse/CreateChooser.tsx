@@ -9,18 +9,19 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CalendarPlus, ChevronRight, Hourglass, Mail, Pin, Sparkles, Store, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Briefcase, CalendarPlus, ChevronRight, Hourglass, Mail, Pin, Sparkles, Store, type LucideIcon } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useDispatchOn } from '@/lib/dispatch';
 import { useCardSheet } from '@/components/mailbox/cards/cardDoors';
 import { doorwayHref } from '@/lib/doorway';
+import { launchFeatures } from '@/lib/featureFlags';
 import { pickBusiness, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 
 const WhatDoYouNeed = dynamic(() => import('@/components/dispatch/WhatDoYouNeed'), { ssr: false });
 
 // Below the two, in the same rows (navigation simplification, lead's ruling of 2026-12-20): "Start a Plan" while Plans is on,
-// "Send a card" while there are any (founder, 2026-12-23), "Find help or quotes" ("What do you need?" while dispatch is on for the person, else the business search), and for an
+// "Send a card" while there are any (founder, 2026-12-23), "Post a task" while `open_gigs` is on, "Find help or quotes" ("What do you need?" while dispatch is on for the person, else the business search), and for an
 // owner or team member "Posting for <Business>? Switch to Business →". Moment and Post are untouched.
 const ROW = 'flex min-h-[44px] w-full items-start gap-3 rounded-2xl border border-app-border bg-app-surface p-3 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500';
 
@@ -127,6 +128,10 @@ export default function CreateChooser({
         {cards && (
           <MoreRow title="Send a card" line="A birthday, a thank-you, or your own words" Icon={Mail} tone="text-rose-700 dark:text-rose-300"
             tile="bg-rose-50 dark:bg-rose-900/30" onClick={() => go('/cards')} testId="pulse-create-card" />
+        )}
+        {launchFeatures.openGigs && (
+          <MoreRow title="Post a task" line="Say what you need and get offers" Icon={Briefcase} tone="text-green-700 dark:text-green-300"
+            tile="bg-green-50 dark:bg-green-900/30" onClick={() => go('/app/gigs-v2/new')} testId="pulse-create-task" />
         )}
         <MoreRow title="Find help or quotes" line={dispatchOn && !askGone ? 'Ask Pantopus to match local pros or helpers' : 'Search local pros and businesses'}
           Icon={Sparkles} tone="text-violet-700 dark:text-violet-300" tile="bg-violet-50 dark:bg-violet-900/30"

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 
 export default function BidModal({
   open,
@@ -44,11 +45,11 @@ export default function BidModal({
     setLoading(true);
     setError('');
     try {
-      await api.bids.createBid(gig.id, {
+      await askingAdult(() => api.bids.createBid(gig.id, {
         bid_amount: amountNum,
         message: message.trim(),
         proposed_time: proposedTime.trim() ? proposedTime.trim() : null,
-      });
+      }));
       onCreated();
       onClose();
     } catch (e: unknown) {

@@ -95,8 +95,8 @@ private val launchSurfaces: List<NearbySurface>
  * "Verified homes nearby" (founder decision 2026-11-07): the density window (the cells map), the meter and "Invite your
  * neighbors", or "Set up a home" before there is one. It was the Nearby tab's Neighborhood segment; it is now a page
  * opened from Place's Verified neighbors rows and from `/nearby` links (the neighborhood milestone push among them). Its
- * header slides away while the page scrolls down and comes back near the top. The meter controls the local marketplace
- * and tasks preview and preserves privacy floors. iOS: `VerifiedHomesNearbyView`.
+ * header slides away while the page scrolls down and comes back near the top. The meter is a status that preserves
+ * privacy floors: the local marketplace and tasks are open whatever it says. iOS: `VerifiedHomesNearbyView`.
  */
 @Composable
 fun VerifiedHomesNearbyScreen(
@@ -235,8 +235,7 @@ internal fun NeighborhoodContent(
                         NoPlaceCard(onClaim)
                     } else {
                         current.cells?.let { NearbyCellsMap(it) }
-                        // Launch cuts #3/#4: the "open" banner, the meter (it counts toward the local
-                        // marketplace and tasks) and the locked list go with the surfaces they announce.
+                        // Launch cuts #3/#4: the banner, the meter and the list go with the surfaces.
                         when {
                             current.meter.unlocked && launchSurfaces.isNotEmpty() -> {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,14 +247,13 @@ internal fun NeighborhoodContent(
                                         tint = PantopusColors.primary600,
                                     )
                                     Text(
-                                        "Local marketplace and tasks are open — " +
-                                            "${current.meter.verifiedCount ?: 0} verified households ${areaLabel(current.meter)}.",
+                                        "${current.meter.verifiedCount ?: 0} verified households ${areaLabel(current.meter)}.",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = PantopusColors.primary600,
                                     )
                                 }
-                                SurfaceRows(locked = false, onOpenMarketplace, onOpenTasks)
+                                SurfaceRows(onOpenMarketplace, onOpenTasks)
                             }
                             current.meter.unlocked -> Unit
                             else -> {
@@ -268,12 +266,12 @@ internal fun NeighborhoodContent(
                                 )
                                 if (launchSurfaces.isNotEmpty()) {
                                     Text(
-                                        "Local marketplace and tasks",
+                                        "Near you",
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = PantopusColors.appText,
                                     )
-                                    SurfaceRows(locked = true, onOpenMarketplace, onOpenTasks)
+                                    SurfaceRows(onOpenMarketplace, onOpenTasks)
                                 }
                             }
                         }
@@ -501,7 +499,7 @@ private fun MeterCard(
                     ).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(PantopusColors.primary600),
             )
         }
-        val surfaces = if (announcesSurfaces) " Local marketplace and tasks open at ${meter.threshold}. $available" else ""
+        val surfaces = if (announcesSurfaces) " $available" else ""
         Text(
             if (forming) {
                 "Your area is just forming — be one of the first ${meter.kAnonMin} verified households here.$surfaces"
@@ -516,9 +514,9 @@ private fun MeterCard(
     }
 }
 
+/** Tasks and Marketplace, always open: the meter is a status and never gates access (founder decision, September 16). */
 @Composable
 private fun SurfaceRows(
-    locked: Boolean,
     onOpenMarketplace: () -> Unit,
     onOpenTasks: () -> Unit,
 ) {
@@ -532,7 +530,7 @@ private fun SurfaceRows(
                     Modifier
                         .fillMaxWidth()
                         .placeCard()
-                        .then(if (locked) Modifier else Modifier.clickable(onClick = actions[i]))
+                        .clickable(onClick = actions[i])
                         .padding(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -542,7 +540,7 @@ private fun SurfaceRows(
                         Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (locked) PantopusColors.appSurfaceSunken else PantopusColors.primary600),
+                            .background(PantopusColors.primary600),
                     contentAlignment = Alignment.Center,
                 ) {
                     PantopusIconImage(
@@ -550,7 +548,7 @@ private fun SurfaceRows(
                         null,
                         size = 20.dp,
                         strokeWidth = 2f,
-                        tint = if (locked) PantopusColors.appTextMuted else PantopusColors.appSurface,
+                        tint = PantopusColors.appSurface,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -558,8 +556,8 @@ private fun SurfaceRows(
                     Text(s.subtitle, fontSize = 12.sp, color = PantopusColors.appTextSecondary)
                 }
                 PantopusIconImage(
-                    if (locked) PantopusIcon.Lock else PantopusIcon.ChevronRight,
-                    if (locked) "Locked" else null,
+                    PantopusIcon.ChevronRight,
+                    null,
                     size = 16.dp,
                     strokeWidth = 2.25f,
                     tint = PantopusColors.appTextMuted,

@@ -50,7 +50,7 @@ It is stored as any card by link is: a `Mail` row with no `sender_user_id`, the 
 
 ## Open, for the founder
 
-- **Stamps.** A visitor's cards are free, while a member pays after seven. [Partiful's cards](https://partiful.com/cards) are free.
+- **Stamps.** Decided on December 23: a member's card by link is free too, and a stamp is for what Pantopus delivers ([the rules](../../payments/christmas-stamp-books.md)). Until then a visitor's cards were free while a member paid after seven.
 - **The AI collections.** Labelled, not removed. Real antique Christmas cards from public collections could take their place next season.
 - **Your own photo without a password.** The strongest card people ask for still needs an account. An email code at the end, in place of the sign-up form, would be the next step.
 - **A card several people sign.** The format that spread best elsewhere, and a natural fit for a household or a street. Worth building only if this one shows life.

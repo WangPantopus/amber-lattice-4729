@@ -38,6 +38,13 @@ enum CardSheetDay {
         return calendar.dateComponents([.day], from: start, to: end).day ?? 0
     }
 
+    /// The day this many days before one.
+    static func before(_ day: String, days: Int) -> String {
+        guard let date = date(day), let earlier = calendar.date(byAdding: .day, value: -days, to: date) else { return day }
+        let parts = calendar.dateComponents([.year, .month, .day], from: earlier)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
     /// "Feb 14", "Dec 2027" or "Friday".
     static func words(_ day: String, _ format: String) -> String {
         guard let date = date(day) else { return "" }
@@ -71,6 +78,13 @@ extension CardSheetList.Kind {
         guard let next = nextDay(from: today) else { return "" }
         if next.away < 2 { return next.away == 0 ? "Today" : "Tomorrow" }
         return next.away < 7 ? CardSheetDay.words(next.day, "EEEE") : dayLabel(today: today)
+    }
+
+    /// What a search says of it: when its day is or, while it can't be sent, the month its cards are taken out again
+    /// ("Back in November").
+    func answerWords(today: String) -> String {
+        guard !open, let next = nextDay(from: today) else { return whenWords(today: today) }
+        return "Back in \(CardSheetDay.words(CardSheetDay.before(next.day, days: lead ?? 14), "MMMM"))"
     }
 }
 

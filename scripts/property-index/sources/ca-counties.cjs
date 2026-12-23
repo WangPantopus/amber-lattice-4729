@@ -18,7 +18,9 @@
 // Read December 23, 2026. Their terms ask whoever uses the data to answer for claims that come of it, which the founder accepted that day:
 //   Stanislaus (Modesto): the county GIS's parcels and addresses, with what each address's land is used as, credited with the county's own disclaimer on the data sources page. Santa Cruz: the Assessor's parcels and the county's address
 //     points, with use and lot. Colusa: the county's tax parcels for 2026, with use, year built and lot
-//   San Benito asks the same and marks its data portal share-alike, so it isn't here
+//   San Benito (Hollister): the county's parcels, with use, year built on part of them, assessed value and lot. Its data portal's share-alike mark is what the portal's software writes by itself; the parcels' own entry has none
+//   Tehama (Red Bluff, Corning): the parcels its Transportation Commission's GIS page offers the public, asking to be acknowledged (credited on the data sources page), with assessed value and lot (read December 23, 2026). The site's own terms
+//     allow only personal viewing: they speak of the website, and the founder said that day that the page about the data may be followed. Exemption columns are never asked for
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -128,6 +130,16 @@ function colusa(row) {
   if (/VACANT|WASTE/.test(said)) return ['parcel', null, 'Vacant land'];
   if (/^RESIDENTIAL/.test(said) || !said) return ['property', null, said ? 'Residential' : null];
   return /^(?:AG|WILLIAMSON|SUPER)/.test(said) ? [built ? 'property' : 'parcel', null, 'Agricultural'] : ['other', null, null];
+}
+
+/** San Benito's codes have no list. SS and RS are homes with their number after them (all have a building, half a year), three zeros end the ones with nothing built, A and W are farms, C and I business. */
+function sanBenito(row) {
+  const code = String(row.UseCode ?? '').trim(); const built = positive(row.StructureV);
+  if (/^[SR]S01$/.test(code)) return ['property', 'house', 'Single-family home'];
+  if (/^[SR]S0\d$|^ST/.test(code)) return ['property', null, 'Residential'];
+  if (/^MA/.test(code)) return ['building', null, null];
+  if (/^[A-Z](?:000|XXX)$/.test(code) || (/^[AWSR]/.test(code) && !built)) return ['parcel', null, 'Vacant land'];
+  return /^[AWSR]/.test(code) || !code ? ['property', null, null] : ['other', null, null];
 }
 
 module.exports = severalLayers('ca-counties', [
@@ -279,5 +291,19 @@ module.exports = severalLayers('ca-counties', [
     layer: 'https://services5.arcgis.com/RHVBVx0fVmUtvfJV/arcgis/rest/services/Colusa_County_Tax_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('959', '956', '957'), least: 6200,
     number: 'APN', line: 'SITUS_1', zip: { columns: ['SITUS_2'], of: (row) => /\b(9\d{4})\b/.exec(row.SITUS_2 || '')?.[1] || '' }, acres: 'ACRES', year: 'YEAR_BUILT',
     kind: { columns: ['LAND_USE_D', 'YEAR_BUILT'], of: (row) => colusa(row).slice(0, 2) }, words: { columns: ['LAND_USE_D', 'YEAR_BUILT'], of: (row) => colusa(row)[2] },
+  }),
+  mapped({
+    fips: '06103', state: 'CA', name: 'Tehama County', publisher: 'Tehama County Transportation Commission GIS', dataset: 'public parcels of November 4, 2025',
+    layer: 'https://services2.arcgis.com/3iNbxbY9zhyxPvde/arcgis/rest/services/Tehama_County_Parcels_Public_2025_11_04/FeatureServer/0', read: { oid: 'FID', where: "Status = 'A'" }, zones: () => censusZones('960', '961'), least: 22500,
+    number: 'LOWPARCELI', line: 'Situs1', assessed: both('LandValue', 'StructureV'), land: 'LandValue', building: 'StructureV', valueYear: 'TaxYear',
+    // "10.5 ACRES", "7500 SQFT"
+    acres: { columns: ['STATEDAREA'], of: (row) => /^\s*([\d.]+)\s*AC/i.exec(row.STATEDAREA || '')?.[1] || null }, sqftLot: { columns: ['STATEDAREA'], of: (row) => /^\s*([\d.]+)\s*S/i.exec(row.STATEDAREA || '')?.[1] || null },
+  }),
+  mapped({
+    fips: '06069', state: 'CA', name: 'San Benito County', publisher: 'County of San Benito', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/NjMFCzThTMQy3AJa/arcgis/rest/services/COSBAccela/FeatureServer/1', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('950', '939', '932', '936'), least: 17000,
+    // SqFt is the lot's, as the map measures it.
+    number: 'APN', line: 'Situs1', city: 'City', zip: 'ZipCode', drawnSqft: 'SqFt', year: 'YearBuilt', assessed: both('LandValue', 'StructureV'), land: 'LandValue', building: 'StructureV', valueYear: 'TaxYear',
+    kind: { columns: ['UseCode', 'StructureV'], of: (row) => sanBenito(row).slice(0, 2) }, words: { columns: ['UseCode', 'StructureV'], of: (row) => sanBenito(row)[2] },
   }),
 ]);

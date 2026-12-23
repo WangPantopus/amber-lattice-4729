@@ -7,8 +7,9 @@
 //   Hampton: the county's parcels, with market value
 //   Greenwood: the county's parcels as the state's Revenue and Fiscal Affairs Office posts them, with year built, size, bedrooms, baths and market value. The county fills data requests at no charge
 //   Dillon: the county's parcels as the Pee Dee Regional Council of Governments posts them, with the last sale and year built on part of them
-//   Berkeley: the parcels and the address points the county's public map draws, on its own map server, updated every night, with lot and last sale. It also sells its data, and states no price and no limit on
-//     use. By their names the parcels' street, city and ZIP columns are the owner's mail and the tax value depends on who lives there, so none is asked for. What stands on a parcel isn't said
+//   Berkeley: the parcels and address points on the county's own map server, updated every night, with living area, market value, lot and last sale. It also sells its data, and states no price and no limit on
+//     use. The parcels are read from a service it made for its animal control office and left open, which the founder said on December 23, 2026 may be used; the addresses from the one its public map draws. By their names the
+//     parcels' street, city and ZIP columns are the owner's mail, and the tax value and several counts depend on who lives there, so none is asked for
 //   Oconee (Seneca, Walhalla, Westminster): the county's own map server, no terms stated, with its addresses, each matched to the parcel it stands on, and what each is for (read December 23, 2026)
 //   Jasper (Hardeeville, Ridgeland): the county's own map server, no terms stated, with its addresses, year built on part of them and the last sale. Its size and room columns are empty (read December 23, 2026)
 //   Laurens (Laurens, Clinton): the parcels and addresses of the county's own public parcel search, only disclaimers, with the last sale (read December 23, 2026). A neighbor of that map is marked for the county's
@@ -19,6 +20,10 @@
 //   Lee (Bishopville): the county's parcels and address points, as its public map draws them, with market value and lot (read December 23, 2026). The address list names occupants, who are never asked for
 // No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley, Jasper and Laurens.
 //   Cherokee (Gaffney): the parcels and 911 addresses the Appalachian Council of Governments posts, no limit stated; the addresses were put up for one check of them, which the founder said on December 23, 2026 may be used
+//   Kershaw (Camden): the county's public parcel boundaries, CC BY, credited on the data sources page, and its public addresses (read December 23, 2026). The license for files it sells says the opposite; the founder said that day
+//     that the entry on the data itself may be followed
+//   Orangeburg: the county GIS's public tax parcel map, no terms stated, with address and lot; its addresses' applicants and their telephone numbers are never asked for. Darlington: the county's own parcels, with year built, market value
+//     and lot; its website's terms, an unfinished template, speak of the website, which the founder said on December 23, 2026 may be read so. Columns on who lives there are never asked for, nor its assessed value, which they set
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -37,31 +42,59 @@ const LEE = 'https://services5.arcgis.com/zg6ovB2KKN8L0zFv/arcgis/rest/services/
 const plain = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/,/g, '')) || null });
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
 
-const BERKELEY = 'https://gis.berkeleycountysc.gov/arcgis/rest/services/desktop/internet_map/MapServer/';
+const BERKELEY = 'https://gis.berkeleycountysc.gov/arcgis/rest/services/';
+/** What Berkeley counts on a parcel: its houses, homes in buildings of several, manufactured homes and business buildings. Bare land has none of them and no building value. */
+function berkeley(row) {
+  const [houses, several, mobile, business] = ['SingleFamilyResCount', 'MultiFamilyResCount', 'MHCount', 'CommBuildingCount'].map((name) => Number(row[name]) || 0);
+  if (several > 1) return ['building', several > 4 ? 'apartment' : 'multi_unit'];
+  if (houses === 1 && !several) return ['property', 'house'];
+  if (houses || several) return ['property', null];
+  if (mobile) return ['property', mobile === 1 ? 'mobile_home' : null];
+  if (business) return ['other', null];
+  return Number(row.BuildingMarket) > 0 || !(Number(row.LandMarket) > 0) ? ['property', null] : ['parcel', null];
+}
 const OCONEE = 'https://arcserver2.oconeesc.com/arcgis/rest/services/';
 const JASPER = 'https://gis.jaspercountysc.gov/server/rest/services/JasperCountyWebMap_MIL1/MapServer/';
 
 let addresses = null;
 const APPALACHIAN = 'https://services.arcgis.com/EFxunwq1ilSJYCXa/arcgis/rest/services/';
 
+const KERSHAW = 'https://services6.arcgis.com/kyYrMHheB5jkAnFA/arcgis/rest/services/';
+
+const ORANGEBURG = 'https://services2.arcgis.com/bUKn95BqgpYYTnx3/arcgis/rest/services/Main_Public_Tax_Parcel_Map_WFL1/FeatureServer/';
+/** Darlington's types: RESIDENTIAL and SUB (a subdivision's lots) homes, AG farms, MHP a park of manufactured homes. A year built says a building stands there; without one a subdivision's lot or a farm is land. */
+function darlington(row) {
+  const said = String(row.TYPE ?? '').trim(); const built = Number(row.YEAR_BUILT) > 1700;
+  if (said === 'RESIDENTIAL' || (built && /^(?:SUB|AG)$/.test(said))) return ['property', null, said === 'AG' ? 'Agricultural' : 'Residential'];
+  if (/^(?:SUB|AG)$/.test(said)) return ['parcel', null, said === 'AG' ? 'Agricultural' : 'Vacant land'];
+  if (said === 'APARTMENTS') return ['building', 'apartment', 'Apartments'];
+  return !said || /^(?:MHP|MIXED)$/.test(said) ? ['property', null, null] : ['other', null, null];
+}
+
 module.exports = severalLayers('sc-counties', [
   {
     fips: '45015', state: 'SC', name: 'Berkeley County', publisher: 'Berkeley County', dataset: 'parcels and address points',
-    layer: `${BERKELEY}4`, read: { oid: 'OBJECTID_1', pageSize: 1000 },
-    columns: ['O_TMS', 'ParcelID', 'TotalAcres', 'SalePrice', 'SaleDate', 'DeedBook', 'DeedPage', 'Shape.STArea()'],
+    layer: `${BERKELEY}API/CAD_API/MapServer/0`, read: { oid: 'OBJECTID_1', pageSize: 1000 },
+    // Columns starting with QR, and one on 4%, say whether the owner lives there, and TotalTaxValue whether there's an exemption: none is ever asked for.
+    columns: ['O_TMS', 'ParcelID', 'TotalAcres', 'SalePrice', 'SaleDate', 'DeedBook', 'DeedPage', 'ResBuildingSQFT', 'SingleFamilyResCount', 'MultiFamilyResCount', 'MHCount', 'CommBuildingCount', 'BuildingMarket', 'LandMarket', 'Shape.STArea()'],
     least: 95000,
     before: async (work) => {
-      addresses = await addressesByParcel(path.join(work, 'sc-counties', '45015', 'addresses.jsonl.gz'), `${BERKELEY}0`, {
+      addresses = await addressesByParcel(path.join(work, 'sc-counties', '45015', 'addresses.jsonl.gz'), `${BERKELEY}desktop/internet_map/MapServer/0`, {
         columns: ['TMS_GIS', 'ADDRESS', 'CITY', 'ZIP'], parcel: (row) => row.TMS_GIS, least: 80000, read: { pageSize: 1000 }, address: (row) => ({ line: row.ADDRESS, city: row.CITY, zip: row.ZIP }),
       });
     },
     key: (row) => row.O_TMS,
     record: (row, { today, pieces }) => parcelRecords({
-      fips: '45015', county: 'Berkeley County', number: row.ParcelID, kind: () => ['property', null], acres: row.TotalAcres, drawnSqft: pieces === 1 ? row['Shape.STArea()'] : null,
+      fips: '45015', county: 'Berkeley County', number: row.ParcelID, kind: () => berkeley(row), words: { house: 'Single-family home', mobile_home: 'Manufactured home' }[berkeley(row)[1]] || (berkeley(row)[0] === 'parcel' ? 'Vacant land' : null),
+      acres: row.TotalAcres, drawnSqft: pieces === 1 ? row['Shape.STArea()'] : null,
+      market: (Number(row.LandMarket) || 0) + (Number(row.BuildingMarket) || 0) || null, land: row.LandMarket, building: row.BuildingMarket, sqft: berkeley(row)[1] === 'house' ? row.ResBuildingSQFT : null,
       // The deed's book and page tell one deed for several lots from a sale of each.
       sale: { price: row.SalePrice, date: row.SaleDate, deed: row.DeedBook && row.DeedPage ? `${row.DeedBook}-${row.DeedPage}` : null },
     }, addresses.get(String(row.O_TMS).trim()) || [], today),
-    facts: { lot_acres: 'TotalAcres', lot_sqft: 'Shape.STArea()', sale_price: 'SalePrice', sale_date: 'SaleDate', sale_document: ['DeedBook', 'DeedPage'] },
+    facts: {
+      living_sqft: 'ResBuildingSQFT', market_value: ['LandMarket', 'BuildingMarket'], market_land_value: 'LandMarket', market_building_value: 'BuildingMarket', lot_acres: 'TotalAcres', lot_sqft: 'Shape.STArea()',
+      sale_price: 'SalePrice', sale_date: 'SaleDate', sale_document: ['DeedBook', 'DeedPage'],
+    },
   },
   mapped({
     fips: '45041', state: 'SC', name: 'Florence County', publisher: 'Florence County and the City of Florence', dataset: 'tax parcels',
@@ -181,5 +214,21 @@ module.exports = severalLayers('sc-counties', [
     fips: '45021', state: 'SC', name: 'Cherokee County', publisher: 'Cherokee County and the Appalachian Council of Governments', dataset: 'parcels and 911 addresses',
     layer: `${APPALACHIAN}ParcelsForOnline/FeatureServer/0`, zones: () => censusZones('293', '297'), areas: '2273', least: 25400,
     number: 'PIN', list: { layer: `${APPALACHIAN}Cherokee_Address_Analysis_WFL1/FeatureServer/0`, columns: ['COMPLETE_A', 'UNIT', 'POSTAL_TOW', 'ZIPCODE'], line: (row) => row.COMPLETE_A, unit: (row) => row.UNIT, city: (row) => row.POSTAL_TOW, zip: (row) => row.ZIPCODE, options: { oid: 'FID' } },
+  }),
+  mapped({
+    fips: '45055', state: 'SC', name: 'Kershaw County', publisher: 'Kershaw County GIS', dataset: 'public parcel boundaries and addresses',
+    layer: `${KERSHAW}Kershaw_County_Parcel_Boundaries_Public/FeatureServer/0`, zones: () => censusZones('290', '291', '295', '297'), areas: '2273', least: 30900,
+    number: 'Name', list: { layer: `${KERSHAW}Addresses_view/FeatureServer/0`, columns: ['Full_Add', 'Community', 'Zip_Code'], line: (row) => row.Full_Add, city: (row) => row.Community, zip: (row) => row.Zip_Code },
+  }),
+  mapped({
+    fips: '45075', state: 'SC', name: 'Orangeburg County', publisher: 'Orangeburg County GIS', dataset: 'public tax parcel map',
+    layer: `${ORANGEBURG}0`, zones: () => censusZones('290', '291', '294', '298'), least: 34000,
+    number: 'MAPBLOLOT', drawnAcres: 'CalculatedAcres', list: { layer: `${ORANGEBURG}1`, columns: ['PHYS_ADDR', 'ADD_ZIP', 'MAPBLOLOT'], parcel: (row) => row.MAPBLOLOT, line: (row) => row.PHYS_ADDR, zip: (row) => row.ADD_ZIP, options: { oid: 'OBJECTID_1', where: "AddStatus = 'ACTIVE'" } },
+  }),
+  mapped({
+    fips: '45031', state: 'SC', name: 'Darlington County', publisher: 'Darlington County', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/8FJikaProY6O3ncx/arcgis/rest/services/PARCELS/FeatureServer/1', zones: () => censusZones('290', '295'), least: 21000,
+    number: 'MBP', line: ['E911_STNUM', 'E911_STREE'], drawnAcres: 'GIS_ACRES', year: 'YEAR_BUILT', market: 'TOT_MARKET',
+    kind: { columns: ['TYPE', 'YEAR_BUILT'], of: (row) => darlington(row).slice(0, 2) }, words: { columns: ['TYPE', 'YEAR_BUILT'], of: (row) => darlington(row)[2] },
   }),
 ]);

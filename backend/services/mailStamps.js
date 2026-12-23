@@ -93,9 +93,9 @@ async function usedTotal(user) {
 const FREE_CARDS = 7;
 // A free stamp for the sender whose card brought someone in: the person it went to (by email or by link) made their
 // account after it was sealed, and now has the card. One for each new person, ever (the ledger's unique event key),
-// in the free bucket, while cards can still be sent. Every card costs its sender a stamp, so this gives back at most
-// what the cards that brought people in cost. Never throws: a missed reward must not fail the claim. Answers whether
-// one was given.
+// in the free bucket, while cards can still be sent. A card by link costs its sender nothing (December 23, 2026), so
+// there it is a gain: one stamp for each new person, who starts with seven of their own. Never throws: a missed reward
+// must not fail the claim. Answers whether one was given.
 async function rewardJoin({ senderId, joinerId, mailId, sentAt }) {
   try {
     if (!enabled(senderId)) return false;

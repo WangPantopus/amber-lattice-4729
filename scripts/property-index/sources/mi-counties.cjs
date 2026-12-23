@@ -18,6 +18,9 @@
 //     "limited and revocable" data agreement: those are Allegan County's words, and neither Kent's nor Muskegon's open data sets a limit
 //   Bay (Bay City): the county's parcels, with class, assessed value, last sale and lot; its website's terms speak of the website. Ionia: the county's tax parcels, with lot; its terms ask whoever uses them to answer for claims. The
 //     founder accepted both that day. Bay's homestead, capped and taxable columns are never asked for
+//   Arenac (Standish): the county's own parcels for 2026, no terms stated on them or on its Equalization Department's pages, with class, assessed value and lot (read December 23, 2026)
+//   Clinton (St. Johns, DeWitt): the county's own parcels for 2026, with class, assessed value and lot. Barry (Hastings): the county's open data for 2025, with class, last sale and lot, its license on the data sources page. Both
+//     counties have whoever uses their data answer for claims, which the founder accepted on December 23, 2026
 
 const path = require('node:path');
 const { layerRows, newestService, cached } = require('../lib/services.cjs');
@@ -283,5 +286,23 @@ module.exports = severalLayers('mi-counties', [
     columns: ['PIN', 'Property_Address_Combined', 'Property_Address_City', 'Property_Address_ZipCode', 'Property_Class_Code', 'Assessed_Value', 'Acreage_per_Assessor', 'Acreage_per_GIS'], least: 60000, key: (row) => row.PIN,
     said: (row) => ({ number: row.PIN, line: row.Property_Address_Combined, city: row.Property_Address_City, zip: row.Property_Address_ZipCode, code: row.Property_Class_Code, assessed: row.Assessed_Value, acres: row.Acreage_per_Assessor, drawnAcres: row.Acreage_per_GIS }),
     facts: { assessed_value: 'Assessed_Value', lot_acres: ['Acreage_per_Assessor', 'Acreage_per_GIS'], county_use_code: 'Property_Class_Code' },
+  }),
+  county('26011', 'Arenac County', {
+    layer: ONLINE('services8.arcgis.com/SWvtgOskziun2bFF', 'Arenac_Parcels_2026/FeatureServer/34'), zones: () => censusZones('486', '487'),
+    columns: ['PID', 'PROPERTY_A', 'PROPCLASS', 'SEV', 'Eq_Acreage', 'GIS_ACREAG'], least: 8800, key: (row) => row.PID,
+    said: (row) => ({ number: row.PID, line: String(row.PROPERTY_A ?? '').replace(/\s*\/.*$/, ''), code: row.PROPCLASS, assessed: row.SEV, acres: row.Eq_Acreage, drawnAcres: row.GIS_ACREAG }),
+    facts: { assessed_value: 'SEV', lot_acres: ['Eq_Acreage', 'GIS_ACREAG'], county_use_code: 'PROPCLASS' },
+  }),
+  county('26037', 'Clinton County', {
+    layer: ONLINE('services5.arcgis.com/nax8we6GhQgsO77P', 'Clinton_Parcels_2026/FeatureServer/0'), read: { oid: 'FID' },
+    columns: ['PELNUMBER', 'PSSNUMBER', 'PDRESSDIR', 'PSSSTREET', 'PRESSCITY', 'PDRESSZIP', 'SLACREAGE', 'ASS', 'PRTYCLASS'], least: 25000, key: (row) => row.PELNUMBER,
+    said: (row) => ({ number: row.PELNUMBER, line: [row.PSSNUMBER, row.PDRESSDIR, row.PSSSTREET].map((part) => String(part ?? '').trim()).filter(Boolean).join(' ').replace(/[\s(]+(?:VACANT|PARKING LOT|LAND LOCKED|UNOCC)[\s)]*$/i, ''), city: row.PRESSCITY, zip: row.PDRESSZIP, code: row.PRTYCLASS, assessed: row.ASS, acres: row.SLACREAGE }),
+    facts: { assessed_value: 'ASS', lot_acres: 'SLACREAGE', county_use_code: 'PRTYCLASS' },
+  }),
+  county('26015', 'Barry County', {
+    layer: ONLINE('services.arcgis.com/i0SsdDzLI3mLGmPR', 'Parcels2025/FeatureServer/1'), title: 'Data obtained from the Barry County open data portal',
+    columns: ['Tparcel', 'prop_street_add', 'property_city', 'property_zip', 'property_unit', 'property_class', 'totalacres', 'last_sale_date', 'last_sale_price'], least: 24000, key: (row) => row.Tparcel,
+    said: (row) => ({ number: row.Tparcel, line: String(row.prop_street_add ?? '').replace(/\s*\/.*$/, ''), unit: row.property_unit, city: row.property_city, zip: row.property_zip, code: row.property_class, acres: row.totalacres, sale: { price: row.last_sale_price, date: row.last_sale_date } }),
+    facts: { lot_acres: 'totalacres', county_use_code: 'property_class', sale_price: 'last_sale_price', sale_date: 'last_sale_date' },
   }),
 ]);

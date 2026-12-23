@@ -46,7 +46,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const socialDescription = away ? `Put away until ${backIn(away.day, away.lead)}. Have a look, or send a card for any day.` : data?.improved === true ? DESCRIPTION_IMPROVED : DESCRIPTION;
   const description = away ? `${cards} Christmas cards${collections > 1 ? ` in ${collections} collections` : ''}, put away until ${backIn(away.day, away.lead)}. Have a look, or write a card for any day and send its link.` : cards
     ? `${cards} Christmas cards${collections > 1 ? ` in ${collections} collections` : ''} to send online. Pick one, write a few words and sign it.${
-        data?.free_cards ? ` Your first ${data.free_cards} are free.` : ''
+        data?.link_free || data?.guest_send ? ' Free to send by link.' : data?.free_cards ? ` Your first ${data.free_cards} are free.` : ''
       } ${data?.improved === true ? 'They open it right in their browser — no account needed.' : 'It arrives with their morning mail.'}`
     : socialDescription;
   return {

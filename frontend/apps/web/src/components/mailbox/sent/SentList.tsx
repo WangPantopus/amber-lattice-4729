@@ -66,6 +66,7 @@ export default function SentList({ selectedId }: { selectedId?: string }) {
       sentToday: calendarDay(new Date(piece.sent_at), timeZone) === today,
       postage: Boolean(holidayCards?.postage_enabled),
       notEmailed: Boolean(piece.email_send_at || piece.email_status),
+      noStamp: piece.no_stamp,
     });
     if (!yes) return;
     setTakingId(piece.id);
