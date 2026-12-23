@@ -12,6 +12,7 @@
  */
 const { isLaunchFeatureEnabled, areLaunchFeaturesEnabled, aroundYouEnabled } = require('../../utils/featureFlags');
 const holidayCards = require('../holidayCards');
+const { openCards } = require('../cardSheet');
 const { isUuid } = require('./assistantKit');
 
 const SECTION_SLUGS = ['today', 'your-home', 'risk', 'block', 'money', 'civic'];
@@ -46,6 +47,10 @@ const SCREENS = {
   // picture already picked (a design id from find_cards). Both phones open both links.
   christmas_cards: ['pantopus://mailbox/cards', 'cards', 'Send a Christmas card'],
   christmas_card: ['pantopus://mailbox/cards?design={design}', 'cards+design', 'Send this card'],
+  // A card for any occasion (services/cardSheet), written on its own page and handed on by its link: one occasion's, or all
+  // of them, for a client that opens those pages (`cards` lists "card_sheet").
+  all_cards: ['pantopus://cards', 'sheet', 'See all the cards'],
+  occasion_card: ['pantopus://cards/{card}', 'sheet+card', 'Write this card'],
   // One Moment, for people who have Moments (both phones open it; only the iPhone opens the bare map link).
   moment: ['pantopus://moments/{id}', 'moments+id', 'Open the Moment'],
   // The Wallet, and Settings → Payments & payouts (cards and the payout account).
@@ -78,7 +83,9 @@ function linkFor(screen, id = null, extra = {}) {
   if (template.includes('{home}') && !isUuid(extra.home)) return null;
   if (template.includes('{section}') && !SECTION_SLUGS.includes(extra.section)) return null;
   if (template.includes('{design}') && !holidayCards.pickableDesign(extra.design)) return null;
+  if (template.includes('{card}') && !openCards().some((card) => card.slug === extra.card)) return null;
   return template
+    .replace('{card}', extra.card || '')
     .replace('{design}', extra.design || '')
     .replace('{id}', id || '')
     .replace('{home}', extra.home || '')
@@ -97,6 +104,7 @@ function screenClosed(entry, ctx) {
   if (entry[1] && entry[1].includes('plans') && ctx.plansEnabled === false) return "Plans aren't available for this person.";
   if (entry[1] && entry[1].includes('mailbox') && !isLaunchFeatureEnabled('mailbox')) return "Mail isn't available in the app yet.";
   if (entry[1] && entry[1].startsWith('cards') && !areLaunchFeaturesEnabled(['mailbox', 'holiday_cards'])) return "Christmas cards aren't available in the app yet.";
+  if (entry[1] && entry[1].startsWith('sheet') && !(ctx.cardSheet && openCards().length)) return "Cards for other days aren't in this version of the app. They can write one at pantopus.com/cards.";
   if (entry[1] && entry[1].includes('moments') && !ctx.momentsEnabled) return "Moments aren't available for this person.";
   if (entry[1] === 'memory' && !ctx.memory) return 'This version of the app has no memory list. Say they can see it in Settings once they update the app.';
   if (entry[1] === 'rules' && !ctx.rules) return 'This version of the app has no rules list. Say they can see it in Settings once they update the app.';
@@ -139,13 +147,14 @@ function screenWithIds(name) {
   if (template.includes('{home}')) return `${name} (${name === 'home_task' ? 'task id' : 'id'}, then home id)`;
   if (template.includes('{section}')) return `${name} (home id, then the section: ${SECTION_SLUGS.join(', ')})`;
   if (template.includes('{design}')) return `${name} (${ID_WORDS[name]})`;
+  if (template.includes('{card}')) return `${name} (one of: ${openCards().map((card) => card.slug).join(', ')})`;
   if (template.includes('{id}')) return `${name} (${ID_WORDS[name] || (homeSlot(name) ? 'home id' : 'id')})`;
   return name;
 }
 
 /**
  * The rule that teaches the button line, with the screens this person's app can open.
- * @param {{plansEnabled?: boolean, momentsEnabled?: boolean, memory?: boolean, rules?: boolean}} ctx  As runShowLink reads it.
+ * @param {{plansEnabled?: boolean, momentsEnabled?: boolean, memory?: boolean, rules?: boolean, cardSheet?: boolean}} ctx  As runShowLink reads it.
  */
 function buttonRule(ctx = {}) {
   const screens = SCREEN_NAMES.filter((name) => !screenClosed(SCREENS[name], ctx)).map(screenWithIds);
@@ -160,7 +169,7 @@ function parseButtonLine(line) {
     .map((match) => ({ quoted: match[1] !== undefined, text: (match[1] ?? match[2]).trim().replace(/^["'“”]+|["'“”]+$/g, '').trim() }))
     .filter((part) => part.text);
   if (!parts.length || parts[0].quoted) return null;
-  const asked = { screen: parts[0].text.toLowerCase(), id: null, home_id: null, section: null, design: null, label: null };
+  const asked = { screen: parts[0].text.toLowerCase(), id: null, home_id: null, section: null, design: null, card: null, label: null };
   for (const part of parts.slice(1)) {
     if (part.quoted) asked.label = asked.label || part.text;
     else if (isUuid(part.text)) {
@@ -168,6 +177,7 @@ function parseButtonLine(line) {
       else asked.home_id = asked.home_id || part.text;
     } else if (SECTION_SLUGS.includes(part.text.toLowerCase())) asked.section = part.text.toLowerCase();
     else if (holidayCards.pickableDesign(part.text.toLowerCase())) asked.design = part.text.toLowerCase();
+    else if (openCards().some((card) => card.slug === part.text.toLowerCase())) asked.card = part.text.toLowerCase();
     else asked.label = asked.label || part.text;
   }
   return asked;
@@ -268,7 +278,7 @@ function buttonLink(line, ctx) {
   if (slot && !isUuid(asked[slot]) && isUuid(ctx.defaultHomeId)) asked[slot] = ctx.defaultHomeId;
   const made = runShowLink(asked, ctx);
   if (!made.link) return made;
-  const parts = [asked.screen, asked.id, asked.home_id, asked.section, asked.design, asked.label ? `"${asked.label.replace(/["\]]/g, '')}"` : null].filter(Boolean);
+  const parts = [asked.screen, asked.id, asked.home_id, asked.section, asked.design, asked.card, asked.label ? `"${asked.label.replace(/["\]]/g, '')}"` : null].filter(Boolean);
   return { ...made, line: `[[button: ${parts.join(', ')}]]` };
 }
 
@@ -297,7 +307,7 @@ function runShowLink(args, ctx) {
   if (!entry) return { error: `Unknown screen. Screens: ${SCREEN_NAMES.join(', ')}.` };
   const closed = screenClosed(entry, ctx);
   if (closed) return { error: closed };
-  const url = linkFor(args.screen, args.id, { home: args.home_id, section: args.section, design: args.design });
+  const url = linkFor(args.screen, args.id, { home: args.home_id, section: args.section, design: args.design, card: args.card });
   if (!url) return { error: 'That screen needs a valid id from your tools or the screen context.' };
   const label = typeof args.label === 'string' && args.label.trim() ? args.label.trim().slice(0, 40) : entry[2];
   // The chat adds what to do next, from what the person has seen of the reply so far.
@@ -315,6 +325,12 @@ function sideMenu({ openGigs }) {
     + `More, under those, opens to Search, My Pulse (their own posts, also under Posts on their profile), Support Trains (beside Orders, bookings & rewards while one is active)${openGigs ? ', My Tasks' : ''} and the rest. Settings and Help are at the bottom. `
     + 'Profile, the last button of the bar along the bottom, opens their own profile. '
     + 'Today also has a magnifying glass (Order, book & shop) and a + (Post or ask) at the top right, and Ask Pantopus, Order & Book, Pay and Post under the weather.';
+}
+
+/** The cards on the sheet (services/cardSheet), by the names on their stamps. */
+function cardsForAnyDay({ links }) {
+  const names = openCards().filter((card) => card.kind !== 'any_occasion').map((card) => card.name).join(', ');
+  return `- Cards for any day (${names}, or one for any other occasion in their own words, such as a graduation, good luck or a sympathy card): they write it on its own page, seal it by hand and get a link to send themselves. Pantopus contacts nobody. It is free, neither person needs an account, it can be printed at home, and some can stay sealed until the day.${links ? ' Open the right one with occasion_card, or all_cards when no one card fits.' : ''} You can\'t write or send one for them. When someone has died, offer it plainly and suggest no words unless they ask.`;
 }
 
 const POST_KINDS = 'Post kinds: questions (asks), recommendations, events, lost and found, heads-ups, deals, local updates, local wins and visitor guides';
@@ -350,7 +366,7 @@ const SHOPS_AND_BUSINESSES = `SHOPS, ORDERS AND BUSINESSES
 // Moments tab.
 function appGuide({
   plans = true, playdates = false, sports = false, suggestions = false, actionCards = true, links = true, pickupSchedule = true, remembers = false, standingRules = false,
-  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false, reinvented = false,
+  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false, reinvented = false, cardSheet = false,
 } = {}) {
   const around = aroundYouEnabled();
   const marketplace = isLaunchFeatureEnabled('marketplace');
@@ -429,7 +445,8 @@ ${sports ? '- Your teams: Settings → Notifications → Games and teams opens t
 - "Pantopus read this for you" is a short note at the top of a piece with its key facts. Businesses and Pantopus write their own; otherwise AI writes it when the piece is first opened.
 - The ⋯ menu in Mail has Mail tasks, Home records, Stamps and Hold my mail, which keeps their own mail while they're away and brings it as one bundle the morning they're back.${letters ? `
 - Writing a letter: the pencil button in Mail (who it's to, the address, the letter, then seal and send).${letterDrafts ? ' You can write one for them with draft_letter: the wizard opens with who it is to and the letter filled in.' : ''}` : ''}${cards ? `
-- Christmas cards: "Send a Christmas card" at the top of Me and in the side menu. They pick who it's for and a card, write on the back, choose when it arrives (the next morning, sealed until Christmas, or Christmas morning), look it over, then seal and send. A card can be taken back until the 7 AM pickup, and the season closes December 31.${cardDrafts ? ' You can put one together with draft_christmas_card (find_cards for the pictures, find_recipients for who it is to): the card screen opens with it filled in.' : (links ? ' You can look through the cards with find_cards and open the card screen on one (christmas_card with its design_id, or christmas_cards).' : ' You can look through the cards with find_cards.')}` : ''}
+- Christmas cards: "Send a Christmas card" at the top of Me and in the side menu. They pick who it's for and a card, write on the back, choose when it arrives (the next morning, sealed until Christmas, or Christmas morning), look it over, then seal and send. A card can be taken back until the 7 AM pickup, and the season closes December 31.${cardDrafts ? ' You can put one together with draft_christmas_card (find_cards for the pictures, find_recipients for who it is to): the card screen opens with it filled in.' : (links ? ' You can look through the cards with find_cards and open the card screen on one (christmas_card with its design_id, or christmas_cards).' : ' You can look through the cards with find_cards.')}` : ''}${cardSheet && openCards().length ? `
+${cardsForAnyDay({ links })}` : ''}
 - On the phones, Mail opens after the phone's face or fingerprint unlock, or its passcode; so does the Wallet.
 - ${identity ? `You can look through their Mail and read a piece (find_mail, get_mail_item${links ? '; mail_item opens one' : ''}). ` : ''}${letterDrafts || cardDrafts ? 'What you draft, they send themselves from Mail. ' : ''}You can't pay, file or delete mail${letterDrafts || cardDrafts ? '' : ', or send any'}: they do that on the piece.`);
   }

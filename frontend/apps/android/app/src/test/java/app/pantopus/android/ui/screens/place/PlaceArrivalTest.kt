@@ -12,7 +12,7 @@ import app.pantopus.android.data.api.models.users.UserDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
-import app.pantopus.android.data.auth.InMemorySharedPreferences
+import app.pantopus.android.data.auth.VolatileSharedPreferences
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.place.PlaceRepository
 import app.pantopus.android.data.saved_places.SavedPlacesRepository
@@ -45,7 +45,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaceArrivalTest {
     private val dispatcher = StandardTestDispatcher()
-    private val storage = InMemorySharedPreferences()
+    private val storage = VolatileSharedPreferences()
     private val homes: HomesRepository = mockk()
     private val saves: SavedPlacesRepository = mockk()
     private val places: PlaceRepository = mockk()

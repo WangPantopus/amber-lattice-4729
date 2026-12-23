@@ -82,7 +82,8 @@ const FUNNEL_EVENT_TYPES = Object.freeze([
   'card_passed_on', //  user: the passer; meta place 1 | 2 (which of the card's two places), via
   // Before a card is sent (December 21, 2026), so "nobody sent one" can be read: did anyone look, write, share? The
   // first four are browser beacons from the public card pages, with the anonymous id and no words, names or picture.
-  'card_door_viewed', //   meta page all | collection | card
+  'card_door_viewed', //   meta page all (/cards, every occasion) | occasion | christmas | collection | card; or page search, with
+  //                       `wanted`, an occasion of services/cardSheet or 'other', and no anonymous id
   'card_write_started', // the first letter typed on a card's page
   'card_table_reached', // a written card laid on the table to be sealed
   'card_link_shared', //   the link handed on: meta how share | copy

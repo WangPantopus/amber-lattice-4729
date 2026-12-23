@@ -17,6 +17,7 @@ export default function HomeHero({ data }: { data: HomePageData }) {
       <HeroLookup
         stats={data.stats}
         spotlight={data.spotlight}
+        cardStamps={data.cardStamps}
         foundingText={data.fees?.summary.founding}
         intro={
           <>

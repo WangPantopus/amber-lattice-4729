@@ -53,7 +53,7 @@ List its key (comma-separated, or `all`) in each place, then redeploy / rebuild:
 | Backend | env `LAUNCH_FEATURES` | `backend/utils/featureFlags.js` (`isLaunchFeatureEnabled`) |
 | Web | env `NEXT_PUBLIC_LAUNCH_FEATURES` (inlined at build) | `frontend/apps/web/src/lib/featureFlags.ts` (`launchFeatures`) |
 | iOS | build setting `PANTOPUS_LAUNCH_FEATURES` (Config/*.xcconfig → Info.plist `PantopusLaunchFeatures`); Debug builds also read the env var | `Pantopus/Core/Environment/LaunchFeatures.swift` |
-| Android | `PANTOPUS_LAUNCH_FEATURES` in the build's `.env` or environment (→ BuildConfig) | `app/src/main/java/app/pantopus/android/core/LaunchFeatures.kt` |
+| Android | `PANTOPUS_LAUNCH_FEATURES` in the build's `.env` or environment (→ BuildConfig) | `data/src/main/java/app/pantopus/android/core/LaunchFeatures.kt` |
 
 Store builds (`ios-beta.yml`, `android-beta.yml`) take the iOS and Android value from the GitHub Actions variable
 `PANTOPUS_LAUNCH_FEATURES` (on the repository, or on the `ios-release` and `android-release` environments) and write it

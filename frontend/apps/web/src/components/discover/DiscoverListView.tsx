@@ -21,6 +21,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import ItemResults, { ItemResult, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { closestNearLine } from '@/components/businessMap/format';
+import CardAnswer, { useCardAnswer } from '@/components/mailbox/cards/CardAnswer';
 import { DOORWAY_INTENTS, fitsIntent, itemFitsIntent, type DoorwayIntent } from './doorwayIntents';
 import DoorwayShortcuts from './DoorwayShortcuts';
 import NearbyPlaces, { onlyBusinessesFit, placesReach, useNearbyPlaces } from './NearbyPlaces';
@@ -94,6 +95,9 @@ interface DiscoverListViewProps {
   sentinelRef: RefObject<HTMLDivElement | null>;
 }
 
+/** Under a card's answer, in place of "No results found": it is a result. */
+const NothingElse = () => <p className="py-6 text-center text-sm text-app-secondary" data-testid="discover-nothing-else">Nothing else found for these words.</p>;
+
 export default function DiscoverListView({
   query,
   debouncedQuery = query,
@@ -141,6 +145,7 @@ export default function DiscoverListView({
   // found which of its items matched; one that doesn't is older.
   const [asItems, setAsItems] = useState(false);
   const businessMapOn = useBusinessMapOn();
+  const cardAnswer = useCardAnswer(debouncedQuery);
   // "Open now" is the filter panel's own (the server filters by it).
   const pickIntent = (next: DoorwayIntent) => {
     if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
@@ -295,6 +300,9 @@ export default function DiscoverListView({
         )}
       </PageHeader>
 
+      {/* Someone looking for a card to send ("birthday card"): that card, over whatever else the words find */}
+      {cardAnswer ? <CardAnswer answer={cardAnswer} className="mb-4 max-w-lg" /> : null}
+
       {/* ── Business scope results ─────────────────────── */}
       {showBusinessUI && (
         <>
@@ -404,13 +412,13 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (
+                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (cardAnswer && !noLocation ? <NothingElse /> : (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
                     needsLocation={noLocation}
                   />
-                )}
+                ))}
 
                 {/* Loading more */}
                 {loadingMore && (
@@ -477,7 +485,7 @@ export default function DiscoverListView({
 
           {/* No results */}
           {!uniLoading && showUniResults && scope !== 'items' && uniResults.length === 0 && !itemsNearby && (
-            <EmptyState scope={scope} />
+            cardAnswer ? <NothingElse /> : <EmptyState scope={scope} />
           )}
 
           {/* "All" scope: grouped sections */}

@@ -23,9 +23,35 @@ Native Android app for Pantopus, built with Kotlin 2.0, Jetpack Compose, and Mat
 | Lint / format  | detekt, ktlint                                                            |
 | Testing        | JUnit4, MockK, Turbine, Compose UI Test, Espresso, Paparazzi (snapshots)  |
 
+## Modules
+
+The Kotlin compiler holds a whole Gradle module in memory at once, so the largest module decides how much memory a
+build needs (the numbers are in [`gradle.properties`](gradle.properties)). The app is two modules:
+
+| Module  | Folder  | What it holds |
+|---------|---------|---------------|
+| `:data` | `data/` | The data layer: `data/` (API, repositories, sign-in, saved copies), `di/` (its Hilt providers), and what those use from `core/`, `push/` and `ui/` |
+| `:app`  | `app/`  | Everything else: the screens, navigation, notifications and widgets. It depends on `:data`, never the other way round |
+
+- **Packages are the same in both.** `app.pantopus.android.data.auth.TokenStorage` is
+  `data/src/main/java/app/pantopus/android/data/auth/TokenStorage.kt`. A new repository, API or DTO goes in `:data`.
+- **`:data` can't see the screens.** When the data layer needs a screen's type, move that type into `:data` and keep its
+  package (`ui/screens/profile/sources/ProfilePageModels.kt` is one). When it needs the app to do something, declare
+  an interface in `:data` and bind it in [`di/DataLayerModule.kt`](app/src/main/java/app/pantopus/android/di/DataLayerModule.kt).
+- **`:app` is a friend of `:data`** (`friendPaths` in [`app/build.gradle.kts`](app/build.gradle.kts)): the screens can use
+  what it marks `internal` and smart-cast its properties, as when they were one module.
+- **Four files under `data/` stay in `:app`** because they need the screens or the widgets: `auth/AccountDeviceData.kt`,
+  `widget/` and `api/models/mailbox/v2/MailboxCategoryPayload.kt`.
+- **Tests of the data layer** are in `data/src/test`. `./gradlew :data:testDebugUnitTest` runs them without compiling the
+  screens.
+- **When `:app` gets too big again**, the shared UI can go next: about 135 files of `ui/theme`, `ui/components` and
+  `ui/screens/shared` (28,000 lines) need nothing from the rest of the screens. After it comes `ui/screens/scheduling`
+  (85,000 lines), of which 74,000 need only `:data` and that shared UI (counted December 23, 2026).
+
 ## Design tokens
 
-All Pantopus design-system tokens live in `app/src/main/java/app/pantopus/android/ui/theme/`:
+All Pantopus design-system tokens live in `app/src/main/java/app/pantopus/android/ui/theme/`, except `Color.kt`, which is
+in the same package in `data/`: the data layer draws a Moment's marks with it.
 
 | File              | Entry point                               |
 |-------------------|-------------------------------------------|
@@ -43,7 +69,7 @@ drawable XML, and splash screens.
 
 **Call sites MUST use tokens.** PRs that add raw hex (`Color(0xFF…)`), raw
 `.dp` literals, or raw `.sp` font sizes to feature code will be rejected.
-The CI check `grep -rnE '#[0-9a-fA-F]{6,8}' app/src/main/java/app/pantopus/android/ui/screens`
+The CI check `grep -rnE '#[0-9a-fA-F]{6,8}' {app,data}/src/main/java/app/pantopus/android/ui/screens`
 must return no hits.
 
 **Preview the gallery** in debug builds by tapping the Home screen title five
@@ -56,27 +82,27 @@ commit the updated PNGs under `app/src/test/snapshots/`.
 ## Networking
 
 All HTTP calls go through the per-feature Retrofit interfaces under
-[app/src/main/java/app/pantopus/android/data/api/services/](app/src/main/java/app/pantopus/android/data/api/services/):
+[data/src/main/java/app/pantopus/android/data/api/services/](data/src/main/java/app/pantopus/android/data/api/services/):
 `AuthApi`, `UsersApi`, `HubApi`, `HomesApi`, `MailboxApi`, `MailboxV2Api`.
 UI code never imports `retrofit2.*` directly — inject one of these
 interfaces (or a repository around it). The aggregated legacy
 `ApiService` is retained only for the existing AuthRepository and
 feed screens; new code should depend on the smaller feature APIs.
 
-- **DTOs** live under [data/api/models/](app/src/main/java/app/pantopus/android/data/api/models/)
+- **DTOs** live under [data/api/models/](data/src/main/java/app/pantopus/android/data/api/models/)
   grouped by feature. Every class carries a route-file citation on its
   doc comment. Untyped payloads (provider-dependent) use
-  [`JsonValue`](app/src/main/java/app/pantopus/android/data/api/models/common/JsonValue.kt).
+  [`JsonValue`](data/src/main/java/app/pantopus/android/data/api/models/common/JsonValue.kt).
 - **Error taxonomy.**
-  [`NetworkError`](app/src/main/java/app/pantopus/android/data/api/net/NetworkResult.kt)
+  [`NetworkError`](data/src/main/java/app/pantopus/android/data/api/net/NetworkResult.kt)
   is a sealed hierarchy: `Unauthorized`, `Forbidden`, `NotFound`,
   `ClientError`, `Server`, `Transport`, `Decoding`, `RetriesExhausted`.
   Wrap calls in
-  [`safeApiCall { api.foo() }`](app/src/main/java/app/pantopus/android/data/api/net/SafeApiCall.kt)
+  [`safeApiCall { api.foo() }`](data/src/main/java/app/pantopus/android/data/api/net/SafeApiCall.kt)
   to get a typed
-  [`NetworkResult`](app/src/main/java/app/pantopus/android/data/api/net/NetworkResult.kt).
+  [`NetworkResult`](data/src/main/java/app/pantopus/android/data/api/net/NetworkResult.kt).
 - **Retry.** OkHttp
-  [`RetryInterceptor`](app/src/main/java/app/pantopus/android/data/api/net/RetryInterceptor.kt)
+  [`RetryInterceptor`](data/src/main/java/app/pantopus/android/data/api/net/RetryInterceptor.kt)
   retries idempotent GET / HEAD up to 2 additional times on 502/503/504
   and `IOException`, with 300ms and ~900ms jittered delays.
   Non-idempotent methods are never retried.
@@ -106,11 +132,12 @@ directly.
 
 ```
 frontend/apps/android/
-├── settings.gradle.kts           # Multi-module declaration, repo config
+├── settings.gradle.kts           # The modules, repo config
 ├── build.gradle.kts              # Top-level plugins, detekt + ktlint
 ├── gradle.properties             # JVM args, AndroidX flags, Kotlin style
 ├── gradle/
 │   ├── libs.versions.toml        # Version catalog — single source of truth
+│   ├── build-values.gradle.kts   # .env's settings and the version, for every module's BuildConfig
 │   └── wrapper/                  # Gradle wrapper (committed)
 ├── gradlew, gradlew.bat          # Wrapper launchers
 ├── config/
@@ -126,12 +153,20 @@ frontend/apps/android/
 │       │   │   ├── PantopusApplication.kt   # Hilt entry
 │       │   │   ├── MainActivity.kt          # Single-activity Compose host
 │       │   │   ├── ui/                      # Compose screens, theme, nav
-│       │   │   ├── data/                    # Retrofit API, auth, realtime
-│       │   │   ├── domain/                  # Domain models (add as needed)
-│       │   │   └── di/                      # Hilt modules
+│       │   │   ├── core/                    # Notifications, app lock screens
+│       │   │   └── di/                      # What the app does for the data layer
 │       │   └── res/                         # Resources, themes, icons
-│       ├── test/                            # Unit tests (JVM)
+│       ├── test/                            # Unit tests (JVM), screen snapshots
 │       └── androidTest/                     # Instrumented tests (device/emulator)
+├── data/
+│   ├── build.gradle.kts          # Data module build script
+│   └── src/
+│       ├── main/java/app/pantopus/android/
+│       │   ├── data/                        # Retrofit API, repositories, auth, realtime
+│       │   ├── di/                          # Hilt modules (network, preferences, payments)
+│       │   ├── core/                        # Deep links, app lock, launch features
+│       │   └── ui/                          # The few screen types the data layer reads
+│       └── test/                            # The data layer's unit tests (JVM)
 └── README.md
 ```
 
@@ -181,15 +216,15 @@ The app follows a pragmatic 3-layer MVVM split:
 
 - **`ui/`** — Composable screens and Hilt-injected ViewModels. Each screen owns a `UiState` data class exposed via `StateFlow`. ViewModels never import Retrofit or DataStore directly — they go through the data layer.
 - **`data/`** — `ApiService` (Retrofit interface), `AuthRepository` (session orchestration), `TokenStorage` (DataStore-backed token persistence), `AuthInterceptor` (OkHttp interceptor that attaches the bearer token and handles 401s), `SocketManager` (Socket.IO wrapper).
-- **`di/`** — Hilt modules. Currently just `NetworkModule` wiring Moshi / OkHttp / Retrofit / ApiService. Add module-scoped bindings as the app grows.
+- **`di/`** — Hilt modules. In `:data`, `NetworkModule` wires Moshi / OkHttp / Retrofit and every API. In `:app`, `DataLayerModule` binds what the data layer asks the app to do.
 
 ### BuildConfig fields
 
-`app/build.gradle.kts` reads `.env` at configure time and injects these into `BuildConfig`:
+[`gradle/build-values.gradle.kts`](gradle/build-values.gradle.kts) reads `.env` at configure time. Each module puts what it needs into its own `BuildConfig`: `app.pantopus.android.BuildConfig` for the screens (`app/build.gradle.kts`) and `app.pantopus.android.data.BuildConfig` for the data layer (`data/build.gradle.kts`). Among them:
 
-- `BuildConfig.PANTOPUS_API_BASE_URL`
-- `BuildConfig.PANTOPUS_SOCKET_URL`
-- `BuildConfig.STRIPE_PUBLISHABLE_KEY`
+- `BuildConfig.PANTOPUS_API_BASE_URL` (both)
+- `BuildConfig.PANTOPUS_SOCKET_URL` (`:data`)
+- `BuildConfig.STRIPE_PUBLISHABLE_KEY` (`:app`)
 
 The Maps API key goes into the manifest via `${MAPS_API_KEY}` placeholder — it never hits BuildConfig because the Maps SDK reads it from `AndroidManifest.xml`.
 
@@ -200,9 +235,9 @@ The Android emulator cannot reach `localhost` — that points at the emulator it
 ## Adding a new feature
 
 1. Create `ui/screens/your_feature/` with `YourFeatureScreen.kt` and `YourFeatureViewModel.kt`.
-2. Add the Retrofit endpoint to `data/api/ApiService.kt` and any DTOs to `data/api/models/Models.kt`.
+2. In the `:data` module, add the Retrofit endpoint to `data/api/services/` and any DTOs to `data/api/models/`.
 3. Add a route to `ui/navigation/PantopusNavHost.kt`.
-4. If a new library is needed, add the version to `gradle/libs.versions.toml` under `[versions]`, the library under `[libraries]`, and reference it in `app/build.gradle.kts`.
+4. If a new library is needed, add the version to `gradle/libs.versions.toml` under `[versions]`, the library under `[libraries]`, and reference it in the `build.gradle.kts` of each module that uses it.
 
 ## Push notifications
 

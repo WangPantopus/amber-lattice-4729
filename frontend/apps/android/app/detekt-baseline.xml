@@ -3,10 +3,6 @@
   <ManuallySuppressedIssues></ManuallySuppressedIssues>
   <CurrentIssues>
     <ID>ComplexCondition:NotificationDispatcher.kt$NotificationDispatcher$channel == Channel.CHAT &amp;&amp; deepLink != null &amp;&amp; !title.isNullOrBlank() &amp;&amp; !deepLink.contains('?')</ID>
-    <ID>ComplexCondition:UploadRepository.kt$bytes.size &gt;= 12 &amp;&amp; bytes[4] == 0x66.toByte() &amp;&amp; bytes[5] == 0x74.toByte() &amp;&amp; bytes[6] == 0x79.toByte() &amp;&amp; bytes[7] == 0x70.toByte()</ID>
-    <ID>ComplexCondition:UploadRepository.kt$bytes.size &gt;= 3 &amp;&amp; bytes[0] == 0xFF.toByte() &amp;&amp; bytes[1] == 0xD8.toByte() &amp;&amp; bytes[2] == 0xFF.toByte()</ID>
-    <ID>ComplexCondition:UploadRepository.kt$bytes.size &gt;= 8 &amp;&amp; bytes[0] == 0x89.toByte() &amp;&amp; bytes[1] == 0x50.toByte() &amp;&amp; bytes[2] == 0x4E.toByte() &amp;&amp; bytes[3] == 0x47.toByte()</ID>
-    <ID>CyclomaticComplexMethod:AIChatRepository.kt$AIChatRepository$fun streamChat( message: String, conversationId: String?, images: List&lt;String&gt; = emptyList(), context: AIScreenContext? = null, ): Flow&lt;AIChatStreamEvent&gt;</ID>
     <ID>CyclomaticComplexMethod:ChatConversationViewModel.kt$ChatConversationViewModel$private fun bodyOf(message: ChatMessageDto): ChatBubbleBody</ID>
     <ID>CyclomaticComplexMethod:ChatConversationViewModel.kt$ChatConversationViewModel$private fun parseMessages(array: JSONArray?): List&lt;ChatMessageDto&gt;</ID>
     <ID>CyclomaticComplexMethod:ChatConversationViewModel.kt$ChatConversationViewModel$private fun rebuild()</ID>
@@ -14,8 +10,6 @@
     <ID>CyclomaticComplexMethod:GigComposeWizardScreen.kt$@Composable fun GigComposeWizardScreen( onDismiss: () -&gt; Unit, onOpenGigDetail: (String) -&gt; Unit, preselectedCategoryKey: String? = null, viewModel: GigComposeViewModel = hiltViewModel(), )</ID>
     <ID>CyclomaticComplexMethod:MarketplaceViewModel.kt$MarketplaceViewModel$private fun placeholderIcon( category: String?, layer: String?, ): PantopusIcon</ID>
     <ID>CyclomaticComplexMethod:PlaceComponents.kt$@Composable fun PlaceChip(model: PlaceChipModel)</ID>
-    <ID>CyclomaticComplexMethod:PlaceJsonAdapters.kt$PlaceSectionEnvelopeAdapterFactory.EnvelopeAdapter$override fun toJson( writer: JsonWriter, value: PlaceSectionEnvelope?, )</ID>
-    <ID>CyclomaticComplexMethod:PlaceJsonAdapters.kt$PlaceSectionEnvelopeAdapterFactory.EnvelopeAdapter$private fun decodePayload( id: String, data: Any?, ): PlaceSectionData?</ID>
     <ID>CyclomaticComplexMethod:PlacePresentation.kt$PlacePresentation$fun config(id: PlaceSectionId): PlaceSectionDisplayConfig</ID>
     <ID>CyclomaticComplexMethod:RecurringSetupScreen.kt$@Composable private fun OccurrenceRow(occ: RecurrenceOccurrence)</ID>
     <ID>CyclomaticComplexMethod:RescheduleCancelPolicyViewModel.kt$RescheduleCancelPolicyViewModel$private fun computeMode( actions: ManageActions?, status: String?, view: ManageView, ): ManagePolicyMode</ID>
@@ -42,7 +36,6 @@
     <ID>ImplicitDefaultLocale:NearbyMapViewModel.kt$NearbyMapViewModel$String.format("$%.2f", price)</ID>
     <ID>ImplicitDefaultLocale:NearbyMapViewModel.kt$NearbyMapViewModel$String.format("%.1f mi", miles)</ID>
     <ID>LargeClass:ChatConversationViewModel.kt$ChatConversationViewModel : ViewModel</ID>
-    <ID>LargeClass:DeepLinkRouterTest.kt$DeepLinkRouterTest</ID>
     <ID>LongMethod:ChatListSnapshotTest.kt$ChatListSnapshotTest$private fun sampleRows(): List&lt;ConversationRowContent&gt;</ID>
     <ID>LongMethod:ChatRichCard.kt$@Composable internal fun ChatListingOfferCardView( card: ChatListingOfferCard, isOutgoing: Boolean, onOpen: () -&gt; Unit, )</ID>
     <ID>LongMethod:ChatSharePickers.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ChatShareListingPickerSheet( listings: List&lt;ChatShareListingOption&gt;, isLoading: Boolean, error: String?, onDismiss: () -&gt; Unit, onSelect: (ChatShareListingOption) -&gt; Unit, onLoad: () -&gt; Unit, )</ID>
@@ -53,21 +46,16 @@
     <ID>LongMethod:SchedulingChrome.kt$@Composable fun SchedulingTopBar( title: String, modifier: Modifier = Modifier, leading: SchedulingTopBarLeading = SchedulingTopBarLeading.Back, onLeading: (() -&gt; Unit)? = null, trailingIcon: PantopusIcon? = null, onTrailing: (() -&gt; Unit)? = null, applyStatusBarInset: Boolean = false, size: SchedulingTopBarSize = SchedulingTopBarSize.Standard, trailing: (@Composable () -&gt; Unit)? = null, )</ID>
     <ID>LongParameterList:CeremonialMailWizardScreen.kt$( form: CeremonialMailFormState, voiceStatus: VoicePostscriptStatus, onSelectStationery: (CeremonialMailStationery) -&gt; Unit, onSelectInk: (CeremonialMailInk) -&gt; Unit, onSelectSeal: (CeremonialMailSeal) -&gt; Unit, onUpdateBody: (String) -&gt; Unit, onRecordVoice: () -&gt; Unit, onClearVoice: () -&gt; Unit, )</ID>
     <ID>LongParameterList:ChatConversationHost.kt$( mode: ChatThreadMode, counterparty: ChatCounterparty, onBack: () -&gt; Unit, chrome: ChatConversationChrome = ChatConversationChrome(), scrollToMessageId: String? = null, initialTopic: ChatInitialTopic? = null, gigId: String? = null, onUseAIDraft: (ChatAIDraftCard) -&gt; Unit = {}, onOpenToday: () -&gt; Unit = {}, onOpenGig: (String) -&gt; Unit = {}, onOpenListing: (String) -&gt; Unit = {}, arrivalRoomId: String? = null, onOpenProfile: (String) -&gt; Unit = {}, onOpenPlan: (String) -&gt; Unit = {}, aiContext: AIScreenContext? = null, aiNudgeId: String? = null, aiConversationId: String? = null, aiOpening: String? = null, sharedFile: File? = null, authViewModel: ChatConversationHostViewModel = hiltViewModel(), )</ID>
-    <ID>LongParameterList:ListingsRepository.kt$ListingsRepository$( latitude: Double, longitude: Double, radiusMiles: Double? = null, layer: String? = null, isFree: Boolean? = null, search: String? = null, sort: String = "newest", limit: Int = 30, offset: Int = 0, )</ID>
-    <ID>LongParameterList:ListingsRepository.kt$ListingsRepository$( south: Double, west: Double, north: Double, east: Double, layer: String? = null, isFree: Boolean? = null, search: String? = null, sort: String = "newest", cursor: String? = null, limit: Int = 30, )</ID>
     <ID>LongParameterList:NearbyMapScreen.kt$( state: NearbyMapUiState, activeSort: NearbySort, sheetStop: SheetStop, screenHeightPx: Float, onSelectSort: (NearbySort) -&gt; Unit, onSelectStop: (SheetStop) -&gt; Unit, onTapEntity: (MapEntity) -&gt; Unit, onRefresh: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>LongParameterList:PlaceCards.kt$( chip: PlaceChipModel, heroIcon: PantopusIcon, headline: String, nudgeIcon: PantopusIcon, nudgeText: String, modifier: Modifier = Modifier, variant: PlaceHeroVariant = PlaceHeroVariant.ALL_CLEAR, onNudgeTap: (() -&gt; Unit)? = null, onTap: (() -&gt; Unit)? = null, )</ID>
     <ID>LongParameterList:PlaceSectionCard.kt$( title: String, icon: PantopusIcon = PantopusIcon.Wind, asOf: String? = null, state: PlaceSectionCardState = PlaceSectionCardState.LOADED, value: String? = null, caption: String? = null, chip: PlaceChipModel? = null, statusDot: Color? = null, sparkline: Boolean = false, actionLabel: String? = null, inline: Boolean = false, compact: Boolean = false, onTap: (() -&gt; Unit)? = null, onAction: (() -&gt; Unit)? = null, onRetry: (() -&gt; Unit)? = null, )</ID>
-    <ID>LongParameterList:PostsApi.kt$PostsApi$( @Query("surface") surface: String = "place", @Query("latitude") latitude: Double? = null, @Query("longitude") longitude: Double? = null, @Query("radiusMiles") radiusMiles: Double? = null, @Query("postType") postType: String? = null, @Query("limit") limit: Int = 20, @Query("cursorCreatedAt") cursorCreatedAt: String? = null, @Query("cursorId") cursorId: String? = null, )</ID>
     <ID>LongParameterList:RootTabScreen.kt$ChildRoutes$( userId: String, displayName: String, initials: String, verified: Boolean, locality: String?, topicType: String? = null, topicRefId: String? = null, topicTitle: String? = null, )</ID>
     <ID>LongParameterList:SchedulingChrome.kt$( title: String, modifier: Modifier = Modifier, leading: SchedulingTopBarLeading = SchedulingTopBarLeading.Back, onLeading: (() -&gt; Unit)? = null, trailingIcon: PantopusIcon? = null, onTrailing: (() -&gt; Unit)? = null, applyStatusBarInset: Boolean = false, size: SchedulingTopBarSize = SchedulingTopBarSize.Standard, trailing: (@Composable () -&gt; Unit)? = null, )</ID>
     <ID>LongParameterList:TimezoneSelectorSheet.kt$( options: List&lt;TimezoneOption&gt;, selectedId: String?, query: String, onQueryChange: (String) -&gt; Unit, onSelect: (TimezoneOption) -&gt; Unit, onDismiss: () -&gt; Unit, detectedId: String?, accent: Color, isOverridden: Boolean, onResetToDetected: () -&gt; Unit, )</ID>
     <ID>LoopWithTooManyJumpStatements:BookResourceViewModel.kt$BookResourceViewModel$for</ID>
     <ID>LoopWithTooManyJumpStatements:ChatConversationViewModel.kt$ChatConversationViewModel$for</ID>
     <ID>LoopWithTooManyJumpStatements:InviteeConfirmViewModel.kt$InviteeConfirmViewModel$while</ID>
-    <ID>MagicNumber:AuthInterceptor.kt$AuthInterceptor$401</ID>
     <ID>MagicNumber:BookingsInboxViewModel.kt$BookingsInboxViewModel$8</ID>
-    <ID>MagicNumber:DeepLinkRouter.kt$DeepLinkRouter$3</ID>
     <ID>MagicNumber:MarketplaceContent.kt$ListingGradient.Companion$0xFF0284C7</ID>
     <ID>MagicNumber:MarketplaceContent.kt$ListingGradient.Companion$0xFF059669</ID>
     <ID>MagicNumber:MarketplaceContent.kt$ListingGradient.Companion$0xFF0EA5E9</ID>
@@ -80,7 +68,6 @@
     <ID>MagicNumber:MarketplaceContent.kt$ListingGradient.Companion$0xFFF59E0B</ID>
     <ID>MagicNumber:MarketplaceContent.kt$ListingGradient.Companion$0xFFFECACA</ID>
     <ID>MagicNumber:MarketplaceContent.kt$ListingGradient.Companion$0xFFFEF3C7</ID>
-    <ID>MagicNumber:Observability.kt$Observability$0.1</ID>
     <ID>MagicNumber:OneOffLinkGeneratorViewModel.kt$OneOffLinkGeneratorViewModel$9</ID>
     <ID>MagicNumber:PaymentRetryViewModel.kt$PaymentRetryViewModel$60</ID>
     <ID>MagicNumber:PlaceCards.kt$3</ID>
@@ -105,18 +92,8 @@
     <ID>MagicNumber:PlaceRiskBlockDetailContent.kt$4</ID>
     <ID>MagicNumber:PlaceTodayDetailContent.kt$300.0</ID>
     <ID>MagicNumber:PlaceTodayDetailContent.kt$60</ID>
-    <ID>MagicNumber:PrivacyHandshakeRepository.kt$PrivacyHandshakeRepository$400</ID>
-    <ID>MagicNumber:PrivacyHandshakeRepository.kt$PrivacyHandshakeRepository$409</ID>
     <ID>MagicNumber:RecurringSetupModels.kt$RecurringConfig$14</ID>
     <ID>MagicNumber:RecurringSetupModels.kt$RecurringConfig$60</ID>
-    <ID>MagicNumber:SocketManager.kt$SocketManager$2_000</ID>
-    <ID>MagicNumber:UploadRepository.kt$12</ID>
-    <ID>MagicNumber:UploadRepository.kt$3</ID>
-    <ID>MagicNumber:UploadRepository.kt$4</ID>
-    <ID>MagicNumber:UploadRepository.kt$5</ID>
-    <ID>MagicNumber:UploadRepository.kt$6</ID>
-    <ID>MagicNumber:UploadRepository.kt$7</ID>
-    <ID>MagicNumber:UploadRepository.kt$8</ID>
     <ID>MatchingDeclarationName:BookingPageComponents.kt$BookingLinkUrls</ID>
     <ID>MatchingDeclarationName:BookingPageZeroState.kt$SchedulingZeroKind</ID>
     <ID>MatchingDeclarationName:ChatConversationHost.kt$ChatConversationHostViewModel : ViewModel</ID>
@@ -147,8 +124,6 @@
     <ID>MaxLineLength:RescheduleCancelPolicyViewModelTest.kt$RescheduleCancelPolicyViewModelTest$"""{"error":"SLOT_TAKEN","alternatives":[{"start":"2026-06-20T18:00:00Z","end":"2026-06-20T18:30:00Z","startLocal":"2026-06-20T11:00:00"}]}"""</ID>
     <ID>MaxLineLength:WhosFreeViewModelTest.kt$WhosFreeViewModelTest$NetworkResult.Success(FreeByMemberResponse(members = listOf("u-mom"), freeByMember = mapOf("u-mom" to listOf(freeBlock(9)))))</ID>
     <ID>NestedBlockDepth:CancellationRefundPolicyViewModel.kt$CancellationRefundPolicyViewModel$private fun applyPagePolicy(value: String?)</ID>
-    <ID>PackageNaming:MailComposeRepository.kt$package app.pantopus.android.data.mail_compose</ID>
-    <ID>PackageNaming:TokenAcceptRepository.kt$package app.pantopus.android.data.token_accept</ID>
     <ID>ReturnCount:AudienceProfileViewModel.kt$AudienceProfileViewModel$private suspend fun fetchAndProject()</ID>
     <ID>ReturnCount:AudienceProfileViewModel.kt$AudienceProfileViewModel.Companion$private fun timeAgo(iso: String?): String</ID>
     <ID>ReturnCount:ChatConversationViewModel.kt$ChatConversationViewModel$private fun handlePresence( json: JSONObject, online: Boolean, )</ID>
@@ -159,9 +134,6 @@
     <ID>ReturnCount:PrivacyHandshakeViewModel.kt$PrivacyHandshakeViewModel$private suspend fun fetchAndProject()</ID>
     <ID>ReturnCount:RootTabScreen.kt$private fun routeForJumpBackIn(item: JumpBackItem): String</ID>
     <ID>ReturnCount:UseCreditSheet.kt$UseCreditViewModel$private fun isEligible(booking: BookingDto): Boolean</ID>
-    <ID>SwallowedException:AuthRepository.kt$AuthRepository$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:AuthRepository.kt$AuthRepository$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:PrivacyHandshakeRepository.kt$PrivacyHandshakeRepository$t: Throwable</ID>
     <ID>TooManyFunctions:FindATimeFormat.kt$FindATimeFormat</ID>
     <ID>TooManyFunctions:PlacePresentation.kt$PlacePresentation</ID>
     <ID>TooManyFunctions:RootTabScreen.kt$ChildRoutes</ID>

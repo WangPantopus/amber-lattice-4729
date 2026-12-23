@@ -12,7 +12,8 @@
 
 import { getSeasonalSpotlight, type SeasonalSpotlight } from '@/app/_components/seasonalSpotlight';
 import { launchFeatures } from '@/lib/featureFlags';
-import { openOccasions, type PublicCardDesigns } from '@/lib/publicShare';
+import { comingUp, whenWords } from '@/components/mailbox/cards/cardSearch';
+import { openOccasions, sheetOf, type PublicCardDesigns } from '@/lib/publicShare';
 import { fetchBizJson } from './business';
 import { fetchBusinessFees, type BusinessFees } from './businessFees';
 
@@ -35,6 +36,8 @@ export interface HomePageData {
   spotlight: SeasonalSpotlight;
   /** The other days' card pages that are open now, by their page's name ("birthday" is /cards/birthday). */
   cardPages: string[];
+  /** The hero's card door: three stamps, each straight to its card. Empty while the sheet can't be read. */
+  cardStamps: { href: string; stamp: string; title: string; line: string }[];
 }
 
 /** The business catalog's size, as the businesses page and the business lookup say it. */
@@ -65,6 +68,15 @@ function cardsInCatalog(data: PublicCardDesigns | null): number {
   return data.designs.length + thankYou;
 }
 
+/** The days that are near, at most two, then what people send most; by the spotlight's day, as the rest of the page. */
+function cardStamps(data: PublicCardDesigns | null, today: string): HomePageData['cardStamps'] {
+  const kinds = (sheetOf(data)?.kinds ?? []).filter((kind) => kind.open);
+  const near = comingUp(kinds, today).slice(0, 2);
+  const often = ['birthday', 'thanks', 'moved'].flatMap((id) => kinds.find((kind) => kind.kind === id && !near.includes(kind)) ?? []);
+  return [...near, ...often].slice(0, 3)
+    .map((kind) => ({ href: `/cards/${kind.slug}`, stamp: kind.stamp, title: kind.name, line: whenWords(kind, today) || kind.line || '' }));
+}
+
 /** The homepage's numbers and seasonal spotlight. `now` is for checking another day; the page passes nothing. */
 export async function getHomePageData(now: Date = new Date()): Promise<HomePageData> {
   const [fees, cards] = await Promise.all([
@@ -74,6 +86,7 @@ export async function getHomePageData(now: Date = new Date()): Promise<HomePageD
   ]);
   const count = cardsInCatalog(cards.data);
   const free = cards.data?.free_cards;
+  const spotlight = getSeasonalSpotlight(now);
   return {
     fees,
     stats: {
@@ -84,7 +97,8 @@ export async function getHomePageData(now: Date = new Date()): Promise<HomePageD
       freeCardsCount: typeof free === 'number' && free > 0 ? free : FREE_CARDS,
       mailDeliveryTime: MAIL_DELIVERY_TIME,
     },
-    spotlight: getSeasonalSpotlight(now),
+    spotlight,
+    cardStamps: cardStamps(cards.data, spotlight.date),
     cardPages: launchFeatures.cardTable ? openOccasions(cards.data).map((occasion) => occasion.slug) : [],
   };
 }

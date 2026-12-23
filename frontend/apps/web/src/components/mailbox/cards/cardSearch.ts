@@ -133,8 +133,9 @@ export type Found = {
   /**
    * The card for any occasion, for what has none of its own yet or isn't known here: `says` is what to write on it.
    * `quiet`: it's for a hard day, so it begins with a quiet picture. With no `says`, nobody's words are put on it for them.
+   * `kind`: the occasion it stands in for, when it's one of ours (sheet `later`).
    */
-  own: { name: string; says: string; quiet: boolean } | null;
+  own: { name: string; says: string; quiet: boolean; kind?: string } | null;
   /** That one is the answer, and `kinds` only come close. */
   ownFirst: boolean;
 };
@@ -208,12 +209,30 @@ export function findCards(sheet: CardSheetList, text: string, today: string, lim
   const kinds = likely.flatMap(({ entry }) => (entry.kind && entry.kind.kind !== 'any_occasion' ? [entry.kind] : []));
   const { later } = top.entry;
   // Someone has died: the card is offered, and no words with it. Whoever is named may be the one who did ("my dad passed").
-  if (later && !later.says) return { kinds, person: null, own: { name: later.name, says: '', quiet: true }, ownFirst: true };
+  if (later && !later.says) return { kinds, person: null, own: { name: later.name, says: '', quiet: true, kind: later.kind }, ownFirst: true };
   // It's known, only without a card of its own yet: its own words, unless they said more ("50th anniversary").
-  if (later) return { kinds, person, own: { ...(top.full && !top.whole ? theirs : { name: later.name, says: later.says! }), quiet: Boolean(later.quiet) }, ownFirst: true };
+  if (later) return { kinds, person, own: { ...(top.full && !top.whole ? theirs : { name: later.name, says: later.says! }), quiet: Boolean(later.quiet), kind: later.kind }, ownFirst: true };
   if (top.entry.kind?.kind === 'any_occasion') return { kinds, person, own: { name: '', says: '', quiet: false }, ownFirst: true };
   // They said more than the card's own name, or something else there is no card for yet: their words can go on one too.
   const other = likely.find(({ entry, full }) => full && entry.later?.says)?.entry.later;
   const own = other ? { name: other.name, says: other.says!, quiet: Boolean(other.quiet) } : top.full && !top.whole ? theirs : null;
   return { kinds, person, own: top.entry.kind?.quiet ? null : own, ownFirst: false };
+}
+
+/**
+ * Whether a search across all of Pantopus is for a card to send, and which: "birthday card", "a card for mom", "good luck
+ * card", or just the name of an occasion there is a card for ("Valentine's Day"). `found` null: any card ("cards"). Null when it isn't:
+ * "gift card", "business cards", or anything else that only shares a word with one.
+ */
+export function cardAsked(sheet: CardSheetList, text: string, today: string): { found: Found | null } | null {
+  const words = wordsOf(text);
+  const asked = words.some((word) => word === 'card' || word === 'cards' || word === 'ecard' || word === 'ecards');
+  const other = new Set(wordsOf(sheet.other_cards ?? ''));
+  if (asked && words.some((word) => other.has(word))) return null;
+  const found = findCards(sheet, text, today);
+  if (asked) return { found };
+  // Without the word, only the name of a day there is a card for: "birthday cake" and "moving" are looking for something else.
+  const { filler } = indexOf(sheet);
+  const only = (name: string) => wordsOf(name).filter((word) => !filler.has(word)).join(' ').replace(/s$/, '');
+  return found?.kinds[0] && !found.ownFirst && only(text) === only(found.kinds[0].name) ? { found } : null;
 }

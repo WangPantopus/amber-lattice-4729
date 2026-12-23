@@ -60,3 +60,11 @@ enum class PulseComposePurpose(
         }
     }
 }
+
+/** The composer purpose the draft's post type names, when the posting target allows it. */
+internal fun PulseComposeDraftFields.purposeFor(target: PulsePostingTarget): PulseComposePurpose? {
+    val type = postType ?: return null
+    return PulseComposePurpose.entries
+        .firstOrNull { it.postType == type }
+        ?.takeIf { PulseComposePurpose.allowedFor(target).contains(it) }
+}
