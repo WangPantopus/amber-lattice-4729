@@ -35,9 +35,13 @@ data class CardSheetList(
     val ownPicturePage: CardSheetKind?
         get() = ownPicture?.let { own -> kinds.firstOrNull { it.kind == own.kind && it.open } }
 
+    /** The ones that can be sent now. A day's cards come down when it's over (founder, 2026-12-23). */
+    val up: List<CardSheetKind>
+        get() = kinds.filter { it.open }
+
     /** Too few for the stamps to need groups. */
     val isFew: Boolean
-        get() = kinds.size < MANY
+        get() = up.size < MANY
 
     companion object {
         private const val MANY = 20
@@ -92,6 +96,8 @@ data class CardSheetKind(
     val line: String? = null,
     /** For a hard day: never in Coming up. */
     val quiet: Boolean = false,
+    /** Somebody has died, and whoever a search names may be the one who did: no name goes along. */
+    val mourns: Boolean = false,
     /** Its next days, soonest first ("2027-02-14"). */
     val days: List<String> = emptyList(),
     /** What to say of a day that can fall on either of two. */
@@ -120,6 +126,7 @@ data class CardSheetLater(
     val words: String? = null,
     val not: String? = null,
     val quiet: Boolean = false,
+    val mourns: Boolean = false,
 )
 
 /** Who a card is for: the words that name them, and what they are usually sent, most often first. */
