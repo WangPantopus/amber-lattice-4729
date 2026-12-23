@@ -43,6 +43,8 @@
 .side { display: contents; }
 .verseBeside { display: none; }
 @media (max-width: 599px) { .lying { --card: calc(100vw - 2rem); } }
+/* An upright iPad: one column still, with room for the card, which grows with the height past a phone's column and was cut at its edges. */
+@media (min-width: 600px) { .one { max-width: 49rem; } }
 @media (min-width: 900px) and (min-height: 560px) {
   .one { flex-direction: row; justify-content: center; max-width: none; gap: clamp(2rem, 4vw, 4rem); min-height: 100dvh; }
   .lying { --card: min(720px, calc((100dvh - 3rem) / 1.66), calc(100vw - 30rem)); }
@@ -216,6 +218,7 @@
   .occasion .occasionHead { margin-top: -0.5rem; }
   .occasion .lying:not(.writing) { --card: min(60vw, 35dvh, 20rem); margin-top: calc(var(--card) * 0.46 - 0.375rem); }
 }
+@media (min-width: 600px) and (max-width: 899px) { .occasion .lying:not(.writing) { --card: max(calc((100dvh - 26rem) / 1.66), 14rem); } }
 @media (min-width: 900px) and (min-height: 560px) {
   .occasion { display: grid; grid-template: 'card head' auto 'card side' auto / auto 26.25rem; align-content: center; justify-content: center; column-gap: clamp(2rem, 5vw, 5rem); row-gap: 1.25rem; }
   .occasion .occasionHead { grid-area: head; align-self: end; }
