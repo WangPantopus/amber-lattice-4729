@@ -231,6 +231,9 @@ struct BusinessMapSuggestSheet: View {
         }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
+        // The system's own colour under a form. On the open Duo, shorter than the screen, it was glass: the map shone
+        // through the fields.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("businessMap.suggestSheet")
         // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
         .keepsTypedWords(submittedName == nil && (sending || !hasNothingTyped))
