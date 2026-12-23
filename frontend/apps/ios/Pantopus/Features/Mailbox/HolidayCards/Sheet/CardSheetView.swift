@@ -12,20 +12,27 @@
 
 import SwiftUI
 
+/// What is typed on the sheet, kept by the stack while a Duo turns or folds.
+@Observable
+@MainActor
+final class CardSheetTyped {
+    var words = ""
+    /// Occasions looked for here with no card of their own yet, each counted once.
+    @ObservationIgnored var told: Set<String> = []
+}
+
 struct CardSheetView: View {
+    @Bindable var typed: CardSheetTyped
     let onOpen: @MainActor (CardSheetList.Kind, CardGoing) -> Void
     /// "Cards you made here".
     let onMade: @MainActor () -> Void
     let onBack: @MainActor () -> Void
 
     @State private var doors = HolidayCardDoors.shared
-    @State private var typed = ""
     @State private var today = CardSheetDay.today()
     @State private var width: CGFloat = 0
     /// It was asked for again and still isn't here.
     @State private var failed = false
-    /// Occasions looked for here with no card of their own yet, each counted once.
-    @State private var told: Set<String> = []
     @FocusState private var typing: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
@@ -49,8 +56,9 @@ struct CardSheetView: View {
         }
         .background(HolidayCardDesk.background(scheme).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        // Full screen, like the card flow it leads to.
+        // Full screen, like the card flow it leads to, and as wide as an iPad's window lets it be.
         .hidesTabBar()
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task { await load() }
@@ -97,7 +105,7 @@ struct CardSheetView: View {
 
     private func page(_ search: CardSheetSearch) -> some View {
         let sheet = search.sheet
-        let found = search.find(typed, today: today)
+        let found = search.find(typed.words, today: today)
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 box(sheet, found)
@@ -135,7 +143,7 @@ struct CardSheetView: View {
         HStack(spacing: 10) {
             Icon(.search, size: 20, color: MailPaper.cardTextMuted)
                 .allowsHitTesting(false)
-            TextField("", text: $typed, prompt: Text("Birthday, Mom, get well…").foregroundStyle(MailPaper.cardTextMuted))
+            TextField("", text: $typed.words, prompt: Text("Birthday, Mom, get well…").foregroundStyle(MailPaper.cardTextMuted))
                 .scaledFont(16)
                 .foregroundStyle(MailPaper.cardText)
                 .autocorrectionDisabled()
@@ -145,14 +153,14 @@ struct CardSheetView: View {
                 .onSubmit {
                     if let found, let (kind, going) = CardSheetAnswers.first(found, in: sheet) { open(kind, going) }
                 }
-                .onChange(of: typed) { _, text in
-                    if text.count > Self.longestSearch { typed = String(text.prefix(Self.longestSearch)) }
+                .onChange(of: typed.words) { _, text in
+                    if text.count > Self.longestSearch { typed.words = String(text.prefix(Self.longestSearch)) }
                 }
                 .accessibilityLabel("What’s it for?")
                 .accessibilityIdentifier("sheetFind")
-            if !typed.isEmpty {
+            if !typed.words.isEmpty {
                 Button {
-                    typed = ""
+                    typed.words = ""
                     typing = true
                 } label: {
                     Icon(.x, size: 18, color: MailPaper.cardTextMuted)
@@ -165,7 +173,7 @@ struct CardSheetView: View {
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, typed.isEmpty ? 14 : 2)
+        .padding(.trailing, typed.words.isEmpty ? 14 : 2)
         .frame(minHeight: 48)
         .typesInFieldOnTap($typing)
         .background(MailPaper.cardField, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -207,10 +215,10 @@ struct CardSheetView: View {
 
     /// Counted once they have stopped typing, without saying who looked: the admin page shows what to draw next.
     private func tell(_ kind: String?) async {
-        guard let kind, !told.contains(kind) else { return }
+        guard let kind, !typed.told.contains(kind) else { return }
         try? await Task.sleep(for: .seconds(1.5))
         guard !Task.isCancelled else { return }
-        told.insert(kind)
+        typed.told.insert(kind)
         _ = try? await APIClient.shared.request(HolidayCardEndpoints.wanted(kind))
     }
 

@@ -1174,14 +1174,18 @@ public struct HubTabRoot: View {
         }
     }
 
-    /// The card send flow fills the Mail tab on an iPad while the round's switch is on (cards on big screens, founder
-    /// 2026-11-29: a full-screen cover, the velvet desk across the window as on the web and the card table, not a pane
-    /// beside the Mailbox). The Mailbox steps aside until Back or Done; the open Duo keeps its halves.
+    /// Sending a card fills the Mail tab on an iPad (cards on big screens, founder 2026-11-29: a full-screen cover, the
+    /// velvet desk across the window as on the web and the card table, not a pane beside the Mailbox): the sheet, a card's
+    /// own page, and Christmas while the round's switch is on. The Mailbox steps aside until Back or Done; the open Duo
+    /// keeps its halves.
     private var cardFlowFillsTab: Bool {
-        guard WideLayout.isPad, mailTabMailboxModel.christmasCards?.improved == true else { return false }
+        guard WideLayout.isPad else { return false }
         return path.routes.contains { route in
-            if case .christmasCards = route { return true }
-            return false
+            switch route {
+            case .cardSheet, .cardPage: true
+            case .christmasCards: mailTabMailboxModel.christmasCards?.improved == true
+            default: false
+            }
         }
     }
 
@@ -4354,6 +4358,7 @@ public struct HubTabRoot: View {
             .id(draft)
         case .cardSheet:
             CardSheetView(
+                typed: mailScreenModels.model(for: route) { CardSheetTyped() },
                 onOpen: { kind, going in push(.card(kind, going)) },
                 onMade: { push(.cardPage(.made)) },
                 onBack: { pop() }

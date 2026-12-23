@@ -94,6 +94,9 @@ struct CardPageView: View {
         .environment(\.colorScheme, .dark)
         .toolbar(.hidden, for: .navigationBar)
         .hidesTabBar()
+        // The table runs across the whole window, as on the web; on a half folded Duo it takes the page beside the fold.
+        .readableColumnWidens(from: 0)
+        .readableColumnBesideFold()
         .quickLookPreview($model.file)
         .onAppear { model.onSheet = onSheet }
         .accessibilityElement(children: .contain)
@@ -133,13 +136,39 @@ struct CardPageView: View {
     }
 }
 
+/// The page is the model's and outlives this view. When the window goes from one column to two halves or back, the new view
+/// comes up before the old one goes, so each has a frame of its own, and the last one on screen holds the page.
 private struct CardPageWeb: UIViewRepresentable {
     let model: CardPageModel
 
-    func makeUIView(context _: Context) -> WKWebView {
+    func makeUIView(context _: Context) -> CardPageFrame {
         if model.webView.url == nil { model.load() }
-        return model.webView
+        return CardPageFrame(holding: model.webView)
     }
 
-    func updateUIView(_: WKWebView, context _: Context) {}
+    func updateUIView(_: CardPageFrame, context _: Context) {}
+}
+
+private final class CardPageFrame: UIView {
+    private let web: WKWebView
+
+    init(holding web: WKWebView) {
+        self.web = web
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, web.superview !== self { addSubview(web) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if web.superview === self, !bounds.isEmpty { web.frame = bounds }
+    }
 }
