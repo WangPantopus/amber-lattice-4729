@@ -114,6 +114,12 @@ extension BusinessMapModel {
         guard surroundings == nil, spot == nil else { return }
         let first = stays.flatMap { $0.holds ? $0.middle : nil }
         stays = (first ?? middle).map { Stays(middle: $0, since: Date()) }
+        // The map can have settled before its last size was known here (an iPad turned: its new width comes before its new
+        // height), and says nothing more then.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if let self, !moving { bringBack() }
+        }
     }
 
     /// The map stands still: soon after a turn the picked pin, or else what stood in the middle of the open part, comes back
@@ -122,12 +128,15 @@ extension BusinessMapModel {
     func bringBack() {
         guard let kept = stays, kept.holds, mapSize.width > 0, mapSize.height > 0, let region else { return stays = nil }
         // Moved by hand since it was sent there: it stays where they left it.
-        if kept.sent > 0, position.positionedByUser || kept.sent > 3 { return stays = nil }
+        if kept.sent > 0, position.positionedByUser || kept.sent > 5 { return stays = nil }
         let picked = position.positionedByUser ? nil : chosen?.coordinate
         let place = picked ?? kept.middle.place, scale = kept.middle.degreesPerPoint
+        // A hair wider each time: asked in the middle of the turn it was fitted into a shape on the way, and the same area asked
+        // for again is no change to the map, which leaves it there.
+        let hair = 1 + Double(kept.sent) * 1e-4
         let span = MKCoordinateSpan(
-            latitudeDelta: min(scale * cos(place.latitude * .pi / 180) * Double(mapSize.height), 140),
-            longitudeDelta: min(scale * Double(mapSize.width), 300)
+            latitudeDelta: min(scale * cos(place.latitude * .pi / 180) * Double(mapSize.height), 140) * hair,
+            longitudeDelta: min(scale * Double(mapSize.width), 300) * hair
         )
         let centre = centre(putting: place, on: span, openTop: openPart.top, openBottom: openPart.bottom)
         let sameScale = abs(span.longitudeDelta - region.span.longitudeDelta) < region.span.longitudeDelta / 50
