@@ -90,6 +90,7 @@ private struct BlockedUsersCards: View {
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .besideFold()
                                 .accessibilityIdentifier("listOfRowsSectionFooter_\(section.id)")
                         }
                     }
@@ -99,6 +100,7 @@ private struct BlockedUsersCards: View {
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Theme.Color.appTextMuted)
                         .frame(maxWidth: .infinity)
+                        .besideFold()
                         .accessibilityIdentifier("listOfRowsMonoFooter")
                 }
             }

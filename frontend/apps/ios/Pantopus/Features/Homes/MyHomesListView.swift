@@ -28,7 +28,8 @@ struct MyHomesListView: View {
         VStack(spacing: Spacing.s0) {
             if let url = URL(string: InviteLinks.publicPageURLString(path: "/app/landlord/properties")) {
                 Link("Rental properties on the web", destination: url)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .besideFold()
             }
             if savedAttempts.removal {
                 Button("Check an unfinished removal") { showingRemovalRecovery = true }

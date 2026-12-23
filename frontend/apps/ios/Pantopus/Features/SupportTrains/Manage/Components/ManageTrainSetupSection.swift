@@ -164,6 +164,7 @@ struct ManageTrainAddressSheet: View {
                 }
                 .padding(Spacing.s4)
             }
+            .tellsCardItsHeight()
             .background(Theme.Color.appBg)
             .navigationTitle("Where help goes")
             .navigationBarTitleDisplayMode(.inline)

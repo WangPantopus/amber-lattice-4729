@@ -68,6 +68,7 @@ public struct HelpCenterView: View {
         .padding(.top, Spacing.s2)
         // On a big screen level with the answers' columns below.
         .modifier(HelpSideMargins())
+        .besideFold()
     }
 
     @ViewBuilder private var contentBody: some View {

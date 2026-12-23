@@ -351,10 +351,12 @@ struct HomeDashboardView: View {
                             handleSecurityBannerCTA(security.action)
                         }
                         .padding(.horizontal, Spacing.s4)
+                        .besideFold()
                     }
                     if let attention = content.attentionSummary {
                         NeedsAttentionBanner(summary: attention) { handleQuickAction($0) }
                             .padding(.horizontal, Spacing.s4)
+                            .besideFold()
                     }
                     GridTabsBody(
                         quickActions: content.quickActions,

@@ -233,5 +233,6 @@ struct UniversalSearchBrowseNearbyCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("universalSearchBrowseNearbyBusinesses")
+        .besideFold()
     }
 }

@@ -108,6 +108,7 @@ public struct PulsePostTargetPickerView: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.horizontal, Spacing.s4)
+        .besideFold()
     }
 
     // MARK: - Body
@@ -169,6 +170,7 @@ public struct PulsePostTargetPickerView: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.horizontal, Spacing.s4)
+        .besideFold()
     }
 
     /// Two cards side by side on a big screen with room for both; one under the other elsewhere, as on a phone.

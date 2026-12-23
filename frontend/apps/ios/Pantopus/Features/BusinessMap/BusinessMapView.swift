@@ -184,9 +184,10 @@ struct BusinessMapView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
-        // Measured, so the sheet's full rest and the rail follow the person's text size. (Read as it appeared, it stayed at
-        // nothing on an iPad, and the list's own top line stood under the search box.)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+        // Measured, so the sheet's full rest and the rail follow the person's text size. The bar over the map leaves as the
+        // one beside the list comes (an iPad's first moments): its last word is a height of nothing, which put the list's
+        // own top line under the search box.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if $0 > 0 { headerHeight = $0 } }
         .overlay(alignment: .topLeading) { suggestOverlay.frame(maxWidth: sides?.line) }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
