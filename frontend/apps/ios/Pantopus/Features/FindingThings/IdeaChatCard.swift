@@ -16,6 +16,8 @@ extension ChatAIDraftCard {
               let data = try? JSONSerialization.data(withJSONObject: draft),
               let answer = try? JSONDecoder().decode(IdeaAnswerDTO.self, from: data),
               answer.passesAt.map({ $0 > Date() }) ?? true else { return nil }
+        // An order that came without what it was asked for with ("no shellfish") can't be asked for again.
+        let canAskAgain = answer.want != IdeaWant.order.rawValue || draft["asked"] != nil
         self.init(
             id: "idea_\(UUID().uuidString)",
             type: "idea",
@@ -24,7 +26,7 @@ extension ChatAIDraftCard {
             priceLabel: nil,
             valid: true
         )
-        idea = answer
+        idea = canAskAgain ? answer : answer.withoutAnother
     }
 }
 
@@ -59,7 +61,10 @@ struct IdeaChatCard: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 answer
-                if model.isSlow {
+                // An order says both itself.
+                if OrderIdea.decision(model) != nil {
+                    EmptyView()
+                } else if model.isSlow {
                     IdeaLooking { model.stop() }
                 } else if let trouble = model.trouble {
                     IdeaTroubleLine(trouble: trouble)
@@ -74,7 +79,12 @@ struct IdeaChatCard: View {
     }
 
     @ViewBuilder private var answer: some View {
-        if let idea = model.idea {
+        if let decision = OrderIdea.decision(model) {
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                DecisionView(decision: decision, choice: .constant(nil)) { OrderIdea.tapped($0, model, onRun: run) }
+                    .padding(.vertical, 18)
+            }
+        } else if let idea = model.idea {
             IdeaCard(idea: idea, showsMap: false, onRun: run) {
                 if model.canAskAnother {
                     DecisionButton(act: Decision.Act(id: "another", title: IdeaSentences.another, style: .quiet)) { model.another() }
@@ -82,9 +92,7 @@ struct IdeaChatCard: View {
                 elsewhere
             }
         } else if model.hasPassed {
-            IdeaMessageCard(message: IdeaSentences.passed) {
-                DecisionButton(act: Decision.Act(id: "another", title: IdeaSentences.another)) { model.another() }
-            }
+            IdeaPassedCard(model: model)
         } else if let answer = model.answer {
             IdeaMessageCard(message: answer.message ?? IdeaSentences.failed) {
                 ForEach(IdeaActs.shown(answer.nearest?.actions) + IdeaActs.shown(answer.actions), id: \.self) { action in

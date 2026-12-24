@@ -68,7 +68,7 @@ struct Storefront: Hashable {
     }
 
     let commerce: StorefrontCommerceDTO
-    let items: [StorefrontItem]
+    private(set) var items: [StorefrontItem]
     /// In the order the items come.
     let categories: [String]
     /// Where it can be picked up; more than one only for a business with several places people go to.
@@ -86,6 +86,13 @@ struct Storefront: Hashable {
 
     func item(_ id: String) -> StorefrontItem? {
         items.first { $0.id == id }
+    }
+
+    /// With things from further down its menu.
+    func adding(_ more: [StorefrontItem]) -> Storefront {
+        var whole = self
+        whole.items += more.filter { item($0.id) == nil }
+        return whole
     }
 
     /// The business paused its orders, and isn't back yet: none is taken, for now or for later.

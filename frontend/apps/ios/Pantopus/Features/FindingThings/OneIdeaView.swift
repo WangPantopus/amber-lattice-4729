@@ -17,6 +17,8 @@ struct OneIdeaView: View {
     let title: String
     let onBack: () -> Void
     let onRun: (IdeaActionDTO) -> Void
+    /// "Order something to pick up", where the server says a shop nearby could take an order now.
+    var onOrder: () -> Void = {}
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -68,9 +70,7 @@ struct OneIdeaView: View {
             if let answer = model.answer {
                 if let idea = answer.idea { card(idea) } else { other(answer) }
             } else if model.hasPassed {
-                IdeaMessageCard(message: IdeaSentences.passed) {
-                    DecisionButton(act: Decision.Act(id: "another", title: IdeaSentences.another, isEnabled: isOnline)) { model.another() }
-                }
+                IdeaPassedCard(model: model, isEnabled: isOnline)
             } else if let trouble = model.trouble {
                 IdeaMessageCard(message: IdeaSentences.words(for: trouble)) {
                     // Asked to wait: no button that would do nothing.
@@ -79,7 +79,18 @@ struct OneIdeaView: View {
                     }
                 }
             }
+            orderInstead
             status
+        }
+    }
+
+    /// One quiet line under the answer.
+    @ViewBuilder private var orderInstead: some View {
+        if let action = model.answer?.actions?.first(where: { $0.known == .orderInstead }) {
+            DecisionButton(
+                act: Decision.Act(id: action.kind, title: action.label, style: .quiet, icon: .shoppingBag, isEnabled: isOnline),
+                action: onOrder
+            )
         }
     }
 
@@ -152,6 +163,9 @@ enum IdeaActs {
             case .directions: action.latitude != nil && action.longitude != nil
             case .open: action.link.map { DeepLinkRouter.shared.canResolve(path: $0) } ?? false
             case .web: action.url.flatMap(URL.init(string:))?.scheme == "https"
+            case .checkout, .choose: action.link.map(StorefrontLink.isSuggestion) ?? false
+            // A quiet line of its own, under the answer.
+            case .orderInstead: false
             default: true
             }
         }

@@ -120,6 +120,7 @@ struct StorefrontCheckoutSheet: View {
                             VStack(alignment: .leading, spacing: Spacing.s4) {
                                 pickup()
                                 if model.takesSchedule { pickupTime(bag) }
+                                priceChanged
                                 lines(bag)
                                 reward(bag)
                                 coupon(bag)

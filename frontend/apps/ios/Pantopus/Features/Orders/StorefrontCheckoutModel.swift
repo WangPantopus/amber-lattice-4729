@@ -278,6 +278,21 @@ final class StorefrontCheckoutModel {
         )
     }
 
+    /// The price Pantopus showed for this bag; never beside only a part of it.
+    private var seenCents: Int? {
+        bag?.wayIn == StorefrontWayIn.suggested && linesNotHere.isEmpty ? bag?.seenCents : nil
+    }
+
+    /// A bag Pantopus suggested costs something else than what it was shown with, and until when it can be canceled. Both
+    /// only while the bag is that one.
+    var changed: StorefrontPreviewDTO.Changed? {
+        seenCents == nil ? nil : preview?.changed
+    }
+
+    var cancelLine: String? {
+        bag?.wayIn == StorefrontWayIn.suggested ? preview?.cancelLine : nil
+    }
+
     private func tipCents(on preview: StorefrontPreviewDTO?) -> Int {
         switch tip {
         case .none: 0
@@ -289,13 +304,14 @@ final class StorefrontCheckoutModel {
     }
 
     func price(saying note: String? = nil) async {
-        guard let request = body(tipCents: tipCents(on: preview)) else { return }
+        guard var request = body(tipCents: tipCents(on: preview)) else { return }
         guard !request.items.isEmpty else {
             // Nothing in the bag is sold at this location: its lines say so, and there is nothing to price.
             preview = nil
             isPricing = false
             return
         }
+        request.seenTotalCents = seenCents
         isPricing = true
         defer { if !Task.isCancelled { isPricing = false } }
         do {
@@ -305,7 +321,8 @@ final class StorefrontCheckoutModel {
             guard !Task.isCancelled, bag != nil else { return }
             // A percent is of the new subtotal, which is only known now.
             let tip = tipCents(on: answer)
-            if mode == .prepaid, tip != request.tipCents, let again = body(tipCents: tip) {
+            if mode == .prepaid, tip != request.tipCents, var again = body(tipCents: tip) {
+                again.seenTotalCents = request.seenTotalCents
                 answer = try await StorefrontAPI.send(StorefrontEndpoints.preview(businessId: businessId, body: again), api: api)
                 guard !Task.isCancelled, bag != nil else { return }
             }

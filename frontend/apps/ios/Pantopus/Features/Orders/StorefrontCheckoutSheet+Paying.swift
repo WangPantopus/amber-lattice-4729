@@ -240,6 +240,18 @@ extension StorefrontCheckoutSheet {
         }
     }
 
+    /// "Your ginger bowl is $13.90 now": it was suggested at another price. The server says both.
+    @ViewBuilder var priceChanged: some View {
+        if let changed = model.changed {
+            StorefrontNotice(
+                icon: .info,
+                text: [changed.title, changed.line].compactMap(\.self).joined(separator: "\n"),
+                tone: .warning
+            )
+            .accessibilityIdentifier("checkout.changed")
+        }
+    }
+
     @ViewBuilder
     func fixButton(_ fix: StorefrontProblem.Fix) -> some View {
         switch fix {
@@ -331,6 +343,14 @@ extension StorefrontCheckoutSheet {
 
     var bottom: some View {
         VStack(spacing: Spacing.s2) {
+            if let line = model.cancelLine {
+                Text(line)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("checkout.cancelLine")
+            }
             Button {
                 Keyboard.close()
                 if asksTime { picksTime = true } else { Task { await model.place() } }

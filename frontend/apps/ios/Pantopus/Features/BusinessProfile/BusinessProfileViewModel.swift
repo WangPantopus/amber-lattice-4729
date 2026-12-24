@@ -794,6 +794,22 @@ extension BusinessProfileViewModel {
         )
     }
 
+    /// Things on its menu that the page's first 300 don't have, by their ids; none when they can't be read, or are gone.
+    func menuItems(_ ids: [String], places: [Storefront.Place]) async -> [StorefrontItem] {
+        guard case let .loaded(content) = state, let handle = content.header.handle,
+              let answer: BusinessCatalogItemsResponse = try? await client.request(
+                  BusinessesEndpoints.menuItems(username: handle, ids: ids)
+              ) else { return [] }
+        return answer.items.map { item in
+            StorefrontItem(
+                item,
+                service: buildService(item, mayAsk: false, mayBook: false),
+                fields: answer.storefrontItems[item.id],
+                places: places
+            )
+        }
+    }
+
     /// The page beside the editor (`EditBusinessPagePreview`) words its prices the same.
     nonisolated static func priceLabel(for item: BusinessCatalogItemDTO) -> String {
         let currency = item.currency?.uppercased() ?? "USD"

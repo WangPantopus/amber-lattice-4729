@@ -15,6 +15,8 @@ public enum IdeaWant: String, Codable, Sendable, Hashable, CaseIterable {
     case done
     case friends
     case around
+    /// One order to look at (contract 14); never one of the four.
+    case order
 }
 
 /// Where the person is, for this answer only: held in memory, sent in the body and never in an address, never kept.
@@ -68,6 +70,8 @@ public struct IdeaRequest: Encodable, Sendable {
     /// The ideas shown already, at most 20: "Another idea" is the same question with one more.
     public let shown: [String]
     public let opens: [String]
+    /// For an order only.
+    public var asked: IdeaOrderAskDTO?
 
     private enum CodingKeys: String, CodingKey {
         case want, shown, opens
@@ -82,6 +86,7 @@ public struct IdeaRequest: Encodable, Sendable {
         try container.encode(Array(shown.suffix(20)), forKey: .shown)
         try container.encode(opens, forKey: .opens)
         try container.encode(TimeZone.current.identifier, forKey: .deviceTimeZone)
+        try asked?.encode(to: encoder)
     }
 }
 
@@ -89,6 +94,9 @@ public struct IdeaRequest: Encodable, Sendable {
 public struct IdeaActionDTO: Decodable, Sendable, Hashable {
     public enum Kind: String, Sendable {
         case directions, open, web, ask, change
+        /// The shop's checkout with the bag filled, or the dish that needs a choice first.
+        case checkout, choose
+        case orderInstead = "order_instead"
         case useLocation = "use_location"
         case typePlace = "type_place"
         case startPlan = "start_plan"
@@ -148,9 +156,11 @@ public struct IdeaDTO: Decodable, Sendable, Hashable, Identifiable {
     public let hideAfter: String?
     public let link: String?
     public let actions: [IdeaActionDTO]?
+    /// For `kind: "order"`.
+    public let order: IdeaOrderDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, look, title, line, facts, source, link, actions
+        case id, kind, look, title, line, facts, source, link, actions, order
         case startsAt = "starts_at"
         case hideAfter = "hide_after"
     }
@@ -184,9 +194,10 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
     public let nearest: IdeaDTO?
     public let places: [Town]?
     public let actions: [IdeaActionDTO]?
+    public let asked: IdeaOrderAskDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case want, state, heading, near, idea, another, message, nearest, places, actions
+        case want, state, heading, near, idea, another, message, nearest, places, actions, asked
         case asOf = "as_of"
     }
 
@@ -198,7 +209,8 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
         near: Near? = nil,
         idea: IdeaDTO? = nil,
         message: Message? = nil,
-        actions: [IdeaActionDTO]? = nil
+        actions: [IdeaActionDTO]? = nil,
+        asked: IdeaOrderAskDTO? = nil
     ) {
         self.state = state
         self.want = want
@@ -207,6 +219,7 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
         self.idea = idea
         self.message = message
         self.actions = actions
+        self.asked = asked
         asOf = nil
         another = false
         nearest = nil
