@@ -50,8 +50,13 @@ const hosted = [{ id: PLAN, title: 'Saturday walk', starts_at: TABLE_AT, ends_at
  * faster), "lost" (the first try breaks), "cant" (it can't be asked).
  */
 export function tableServer(mode: string): Pretend {
+  // "soon": what is held ends in a few seconds.
+  const soon = new Date(Date.now() + 4000).toISOString();
+  const mine = (one: State) => (mode.includes('soon') ? { ...asMaya(one), ends_at: soon } : asMaya(one));
   let state: State = STATES.find((one) => mode.endsWith(one)) ?? (mode.includes('moved') && !mode.includes('cafe') ? 'held' : 'asked');
   let tries = 0;
+  // "arrived": it goes through, and only its answer is lost.
+  const arrives = (answer: Answer): Answer => (mode.includes('arrived') && tries === 1 ? 'lost' : answer);
   const tell = tellServer('tell');
   const person = (next: State): Answer => {
     if (mode.includes('moved')) { state = 'fell_through'; return { status: 409, json: { error: 'x', code: 'REQUEST_MOVED_ON', message: 'Alder Cup was faster: they can’t hold it any more.', request: asMaya(state) } }; }
@@ -66,18 +71,19 @@ export function tableServer(mode: string): Pretend {
       const people = query.get('people');
       return { json: { title: 'Ask Alder Cup for a table?', line: 'Saturday at 9:00 AM', sees_line: `Alder Cup sees your first name and your group’s size (${people}). Nothing else about you or your friends.`, answer_line: 'They have until Thursday at 5:00 PM to answer', then_line: 'Then you decide. Asking is free.', nothing_line: 'If you do nothing, no one is asked.' } };
     }
-    if (method === 'POST' && path.endsWith('/api/table-requests')) { tries += 1; if (mode.includes('lost') && tries === 1) return 'lost'; return { status: 201, json: asMaya('asked') }; }
-    if (path.endsWith(`/api/table-requests/${TABLE}`)) return mode.endsWith('gone') ? { status: 404, json: { error: 'Not found' } } : { json: asMaya(state) };
+    if (method === 'POST' && path.endsWith('/api/table-requests')) { tries += 1; if (mode.includes('lost') && tries === 1) return 'lost'; if (mode.includes('limit')) return { status: 429, json: { error: 'x', code: 'RATE_LIMITED', message: 'You’ve asked for a lot of tables today. Try again tomorrow.' } }; return { status: 201, json: asMaya('asked') }; }
+    if (path.endsWith(`/api/table-requests/${TABLE}`)) return mode.endsWith('gone') ? { status: 404, json: { error: 'Not found' } } : { json: mine(state) };
     if (path.includes(`/api/table-requests/${TABLE}/`)) {
       tries += 1;
       if (mode.includes('lost') && tries === 1) return 'lost';
-      return person(path.endsWith('/take') ? 'taken' : path.endsWith('/withdraw') ? 'withdrawn' : 'let_go');
+      return arrives(person(path.endsWith('/take') ? 'taken' : path.endsWith('/withdraw') ? 'withdrawn' : 'let_go'));
     }
     if (path.endsWith(`/api/businesses/${CAFE}/table-requests`)) return mode.includes('refused') ? { status: 403, json: { error: 'No' } } : { json: { as_of: '', requests: mode.includes('empty') ? [] : ['said_no', 'withdrawn', 'over'].includes(state) ? [] : [asCafe(state), ...(mode.includes('list') ? [asCafe('held', `${TABLE.slice(0, -1)}2`), asCafe('taken', `${TABLE.slice(0, -1)}3`)] : [])] } };
     if (path.endsWith(`/table-requests/${TABLE}/answer`)) {
       if (mode.includes('moved')) { state = 'held'; return { status: 409, json: { error: 'x', code: 'REQUEST_MOVED_ON', message: 'Someone on your team has already answered.', request: asCafe(state) } }; }
+      tries += 1;
       state = ({ hold: 'held', other_time: 'other_time', no: 'said_no', take_back: 'fell_through', stop: 'said_no' } as Record<string, State>)[body.answer as string];
-      return { json: asCafe(state) };
+      return arrives({ json: asCafe(state) });
     }
     return tell(asked);
   };

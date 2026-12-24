@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
@@ -38,6 +38,7 @@ function reasonOf(error: unknown): string {
 
 function useControls(onGone: () => void, forecasts = false) {
   const client = useQueryClient();
+  const router = useRouter();
   const setPage = useSetTakingCare();
   /** What is being done now: "pause", "resume", or a control's kind and id. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -70,11 +71,13 @@ function useControls(onGone: () => void, forecasts = false) {
     const { id, kind, confirm } = control;
     if (busy || !id) return;
     if (isTableMove(kind)) {
-      if (!(await mayMove(kind))) return;
+      if (!(await mayMove(kind, /^no\b/i.test(control.label)))) return;
       setBusy(`${kind}:${id}`);
       const { request, problem } = await moveTable(client, kind, id);
       if (problem) toast.error(problem); else toast.success(request?.title ?? 'Saved');
-      if (!problem) onGone();
+      // The plan still says the old time: the table's own page offers to move it.
+      if (!problem && request?.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${id}`);
+      else if (!problem) onGone();
       await readAgain();
       setBusy(null);
       return;

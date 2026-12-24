@@ -232,7 +232,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   // A table's answer (contract 15, 6.3). What it leaves to decide, such as moving the plan to the time the café offered, is
   // on its own page.
   const table = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
-    if (busy || !(await mayMove(action.kind))) return;
+    // An offer is refused, a held table is let go: the item's own words say which.
+    if (busy || !(await mayMove(action.kind, /^no\b/i.test(action.label)))) return;
     setBusy(`${item.id}:${i}`);
     const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string);
     if (words) toast.error(words);

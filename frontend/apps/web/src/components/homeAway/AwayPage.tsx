@@ -16,6 +16,7 @@ import { LOOKS } from '@/components/dayHelp/looks';
 import { useKeyboardKept } from '@/components/findingThings/parts';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import AgeLine from '@/components/takenCareOf/AgeLine';
+import { isRefusal, LOOK_AGAIN_MS } from '@/components/tableRequests/moves';
 import { AWAY_KEY, needsYouChanged } from '@/components/takenCareOf/keys';
 import { kindLook } from '@/components/takenCareOf/looks';
 import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting, Section, SOFT_BUTTON, TEXT_BUTTON, useSwitchedPage, type Look } from '@/components/takenCareOf/parts';
@@ -34,11 +35,7 @@ const ROW_LOOK: Record<string, Look> = { bins: LOOKS.bins, task: { icon: ListChe
 const TURN_ON_LOOK: Look = { icon: Trash2, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 
 const statusOf = (failure: unknown) => (failure as { statusCode?: number } | null)?.statusCode;
-const whyNot = (failure: unknown) => {
-  const status = statusOf(failure);
-  const message = (failure as { message?: string } | null)?.message;
-  return status && status < 500 && status !== 429 && message ? message : DID_NOT_SAVE;
-};
+const whyNot = (failure: unknown) => (isRefusal(failure) && (failure as { message?: string } | null)?.message) || DID_NOT_SAVE;
 
 export default function AwayPage() {
   const router = useRouter();
@@ -46,7 +43,7 @@ export default function AwayPage() {
   const allowed = useSwitchedPage(AWAY_PATH, '/app/today');
   // The server says whether there is such a page: after its switch goes off, what was paused from here can still be turned on.
   const read = useQuery({
-    queryKey: AWAY_KEY, queryFn: () => homeAway.getAway(), enabled: allowed, staleTime: 0, refetchOnWindowFocus: true,
+    queryKey: AWAY_KEY, queryFn: () => homeAway.getAway(), enabled: allowed, staleTime: 0, refetchOnWindowFocus: true, refetchInterval: LOOK_AGAIN_MS,
     // Not kept once the page is left: nothing about being away stays behind in this tab.
     gcTime: 0,
     retry: (tries, error) => tries < 1 && statusOf(error) !== 404,
@@ -69,7 +66,7 @@ export default function AwayPage() {
             // A read that began before the tap would put the page from before it back.
             await client.cancelQueries({ queryKey: AWAY_KEY });
             client.setQueryData(AWAY_KEY, next);
-          }} onAgain={async () => { await refetch(); }} onChanged={() => needsYouChanged(client)} />
+          }} onAgain={async () => (await refetch()).data} onChanged={() => needsYouChanged(client)} />
         ) : read.isError && !off ? <CouldNotLoad title="We couldn’t check what’s happening at home" body="It may be your connection, or it may be us. Nothing has changed at home." trying={read.isFetching} onRetry={() => { void refetch(); }} testId="away.error" />
           : <RowsWaiting rows={4} label="Checking what falls in those days" />}
       </div>
@@ -79,7 +76,7 @@ export default function AwayPage() {
 
 interface Asking { row: homeAway.AwayRow; action: homeAway.AwayAction }
 
-export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.AwayPage; onPage: (page: homeAway.AwayPage) => Promise<void>; onAgain: () => Promise<void>; onChanged: () => void }) {
+export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.AwayPage; onPage: (page: homeAway.AwayPage) => Promise<void>; onAgain: () => Promise<homeAway.AwayPage | undefined>; onChanged: () => void }) {
   const { isOnline } = useOnlineStatus();
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -90,8 +87,8 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   const settling = useSettling(`${rows.map((row) => `${row.id}:${row.state}`).join('|')}|${page.turn_on?.rows.length ?? ''}|${page.goes_on?.map((row) => row.state).join() ?? ''}`, acted);
   const id = page.id ?? '';
 
-  /** One tap, and the page as it is afterwards. True when it went through. */
-  const run = async (name: string, act: () => Promise<homeAway.AwayPage | void>, inSheet = false): Promise<boolean> => {
+  /** One tap, and the page as it is afterwards. True when it went through. `inSheet`: the row a sheet is open about. */
+  const run = async (name: string, act: () => Promise<homeAway.AwayPage | void>, inSheet: string | null = null): Promise<boolean> => {
     if (busy || !isOnline) return false;
     acted.current = true;
     setBusy(name);
@@ -102,6 +99,11 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
       onChanged();
       return true;
     } catch (failure) {
+      // Only the answer may have been lost: what is so now decides.
+      if (inSheet && !isRefusal(failure)) {
+        const now = (await onAgain())?.rows?.find((row) => row.id === inSheet);
+        if (now && now.state !== 'open') { onChanged(); return true; }
+      }
       const changed = [404, 409].includes(statusOf(failure) ?? 0);
       if (inSheet && !changed) setProblem(whyNot(failure)); else toast.error(whyNot(failure));
       // Something changed since: the page as it is now, and no question about what isn't so any more.
@@ -122,7 +124,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
     const went = await run('send', async () => {
       if (action.kind === 'away_ask') return homeAway.askWhileAway(id, row.id, person.user_id);
       await homeProfile.updateHomeTask(action.home_id as string, action.task_id as string, { assigned_to: person.user_id });
-    }, true);
+    }, row.id);
     if (went) { setAsking(null); toast.success(action.kind === 'away_ask' ? `${person.name} has been asked` : `${person.name} has it`); }
   };
   const buttonFor = (row: homeAway.AwayRow, action: homeAway.AwayAction, i: number) => {

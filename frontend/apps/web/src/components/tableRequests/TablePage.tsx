@@ -21,13 +21,17 @@ import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
-import { isTableMove, mayMove, moveTable, statusOf, tableKey } from './moves';
+import { isTableMove, LOOK_AGAIN_MS, mayMove, moveTable, statusOf, tableKey } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const LOOK: Record<string, Look> = {
   asked: LOOKS.shop, held: LOOKS.shop, other_time: LOOKS.shop, taken: { icon: Check, tile: 'bg-app-success-bg text-app-success' }, fell_through: LOOKS.peopleWaiting,
 };
 const HEADING = 'table-stands';
+
+const WAITS = new Set(['asked', 'held', 'other_time']);
+/** Its end has passed, and nobody has told this page yet what came of it. */
+const hasEnded = (request: { state: string; ends_at: string | null } | undefined, now = Date.now()) => !!request && WAITS.has(request.state) && Date.parse(request.ends_at ?? '') <= now;
 
 /** Tells the page when a request's time is over, once, so it never shows a hold that has ended. */
 export function useEnd(endsAt: string | null | undefined, onEnd: () => void) {
@@ -47,6 +51,7 @@ export default function TablePage({ id }: { id: string }) {
   useEffect(() => { if (hydrated && !signedIn) router.replace(`/login?redirectTo=${encodeURIComponent(`${TABLES_PATH}/${id}`)}`); }, [hydrated, signedIn, router, id]);
   const read = useQuery({
     queryKey: tableKey(id), queryFn: () => tableRequests.getTable(id), enabled: signedIn, staleTime: 0, refetchOnWindowFocus: true,
+    refetchInterval: ({ state: { data } }) => (hasEnded(data) ? LOOK_AGAIN_MS / 6 : data && (WAITS.has(data.state) || data.state === 'taken') ? LOOK_AGAIN_MS : false),
     retry: (tries, error) => tries < 1 && statusOf(error) !== 404,
   });
   const { refetch } = read;
@@ -58,7 +63,7 @@ export default function TablePage({ id }: { id: string }) {
   const gone = statusOf(read.error) === 404;
 
   return (
-    <PageFrame title={request ? `Table at ${request.business.name}` : 'Your table'} back="/app/today" testId="table.screen">
+    <PageFrame title={request ? `Table at ${request.business.name}` : 'Your table'} note={request?.location && request.location.name !== request.business.name ? request.location.name : null} back="/app/today" testId="table.screen">
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!request} />
       {gone ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="table.gone">This request isn’t here any more.</p>
         : request ? <Stands request={request} onMove={(kind) => moveTable(client, kind, id)} />
@@ -72,10 +77,15 @@ export default function TablePage({ id }: { id: string }) {
 export function Stands({ request, onMove }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<{ problem: string | null }> }) {
   const { isOnline } = useOnlineStatus();
   const [busy, setBusy] = useState<string | null>(null);
+  // Past its end, a hold isn't shown as one, whatever this page last read.
+  const [ended, setEnded] = useState(() => hasEnded(request));
+  const over = useCallback(() => setEnded(true), []);
+  useEnd(request.ends_at, over);
+  useEffect(() => { setEnded(hasEnded(request)); }, [request]);
   const [problem, setProblem] = useState<string | null>(null);
   const [telling, setTelling] = useState<Tell | null>(null);
   const acted = useRef(false);
-  const said = `${request.state}|${request.title}|${request.ends_at ?? ''}`;
+  const said = `${request.state}|${request.title}|${request.ends_at ?? ''}|${ended}`;
   // "Let it go" comes where "Take it" was.
   const settling = useSettling(said, acted);
   const before = useRef(said);
@@ -89,7 +99,7 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
   }, [said]);
 
   const press = async (kind: string) => {
-    if (busy || !(await mayMove(kind))) return;
+    if (busy || !(await mayMove(kind, request.state === 'other_time'))) return;
     acted.current = true;
     mine.current = true;
     setBusy(kind);
@@ -97,6 +107,7 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
     const { problem: words } = await onMove(kind);
     setBusy(null);
     setProblem(words);
+    if (words) mine.current = false;
   };
   const buttonOf = (action: tableRequests.TableAction): (DecisionButton & { filled: boolean }) | null => {
     const base = { label: action.label, filled: action.style === 'filled', disabled: busy !== null && busy !== action.kind };
@@ -107,10 +118,10 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
     const href = action.kind === 'open' ? webPathForAppLink(action.link) : null;
     return href ? { ...base, href } : null;
   };
-  const buttons = request.actions.map(buttonOf).filter((button) => button !== null);
+  const buttons = (ended ? [] : request.actions).map(buttonOf).filter((button) => button !== null);
   const yes = buttons.find((button) => button.filled) ?? buttons[0];
-  const waits = ['asked', 'held', 'other_time'].includes(request.state);
-  const view: DecisionView = {
+  const waits = WAITS.has(request.state);
+  const view: DecisionView = ended ? { look: OVER, title: 'The time for this has passed', line: request.line ?? undefined, facts: [{ icon: Clock, title: 'We’re checking what came of it' }], warning: !isOnline ? 'You’re offline. You can look, but not answer.' : undefined } : {
     look: LOOK[request.state] ?? OVER,
     title: request.title,
     line: request.line ?? undefined,
