@@ -161,9 +161,14 @@ async function hasRegistration(userId) {
 async function sendToUserWithReceipt(userId, message, { settledRegistrationIds = null } = {}) {
   const { data: registrations, error } = await supabaseAdmin.from('PushToken')
     .select(settledRegistrationIds ? 'id, token, platform, provider' : 'token, platform, provider').eq('user_id', userId);
+  if (error || !Array.isArray(registrations)) throw new Error('Push registration read unavailable');
+  return sendToRegistrations(userId, registrations, message, { settledRegistrationIds });
+}
+
+/** sendToUserWithReceipt, for a caller that has read this person's registrations (id, token, platform, provider). */
+async function sendToRegistrations(userId, registrations, message, { settledRegistrationIds = null } = {}) {
   const settled = new Set(settledRegistrationIds || []);
-  const rows = registrations?.filter((row) => !settled.has(row.id));
-  if (error || !Array.isArray(rows)) throw new Error('Push registration read unavailable');
+  const rows = registrations.filter((row) => !settled.has(row.id));
   if (rows.length === 0) return { acceptedCount: 0, unresolvedCount: 0, ...(settledRegistrationIds ? { acceptedRegistrationIds: [] } : {}) };
   const result = await dispatchToTokens(rows, senders, message, { receipt: true, registrationReceipts: !!settledRegistrationIds });
   if (result.invalidTokens.length > 0) {
@@ -244,6 +249,7 @@ module.exports = {
   sendToUser,
   hasRegistration,
   sendToUserWithReceipt,
+  sendToRegistrations,
   sendToUserExcludingDevice,
   sendToDevice,
   sendToUsers,

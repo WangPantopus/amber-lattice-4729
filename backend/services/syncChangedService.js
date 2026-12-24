@@ -58,6 +58,8 @@ const RULES = {
   HomeScopedGrant: { scope: 'home', topics: ({ h }) => [`home:${h}`] },
   SavedPlace: { scope: 'user', topics: ({ p }) => ['homes', 'today', ...(p ? [`place:${p}`] : [])] },
   ChatParticipant: { scope: 'room', topics: ({ r }) => ['chats', `chat:${r}`] },
+  // Someone read or muted a group: only their own devices care (a direct chat's read signals ChatParticipant, above).
+  ChatOwnState: { scope: 'user', topics: ({ r }) => ['chats', `chat:${r}`], chat: true, when: ({ r }) => UUID_RE.test(String(r || '')) },
   ChatTopicRead: { scope: 'room', topics: ({ r }) => ['chats', `chat:${r}`] },
   ChatMessage: { scope: 'room', topics: ({ r }) => [`chat:${r}`, 'chats'] },
   ChatPreferences: { scope: 'user', topics: () => ['chats'], preferences: true },
@@ -144,6 +146,7 @@ function handleNotification(raw) {
   const entry = map.get(key) || { topics: new Set(), users: new Set() };
   for (const topic of rule.topics({ ...change, [SCOPE_KEY[rule.scope]]: key })) entry.topics.add(topic);
   if (rule.preferences) entry.preferences = true;
+  if (rule.chat) entry.chat = true;
   if (UUID_RE.test(String(change.u || ''))) entry.users.add(String(change.u).toLowerCase());
   map.set(key, entry);
   // A chat joined, re-joined or left (whatever wrote it: a REST route, an SQL function, a socket event):
@@ -270,7 +273,8 @@ async function flush() {
   };
 
   for (const [userId, entry] of batch.user) add(userId, entry.topics);
-  const roomIdentities = new Set();
+  // Whoever reads for a business hears of its reads as they do of its messages.
+  const roomIdentities = new Set([...batch.user].filter(([, entry]) => entry.chat).map(([userId]) => userId));
   for (const scope of ['home', 'room', 'train']) {
     const entries = batch[scope];
     if (entries.size === 0) continue;
