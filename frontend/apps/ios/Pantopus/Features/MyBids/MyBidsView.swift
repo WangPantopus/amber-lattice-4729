@@ -115,8 +115,8 @@ private struct WithdrawBidSheet: View {
                         ? "Why are you taking back your offer on \(target.gigTitle)?"
                         : "Why are you withdrawing your bid on \(target.gigTitle)?"
                 )
-                    .pantopusTextStyle(.small)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+                .pantopusTextStyle(.small)
+                .foregroundStyle(Theme.Color.appTextSecondary)
             }
 
             VStack(spacing: Spacing.s2) {
