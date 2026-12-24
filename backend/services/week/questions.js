@@ -42,7 +42,8 @@ async function planQuestion(user, card, now) {
     title: `${shown} ${names.length === 1 ? 'wants' : 'want'} to join ${at ? dayWords(at, now) : clip(card.title, 50)}`,
     line: plain ? `That makes ${card.going_count + seats + 1} of you.` : clip(card.title, 80),
     message: null,
-    people: [],
+    // For their pictures. Who is asked what is in the actions.
+    people: pending.slice(0, 5).map(({ user: person }) => ({ user_id: person.user_id, name: clip(firstNameOf(person), 30) || 'Someone', picture_url: person.avatar_url || null })),
     actions: plain
       ? [button('plan_requests_accept', 'Say yes', 'filled', ids), button('plan_requests_decline', 'Not this time', 'plain', ids)]
       : [button('open', 'See who asked', 'filled', { link: `pantopus://plans/${card.id}/requests` })],

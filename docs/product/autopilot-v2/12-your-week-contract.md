@@ -26,6 +26,13 @@ Anything that changes after this page is agreed is listed here with its date and
   - **On the day itself the question's `id` ends in `:today`,** because its words are different. Send back the `id` that is on the screen.
   - **Only one request at a time for a pickup,** whoever at home sends it.
   - **A week counts as passed over** only when the person was shown a job they could have added.
+- **December 24, from the website's session. No field changed; these did:**
+  - **Two people who add at the same moment make one task.** Before, each job was made twice (5.2).
+  - **Someone who may not add tasks** reads why there are no jobs, not "Nothing to add for the house."
+  - **A job somebody at home has done this week** says "Already done".
+  - **The row on Taken care of** says until when Sam can answer.
+  - **`people`** has the people who ask to join a plan, for their pictures.
+  - **`early`** has "Not ready yet" as `end.title`.
 
 ---
 
@@ -120,7 +127,8 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 | The forecast for an outdoor job | Its reason is written again. When it has turned wet, cold or hot, it says so and is unticked |
 | The people waiting to join were answered, or the plan is off | The question goes |
 | Sam left the home, or either blocked the other | The question goes |
-| The person may no longer add tasks | The jobs go |
+| Someone at home did it this week | The row says "Already done" and can't be ticked |
+| The person may no longer add tasks | The jobs go, and the page says why |
 
 ---
 
@@ -144,8 +152,8 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 
 | `state` | Words |
 |---|---|
-| `thin` | "A quiet week" · "Nothing to add for the house." The days still show. When something couldn't be read, `end` has the words of `problem` instead. |
-| `early` | "Your week" · "It's ready on Sunday at 5:00 PM." |
+| `thin` | "A quiet week" · "Nothing to add for the house." For someone who may not add tasks: "Jobs for the house are for people who can add tasks here." The days still show. When something couldn't be read, `end` has the words of `problem` instead. |
+| `early` | "Not ready yet" · "It's ready on Sunday at 5:00 PM." |
 | `over` | "This week's list has closed" · "The next one is ready on Sunday at 5:00 PM." |
 | `paused` | "Everything is paused" · "Resume on Taken care of, and your week comes back." |
 | `set` | "Your week is set" · "Nothing else needs you." `house` still has what was added, with Undo. |
@@ -164,7 +172,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 | `date`, `label`, `high` | string, string, number or `null` | "2027-03-06", "Sat", 51 |
 | `ticked` | boolean | How it starts. |
 | `state` | `"open"`, `"added"`, `"on_list"` or `"left_out"` | Only an `open` row can be ticked. `left_out`: it wasn't ticked when the others were added. |
-| `note` | string or `null` | "Already on the list" |
+| `note` | string or `null` | "Already on the list", "Already done" |
 
 **The button counts the ticked rows:** "Add these 3", "Add this one". With none ticked it is off.
 
@@ -199,6 +207,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 
 - Each job becomes an ordinary household task on its day, for anyone at home, once, visible as the home's other tasks are.
 - **Pressing twice, or again after a lost connection, never adds a job twice.** Each row carries its own request number, which the task service already understands.
+- **Two people at the same moment make one task.** A job is claimed once for the home and the week before it is made. The other person's row becomes "Already on the list", with no `added` and no `problem`.
 - **The jobs are added one after another, not all or nothing.** If two of three work, the two stay, the third stays ticked, and `added.problem` says "One couldn't be added. Try again." When none worked, `line` is `null` and `can_undo` is `false`.
 - **What wasn't ticked becomes `left_out`,** so the week can be finished. Undo opens it again.
 - **Nobody else is alerted.** The job is on the household's list, but it is left out of other people's briefings and suggestions until they take it. Nothing on the task says it came from Your week.
@@ -229,7 +238,7 @@ It is there only in a week with jobs, which means two or more, and until they ar
 | `title` | string | "Lee and Marcus want to join Saturday", "Ask Sam to take the bins?" |
 | `line` | string or `null` | "That makes 7 of you.", "You have a plan on Wednesday evening". **Only the person sees it.** |
 | `message` | `{ "label": "Sam gets:", "text" }` or `null` | The exact words, for `ask_home`. |
-| `people` | `{ user_id, name, picture_url }[]` | For `ask_home` with several people at home: the first is chosen, and another can be. |
+| `people` | `{ user_id, name, picture_url }[]` | For `ask_home`: whom to ask. The first is chosen, and another can be. For `plan_request`: who asks, up to five, only for their pictures. |
 | `actions` | Action[] | Two buttons. |
 
 | Question | Buttons | What they send |
@@ -271,7 +280,7 @@ The bins are due at 8 PM on the evening before pickup, and the answer two hours 
 
 | What happens | Maya sees | Sam sees |
 |---|---|---|
-| **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes." With "Take it back". | The question, "I'll do it", "Not this time" |
+| **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes by Wednesday at 6:00 PM." With "Take it back". | The question, "I'll do it", "Not this time" |
 | **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Nothing tells her to put them out that evening. On the morning of the pickup the usual "Bins out this morning if they aren't yet" still comes, unless the task is ticked off. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
 | **No** | Sam's message. Needs you, for a day: "Sam can't take the bins" · "They're yours on Wednesday". Her reminders go on as before. | "You can't this time" |
 | **No answer by 6 PM** | One notification: "The bins are yours tonight" · "Nobody answered in time. Pickup is tomorrow." In Needs you, "Pickup is tomorrow" says "Sam didn't answer". | "This request has closed. Maya will do it." The buttons are gone. |
@@ -297,7 +306,7 @@ For apps that draw [the first part](./10-first-part-contract.md). An app that do
 |---|---|---|
 | Needs you, `type` | `your_week` | Section 5.5. |
 | Needs you, action | `week_not_now`, with `week_id` | `POST /api/ai/week/not-now` with `{ week_id }`, then read the list again. |
-| Needs you, `opens` | `week` | `pantopus://week`; on the web `/app/week`. |
+| Needs you, `opens` | `week` | `pantopus://week`; on the web `/app/today/week`. |
 | Needs you, `type` | `home_ask_back` | "Sam can't take the bins". No link; its button is `pickup_days`. |
 | Taken care of, `kind` | `home_ask` | A row in "Coming up", also while everything is paused, and in "Done today". |
 | Taken care of, control | `take_back_ask`, whose `id` is the message | `POST /api/chat/items/act` with `{ "message_id": id, "action": "cancel" }`, then read the page again. |
@@ -323,7 +332,8 @@ An answer by link needs a place in the database for the link's secret, its end a
 | What must be kept | Where |
 |---|---|
 | The week and its rows, and what was done with each | One row of `AgentRequest`, which holds every other suggestion. The week's id is made from the person, the home and the Sunday, so two phones asking at once get one week. |
-| The tasks | `HomeTask`, with the job's name in its `details`. `HomeTaskCreateReceipt` stops doubles. |
+| The tasks | `HomeTask`, with the job's name in its `details`. `HomeTaskCreateReceipt` stops one person's doubles. |
+| Who at home adds a job this week | One row of `AgentRequest` for each job that was added. Its id is made from the home, the Sunday and the job, so the database keeps one. |
 | A request to Sam | The chat message itself, and one waiting row in `AgentRequest` for Maya with the time it closes. The index for "what is due" exists. |
 
 Weeks and requests are deleted after 90 days by the daily clean-up. Deleting the account deletes them at once.
@@ -445,7 +455,7 @@ A question about people who want to join, when the person knows them all:
   "title": "Priya wants to join Wednesday",
   "line": "That makes 2 of you.",
   "message": null,
-  "people": [],
+  "people": [{"user_id": "2f9d8c1e-6b1a-4f0e-9a53-7c1d2b3e4f50", "name": "Priya", "picture_url": null}],
   "actions": [
     {"kind": "plan_requests_accept", "label": "Say yes", "style": "filled", "plan_id": "ac038a64-db2e-45ad-862f-4b915a5fe421", "request_ids": ["09ac6ce8-28b8-46c8-9f48-a42dadf57528"]},
     {"kind": "plan_requests_decline", "label": "Not this time", "style": "plain", "plan_id": "ac038a64-db2e-45ad-862f-4b915a5fe421", "request_ids": ["09ac6ce8-28b8-46c8-9f48-a42dadf57528"]}
@@ -499,7 +509,7 @@ On Taken care of, while Sam hasn't answered:
   "id": "home_ask:15c6cc2d-23c4-5595-8514-8b68bac89d26",
   "kind": "home_ask",
   "title": "The bins, Wednesday",
-  "line": "Waiting for Sam. Still yours unless Sam says yes.",
+  "line": "Waiting for Sam. Still yours unless Sam says yes by Wednesday at 6:00 PM.",
   "next_at": "2027-03-04T02:00:00.000Z",
   "state": "on",
   "why": null,
