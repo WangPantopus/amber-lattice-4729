@@ -41,6 +41,7 @@ const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
+const { ilikeContains } = require('../utils/escapeIlike');
 const guestCheckout = require('../services/guestCheckout');
 
 // Buying a business's package can be done without an account (services/guestCheckout.js); everything else here is signed in.
@@ -664,7 +665,9 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
     q = q.lte('start_at', req.query.to);
   }
-  if (req.query.q) q = q.ilike('invitee_name', `%${String(req.query.q).slice(0, 200).replace(/[%_]/g, '')}%`);
+  for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
+    q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+  }
   const [{ data, error }, runsBookings] = await Promise.all([
     q.limit(200),
     ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,

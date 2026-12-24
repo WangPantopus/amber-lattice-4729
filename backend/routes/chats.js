@@ -55,6 +55,7 @@ const notificationService = require('../services/notificationService');
 const rateLimit = require('express-rate-limit');
 const { pipeline } = require('stream/promises');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { namesHold } = require('../utils/typedWords');
 const CHAT_DELETED_REDACT_DAYS = Math.max(parseInt(process.env.CHAT_DELETED_REDACT_DAYS || '180', 10) || 180, 1);
 const REDACTED_DELETED_MESSAGE = '[deleted message]';
 const LOCAL_PROFILE_IDENTITY_SELECT = [
@@ -118,7 +119,6 @@ async function loadLocalIdentityMapForUsers(users, { requireProfiles = false } =
 // alias differs. No candidate names are returned before this check.
 async function matchingInboxPeople(userId, query) {
   const matching = [];
-  const needle = query.toLowerCase();
   let after = null;
   for (;;) {
     const { data: candidates, error } = await supabaseAdmin.rpc('get_chat_inbox_search_candidates', {
@@ -132,8 +132,7 @@ async function matchingInboxPeople(userId, query) {
     if (usersError || !Array.isArray(users)) throw usersError || new Error('Inbox identity unavailable');
     const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true });
     for (const [id, identity] of identities) {
-      if ([identity.displayName, identity.handle, identity.handle && `@${identity.handle}`]
-        .some((value) => value && value.toLowerCase().includes(needle))) matching.push(id);
+      if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }
     if (candidates.length < 200) break;
     after = candidates.at(-1).user_id;

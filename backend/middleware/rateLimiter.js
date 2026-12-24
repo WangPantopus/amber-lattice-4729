@@ -114,9 +114,13 @@ const HOME_CREATION = { name: 'home-creation', limit: 5, windowMs: 60 * 60 * 100
 // A guest's order page reads its order with a POST, so the receipt token travels in the body and never in an address.
 // It is a read, asked again every few seconds while the order is open and capped on its own route
 // (guestCheckout.guestTokenLimiter): it doesn't spend the writes of everyone else on the same network.
-const isGuestOrderRead = (req) => req.method === 'POST'
-  && String(req.originalUrl || req.url || '').split('?')[0] === '/api/orders/guest-receipt';
-const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) });
+const pathOf = (req) => String(req.originalUrl || req.url || '').split('?')[0];
+const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api/orders/guest-receipt';
+// Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
+// pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes.
+const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search']);
+const isSearch = (req) => req.method === 'POST' && SEARCHES.has(pathOf(req));
+const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
   ? chatIpWriteLimiter(req, res, next) : ordinaryIpWriteLimiter(req, res, next));
@@ -175,7 +179,7 @@ const USER_WRITE_LIMITS = [
 ];
 
 function userWriteLimits(req, res, done) {
-  if (isRead(req) || !req.user?.id) return done();
+  if (isRead(req) || isSearch(req) || !req.user?.id) return done();
   const path = String(req.originalUrl || '').split('?')[0];
   const limits = USER_WRITE_LIMITS.filter((entry) => entry.applies(path, req));
   const run = (i) => (i >= limits.length ? done() : limits[i].limiter(req, res, () => run(i + 1)));
