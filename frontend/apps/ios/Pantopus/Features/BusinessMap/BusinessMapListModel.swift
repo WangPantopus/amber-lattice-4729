@@ -128,6 +128,11 @@ final class BusinessMapListModel {
         arrival = area
     }
 
+    /// The way there was asked for again, now that the list's side of the window is known: that is what is waited for.
+    func arrivalMoved(to area: ReinventedMapBox) {
+        if waitsForArea, arrival != nil { arrival = area }
+    }
+
     /// The flight there is over by now. One the map never made (a finger held it, its first frame came late) isn't
     /// waited for: looked for where the map stands, once that is a town.
     func stopWaiting(at box: ReinventedMapBox?) {

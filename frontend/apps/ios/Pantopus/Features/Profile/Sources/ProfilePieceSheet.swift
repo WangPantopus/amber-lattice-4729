@@ -28,6 +28,28 @@ struct ProfilePieceSheet: View {
     @State private var documentURL: URL?
     @State private var openingDocument: String?
     @State private var documentFailed = false
+    /// The sheet's width: on a page-sized sheet (an iPad) the gallery sits left of the words, else above them.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var sideBySide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    /// The page's margin beside the two sides, as on every page of two columns.
+    private var margin: CGFloat {
+        WideLayout.margin(in: width)
+    }
+
+    private var sideWidth: CGFloat {
+        max(0, (width - 2 * margin - WideLayout.gap) / 2)
+    }
+
+    /// The gallery and the words beside it, or one over the other, `spacing` apart.
+    private func halves(spacing: CGFloat) -> AnyLayout {
+        sideBySide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: WideLayout.gap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
+    }
 
     var body: some View {
         NavigationStack {
@@ -38,6 +60,9 @@ struct ProfilePieceSheet: View {
                     skeleton
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .wideColumnsScreen() // Side by side the sheet's whole width is used; else the profile's column.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Piece")
             .navigationBarTitleDisplayMode(.inline)
@@ -52,6 +77,7 @@ struct ProfilePieceSheet: View {
                     }
                 }
             }
+            .closesOnEscape(perform: onClose)
             .navigationDestination(item: $changing) { pieceId in
                 ProfilePieceEditor(start: .change(pieceId: pieceId)) { outcome in
                     changing = nil
@@ -72,15 +98,19 @@ struct ProfilePieceSheet: View {
     }
 
     private var skeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(height: 290, cornerRadius: 0)
+        let layout = halves(spacing: Spacing.s3)
+        let height = sideBySide ? ProfilePieceGallery.besideHeight(sideWidth) : 290
+        return layout {
+            Shimmer(height: height, cornerRadius: sideBySide ? Radii.xl : 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(width: 220, height: 24, cornerRadius: Radii.sm)
                 Shimmer(height: 14, cornerRadius: Radii.sm)
                 Shimmer(height: 14, cornerRadius: Radii.sm)
             }
-            .padding(.horizontal, Spacing.s4)
+            .padding(.horizontal, sideBySide ? Spacing.s0 : Spacing.s4)
         }
+        .padding(.horizontal, sideBySide ? margin : Spacing.s0)
+        .padding(.top, sideBySide ? Spacing.s4 : Spacing.s0)
         .accessibilityHidden(true)
     }
 
@@ -88,10 +118,14 @@ struct ProfilePieceSheet: View {
         let summary = piece.summary
         let shown = piece.attachments.filter { $0.kind == "photo" || $0.kind == "video" }
         let others = piece.attachments.filter { $0.kind != "photo" }
-        return VStack(alignment: .leading, spacing: Spacing.s4) {
-            ProfilePieceGallery(summary: summary, items: shown) { index in
+        // Side by side: the gallery at its side's width and the words beside it. The same two views either way, so the
+        // chosen picture stays.
+        let layout = halves(spacing: Spacing.s4)
+        return layout {
+            ProfilePieceGallery(summary: summary, items: shown, besideWidth: sideBySide ? sideWidth : nil) { index in
                 viewing = ProfilePieceViewing(items: shown.compactMap(Self.mediaItem), start: index)
             }
+            .frame(width: sideBySide ? sideWidth : nil)
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 heading(piece)
                 if !piece.howWeKnow.isEmpty {
@@ -125,9 +159,11 @@ struct ProfilePieceSheet: View {
                     ProfilePieceWritten(line: line, position: index)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .padding(.horizontal, sideBySide ? Spacing.s0 : Spacing.s4)
             .padding(.bottom, Spacing.s6)
         }
+        .padding(.horizontal, sideBySide ? margin : Spacing.s0)
+        .padding(.top, sideBySide ? Spacing.s4 : Spacing.s0)
     }
 
     // MARK: Heading
@@ -288,132 +324,6 @@ struct ProfilePieceViewing: Identifiable {
     let start: Int
 }
 
-// MARK: - Gallery
-
-/// The piece's pictures and videos: a big one with "1 of 6" and what it holds, and a strip to choose from (board 8).
-/// Without any, the cover (or the drawn one every piece shares).
-private struct ProfilePieceGallery: View {
-    let summary: ProfilePieceDTO
-    let items: [ProfilePieceReadDTO.Attachment]
-    let onOpen: (Int) -> Void
-
-    @State private var shown = 0
-
-    /// "5 photos · 1 video", counted from what the gallery holds (the counts on the piece when it holds none).
-    private var holds: String? {
-        guard !items.isEmpty else { return ProfilePieceRow.mediaText(summary.media, kinds: [.photos, .videos]) }
-        let photos = items.filter { $0.kind == "photo" }.count
-        let videos = items.count - photos
-        let parts = [(photos, "photo"), (videos, "video")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        VStack(spacing: Spacing.s2) {
-            ZStack(alignment: .bottom) {
-                if items.isEmpty {
-                    ProfilePiecePicture(url: summary.coverURL)
-                } else {
-                    TabView(selection: $shown) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                            Button { onOpen(index) } label: { picture(item) }
-                                .buttonStyle(.plain)
-                                .tag(index)
-                                .accessibilityLabel(spoken(item, index))
-                                .accessibilityHint(item.kind == "video" ? "Plays it" : "Opens it full screen")
-                        }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                }
-                HStack {
-                    if items.count > 1 {
-                        ProfileGalleryTag(text: "\(shown + 1) of \(items.count)")
-                    }
-                    Spacer(minLength: 0)
-                    if let media = holds {
-                        ProfileGalleryTag(text: media)
-                    }
-                }
-                .padding(10)
-                .accessibilityHidden(true)
-            }
-            .frame(height: 290)
-            .clipped()
-            if items.count > 1 {
-                ScrollViewReader { reader in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Spacing.s2) {
-                            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                                Button { shown = index } label: { thumb(item, chosen: index == shown) }
-                                    .buttonStyle(.plain)
-                                    .id(index)
-                                    .accessibilityLabel(spoken(item, index))
-                                    .accessibilityAddTraits(index == shown ? .isSelected : [])
-                            }
-                        }
-                        .padding(.horizontal, Spacing.s4)
-                    }
-                    .onChange(of: shown) { _, index in
-                        withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(index, anchor: .center) }
-                    }
-                }
-            }
-        }
-    }
-
-    private func picture(_ item: ProfilePieceReadDTO.Attachment) -> some View {
-        ZStack {
-            if item.kind == "video" {
-                ProfileVideoBackdrop(url: item.thumbnailURL.flatMap(URL.init(string:)))
-                ProfilePlayMark(size: 54)
-            } else {
-                ProfilePiecePicture(url: URL(string: item.url))
-            }
-        }
-    }
-
-    private func thumb(_ item: ProfilePieceReadDTO.Attachment, chosen: Bool) -> some View {
-        ZStack {
-            if item.kind == "video" {
-                ProfileVideoBackdrop(url: item.thumbnailURL.flatMap(URL.init(string:)))
-                ProfilePlayMark(size: 22)
-            } else {
-                ProfilePiecePicture(url: URL(string: item.thumbnailURL ?? item.url))
-            }
-        }
-        .frame(width: 56, height: 44)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(chosen ? Theme.Color.appText : Color.clear, lineWidth: 2)
-        )
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
-    private func spoken(_ item: ProfilePieceReadDTO.Attachment, _ index: Int) -> String {
-        let what = item.title ?? (item.kind == "video" ? "Video" : "Photo")
-        return "\(what), \(index + 1) of \(items.count)"
-    }
-}
-
-/// "1 of 6" and "5 photos · 1 video" on a picture: light words on a dark pill, the same in light and dark mode.
-private struct ProfileGalleryTag: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .scaledFont(11, weight: .semibold)
-            .foregroundStyle(Theme.Color.appSurface)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(Theme.Color.appText.opacity(0.82), in: Capsule())
-            .environment(\.colorScheme, .light)
-            // Over a picture: the words grow with the reader's size up to what the picture can hold.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    }
-}
-
 // MARK: - Attached rows and link cards
 
 /// A video (plays on the piece) or a document (opens as the app opens documents).
@@ -468,6 +378,7 @@ private struct ProfilePieceAttachmentRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, detail].compactMap(\.self).joined(separator: ". "))
         .accessibilityHint(video ? "Plays it" : "Opens it")

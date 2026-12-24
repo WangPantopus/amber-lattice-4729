@@ -34,6 +34,15 @@ final class MyOrdersViewModel {
         orders.filter(\.status.isOpen)
     }
 
+    /// The one to follow now: ready to pick up, else the soonest to be. One the business hasn't given a time yet counts as
+    /// half an hour away: after one about to be ready, before one booked for later. Of two alike, the newest.
+    var next: StorefrontOrderDTO? {
+        let soon = Date(timeIntervalSinceNow: 30 * 60)
+        return active.first { $0.status == .ready } ?? active
+            .map { (order: $0, due: StorefrontTime.date($0.readyByAt ?? $0.scheduledForAt) ?? soon) }
+            .min { $0.due < $1.due }?.order
+    }
+
     var past: [StorefrontOrderDTO] {
         orders.filter { !$0.status.isOpen }
     }
@@ -94,6 +103,10 @@ final class MyOrdersViewModel {
 @MainActor
 struct MyOrdersView: View {
     @State private var viewModel = MyOrdersViewModel()
+    /// The order open beside the list on a big screen.
+    @State private var opened: String?
+    /// The height a page with no orders has.
+    @State private var height: CGFloat = 0
     let onBack: @MainActor () -> Void
     let onOpen: @MainActor (String) -> Void
     /// Drawn as the Orders segment of "Orders, bookings & rewards" (`ActivityHubView`): its bar and title are the hub's.
@@ -119,14 +132,6 @@ struct MyOrdersView: View {
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
-                }
-                .padding(Spacing.s4)
-            }
-            .accessibilityIdentifier("myOrders.loading")
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
@@ -145,25 +150,95 @@ struct MyOrdersView: View {
                     )
                     ActivityHubStartButtons()
                 }
-                .padding(.top, Spacing.s16)
+                // The note keeps its own height, so the buttons stand right under it.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s16)
+                // In the middle of a big screen, off the half-folded Duo's crease.
+                .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? height : 0)
             }
             .refreshable { await viewModel.load() }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .accessibilityIdentifier("myOrders.empty")
-        case .loaded:
-            list
+        case .loading, .loaded:
+            // On a big screen an order opens beside the list: its pass, where it stands, its receipt. Elsewhere a tap
+            // pushes it. While they are read, the grey rows stand where the orders will.
+            let isLoading = viewModel.state == .loading
+            ListBesideDetail(opened: $opened, hasRows: !isLoading) { beside in
+                if isLoading { loadingRows } else { list(beside: beside) }
+            } detail: { id in
+                OrderTrackerView(orderId: id, onBack: closeOpened)
+            } placeholder: {
+                besideNote
+            }
         }
     }
 
-    private var list: some View {
+    private var loadingRows: some View {
+        ScrollView {
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
+            }
+            .padding(Spacing.s4)
+            // As wide as the list's own rows on a big screen.
+            .frame(maxWidth: WideLayout.isBigScreen ? 640 : .infinity)
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("myOrders.loading")
+    }
+
+    /// The order to follow now, in its row's words, with a button that opens it: its pickup code stays behind the tap.
+    /// With none on its way, what a tap does.
+    private var besideNote: BesideListNote {
+        guard let next = viewModel.next else {
+            return BesideListNote(
+                icon: .shoppingBag,
+                line: "Pick an order to follow it here.",
+                identifier: "myOrders.besidePlaceholder"
+            )
+        }
+        let count = viewModel.active.count
+        return BesideListNote(
+            icon: .shoppingBag,
+            title: Self.words(next),
+            line: [next.business.name, Self.inShort(next), Self.pickup(next)].compactMap { $0 }.joined(separator: "\n"),
+            // As under the list's own heading; past orders come in pages, so they aren't counted.
+            counts: count > 1 ? [.init(label: "On their way", value: count)] : [],
+            action: BesideListNote.Action(title: "Follow this order", identifier: "myOrders.openNext") { opened = next.id },
+            identifier: "myOrders.besidePlaceholder"
+        )
+    }
+
+    /// "2× Iced Latte, 1× Sourdough loaf and 3 more".
+    private static func inShort(_ order: StorefrontOrderDTO) -> String? {
+        guard !order.items.isEmpty else { return nil }
+        let more = order.items.count - 2
+        let items = order.items.prefix(2).map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
+        return more > 0 ? "\(items) and \(more) more" : items
+    }
+
+    private func closeOpened() {
+        opened = nil
+    }
+
+    private func open(_ id: String, beside: Bool) {
+        if beside { opened = id } else { onOpen(id) }
+    }
+
+    private func list(beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 if !viewModel.active.isEmpty {
                     header("On their way")
-                    ForEach(viewModel.active) { row($0) }
+                    ForEach(viewModel.active) { row($0, beside: beside).listKeyHighlight($0.id) }
                 }
                 if !viewModel.past.isEmpty {
                     header("Past orders")
-                    ForEach(viewModel.past) { row($0) }
+                    ForEach(viewModel.past) { order in
+                        row(order, beside: beside)
+                            .listKeyHighlight(order.id)
+                            // As the last one shows, so ↓ goes on into the next page.
+                            .onAppear { if order.id == viewModel.past.last?.id { Task { await viewModel.loadMore() } } }
+                    }
                 }
                 if viewModel.hasMore, viewModel.moreFailed {
                     RefreshNotice(text: "Couldn't load more.") { Task { await viewModel.loadMore() } }
@@ -179,6 +254,7 @@ struct MyOrdersView: View {
         }
         .refreshable { await viewModel.load() }
         .accessibilityIdentifier("myOrders.list")
+        .listKeys(viewModel.active + viewModel.past, opened: opened) { open($0.id, beside: beside) }
     }
 
     private func header(_ text: String) -> some View {
@@ -189,9 +265,10 @@ struct MyOrdersView: View {
             .padding(.top, Spacing.s1)
     }
 
-    private func row(_ order: StorefrontOrderDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button { onOpen(order.id) } label: {
+    private func row(_ order: StorefrontOrderDTO, beside: Bool) -> some View {
+        let isOpened = beside && opened == order.id
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button { open(order.id, beside: beside) } label: {
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     StorefrontItemPicture(url: order.business.logoURL.flatMap(URL.init(string:)), size: 44)
                     VStack(alignment: .leading, spacing: 3) {
@@ -216,9 +293,11 @@ struct MyOrdersView: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isOpened ? .isSelected : [])
             .accessibilityIdentifier("myOrders.row")
             if !order.status.isOpen, order.items.contains(where: { $0.catalogItemId != nil }) {
                 Button { StorefrontReorder.start(order) } label: {
@@ -228,6 +307,7 @@ struct MyOrdersView: View {
                             .scaledFont(13, weight: .semibold)
                             .foregroundStyle(Theme.Color.business)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 8, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -238,15 +318,22 @@ struct MyOrdersView: View {
         }
         .padding(14)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOpened ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpened ? 2 : 1)
+        )
     }
 
     /// "2× Iced Latte, 1× Sourdough loaf · Dec 18".
     private func what(_ order: StorefrontOrderDTO) -> String {
         let items = order.items.map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
         let day = StorefrontTime.date(order.placedAt ?? order.createdAt)?.formatted(.dateTime.month(.abbreviated).day())
-        let pickup = order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
-        return [items, pickup ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        return [items, Self.pickup(order) ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// When it was asked for, while the business hasn't answered; from then on `words` says it.
+    private static func pickup(_ order: StorefrontOrderDTO) -> String? {
+        order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
     }
 
     /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).

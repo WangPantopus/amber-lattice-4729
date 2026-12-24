@@ -240,9 +240,9 @@ struct PlaceIdentityDetailContent: View {
         return false
     }
 
-    /// The residency letter and Residency Pass sections (residents only).
+    /// The residency letter section (residents only).
     @ViewBuilder
-    private var residencySections: some View {
+    private var residencyLetterSection: some View {
         PlaceDetailSectionLabel(text: "Residency letter")
         if isVerified, lettersNeedMail {
             mailCodeCard(icon: .fileText, title: "Verified residency letter")
@@ -260,7 +260,11 @@ struct PlaceIdentityDetailContent: View {
                 onTap: vm.verifyAction
             )
         }
+    }
 
+    /// The Residency Pass section (residents only).
+    @ViewBuilder
+    private var residencyPassSection: some View {
         PlaceDetailSectionLabel(text: "Residency Pass")
         if isVerified, lettersNeedMail {
             mailCodeCard(icon: .idCard, title: "Prove residency without sharing your address")
@@ -280,46 +284,68 @@ struct PlaceIdentityDetailContent: View {
         }
     }
 
+    /// One column on a phone; on a big screen the sections side by side (`PlaceColumns(balanced:)`), each whole.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PlaceDetailSectionLabel(text: "Verification")
-            VerifiedStatusCard(isVerified: isVerified, roleBase: access.roleBase, address: placeDetailAddress(intel.place))
+        PlaceColumns(balanced: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Verification")
+                VerifiedStatusCard(isVerified: isVerified, roleBase: access.roleBase, address: placeDetailAddress(intel.place))
+            }
+            .placeColumn(.leading, order: 0)
 
             if isVerified, access.isNonResident {
                 // No issuing, but letters and passes from when they lived
                 // here stay listed so they can still open or revoke them.
-                PlaceDetailSectionLabel(text: "Residency letter")
-                ResidencyLetterSection(vm: letters, canIssue: false)
-                    .task {
-                        await letters.load()
-                        await pass.load()
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Residency letter")
+                    ResidencyLetterSection(vm: letters, canIssue: false)
+                        .task {
+                            await letters.load()
+                            await pass.load()
+                        }
+                }
+                .placeColumn(.leading, order: 1)
                 if hasIssuedClaims {
-                    PlaceDetailSectionLabel(text: "Residency Pass")
-                    PlaceResidencyPassSection(vm: pass, canIssue: false)
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "Residency Pass")
+                        PlaceResidencyPassSection(vm: pass, canIssue: false)
+                    }
+                    .placeColumn(.leading, order: 2)
                 }
             } else {
-                residencySections
+                VStack(alignment: .leading, spacing: 0) { residencyLetterSection }
+                    .placeColumn(.leading, order: 1)
+                VStack(alignment: .leading, spacing: 0) { residencyPassSection }
+                    .placeColumn(.leading, order: 2)
             }
 
             // Unlisted is gated on ACCESS, not verification: someone who
             // has just claimed their address is exactly who needs to start
             // removing it, and making them wait for a postcard would
             // invert the product.
-            PlaceDetailSectionLabel(text: "Get your address off the internet")
-            PlaceUnlistedSection(vm: unlisted)
-                .task { await unlisted.load() }
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Get your address off the internet")
+                PlaceUnlistedSection(vm: unlisted)
+                    .task { await unlisted.load() }
+            }
+            .placeColumn(.leading, order: 3)
 
-            PlaceDetailSectionLabel(text: "Mailbox")
-            MailboxCheckSection(vm: mailbox)
-                .task { await mailbox.load() }
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Mailbox")
+                MailboxCheckSection(vm: mailbox)
+                    .task { await mailbox.load() }
+            }
+            .placeColumn(.leading, order: 4)
 
-            PlaceDetailSectionLabel(text: "Portable ID")
-            PlaceComingSoonRow(
-                icon: .shieldCheck,
-                title: "Portable ID",
-                subtitle: "Carry your verified status to other apps"
-            )
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Portable ID")
+                PlaceComingSoonRow(
+                    icon: .shieldCheck,
+                    title: "Portable ID",
+                    subtitle: "Carry your verified status to other apps"
+                )
+            }
+            .placeColumn(.leading, order: 5)
         }
         .task { await access.load() }
     }
@@ -466,7 +492,7 @@ private struct VerifiedStatusCard: View {
                     Text(address)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: 0)
             }
@@ -545,11 +571,14 @@ private struct ResidencyLetterSection: View {
                 Text(message)
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextMuted)
-                Button("Try again") {
+                Button {
                     Task { await vm.load() }
+                } label: {
+                    Text("Try again")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
                 .buttonStyle(.plain)
             }
         }

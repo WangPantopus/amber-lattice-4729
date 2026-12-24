@@ -14,6 +14,7 @@ import SwiftUI
 struct TodayQuickStrip: View {
     let onAsk: () -> Void
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.placeColumnsSplit) private var twoColumns
     @Environment(\.colorScheme) private var colorScheme
 
     /// How close the pills sit.
@@ -40,8 +41,24 @@ struct TodayQuickStrip: View {
             row
             spread(.snug)
             spread(.close)
-            ScrollView(.horizontal, showsIndicators: false) { row }
-                .scrollClipDisabled()
+            if twoColumns || WideLayout.isBigScreen {
+                // Beside another column, Ask or the side menu the row can't run on to the screen's edge: two rows of two.
+                VStack(spacing: 2) {
+                    HStack(spacing: Fit.roomy.gap) {
+                        ask(.roomy, fills: true)
+                        order(.roomy, fills: true)
+                    }
+                    HStack(spacing: Fit.roomy.gap) {
+                        pay(.roomy, fills: true)
+                        post(.roomy, fills: true)
+                    }
+                }
+                // The largest text sizes: a row that scrolls inside its column, no word cut.
+                ScrollView(.horizontal, showsIndicators: false) { row }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { row }
+                    .scrollClipDisabled()
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Spacing.s3)
@@ -72,26 +89,26 @@ struct TodayQuickStrip: View {
         }
     }
 
-    private func ask(_ fit: Fit) -> some View {
-        pill(title: "Ask Pantopus", fit: fit, magic: true, identifier: "today.quick.ask", action: onAsk) {
+    private func ask(_ fit: Fit, fills: Bool = false) -> some View {
+        pill(title: "Ask Pantopus", fit: fit, magic: true, fills: fills, identifier: "today.quick.ask", action: onAsk) {
             AskPantopusGlyph(size: fit.icon)
         }
     }
 
-    private func order(_ fit: Fit) -> some View {
-        pill(title: "Order & Book", fit: fit, identifier: "today.quick.order") { rootTabs?.openOrderBookShop() } icon: {
+    private func order(_ fit: Fit, fills: Bool = false) -> some View {
+        pill(title: "Order & Book", fit: fit, fills: fills, identifier: "today.quick.order") { rootTabs?.openOrderBookShop() } icon: {
             Icon(.shoppingBag, size: fit.icon, strokeWidth: 2.2, color: Theme.Color.primaryInk)
         }
     }
 
-    private func pay(_ fit: Fit) -> some View {
-        pill(title: "Pay", fit: fit, identifier: "today.quick.pay") { rootTabs?.openPayAndWallet() } icon: {
+    private func pay(_ fit: Fit, fills: Bool = false) -> some View {
+        pill(title: "Pay", fit: fit, fills: fills, identifier: "today.quick.pay") { rootTabs?.openPayAndWallet() } icon: {
             Icon(.creditCard, size: fit.icon, strokeWidth: 2.2, color: Theme.Color.primaryInk)
         }
     }
 
-    private func post(_ fit: Fit) -> some View {
-        pill(title: "Post", fit: fit, identifier: "today.quick.post") { rootTabs?.showsCreateSheet = true } icon: {
+    private func post(_ fit: Fit, fills: Bool = false) -> some View {
+        pill(title: "Post", fit: fit, fills: fills, identifier: "today.quick.post") { rootTabs?.showsCreateSheet = true } icon: {
             Icon(.plusCircle, size: fit.icon, strokeWidth: 2.2, color: Theme.Color.primaryInk)
         }
     }
@@ -100,6 +117,7 @@ struct TodayQuickStrip: View {
         title: String,
         fit: Fit,
         magic: Bool = false,
+        fills: Bool = false,
         identifier: String,
         action: @escaping () -> Void,
         @ViewBuilder icon: () -> some View
@@ -115,9 +133,10 @@ struct TodayQuickStrip: View {
                     .fixedSize()
             }
             .padding(.horizontal, fit.side)
-            .frame(minHeight: 38)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 38)
             .background(magic ? Theme.Color.magicBg : Theme.Color.appSurface, in: Capsule())
             .overlay(Capsule().stroke(magic ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             // 44 pt to tap, 38 pt to see.
             .padding(.vertical, 3)
             .contentShape(Rectangle())

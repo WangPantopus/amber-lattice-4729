@@ -18,6 +18,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
     @State private var dataSource: DataSource
     @State private var optimisticOverrides: [String: RowControl] = [:]
     private let onBack: (@MainActor () -> Void)?
+    @Environment(\.groupedListOpenRow) private var openRow
     /// Optional hero / identity strip rendered above the first group
     /// inside the scrollable area. Used by per-home settings screens
     /// (A14.1) to host an identity card; nil for vanilla settings
@@ -58,10 +59,12 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("groupedListBackButton")
+                .backHiddenBesideList()
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
@@ -97,44 +100,62 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         }
     }
 
+    /// Placeholder groups where the loaded ones will be: in two columns on a big screen that holds them, or one group's
+    /// width for a screen that has a single group.
     private var loadingFrame: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s0) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(height: 11, cornerRadius: Radii.xs)
-                        .frame(maxWidth: 100)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, 18)
-                    VStack(spacing: Spacing.s0) {
-                        ForEach(0..<3, id: \.self) { row in
-                            Shimmer(height: 14, cornerRadius: Radii.xs)
-                                .padding(.horizontal, Spacing.s4)
-                                .padding(.vertical, Spacing.s4)
-                            if row < 2 {
-                                Rectangle()
-                                    .fill(Theme.Color.appBorder.opacity(0.5))
-                                    .frame(height: 1)
-                                    .padding(.leading, Spacing.s4)
-                            }
-                        }
+        let isOneGroup = WideLayout.mayBeBigScreen && dataSource.loadsOneGroup
+        return ScrollView {
+            if isOneGroup {
+                loadingGroup
+                    .frame(maxWidth: WideLayout.isBigScreen ? Self.oneGroupWidth : .infinity)
+                    .frame(maxWidth: .infinity)
+            } else {
+                PadSectionStack(alignment: .center) {
+                    ForEach(0..<3, id: \.self) { index in
+                        loadingGroup
+                            .padSectionColumn(index < 2 ? .leading : .trailing, order: index)
                     }
-                    .background(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.top, Spacing.s2)
                 }
+                .padWideMargins()
             }
         }
         .accessibilityIdentifier("groupedListLoading")
+        .modifier(GroupedListWidens(active: WideLayout.mayBeBigScreen && !isOneGroup))
+    }
+
+    private var loadingGroup: some View {
+        VStack(spacing: Spacing.s0) {
+            Shimmer(height: 11, cornerRadius: Radii.xs)
+                .frame(maxWidth: 100)
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, 18)
+            VStack(spacing: Spacing.s0) {
+                ForEach(0..<3, id: \.self) { row in
+                    Shimmer(height: 14, cornerRadius: Radii.xs)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.vertical, Spacing.s4)
+                    if row < 2 {
+                        Rectangle()
+                            .fill(Theme.Color.appBorder.opacity(0.5))
+                            .frame(height: 1)
+                            .padding(.leading, Spacing.s4)
+                    }
+                }
+            }
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .padding(.horizontal, Spacing.s3)
+            .padding(.top, Spacing.s2)
+        }
     }
 
     private func loadedFrame(_ groups: [GroupedListGroup]) -> some View {
         ScrollView {
-            if WideLayout.isPad, groups.count > 1 {
+            if WideLayout.mayBeBigScreen, groups.count > 1 {
                 padLoadedStack(groups)
             } else {
                 phoneLoadedStack(groups)
@@ -147,7 +168,22 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         .onChange(of: groups) { _, _ in optimisticOverrides.removeAll() }
         .accessibilityIdentifier("groupedListContent")
         // On an iPad window wide enough, the groups are in two columns and the screen takes the window's width.
-        .modifier(GroupedListWidens(active: WideLayout.isPad && groups.count > 1))
+        .modifier(GroupedListWidens(active: WideLayout.mayBeBigScreen && groups.count > 1))
+        // An iPad's ↑ ↓ and ↩ go over the rows that open a page; a switch or a choice is for a tap.
+        .listKeys(Self.opening(groups), opened: openRow, isOn: !Self.opening(groups).isEmpty) { row in
+            handleTap(rowId: row.id, control: row.control, destructive: false, toggleEnabled: row.toggleEnabled)
+        }
+    }
+
+    /// The rows that open a page, in the order they are read. The red ones (Log out, Leave this home) have no key.
+    private static func opening(_ groups: [GroupedListGroup]) -> [GroupedListRow] {
+        groups.flatMap(\.rows).filter { row in
+            guard !row.destructive else { return false }
+            return switch row.control {
+            case .chevron, .chipStatus(_, _, includesChevron: true): true
+            default: false
+            }
+        }
     }
 
     /// The groups in one column, as on a phone (and in a narrow iPad window or with one group).
@@ -178,6 +214,15 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             footerView
         }
         .padding(.bottom, Spacing.s6)
+        // One group alone, on a big screen: no wider than a switch still reads as its words' own, centred.
+        .frame(maxWidth: WideLayout.isBigScreen && groups.count == 1 ? Self.oneGroupWidth : .infinity)
+        .frame(maxWidth: .infinity)
+        .besideFold()
+    }
+
+    /// The widest one group alone gets on a big screen.
+    private static var oneGroupWidth: CGFloat {
+        560
     }
 
     /// iPad: the groups in two columns where the window holds them (`WideColumns`), the first groups in the leading
@@ -207,7 +252,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 }
             }
             .wideColumnsMargins(Spacing.s0)
-            footerView
+            footerView.besideFold()
         }
         .padding(.bottom, Spacing.s6)
     }
@@ -392,7 +437,10 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .contain)
         } else {
             rowBody
+                .listKeyHighlight(row.id, cornerRadius: 0)
+                .background(openRow == row.id ? Theme.Color.primary50 : Color.clear)
                 .contentShape(Rectangle())
+                .pointerRowHover()
                 .onTapGesture {
                     handleTap(rowId: row.id, control: activeControl, destructive: row.destructive, toggleEnabled: row.toggleEnabled)
                 }
@@ -400,6 +448,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityLabel(row, control: activeControl))
                 .accessibilityAddTraits(accessibilityTraits(control: activeControl))
+                .accessibilityAddTraits(openRow == row.id ? .isSelected : [])
         }
     }
 
@@ -509,6 +558,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                                 Capsule()
                                     .stroke(isActive ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                             // The capsule stays 29 pt tall; the tap area is the 44 pt minimum.
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -578,7 +628,6 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load")
                 .font(.system(size: 18, weight: .bold))
@@ -597,13 +646,14 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("groupedListRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // In the middle, beside the fold while the Duo is half folded.
+        .centeredClearOfFold()
         .accessibilityIdentifier("groupedListError")
     }
 
@@ -762,10 +812,10 @@ private struct GroupedListWidens: ViewModifier {
 
 extension View {
     /// The column this section goes in on an iPad window wide enough for two (`WideColumns`, through
-    /// `PadSectionStack`); a phone and the iPhone Duo keep their one column untouched.
+    /// `PadSectionStack`); a phone and the closed iPhone Duo keep their one column untouched.
     @MainActor @ViewBuilder
     func padSectionColumn(_ column: PlaceColumn, order: Int, trimsTop: CGFloat = 0) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             placeColumn(column, order: order, trimsTop: trimsTop)
         } else {
             self
@@ -776,7 +826,7 @@ extension View {
     /// own), and a phone keeps its layout untouched.
     @MainActor @ViewBuilder
     func padWideMargins() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             wideColumnsMargins(Spacing.s0)
         } else {
             self
@@ -787,7 +837,7 @@ extension View {
     /// columns fit; elsewhere nothing changes.
     @MainActor @ViewBuilder
     func padSectionScreen() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             wideColumnsScreen()
         } else {
             self
@@ -796,17 +846,23 @@ extension View {
 }
 
 /// A screen's sections: on an iPad in `WideColumns` (two columns where the window holds them, else one in the written
-/// order), on a phone and the iPhone Duo in the one stack they had. Each section names its column with
+/// order), on a phone and the closed iPhone Duo in the one stack they had. Each section names its column with
 /// `padSectionColumn(_:order:)`.
 struct PadSectionStack<Content: View>: View {
     var alignment: HorizontalAlignment = .leading
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             WideColumns(content: content)
         } else {
             VStack(alignment: alignment, spacing: Spacing.s0, content: content)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The id of the row open beside a grouped list (`ListBesideDetail`): tinted and said as selected. Nil for none, and
+    /// wherever a row opens a page of its own.
+    @Entry var groupedListOpenRow: String?
 }

@@ -42,41 +42,54 @@ public struct PropertyCorrectionView: View {
         .accessibilityIdentifier("propertyCorrection")
     }
 
-    private var formBody: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text(PropertyCorrectionViewModel.unavailableNotice)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.Color.warning)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("propertyCorrectionUnavailable")
-            Text(
-                "Tell us what's wrong with the property record. " +
-                    "We'll review against county data and owner-confirmed facts."
-            )
-            .pantopusTextStyle(.small)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-            FormFieldGroup("Which field looks wrong?") {
-                chipRow(options: Self.fields, selected: field) { field = $0 }
-            }
-
-            FormFieldGroup("Which source should we trust?") {
-                chipRow(options: Self.sources, selected: source) { source = $0 }
-            }
-
-            FormFieldGroup("What should it say?") {
-                PantopusTextField(
-                    "Details",
-                    text: $note,
-                    placeholder: "Describe the correct value and any context…",
-                    // Lands on the field itself so it matches Android's
-                    // `fieldTestTag` rather than the wrapping stack.
-                    identifier: "propertyCorrection_note"
-                )
-            }
+    /// On a big screen the form shell stands field groups side by side (`FormColumnsStack`), so an iPad and a Duo give it this
+    /// page's parts one by one; in a stack of their own they would stay one column. iPhones keep that stack.
+    @ViewBuilder private var formBody: some View {
+        if WideLayout.mayBeBigScreen {
+            parts
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.s4) { parts }
+                .padding(Spacing.s4)
         }
-        .padding(Spacing.s4)
+    }
+
+    @ViewBuilder private var parts: some View {
+        Text(PropertyCorrectionViewModel.unavailableNotice)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.Color.warning)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("propertyCorrectionUnavailable")
+            .modifier(CorrectionPart(place: .first, isWords: true))
+        Text(
+            "Tell us what's wrong with the property record. " +
+                "We'll review against county data and owner-confirmed facts."
+        )
+        .pantopusTextStyle(.small)
+        .foregroundStyle(Theme.Color.appTextSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .modifier(CorrectionPart(isWords: true))
+
+        FormFieldGroup("Which field looks wrong?") {
+            chipRow(options: Self.fields, selected: field) { field = $0 }
+        }
+        .modifier(CorrectionPart())
+
+        FormFieldGroup("Which source should we trust?") {
+            chipRow(options: Self.sources, selected: source) { source = $0 }
+        }
+        .modifier(CorrectionPart())
+
+        FormFieldGroup("What should it say?") {
+            PantopusTextField(
+                "Details",
+                text: $note,
+                placeholder: "Describe the correct value and any context…",
+                // Lands on the field itself so it matches Android's
+                // `fieldTestTag` rather than the wrapping stack.
+                identifier: "propertyCorrection_note"
+            )
+        }
+        .modifier(CorrectionPart(place: .last))
     }
 
     private func chipRow(
@@ -107,9 +120,31 @@ public struct PropertyCorrectionView: View {
                                 )
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// The distances of one part of the page, on an iPad and a Duo. Open, they are the shared form's. Closed, the Duo has the
+/// iPhone's: that page's own stack stands 16 pt in from the form's edges, its parts 16 pt apart where the form's are 20.
+private struct CorrectionPart: ViewModifier {
+    enum Place {
+        case first, middle, last
+    }
+
+    var place: Place = .middle
+    /// Words have no side padding of their own; a field group has.
+    var isWords = false
+
+    func body(content: Content) -> some View {
+        let isClosedDuo = WideLayout.mayBeBigScreen && !WideLayout.isBigScreen
+        let isWide = WideLayout.isBigScreen
+        content
+            .padding(.horizontal, isClosedDuo || (isWide && isWords) ? Spacing.s4 : Spacing.s0)
+            .padding(.top, isClosedDuo ? (place == .first ? Spacing.s4 : Spacing.s4 - Spacing.s5) : Spacing.s0)
+            .padding(.bottom, isClosedDuo && place == .last ? Spacing.s4 : Spacing.s0)
     }
 }

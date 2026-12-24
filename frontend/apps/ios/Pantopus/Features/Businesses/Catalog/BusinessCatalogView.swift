@@ -6,15 +6,16 @@
 //  frame of the Business owner dashboard (same idiom as the existing
 //  owner ↔ preview toggle) that lists catalog items in `sort_order` with
 //  move-up / move-down reorder, opens the item editor sheet on tap, and
-//  archives an item behind a confirm that names it.
+//  archives an item behind a confirm that names it. On a big screen the
+//  editor opens beside the list.
 //
 //  Android twin: `ui/screens/businesses/catalog/BusinessCatalogScreen.kt`.
 //
 
 import SwiftUI
 
-/// Which editor the sheet is showing.
-enum BusinessCatalogEditorTarget: Identifiable {
+/// Which editor is open. An item stays the same one after it is saved and read again.
+enum BusinessCatalogEditorTarget: Identifiable, Hashable {
     case create
     /// A new item that starts as this one.
     case copy(BusinessCatalogItemRow)
@@ -27,17 +28,35 @@ enum BusinessCatalogEditorTarget: Identifiable {
         case let .edit(row): row.id
         }
     }
+
+    /// An item of the catalog, not a new one or a copy that isn't added yet.
+    var isSaved: Bool {
+        if case .edit = self { return true }
+        return false
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 }
 
 /// Owner catalog manager frame.
 @MainActor
 public struct BusinessCatalogView: View {
-    @State private var viewModel: BusinessCatalogViewModel
+    @State var viewModel: BusinessCatalogViewModel
     @State private var editorTarget: BusinessCatalogEditorTarget?
+    /// The item open beside the list, on a big screen. Elsewhere it opens in a sheet (`editorTarget`).
+    @State private var form = BesideForm<BusinessCatalogEditorTarget>()
+    /// Why the item open beside the list wasn't saved. (`mutationError` is the list's too: a move, an archive.)
+    @State private var besideError: String?
     @State private var showsCategories = false
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
-    @State private var filter = BusinessCatalogFilter()
+    @State var filter = BusinessCatalogFilter()
 
     private let onBack: @MainActor () -> Void
     /// Where the address and hours are, and payouts: what an import can find still missing.
@@ -46,7 +65,7 @@ public struct BusinessCatalogView: View {
 
     /// Drawn as Business Mode's Catalog · Items & stock (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
-    private let rights: BusinessCatalogRights
+    let rights: BusinessCatalogRights
     /// Counts what changed the catalog from beside this screen (the tab's registers): it is read again.
     private let changes: Int
 
@@ -88,43 +107,47 @@ public struct BusinessCatalogView: View {
     }
 
     public var body: some View {
-        VStack(spacing: Spacing.s0) {
-            if embedded {
-                EmbeddedTopAction(action: categoriesAction)
+        Group {
+            if rights.edits {
+                ListBesideDetail(opened: $form.opened) { beside in
+                    catalog(beside: beside)
+                } detail: { target in
+                    editor(
+                        target,
+                        listed: viewModel.state.items.first { $0.id == target.id },
+                        error: besideError
+                    ) { form.close() } onSave: { await saveBeside($0, to: target) }
+                        .readableColumn()
+                } placeholder: {
+                    placeholder
+                }
             } else {
-                ContentDetailTopBar(title: "Catalog", onBack: onBack, action: categoriesAction)
+                // Nothing opens from it, so nothing is kept free beside it.
+                catalog(beside: false)
             }
-            stateBody(for: viewModel.state)
         }
-        .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) { if rights.edits { dock } }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("businessCatalog")
         .task { await viewModel.load() }
         .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
         .onChange(of: filter.show) { _, show in if show == .archived { Task { await viewModel.loadArchived() } } }
+        // The role was changed while an item was open: nothing left here to save.
+        .onChange(of: rights.edits) { _, edits in
+            guard !edits else { return }
+            form.close()
+            editorTarget = nil
+        }
+        .asksBeforeDiscarding($form, leave: onBack)
+        .onChange(of: form.item) { _, _ in besideError = nil }
+        .onChange(of: viewModel.state) { _, state in closeIfGone(state) }
         .sheet(item: $editorTarget) { target in
-            BusinessCatalogItemEditorView(
-                target: target,
-                categories: viewModel.state.categories,
-                places: viewModel.places,
-                isSaving: viewModel.isMutating,
-                errorMessage: viewModel.mutationError,
-                businessId: viewModel.businessId,
-                offersOrdering: viewModel.importTemplates != nil,
-                isUploadingPhoto: viewModel.isUploadingPhoto,
-                onUploadPhoto: { await viewModel.uploadPhoto($0) },
-                onCancel: { editorTarget = nil },
-                onSave: { draft in
-                    let ok: Bool = switch target {
-                    case .create, .copy:
-                        await viewModel.createItem(draft)
-                    case let .edit(row):
-                        await viewModel.updateItem(id: row.id, draft: draft)
-                    }
-                    if ok { editorTarget = nil }
-                }
-            )
+            editor(target, error: viewModel.mutationError) { editorTarget = nil } onSave: { draft in
+                let ok = await save(draft, to: target)
+                if ok { editorTarget = nil }
+                return ok
+            }
+            // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+            .presentationSizingPageOnIPad()
         }
         .sheet(isPresented: $showsCategories) {
             BusinessCatalogCategoriesView(
@@ -147,39 +170,65 @@ public struct BusinessCatalogView: View {
             ) { changed in
                 if changed { Task { await viewModel.refresh() } }
             }
+            // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+            .presentationSizingPageOnIPad()
         }
         .onChange(of: editorTarget?.id) { _, _ in viewModel.clearMutationError() }
         .onChange(of: showsCategories) { _, _ in viewModel.clearMutationError() }
-        .confirmationDialog(
-            "Archive item",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { row in
-            Button("Archive", role: .destructive) {
-                let id = row.id
-                pendingDelete = nil
-                Task { await viewModel.deleteItem(id: id) }
+        .modifier(archiveQuestion(.screen))
+    }
+
+    private func archiveQuestion(_ place: DialogPlace) -> CatalogArchiveQuestion {
+        CatalogArchiveQuestion(target: $pendingDelete, place: place) { archive($0) }
+    }
+
+    private func catalog(beside: Bool) -> some View {
+        VStack(spacing: Spacing.s0) {
+            if embedded {
+                EmbeddedTopAction(action: categoriesAction)
+            } else {
+                ContentDetailTopBar(title: "Catalog", onBack: { if form.canLeave() { onBack() } }, action: categoriesAction)
             }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { row in
-            Text("Archive “\(row.name)”? It goes off your page. You can put it back from Archived.")
+            stateBody(for: viewModel.state, beside: beside)
+        }
+        .background(Theme.Color.appBg)
+        .overlay(alignment: .bottom) { if rights.edits, !noteAddsFirstItem(beside: beside) { dock(beside: beside) } }
+        // The keyboard is the open form's: Add item stays where it was.
+        .ignoresSafeArea(beside ? .keyboard : [], edges: .bottom)
+    }
+
+    /// Nothing in the catalog yet: the note beside the list has Add item in it (`placeholder`), once is enough.
+    private func noteAddsFirstItem(beside: Bool) -> Bool {
+        guard beside, viewModel.importTemplates != nil, case .empty = viewModel.state else { return false }
+        return form.item == nil
+    }
+
+    /// Beside the list while nothing is open.
+    @ViewBuilder private var placeholder: some View {
+        switch viewModel.state {
+        case .loaded:
+            BesideListNote(
+                icon: .tag,
+                line: "Pick an item to change it, or add a new one.",
+                identifier: "businessCatalog.besidePlaceholder"
+            )
+        case .empty where viewModel.importTemplates != nil:
+            nothingYet(beside: true)
+        case .empty, .loading, .error:
+            EmptyView()
         }
     }
 
     // MARK: - States
 
     @ViewBuilder
-    private func stateBody(for state: BusinessCatalogState) -> some View {
+    private func stateBody(for state: BusinessCatalogState, beside: Bool) -> some View {
         switch state {
         case .loading:
             loadingLayout
         // An empty catalog may still have archived items to put back.
         case let .empty(categories) where filter.show == .archived:
-            list(BusinessCatalogContent(items: [], categories: categories))
+            list(BusinessCatalogContent(items: [], categories: categories), beside: beside)
         case .empty:
             VStack(spacing: Spacing.s0) {
                 importCard
@@ -190,23 +239,16 @@ public struct BusinessCatalogView: View {
                     BusinessCatalogFilterBar(filter: $filter, itemCount: 0, categories: [])
                         .padding(.horizontal, Spacing.s4)
                 }
-                EmptyState(
-                    icon: .tag,
-                    headline: "No catalog items yet",
-                    subcopy: rights.edits
-                        ? "Add the services or products you sell so people can see what you offer and what it costs."
-                        : "What this business sells shows up here once it is added.",
-                    cta: rights.edits
-                        ? EmptyState.CTA(title: "Add item") { await MainActor.run { editorTarget = .create } }
-                        : nil,
-                    tint: Theme.Color.businessBg,
-                    accent: Theme.Color.business
-                )
-                .frame(maxHeight: .infinity)
-                .accessibilityIdentifier("businessCatalog.empty")
+                if beside, viewModel.importTemplates != nil {
+                    // Importing on this side, adding the first one by hand on the other (`placeholder`).
+                    Spacer(minLength: Spacing.s0)
+                } else {
+                    nothingYet(beside: beside)
+                        .frame(maxHeight: .infinity)
+                }
             }
         case let .loaded(content):
-            list(content)
+            list(content, beside: beside)
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -223,21 +265,38 @@ public struct BusinessCatalogView: View {
         }
     }
 
+    private func nothingYet(beside: Bool) -> some View {
+        EmptyState(
+            icon: .tag,
+            headline: "No catalog items yet",
+            subcopy: rights.edits
+                ? "Add the services or products you sell so people can see what you offer and what it costs."
+                : "What this business sells shows up here once it is added.",
+            cta: rights.edits
+                ? EmptyState.CTA(title: "Add item") { await MainActor.run { open(.create, beside: beside) } }
+                : nil,
+            tint: Theme.Color.businessBg,
+            accent: Theme.Color.business
+        )
+        .accessibilityIdentifier("businessCatalog.empty")
+    }
+
     private var loadingLayout: some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            cards {
                 ForEach(0..<5, id: \.self) { _ in
                     Shimmer(height: 66, cornerRadius: Radii.lg)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
         }
         .accessibilityIdentifier("businessCatalog.loading")
     }
 
-    private func list(_ content: BusinessCatalogContent) -> some View {
+    private func list(_ content: BusinessCatalogContent, beside: Bool) -> some View {
         let isArchive = filter.show == .archived
+        let shown = isArchive ? [] : filter.narrowed(content.items)
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
@@ -246,24 +305,32 @@ public struct BusinessCatalogView: View {
                     itemCount: isArchive ? archivedRows.count : content.items.count,
                     categories: content.categories
                 )
-                if isArchive { archive } else { items(content) }
+                if isArchive {
+                    archivedItems
+                } else if shown.isEmpty {
+                    nothing("No items match.")
+                } else if looksOnly {
+                    LevelCardGrid(phoneSpacing: Spacing.s2) { itemCards(shown, beside: beside) }
+                } else {
+                    itemCards(shown, beside: beside)
+                }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
-            .padding(.bottom, 96)
+            .padding(.bottom, WideLayout.mayBeBigScreen ? Spacing.s0 : 96)
         }
+        // The room of the bar over the list's end, as an inset: the arrow keys scroll an item clear of it.
+        .safeAreaPadding(.bottom, WideLayout.mayBeBigScreen ? 96 : Spacing.s0)
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             await viewModel.refresh()
             if isArchive { await viewModel.loadArchived() }
         }
         .accessibilityIdentifier("businessCatalog.list")
+        .listKeys(shown, opened: form.item?.id, isOn: rights.edits) { open(.edit($0), beside: beside) }
     }
 
-    @ViewBuilder
-    private func items(_ content: BusinessCatalogContent) -> some View {
-        let shown = filter.narrowed(content.items)
-        if shown.isEmpty { nothing("No items match.") }
+    private func itemCards(_ shown: [BusinessCatalogItemRow], beside: Bool) -> some View {
         ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
             BusinessCatalogItemCard(
                 row: row,
@@ -274,12 +341,30 @@ public struct BusinessCatalogView: View {
                 onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
-                onEdit: { editorTarget = .edit(row) },
+                onEdit: { open(.edit(row), beside: beside) },
                 onMove: { direction in Task { await viewModel.move(itemId: row.id, direction: direction) } },
-                onCopy: { editorTarget = .copy(row) },
+                onCopy: { open(.copy(row), beside: beside) },
                 onStatus: { status in Task { await viewModel.setStatus(status, of: row) } },
-                onDelete: { pendingDelete = row }
+                onDelete: { pendingDelete = row },
+                isOpen: beside && form.item?.id == row.id,
+                archiveQuestion: archiveQuestion
             )
+            .listKeyHighlight(row.id)
+        }
+    }
+
+    /// Someone who may only look: on a big screen the items stand as many across as fit, since nothing opens beside them.
+    private var looksOnly: Bool {
+        !rights.edits && WideLayout.mayBeBigScreen
+    }
+
+    /// One under another, as they are put in order; as many across as fit for someone who may only look.
+    @ViewBuilder
+    private func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
+        if looksOnly {
+            LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
+        } else {
+            VStack(spacing: Spacing.s2) { rows() }
         }
     }
 
@@ -289,11 +374,13 @@ public struct BusinessCatalogView: View {
             CatalogImportCard { isImporting = true }
         }
     }
+}
 
-    // MARK: - Dock
+// MARK: - Dock
 
-    private var dock: some View {
-        Button { editorTarget = .create } label: {
+private extension BusinessCatalogView {
+    func dock(beside: Bool) -> some View {
+        Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
                 Icon(.plus, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
                 Text("Add item")
@@ -304,6 +391,7 @@ public struct BusinessCatalogView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 14)
@@ -318,11 +406,13 @@ public struct BusinessCatalogView: View {
                 .ignoresSafeArea(edges: .bottom)
         )
         .accessibilityIdentifier("businessCatalog.addItem")
+        .offersKeys(create: AppCommandAction(title: "Add Item") { open(.create, beside: beside) })
     }
 
-    @ViewBuilder private var toastOverlay: some View {
+    @ViewBuilder var toastOverlay: some View {
         if let toast = viewModel.toast {
             ToastView(message: toast)
+                .besideFold()
                 .padding(.bottom, 96)
                 .dismissToast(after: toast, minimum: 2) {
                     viewModel.toast = nil
@@ -333,42 +423,75 @@ public struct BusinessCatalogView: View {
     }
 }
 
-// MARK: - Archived items
+// MARK: - The editor
 
 private extension BusinessCatalogView {
-    var archivedRows: [BusinessCatalogItemRow] {
-        if case let .loaded(rows) = viewModel.archived { return rows }
-        return []
-    }
-
-    @ViewBuilder var archive: some View {
-        switch viewModel.archived {
-        case .unread, .loading:
-            ForEach(0..<3, id: \.self) { _ in Shimmer(height: 66, cornerRadius: Radii.lg) }
-        case let .failed(message):
-            nothing(message)
-            Button("Try again") { Task { await viewModel.loadArchived() } }
-                .foregroundStyle(Theme.Color.business)
-                .frame(minHeight: 44)
-        case let .loaded(rows):
-            let shown = filter.narrowed(rows)
-            if shown.isEmpty {
-                nothing(rows.isEmpty ? "Nothing is archived. Items you archive wait here, and you can put them back." : "No items match.")
-            }
-            ForEach(shown) { row in
-                BusinessCatalogArchivedCard(row: row, canPutBack: rights.edits && !viewModel.isMutating) {
-                    Task { await viewModel.setStatus(.active, of: row) }
-                }
-            }
+    /// An item's tap and Add item: beside the list where both fit, else in a sheet.
+    func open(_ target: BusinessCatalogEditorTarget, beside: Bool) {
+        if beside {
+            form.show(target)
+        } else {
+            editorTarget = target
         }
     }
 
-    func nothing(_ text: String) -> some View {
-        Text(text)
-            .pantopusTextStyle(.small)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Spacing.s6)
+    func editor(
+        _ target: BusinessCatalogEditorTarget,
+        listed: BusinessCatalogItemRow? = nil,
+        error: String?,
+        onCancel: @escaping @MainActor () -> Void,
+        onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Bool
+    ) -> some View {
+        BusinessCatalogItemEditorView(
+            target: target,
+            listed: listed,
+            categories: viewModel.state.categories,
+            places: viewModel.places,
+            isSaving: viewModel.isMutating,
+            errorMessage: error,
+            businessId: viewModel.businessId,
+            offersOrdering: viewModel.importTemplates != nil,
+            isUploadingPhoto: viewModel.isUploadingPhoto,
+            onUploadPhoto: { await viewModel.uploadPhoto($0) },
+            onCancel: onCancel,
+            onSave: onSave
+        )
+    }
+
+    func save(_ draft: BusinessCatalogItemDraft, to target: BusinessCatalogEditorTarget) async -> Bool {
+        switch target {
+        case .create, .copy: await viewModel.createItem(draft)
+        case let .edit(row): await viewModel.updateItem(id: row.id, draft: draft)
+        }
+    }
+
+    /// Beside the list, a saved item stays open and a new one, once added, closes: it is in the list.
+    func saveBeside(_ draft: BusinessCatalogItemDraft, to target: BusinessCatalogEditorTarget) async -> Bool {
+        besideError = nil
+        let ok = await save(draft, to: target)
+        // Another one was opened meanwhile.
+        guard form.item == target else { return ok }
+        if !ok {
+            besideError = viewModel.mutationError
+        } else if !target.isSaved {
+            form.close()
+        }
+        return ok
+    }
+
+    func archive(_ id: String) {
+        Task {
+            await viewModel.deleteItem(id: id)
+            if form.item?.id == id, !viewModel.state.items.contains(where: { $0.id == id }) { form.close() }
+        }
+    }
+
+    /// An item archived somewhere else closes beside the list too, unless something typed in it isn't saved.
+    func closeIfGone(_ state: BusinessCatalogState) {
+        guard case let .edit(open)? = form.item, !form.hasChanges else { return }
+        switch state {
+        case .loading, .error: return
+        case .empty, .loaded: if !state.items.contains(where: { $0.id == open.id }) { form.close() }
+        }
     }
 }

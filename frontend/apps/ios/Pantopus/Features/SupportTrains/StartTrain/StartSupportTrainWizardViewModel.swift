@@ -117,6 +117,13 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
         )
     }
 
+    /// The train's dates as they stand: the whole schedule while it is being made and, once it is launched, the ones the
+    /// server saved (`savedDateCount`). The ones it skips had already passed where the train is, so they are the first.
+    var trainSlots: [StartSupportTrainSlot] {
+        guard step == .success, let savedDateCount else { return generatedSlots }
+        return generatedSlots.suffix(savedDateCount)
+    }
+
     /// The range is longer than a schedule can be: said, not cut silently (B8).
     public var scheduleTooLong: Bool {
         let days = Calendar.current.dateComponents([.day], from: startDate, to: endDate).day ?? 0

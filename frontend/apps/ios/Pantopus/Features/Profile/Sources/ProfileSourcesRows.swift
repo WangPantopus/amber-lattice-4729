@@ -49,6 +49,7 @@ struct ProfileTileRow: View {
         if let action {
             Button(action: action) { row(chevron: true) }
                 .buttonStyle(.plain)
+                .pointerRowHover()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
         } else {
@@ -147,6 +148,7 @@ struct ProfileShelfBlock: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .pointerHighlightsWords()
                             .accessibilityLabel("Change your shelf")
                             .accessibilityIdentifier("profileShelfChange")
                         }
@@ -313,6 +315,7 @@ struct ProfileMoreCloserBlock: View {
                                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .pointerLift(cornerRadius: 12)
                         .padding(.top, 6)
                         .accessibilityIdentifier("profileMoreCloserConnect")
                     }
@@ -357,6 +360,7 @@ struct ProfileNoticeRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges(vertical: 6)
             .disabled(onOpen == nil)
         }
         .accessibilityElement(children: .combine)

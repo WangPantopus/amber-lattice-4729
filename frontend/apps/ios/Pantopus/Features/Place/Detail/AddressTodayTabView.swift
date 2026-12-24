@@ -39,7 +39,8 @@ struct AddressTodayTabView: View {
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
     @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
-    /// Ask Pantopus from the quick strip while Today has no place to show; a shown day opens its own.
+    /// The assistant, opened from the box at the end about this day, or from the quick strip while Today has no place
+    /// to show.
     @State private var askTopic: AIAskTopic?
     /// Around you's two pages (the open iPhone Duo held sideways): the room the tab's screens have, and only at
     /// the text sizes that leave a page room.
@@ -55,14 +56,18 @@ struct AddressTodayTabView: View {
         return content(pages)
             // The day scrolls under the title, which slides away while it
             // scrolls down and comes back near the top (founder request 2026-11-07).
-            .scrollAwayHeader { header(pages) }
+            // On an iPad it runs the width beside the assistant, the menu in its corner.
+            .scrollAwayHeader { header(pages).topBarSpansWindow() }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
+            // On the whole screen, its header with it: beside them, or over both where there is no room beside.
+            .askPantopus($askTopic)
+            // It is about the place Today shows.
+            .onChange(of: detail?.identity) { askTopic = nil }
             // Around you's open post, the page right of the hinge, the screen's whole height.
             .overlay(alignment: .topLeading) { aroundPageBeside(pages) }
             // A post's pictures and its story open over Today, whichever screen the post is on.
             .presentsPosts(aroundYou.presentations)
-            .askPantopus($askTopic)
             .modifier(TodayStoryLinkOpener(aroundYou: aroundYou, half: $half, resolved: resolved, hasPlace: detail != nil))
             .task(id: resolveKey) {
                 guard rootTabs.selected == .today else { return }
@@ -122,15 +127,6 @@ struct AddressTodayTabView: View {
         half == .around && aroundYou.available && detail != nil
     }
 
-    /// Around you in two pages: its posts on a screen that holds a list and a post side by side, at the text
-    /// sizes that leave a page room (as At home's two columns and Messages do).
-    private var aroundPages: TodayAroundYouColumns? {
-        guard showsAround, aroundYou.page?.hasPosts == true || aroundYou.page?.magazine != nil,
-              !dynamicTypeSize.isAccessibilitySize else { return nil }
-        guard let screenSpace else { return nil }
-        return TodayAroundYouColumns(width: screenSpace.width, hinge: screenSpace.hinge)
-    }
-
     private var currentUserID: String? {
         if case let .signedIn(user) = auth.state { user.id } else { nil }
     }
@@ -172,7 +168,7 @@ struct AddressTodayTabView: View {
             .padding(.trailing, Spacing.s2)
             // At home | Around you, only where there is something around to show.
             if aroundYou.available, detail != nil {
-                TodayHalfSwitch(half: $half)
+                TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
                     .padding(.horizontal, Spacing.s4)
             }
         }
@@ -198,20 +194,11 @@ struct AddressTodayTabView: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 }
             }
-            if let address {
-                Text(address)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .lineLimit(1)
+            if let detail, case let .loaded(intel) = detail.state {
+                TodayAddressLine(place: intel.place, isArea: detail.area != nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var address: String? {
-        guard let detail, case let .loaded(intel) = detail.state else { return nil }
-        // An area shows its city ("Vancouver, WA") where an address would.
-        return detail.area == nil ? placeDetailAddress(intel.place) : intel.place.label
     }
 
     private var placeTimeZone: TimeZone {
@@ -228,6 +215,7 @@ struct AddressTodayTabView: View {
             atHome
                 .opacity(showsAround ? 0 : 1)
                 .allowsHitTesting(!showsAround)
+                .keysRest(while: showsAround)
                 .accessibilityHidden(showsAround)
             if showsAround, let page = aroundYou.page {
                 Group {
@@ -264,6 +252,7 @@ struct AddressTodayTabView: View {
                 localBriefs: aroundYou.magazine,
                 // The server's brief is for the person's home or saved address, not a city kept on the phone.
                 dayBrief: detail.area == nil && claimInReview == nil ? dayBrief : nil,
+                askTopic: $askTopic,
                 onAddHome: onAddHome,
                 onAddAddress: detail.area == nil ? nil : { rootTabs.openAddressFirst() },
                 onResolvePlace: resolveHome,
@@ -401,22 +390,93 @@ struct AddressTodayTabView: View {
     }
 }
 
-extension AddressTodayTabView {
-    /// Today with no place to show: the quick strip first, as under a shown day's sky (2026-12-21), what waits, then
-    /// `card`. It scrolls: with a few rows waiting, or at the large text sizes, it is taller than a phone.
-    private func withoutPlace(@ViewBuilder _ card: () -> some View) -> some View {
-        ScrollView {
-            VStack(spacing: Spacing.s4) {
-                VStack(spacing: Spacing.s0) {
-                    TodayQuickStrip { askTopic = .today(homeId: nil) }
-                    TodayNeedsYouCard(model: needsYou)
-                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
-                }
-                .padding(.horizontal, Spacing.s4)
-                card()
+/// The address under "Today". An area shows its city ("Vancouver, WA") there. In a narrow window of a big screen the street
+/// stands alone, rather than the address cut inside the city, as on Your Place.
+private struct TodayAddressLine: View {
+    let place: PlaceAddressRef
+    let isArea: Bool
+
+    var body: some View {
+        if isArea {
+            line(place.label)
+        } else if WideLayout.isBigScreen, !place.line1.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                line(placeDetailAddress(place))
+                line(place.line1)
             }
+        } else {
+            line(placeDetailAddress(place))
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .lineLimit(1)
+    }
+}
+
+extension AddressTodayTabView {
+    /// The assistant takes the side of Around you's second page. Turning to Around you beside it closes the story or post
+    /// left open there, else the one page would push it over Today and the assistant; one with a reply half written is
+    /// kept all the same, with its words. Under At home both stay as they were.
+    private func turn(to half: TodayHalf) {
+        if half == .around, askTopic != nil {
+            let magazine = aroundYou.magazine
+            if let id = magazine.openedStoryId, !hasWords(magazine.reader(for: id).talk) { magazine.closeStory() }
+            if let id = aroundYou.openedPostId, !hasWords(aroundYou.model(forPost: id)) { aroundYou.closePost() }
+        }
+        self.half = half
+    }
+
+    private func hasWords(_ talk: PulsePostDetailViewModel?) -> Bool {
+        talk?.composerText.contains { !$0.isWhitespace } == true
+    }
+
+    /// Around you in two pages: its posts on a screen that holds a list and a post side by side, at the text
+    /// sizes that leave a page room (as At home's two columns and Messages do).
+    private var aroundPages: TodayAroundYouColumns? {
+        // The assistant beside Today takes the second page's side.
+        guard showsAround, askTopic == nil, aroundYou.page?.hasPosts == true || aroundYou.page?.magazine != nil,
+              !dynamicTypeSize.isAccessibilitySize else { return nil }
+        guard let screenSpace else { return nil }
+        return TodayAroundYouColumns(width: screenSpace.width, hinge: screenSpace.hinge)
+    }
+
+    /// Today with no place to show: the quick strip first, as under a shown day's sky (2026-12-21), what waits, then
+    /// `card`. It scrolls: with a few rows waiting, or at the large text sizes, it is taller than a phone. Where two
+    /// columns fit (iPad windows, the open Duo sideways), the strip and the card on the left and what needs them and
+    /// today's plans on the right, as At home lays out its day; with nothing on the right, one column in the reading
+    /// width, beside the fold while the Duo is half folded like a book.
+    private func withoutPlace(@ViewBuilder _ card: @escaping () -> some View) -> some View {
+        ScrollView {
+            PlaceColumns(oneColumnWhenOneSided: true) {
+                TodayQuickStrip { askTopic = .today(homeId: nil) }
+                    .readableWidth()
+                    .frame(maxWidth: .infinity)
+                    .besideFold()
+                    .placeColumn(.leading, order: 0)
+                // Level with the strip beside it where one of these starts the right column.
+                TodayNeedsYouCard(model: needsYou)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s6 - Spacing.s3)
+                if PlansFlags.shared.plans {
+                    PlansTodayCards(gapAbove: true)
+                        // Centered when narrower than the column (a notice alone).
+                        .frame(maxWidth: .infinity)
+                        .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4 - Spacing.s3)
+                }
+                card()
+                    .readableWidth()
+                    .frame(maxWidth: .infinity)
+                    .besideFold()
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.leading, order: 3)
+            }
+            .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
+        .placeColumnsWiden()
     }
 
     /// Could not ask which home is primary (offline, a dead spot, a 5xx).
@@ -438,8 +498,6 @@ extension AddressTodayTabView {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, 16)
-        .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("addressTodayLoadFailed")
     }
 
@@ -477,12 +535,13 @@ private struct TodayStoryLinkOpener: ViewModifier {
     @State private var pushed: TodayStoryLinkRequest?
     /// The link being waited for, so one wait runs per link.
     @State private var waiting: TodayStoryLinkRequest?
+    @Environment(\.appSceneID) private var sceneID
 
     private static let longestWait: Duration = .seconds(4)
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: links.request, initial: true) { _, _ in take() }
+            .onChange(of: request, initial: true) { _, _ in take() }
             .onChange(of: resolved) { _, _ in take() }
             .onChange(of: aroundYou.page?.magazine != nil) { _, _ in take() }
             .navigationDestination(item: $pushed) { request in
@@ -491,8 +550,13 @@ private struct TodayStoryLinkOpener: ViewModifier {
             }
     }
 
+    /// The link for this window's Today: with two windows, the one in use opens it.
+    private var request: TodayStoryLinkRequest? {
+        AppScenes.shared.waiting(links.request, in: sceneID)
+    }
+
     private func take() {
-        guard let request = links.request else { return }
+        guard let request else { return }
         if aroundYou.available, aroundYou.page?.magazine != nil {
             links.taken(request)
             half = .around
@@ -513,8 +577,9 @@ private struct TodayStoryLinkOpener: ViewModifier {
         waiting = request
         Task { @MainActor in
             try? await Task.sleep(for: Self.longestWait)
-            // Taken meanwhile (the magazine came), or another link came after it.
-            guard links.request == request else { return }
+            waiting = nil
+            // Taken meanwhile (the magazine came), another link came after it, or another window has it now.
+            guard self.request == request else { return }
             links.taken(request)
             pushed = request
         }
@@ -582,6 +647,8 @@ private struct AddressTodayLoaded: View {
     /// The place's Around you magazine: its first two stories are "Top local briefs around you".
     let localBriefs: AroundYouMagazineModel
     let dayBrief: TodayDayBriefModel?
+    /// The assistant about this day, opened over or beside the whole tab.
+    @Binding var askTopic: AIAskTopic?
     let onAddHome: () -> Void
     /// An area's "Add your address" (TABCARD 4a): Place's address-first screen.
     let onAddAddress: (() -> Void)?
@@ -591,8 +658,6 @@ private struct AddressTodayLoaded: View {
     @State private var scope = HomeClaimSessionScope(api: .shared)
     @State private var savedAnchorMatches = false
     @State private var sessionChanged = false
-    /// The assistant, opened from the box at the end about this day.
-    @State private var askTopic: AIAskTopic?
     /// An agenda task opened over Today: Back comes back here.
     @State private var openedTask: TodayOpenedTask?
 
@@ -624,7 +689,6 @@ private struct AddressTodayLoaded: View {
             }
         }
         .refreshFailureToast($viewModel.refreshFailureMessage)
-        .askPantopus($askTopic)
         .navigationDestination(item: $openedTask) { task in
             TodayTaskPage(task: task)
         }
@@ -675,7 +739,7 @@ private struct AddressTodayLoaded: View {
             .padding(.horizontal, 16)
             .padding(.bottom, Spacing.s10)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         // The home-screen widget shows what Today just showed for this place.
         .task(id: WidgetSource(intel: intel, fallback: viewModel.fallbackCalendar)) {
             // Not for an area: the widget shows a Home or a saved address.
@@ -746,22 +810,22 @@ private struct AddressTodayLoaded: View {
 private struct TodaySkeleton: View {
     var body: some View {
         ScrollView {
-            PlaceColumns {
+            PlaceColumns(groupsOnPhones: true) {
                 VStack(alignment: .leading, spacing: 10) {
                     PlaceSkeleton(width: 96, height: 11)
                         .padding(.top, 26)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                 }
-                .placeColumn(.leading, order: 0)
+                .placeColumn(.leading, order: 0, trimsTop: 26)
                 // Level with the first card beside it in two columns.
                 PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
-                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 47))
+                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 21))
                     .placeColumn(.trailing, order: 1)
             }
             .padding(.horizontal, 16)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading section details")
     }
 }

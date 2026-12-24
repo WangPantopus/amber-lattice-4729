@@ -23,9 +23,18 @@ struct PlanSendCheckSheet: View {
     @State private var isSending = false
     @State private var problem: String?
 
+    /// An amount is typed that isn't sent yet.
+    private var holdsAmount: Bool {
+        !amount.isEmpty || noDeal != "0"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Send a check", leading: .close) { dismiss() }
+            PlanNavBar(
+                title: "Send a check",
+                leading: .close,
+                escapeCloses: !holdsAmount && !isSending
+            ) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text(row.name)
@@ -58,11 +67,16 @@ struct PlanSendCheckSheet: View {
                 .planButton(.primary)
                 .disabled(amount.trimmingCharacters(in: .whitespaces).isEmpty || isSending)
                 .accessibilityIdentifier("planCheckSend")
+                .sendsOnCommandReturn(
+                    enabled: !amount.trimmingCharacters(in: .whitespaces).isEmpty,
+                    isSending: isSending,
+                    perform: send
+                )
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .keepsTypedWords(holdsAmount || isSending)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planSendCheckSheet")
     }
@@ -74,10 +88,11 @@ struct PlanSendCheckSheet: View {
         Task {
             if let words = await onSend(amount, noDeal) {
                 problem = words
+                isSending = false
             } else {
+                // Still sending while the sheet goes: each check is a bill of its own.
                 dismiss()
             }
-            isSending = false
         }
     }
 }
@@ -96,8 +111,8 @@ struct PlanRefundCheckSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: row.name, leading: .close) { dismiss() }
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            PlanNavBar(title: row.name, leading: .close, escapeCloses: part.isEmpty && !isWorking) { dismiss() }
+            PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 if let check = row.check {
                     HStack {
                         Text(check.text ?? "").planFont(.bodyStrong).monospacedDigit().foregroundStyle(Theme.Color.appText)
@@ -131,10 +146,11 @@ struct PlanRefundCheckSheet: View {
                 }
             }
             .padding(Spacing.s4)
+            }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .keepsTypedWords(!part.isEmpty || isWorking)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .alert("Refund all of it?", isPresented: $confirmsAll) {
             Button("Refund all", role: .destructive) { run(nil) }
             Button("Not now", role: .cancel) {}
@@ -152,10 +168,11 @@ struct PlanRefundCheckSheet: View {
         Task {
             if let words = await onRefund(amount) {
                 problem = words
+                isWorking = false
             } else {
+                // Still working while the sheet goes: a second one would be a second refund.
                 dismiss()
             }
-            isWorking = false
         }
     }
 }

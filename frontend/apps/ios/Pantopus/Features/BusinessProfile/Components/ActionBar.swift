@@ -51,6 +51,8 @@ struct ActionBar: View {
         }
         // On an iPad, buttons rather than a banner across the window; the dock's background still runs its width.
         .padBottomActionWidth()
+        // Half folded like a book, on one side of the Duo's fold.
+        .besideFold()
         .padding(.horizontal, 14)
         .padding(.top, dock.note == nil ? 10 : 8)
         .padding(.bottom, Spacing.s2)
@@ -122,6 +124,7 @@ struct ActionBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(main.isBook ? "businessProfile.book" : "businessProfile.askQuote")
@@ -171,6 +174,7 @@ struct ActionBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Contact")
@@ -195,6 +199,7 @@ struct ActionBar: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Self.label(secondary))
@@ -217,6 +222,7 @@ private extension View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift()
             .contentShape(Rectangle())
     }
 }

@@ -204,9 +204,7 @@ enum MomentsSoundRefusalAlert {
     }
 
     private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-        let scene = (scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene) ?? scenes.first as? UIWindowScene
-        var top = (scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first)?.rootViewController
+        var top = AppScenes.currentWindow?.rootViewController
         while let presented = top?.presentedViewController, !presented.isBeingDismissed {
             top = presented
         }
@@ -218,8 +216,15 @@ enum MomentsSoundRefusalAlert {
 struct MomentsStudioSoundSheet: View {
     let model: MomentsComposerModel
     let onDone: () -> Void
-    @State private var recorder = MomentsSoundRecorder()
-    @State private var recordingKind: MomentsSoundRecorder.Kind?
+
+    /// Held outside this view (`MomentsStudioBegun`), so a fold in the middle of a recording keeps it going.
+    private var recorder: MomentsSoundRecorder {
+        model.marking.begun.recorder
+    }
+
+    private var recordingKind: Binding<MomentsSoundRecorder.Kind?> {
+        Bindable(model.marking).begun.recordingKind
+    }
 
     var body: some View {
         ScrollView {
@@ -230,7 +235,7 @@ struct MomentsStudioSoundSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 head("Your voice", "Up to a minute, with your words lit as you say them")
                 MomentsSoundRecordRow(
-                    recorder: recorder, kind: .voice, kept: model.studioVoice, recordingKind: $recordingKind
+                    recorder: recorder, kind: .voice, kept: model.studioVoice, recordingKind: recordingKind
                 ) { [picture = model.draft] take in
                     // Hearing the words takes a while: a take that arrives once the Studio holds another picture isn't
                     // that picture's voice, and goes.
@@ -241,7 +246,7 @@ struct MomentsStudioSoundSheet: View {
                     words
                 }
                 head("Place sound", "Three seconds of where you are")
-                MomentsSoundRecordRow(recorder: recorder, kind: .place, kept: model.studioPlace, recordingKind: $recordingKind) {
+                MomentsSoundRecordRow(recorder: recorder, kind: .place, kept: model.studioPlace, recordingKind: recordingKind) {
                     model.setStudioPlace($0)
                 }
                 if case let .failed(words) = recorder.state {
@@ -262,11 +267,11 @@ struct MomentsStudioSoundSheet: View {
         // While the voice's words are being heard (up to 30 seconds) the sheet stays, and so Post, under it, waits:
         // closed then, the Moment went without its voice.
         .interactiveDismissDisabled(recorder.state == .hearing)
-        // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
-        .onDisappear {
-            recorder.cancel()
-            MomentSoundPlayer.shared.stop()
-        }
+        // Beside the canvas on a big screen, the panel's X waits the same way (`MomentsStudioToolPanel`).
+        .studioPanelClosable(recorder.state != .hearing)
+        .studioToolHolds(recorder.state == .recording)
+        // Closed: what was playing stops. A recording in progress is let go by `studioToolClosed`.
+        .onDisappear { MomentSoundPlayer.shared.stop() }
     }
 
     private var words: some View {
@@ -365,6 +370,7 @@ struct MomentsSoundRecordRow: View {
                     Icon(.trash, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 38, height: 38)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Take the sound off")
@@ -392,6 +398,7 @@ struct MomentsSoundRecordRow: View {
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moments.studio.sound.\(kind.rawValue)")
@@ -423,6 +430,7 @@ struct MomentsSoundWindChip: View {
             .background(Capsule().fill(Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(cleaning)

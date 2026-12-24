@@ -12,6 +12,9 @@ import SwiftUI
 struct ReinventedCircleDetail: View {
     let circleId: String
     @Binding var path: [ReinventedCircleRoute]
+    /// Left or ended: beside the circles its page closes, with nothing to ask.
+    var onGone: () -> Void = {}
+    @Environment(\.isOpenedBesideList) private var isBeside
     @State private var name = ""
     @State private var adding: [String] = []
     @State private var confirming: Confirm?
@@ -37,11 +40,12 @@ struct ReinventedCircleDetail: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.Color.appBg)
-        .navigationTitle(model.circle(circleId)?.name ?? "Circle")
+        .navigationTitleUnlessBesideList(model.circle(circleId)?.name ?? "Circle")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             model.problem = nil
-            name = model.circle(circleId)?.name ?? ""
+            // Back from its magazine: a new name half typed stays.
+            if name.isEmpty { name = model.circle(circleId)?.name ?? "" }
         }
         // Opened before its circle was read (a link): the name field fills in when it is (I-M7), unless typed in already.
         .onChange(of: model.circle(circleId)?.name) { _, read in
@@ -65,32 +69,46 @@ struct ReinventedCircleDetail: View {
 
     private func page(_ circle: ReinventedCircleDTO) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                magazineButton(circle)
-                members(circle)
-                Toggle(isOn: Binding(get: { circle.myKeepFaded }, set: { keep in
-                    Task { await model.send(ReinventedCirclesEndpoints.keepFaded(circle.id, keep: keep)) }
-                })) {
-                    Text(ReinventedCircleWords.keep)
-                        .pulseFont(13.5)
-                        .foregroundStyle(Theme.Color.appText)
+            // Where the sheet has two halves (the open Duo's does): the magazine and who's in it on the left, one's own
+            // choices and the maker's controls on the right. Elsewhere one column, as before.
+            MomentSheetSides {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    if isBeside { ReinventedCircleTitle(circle.name) }
+                    magazineButton(circle)
+                    members(circle)
                 }
-                .tint(Theme.Color.primarySolid)
-                .disabled(model.busy)
-                .accessibilityIdentifier("reinventedCircles.keep")
-                ReinventedCircleWindowChoice(circleId: circle.id) // phase 4: homes talk to homes (CONTRACT 9f)
-                if circle.mine { makerControls(circle) }
-                if let problem = model.problem { ReinventedCircleProblem(problem) }
-                HStack(spacing: Spacing.s2) {
-                    ReinventedCircleButton("Leave", busy: model.busy) { confirming = .leave }
-                        .accessibilityIdentifier("reinventedCircles.leave")
-                    if circle.mine {
-                        ReinventedCircleButton("End the circle", danger: true, busy: model.busy) { confirming = .end }
-                            .accessibilityIdentifier("reinventedCircles.end")
-                    }
-                }
+                .placeColumn(.leading, order: 0)
+                choices(circle)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
             .padding(Spacing.s4)
+        }
+    }
+
+    private func choices(_ circle: ReinventedCircleDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Toggle(isOn: Binding(get: { circle.myKeepFaded }, set: { keep in
+                Task { await model.send(ReinventedCirclesEndpoints.keepFaded(circle.id, keep: keep), of: circle.id) }
+            })) {
+                Text(ReinventedCircleWords.keep)
+                    .pulseFont(13.5)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            .tint(Theme.Color.primarySolid)
+            .disabled(model.busy)
+            .accessibilityIdentifier("reinventedCircles.keep")
+            ReinventedCircleWindowChoice(circleId: circle.id) // phase 4: homes talk to homes (CONTRACT 9f)
+            if circle.mine { makerControls(circle).hasUnsavedChanges(holdsChanges(circle)) }
+            if let problem = model.problem(of: circle.id) { ReinventedCircleProblem(problem) }
+            HStack(spacing: Spacing.s2) {
+                ReinventedCircleButton("Leave", busy: model.busy) { confirming = .leave }
+                    .accessibilityIdentifier("reinventedCircles.leave")
+                if circle.mine {
+                    ReinventedCircleButton("End the circle", danger: true, busy: model.busy) { confirming = .end }
+                        .accessibilityIdentifier("reinventedCircles.end")
+                }
+            }
         }
     }
 
@@ -109,6 +127,7 @@ struct ReinventedCircleDetail: View {
                 .padding(.horizontal, Spacing.s4)
                 .frame(height: 44)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedCircles.magazine")
@@ -132,7 +151,8 @@ struct ReinventedCircleDetail: View {
                     Spacer(minLength: 0)
                     if circle.mine, member.person.id != circle.owner?.id {
                         ReinventedCircleButton("Remove", busy: model.busy) {
-                            Task { await model.send(ReinventedCirclesEndpoints.change(circle.id, remove: [member.person.id])) }
+                            let without = ReinventedCirclesEndpoints.change(circle.id, remove: [member.person.id])
+                            Task { await model.send(without, of: circle.id) }
                         }
                         .accessibilityIdentifier("reinventedCircles.remove")
                     }
@@ -154,7 +174,7 @@ struct ReinventedCircleDetail: View {
                     .onChange(of: name) { _, new in if new.count > 40 { name = String(new.prefix(40)) } }
                     .accessibilityIdentifier("reinventedCircles.name")
                 ReinventedCircleButton("Rename", busy: model.busy) {
-                    Task { await model.send(ReinventedCirclesEndpoints.change(circle.id, name: trimmed)) }
+                    Task { await model.send(ReinventedCirclesEndpoints.change(circle.id, name: trimmed), of: circle.id) }
                 }
                 .disabled(trimmed.isEmpty || trimmed == circle.name)
                 .accessibilityIdentifier("reinventedCircles.rename")
@@ -167,7 +187,7 @@ struct ReinventedCircleDetail: View {
                 ReinventedCirclePeoplePicker(picked: $adding, leaveOut: circle.members.map(\.person.id), max: room)
                 ReinventedCircleButton("Invite them", busy: model.busy) {
                     Task {
-                        if await model.send(ReinventedCirclesEndpoints.change(circle.id, add: adding)) { adding = [] }
+                        if await model.send(ReinventedCirclesEndpoints.change(circle.id, add: adding), of: circle.id) { adding = [] }
                     }
                 }
                 .disabled(adding.isEmpty)
@@ -176,9 +196,17 @@ struct ReinventedCircleDetail: View {
         }
     }
 
+    /// A new name not saved, or people picked and not invited.
+    private func holdsChanges(_ circle: ReinventedCircleDTO) -> Bool {
+        // As the server keeps a name: one space between its words, however many were typed.
+        let typed = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return !adding.isEmpty || (!typed.isEmpty && typed != circle.name)
+    }
+
     private func finish(_ what: Confirm) async {
         let endpoint = what == .end ? ReinventedCirclesEndpoints.end(circleId) : ReinventedCirclesEndpoints.leave(circleId)
-        guard await model.send(endpoint) else { return }
+        guard await model.send(endpoint, of: circleId) else { return }
+        onGone()
         path.removeAll { $0 == .circle(circleId) || $0 == .magazine(circleId) }
     }
 }

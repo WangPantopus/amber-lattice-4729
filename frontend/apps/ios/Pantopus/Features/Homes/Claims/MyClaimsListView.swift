@@ -19,6 +19,9 @@ struct MyClaimsListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(placeholder: "Pick a claim to see its documents here.", icon: .shieldCheck) { row in
+                AnyView(OpenedBesideList { _ in ClaimEvidenceDestinationView(claimId: row.id) })
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { Analytics.track(.screenMyClaimsViewed) }
             // A claim was submitted, approved or rejected (`homes`): the open list re-reads.

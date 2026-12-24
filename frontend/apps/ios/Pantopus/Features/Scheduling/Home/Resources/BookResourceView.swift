@@ -31,6 +31,7 @@ struct BookResourceView: View {
                 successBody(approval: approval)
             }
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -47,7 +48,8 @@ struct BookResourceView: View {
                 onSelect: { viewModel.applyAlternative($0) },
                 onPickAnotherTime: { viewModel.dismissConflict() }
             )
-            .presentationDetents([.medium, .large])
+            .dismissesOnEscape()
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
         .alert("Couldn't book", isPresented: saveErrorPresented) {
             Button("OK", role: .cancel) {}
@@ -68,14 +70,17 @@ struct BookResourceView: View {
     private var formBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    reminderRow
-                    whenSection
-                    forWhomSection
-                    notesSection
+                // Where the screen holds two phone-wide columns: the rules and the day's hours on the left, who
+                // it's for and the note on the right; elsewhere one column in this order.
+                WideColumns {
+                    reminderRow.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    whenSection.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    forWhomSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                    notesSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
-                .padding(Spacing.s3)
-                .padding(.bottom, Spacing.s6)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3 + Spacing.s6)
             }
             stickyFooter
         }
@@ -119,6 +124,8 @@ struct BookResourceView: View {
             HStack {
                 Button { viewModel.stepDay(-1) } label: {
                     Icon(.chevronLeft, size: 18, color: viewModel.canStepBack ? Theme.Color.appTextStrong : Theme.Color.appTextMuted)
+                        .pointerHighlight(outset: Spacing.s2)
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                 }
                 .disabled(!viewModel.canStepBack)
                 .accessibilityLabel("Previous day")
@@ -129,6 +136,8 @@ struct BookResourceView: View {
                 Spacer()
                 Button { viewModel.stepDay(1) } label: {
                     Icon(.chevronRight, size: 18, color: Theme.Color.appTextStrong)
+                        .pointerHighlight(outset: Spacing.s2)
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                 }
                 .accessibilityLabel("Next day")
             }
@@ -140,7 +149,9 @@ struct BookResourceView: View {
     }
 
     private var hourGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4), spacing: Spacing.s2) {
+        // Four across on a phone; on a big screen as many hours as fit at the narrowest phone's cell width, so a narrow
+        // window still has four.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 4, minimum: 60, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(viewModel.hours, id: \.self) { hour in
                 let state = viewModel.cellState(for: hour)
                 Button { viewModel.tap(hour: hour) } label: {
@@ -156,6 +167,8 @@ struct BookResourceView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .opacity(state == .off ? 0.5 : 1)
+                        .pointerLift(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 5)
                 }
                 .buttonStyle(.plain)
                 .disabled(state == .off)
@@ -206,6 +219,7 @@ struct BookResourceView: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .disabled(viewModel.members.isEmpty)
         }
@@ -238,12 +252,13 @@ struct BookResourceView: View {
         ) {
             Task { await viewModel.submit() }
         }
-        .padding(.horizontal, Spacing.s4)
+        // Under the note, the form's last box, where it is in two columns.
+        .dockedAction(margin: Spacing.s4, underTrailingColumn: true, pageMargin: Spacing.s3)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
     }
 
@@ -305,16 +320,20 @@ struct BookResourceView: View {
             .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var loadingBody: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(width: 200, height: 20)
-            Shimmer(height: 160, cornerRadius: Radii.lg)
-            Shimmer(height: 70, cornerRadius: Radii.lg)
+        // In the form's two columns where they fit; elsewhere one column in this order.
+        WideColumns {
+            Shimmer(width: 200, height: 20).schedulingSection(.leading, order: 0)
+            Shimmer(height: 160, cornerRadius: Radii.lg).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+            Shimmer(height: 70, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+            SchedulingSplitOnly { Shimmer(height: 110, cornerRadius: Radii.lg).padding(.top, Spacing.s3) }
+                .schedulingSection(.trailing, order: 3, isFirst: true)
         }
-        .padding(Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
+        .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -334,7 +353,7 @@ struct BookResourceView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Cell + status styling

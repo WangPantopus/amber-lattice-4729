@@ -151,6 +151,14 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// are mirrored into `form.photoIds` so they survive restore.
     private(set) var attachments: [GigComposeAttachment] = []
 
+    /// Photos dropped from another app are still coming in: they aren't in `attachments` yet.
+    var isLoadingDrop = false
+    /// The same for photos chosen in the library: how many choices are still being read.
+    var picksLoading = 0
+    private var isLoadingPhotos: Bool {
+        isLoadingDrop || picksLoading > 0
+    }
+
     /// The price step's typical range and saved cards.
     let priceStep: GigPriceStepModel
 
@@ -557,7 +565,7 @@ extension GigComposeViewModel {
     /// True while any photo upload is still in flight — gates the
     /// Continue / Post CTAs so a half-uploaded gig can't ship.
     var hasUploadsInFlight: Bool {
-        attachments.contains { $0.status == .uploading }
+        isLoadingPhotos || attachments.contains { $0.status == .uploading }
     }
 
     /// Add a picked photo and immediately upload it in the background.
@@ -601,12 +609,7 @@ extension GigComposeViewModel {
         guard let attachment = attachments.first(where: { $0.id == attachmentId }) else { return }
         do {
             let response = try await uploader.uploadFile(
-                MultipartFile(
-                    fieldName: "file",
-                    filename: "gig-\(attachmentId.prefix(6)).jpg",
-                    mimeType: "image/jpeg",
-                    data: attachment.imageData
-                ),
+                .photo(attachment.imageData, name: "gig-\(attachmentId.prefix(6))"),
                 formFields: ["file_type": "gig_photo"]
             )
             guard let index = attachments.firstIndex(where: { $0.id == attachmentId }) else { return }
@@ -1230,7 +1233,7 @@ extension GigComposeViewModel {
     }
 
     private var dirtyForCloseConfirm: Bool {
-        currentStep != .success && form.hasAnyData
+        currentStep != .success && (form.hasAnyData || isLoadingPhotos || !attachments.isEmpty)
     }
 
     // MARK: - Helpers
@@ -1430,4 +1433,15 @@ public struct GigChecklistLink: Hashable, Sendable {
         self.homeId = homeId
         self.itemId = itemId
     }
+}
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension GigComposeViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Describe it", "Details", "Price", "Review"]
 }

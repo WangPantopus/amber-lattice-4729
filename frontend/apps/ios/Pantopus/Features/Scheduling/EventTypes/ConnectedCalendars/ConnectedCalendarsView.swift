@@ -91,6 +91,7 @@ struct ConnectedCalendarsView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Connected calendars")
             .navigationBarTitleDisplayMode(.inline)
@@ -118,24 +119,53 @@ struct ConnectedCalendarsView: View {
         }
     }
 
+    @ViewBuilder
     private var loaded: some View {
+        if viewModel.isComingSoon, WideLayout.isBigScreen {
+            comingSoonPage
+        } else {
+            calendarsPage
+        }
+    }
+
+    /// On a big screen the one card there is stands in the middle of the page at a card's width, as the app's other
+    /// one-message pages do.
+    private var comingSoonPage: some View {
+        let card = VStack(spacing: Spacing.s5) {
+            pillarOverline
+            comingSoonHero
+        }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, Spacing.s4)
+        return ViewThatFits(in: .vertical) {
+            card.centeredClearOfFold()
+            ScrollView { card.padding(.vertical, Spacing.s4).frame(maxWidth: .infinity) }
+        }
+    }
+
+    private var calendarsPage: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
-                pillarOverline
+            // Where the screen holds two phone-wide columns: the providers to connect on the left, the calendars
+            // already connected on the right; elsewhere one column in this order.
+            WideColumns {
+                pillarOverline.schedulingSection(.leading, order: 0, spacing: Spacing.s5, alignment: .center)
                 if viewModel.isComingSoon {
                     // Design `FramePlaceholder` carries the calm coming-soon card
                     // ALONE — the helper line and the per-provider connect rows
                     // belong to `FrameNone`. The two are distinct states and must
                     // not be stacked (mirrors Android's `ComingSoonState`).
-                    comingSoonHero
+                    comingSoonHero.schedulingSection(.leading, order: 1, spacing: Spacing.s5, alignment: .center)
                 } else {
-                    connectedAccounts
+                    if !viewModel.calendars.isEmpty {
+                        connectedAccounts.schedulingSection(.trailing, order: 1, spacing: Spacing.s5, alignment: .center)
+                    }
                     // Design FrameNone/FrameConnecting: the conflict-check helper sits
                     // above the provider connect rows (not in the coming-soon hero).
-                    helper
-                    providerRows
+                    helper.schedulingSection(.leading, order: 2, spacing: Spacing.s5, alignment: .center)
+                    providerRows.schedulingSection(.leading, order: 3, spacing: Spacing.s5, alignment: .center)
                 }
             }
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
     }
@@ -149,7 +179,6 @@ struct ConnectedCalendarsView: View {
             .tracking(1.0)
             .foregroundStyle(Theme.Color.personal)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s4)
     }
 
     // MARK: Coming-soon hero
@@ -187,7 +216,6 @@ struct ConnectedCalendarsView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
         .accessibilityIdentifier("scheduling.connectedCalendars.comingSoon")
     }
 
@@ -203,7 +231,6 @@ struct ConnectedCalendarsView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private func connectCard(_ provider: CalendarProvider) -> some View {
@@ -228,6 +255,8 @@ struct ConnectedCalendarsView: View {
                     .frame(height: 32)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 6)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.connectedCalendars.connect.\(provider.id)")
@@ -307,7 +336,6 @@ struct ConnectedCalendarsView: View {
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s4)
         }
     }
 
@@ -372,6 +400,8 @@ struct ConnectedCalendarsView: View {
                     Text("Disconnect")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.connectedCalendars.disconnect.\(calendar.id)")
@@ -468,6 +498,8 @@ struct ConnectedCalendarsView: View {
                     .frame(height: 38)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.connectedCalendars.reconnect.\(calendar.id)")
@@ -538,6 +570,8 @@ struct ConnectedCalendarsView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.connectedCalendars.openSettings.\(calendar.id)")
@@ -569,17 +603,20 @@ struct ConnectedCalendarsView: View {
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s5)
+            .padding(.horizontal, Spacing.s1)
     }
 
+    /// In the page's columns: the providers on the left, the connected calendars on the right.
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
-                Shimmer(height: 180, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(height: 62, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
+            WideColumns {
+                Shimmer(height: 180, cornerRadius: Radii.xl).schedulingSection(.trailing, order: 0)
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 62, cornerRadius: Radii.xl)
+                        .schedulingSection(.leading, order: 1 + index, spacing: Spacing.s5)
                 }
             }
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
     }

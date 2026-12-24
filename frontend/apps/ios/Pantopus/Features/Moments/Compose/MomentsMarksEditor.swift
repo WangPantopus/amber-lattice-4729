@@ -48,6 +48,10 @@ struct MomentsMarksEditor: View {
                 MomentsStudioSubjectKeeper(marking: marking, photo: photo)
             }
         }
+        // Escape ends the typing first, and puts the eyedropper back.
+        .mailClosesOnEscape("Cancel") {
+            if marking.studio?.dropping == true { marking.setStudioDropping(false) } else { model.cancelMarks() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { model.cancelMarks() }
         .accessibilityIdentifier("moments.marks")
@@ -146,6 +150,9 @@ struct MomentsMarksEditor: View {
             if marking.tool == .resize, resetOnStrip { stripReset(below: frame, width: size.width) }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .onChange(of: frame.size, initial: true) { _, now in
+            if studio, duo.pose.isOpen { model.studioTextFrame(is: now) }
+        }
         .ignoresSafeArea()
     }
 
@@ -264,6 +271,7 @@ struct MomentsMarksEditor: View {
                     .frame(minHeight: 40)
                     .background(Capsule().fill(Color.white))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("moments.marks.done")
@@ -276,6 +284,7 @@ struct MomentsMarksEditor: View {
             Icon(icon, size: size, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.42)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -295,6 +304,7 @@ private struct MomentsMarksUndo: View {
             Icon(.undo2, size: 20, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.42)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

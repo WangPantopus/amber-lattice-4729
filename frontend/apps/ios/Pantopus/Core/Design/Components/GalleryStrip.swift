@@ -95,6 +95,7 @@ public struct GalleryStrip: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg, when: onTileTap != nil)
             .onTapGesture { onTileTap?(tile) }
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
@@ -167,6 +168,7 @@ public struct GalleryStrip: View {
                 )
         )
         .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerLift(cornerRadius: Radii.lg, when: onAdd != nil)
         .onTapGesture { onAdd?() }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)

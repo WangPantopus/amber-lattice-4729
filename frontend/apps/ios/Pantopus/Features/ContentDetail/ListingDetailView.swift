@@ -22,6 +22,7 @@ public struct ListingDetailView: View {
     @State private var myOfferError: String?
     @State private var toast: ToastMessage?
     @State private var shareSheetVisible = false
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
     /// The seller's own "Message": their Messages inbox (a chat with
@@ -62,6 +63,8 @@ public struct ListingDetailView: View {
             onRetry: { Task { await viewModel.load() } },
             onMessageCounterparty: { handleMessage() }
         )
+        // From the photo's Share button: on an iPad the share list points at it.
+        .buttonDialogs(glass: photoDialogs)
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(
@@ -78,10 +81,17 @@ public struct ListingDetailView: View {
                 myOfferSheet(offer)
             }
         }
-        .sheet(isPresented: $shareSheetVisible) {
-            SystemShareSheet(items: [shareText])
+        .onChange(of: listedFacts) { old, new in
+            if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    private var listedFacts: [String?]? {
+        viewModel.rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
     }
 
     @ViewBuilder private var toastOverlay: some View {
@@ -185,6 +195,11 @@ public struct ListingDetailView: View {
         }
     }
 
+    private func photoDialogs(_ icon: PantopusIcon) -> AnyView? {
+        guard icon == .share else { return nil }
+        return AnyView(Color.clear.systemShareSheet(isPresented: $shareSheetVisible) { [shareText] })
+    }
+
     private var shareText: String {
         let url = viewModel.shareURL.absoluteString
         guard let title = viewModel.rawListing?.title, !title.isEmpty else { return url }
@@ -252,13 +267,15 @@ public struct ListingDetailView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(withdrawing || accepting)
             .accessibilityIdentifier("listingDetailWithdrawOffer")
         }
         .padding(Spacing.s5)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
+        .dismissesOnEscape(enabled: !withdrawing && !accepting)
     }
 
     /// One request at a time; a refused withdrawal keeps the sheet open with the server's reason.
@@ -292,6 +309,7 @@ private extension ListingDetailView {
                 .frame(height: 48)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(accepting || withdrawing)
@@ -324,6 +342,9 @@ private struct MakeOfferSheet: View {
 
     @State private var amountText: String
     @State private var messageText = ""
+    /// The amount it opens with, to tell what has been typed.
+    private let startAmount: String
+    @Environment(\.dismiss) private var dismiss
 
     init(
         isFree: Bool,
@@ -341,6 +362,7 @@ private struct MakeOfferSheet: View {
         if !isFree, let price = askingPrice, price > 0 {
             start = price.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(price))" : String(format: "%.2f", price)
         }
+        startAmount = start
         _amountText = State(initialValue: start)
     }
 
@@ -375,24 +397,63 @@ private struct MakeOfferSheet: View {
                     .foregroundStyle(Theme.Color.error)
                     .accessibilityIdentifier("listingDetailOfferError")
             }
-            Button {
-                guard canSend else { return }
-                let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
-                onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
-            } label: {
-                Text(sending ? "Sending…" : "Send")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Theme.Color.primarySolid)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            HStack(spacing: Spacing.s2) {
+                // Only where the sheet stays open over what is typed; elsewhere a swipe down closes it.
+                if WideLayout.isBigScreen { cancelButton }
+                sendButton
             }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityIdentifier("listingDetailSendOffer")
         }
         .padding(Spacing.s5)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
+        .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
+        .keepsTypedWords(!closesFreely)
+        .dismissesOnEscape(enabled: closesFreely)
+    }
+
+    private var cancelButton: some View {
+        Button { dismiss() } label: {
+            Text("Cancel")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+        .accessibilityIdentifier("listingDetailCancelOffer")
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Text(sending ? "Sending…" : "Send")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Theme.Color.primarySolid)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityIdentifier("listingDetailSendOffer")
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !sending && messageText.isEmpty && amountText == startAmount
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
     }
 }

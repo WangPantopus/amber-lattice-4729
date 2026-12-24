@@ -15,6 +15,7 @@ public struct PulsePostPurposePickerView: View {
     private let title: String
     private let onSelect: @MainActor (PulseComposePurpose) -> Void
     private let onBack: @MainActor () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var purposes: [PulseComposePurpose] {
         PulseComposePurpose.allowed(for: target)
@@ -66,14 +67,19 @@ public struct PulsePostPurposePickerView: View {
                         .accessibilityIdentifier("pulsePurposeTargetBadge")
                     }
 
+                    // As many across as fit on a big screen; the phone's two at the accessibility text sizes.
                     LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)],
+                        columns: dynamicTypeSize.isAccessibilitySize
+                            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
+                            : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2),
                         spacing: Spacing.s2
                     ) {
                         ForEach(purposes) { purpose in
                             purposeCard(purpose)
                         }
                     }
+                    // Half folded like a book, the cards keep to the larger side of the fold instead of one on the crease.
+                    .besideFold()
                 }
                 .padding(.horizontal, Spacing.s4)
             }
@@ -114,6 +120,7 @@ public struct PulsePostPurposePickerView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)

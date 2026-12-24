@@ -256,8 +256,9 @@ struct ReinventedPulseFiltersSheet: View {
             picked = store.filters
             time = map.time
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        // Esc puts the sheet away as a swipe does; the card at the side has its own (`ReinventedPulseFiltersCard`).
+        .dismissesOnEscape(enabled: !inCard)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("reinventedPulse.filters")
     }
 
@@ -410,6 +411,7 @@ struct ReinventedPulseFiltersSheet: View {
                         .frame(height: 28)
                         .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
                         .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -438,6 +440,7 @@ struct ReinventedPulseFiltersSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

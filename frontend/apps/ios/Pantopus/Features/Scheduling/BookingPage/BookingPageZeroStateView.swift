@@ -68,11 +68,15 @@ public struct BookingPageZeroStateView: View {
                     .pantopusTextStyle(.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(viewModel.theme.accent)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("bookingPageZeroState.secondaryCTA")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // On a big screen the note keeps its own height, so the second button stands right under it.
+        .fixedSize(horizontal: false, vertical: WideLayout.isBigScreen)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPageZeroState.hero")
     }
 }
@@ -85,7 +89,7 @@ private struct ZeroStateLoadingView: View {
             Shimmer(width: 220, height: 12)
             Shimmer(width: 200, height: 44, cornerRadius: Radii.lg)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPageZeroState.loading")
     }
 }
@@ -108,7 +112,7 @@ private struct ZeroStateErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPageZeroState.error")
     }
 }

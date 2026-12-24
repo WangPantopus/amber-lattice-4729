@@ -81,6 +81,8 @@ final class MomentsMarking {
     @ObservationIgnored private var making: Task<Void, Never>?
     /// The Studio's Text and Draw tools (`MomentMarks+Studio`), set by the Studio only: nil in today's composer.
     var studio: MomentsStudioTools?
+    /// What is begun in the Studio's tools and isn't on the picture yet.
+    var begun = MomentsStudioBegun()
     /// Where a label may go, in picture coordinates: nil is today's safe box; only the Studio sets it (PHASE-6 F2).
     var labelBounds: CGRect?
 
@@ -479,13 +481,14 @@ extension MomentsComposerModel {
     }
 
     /// Retake on a picture with marks, a placed one, or one the Studio holds work of its own for (`studioHoldsWork`)
-    /// asks first ("Discard this Moment?").
+    /// asks first ("Discard this Moment?"). One only cut to the camera's own frame has no work of the person's in it.
     func askRetake() {
         guard !isSending else { return }
-        if marking.marks.isEmpty, marking.placement == nil, !studioHoldsWork {
-            retake()
-        } else {
-            marking.asksRetake = true
-        }
+        if retakeAsks { marking.asksRetake = true } else { retake() }
+    }
+
+    /// There is work of the person's on the picture.
+    var retakeAsks: Bool {
+        !marking.marks.isEmpty || (marking.placement != nil && !isAsFramed) || studioHoldsWork
     }
 }

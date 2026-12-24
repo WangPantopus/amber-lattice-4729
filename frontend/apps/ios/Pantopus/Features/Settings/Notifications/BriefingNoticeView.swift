@@ -57,6 +57,9 @@ struct BriefingNoticeView: View {
                     NavigationStack {
                         NotificationSettingsView { notice = nil }
                     }
+                    .dismissesOnEscape()
+                    // The whole settings page: page-sized on an iPad, not the notice's card.
+                    .presentationSizingPageOnIPad()
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -88,6 +91,7 @@ struct BriefingNoticeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .foregroundStyle(Theme.Color.appText)
+                    .closesOnEscape("Got it", enabled: !saving && !needsPermission) { notice = nil }
                     .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                     .interactiveDismissDisabled(saving || needsPermission)
                     .accessibilityIdentifier("briefingDefaultsNotice")
@@ -123,6 +127,7 @@ struct BriefingNoticeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Theme.Color.appText)
+        .closesOnEscape("Not now", enabled: !saving) { Task { await answerSuggestions(false) } }
         .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         // One tap answers it; closing it without one would only bring it back.
         .interactiveDismissDisabled()

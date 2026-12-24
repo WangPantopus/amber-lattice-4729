@@ -236,6 +236,7 @@ struct PlaceUnlistedSection: View {
                 } label: {
                     Text("Try again")
                         .font(.system(size: 13, weight: .semibold))
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Color.primaryInk)

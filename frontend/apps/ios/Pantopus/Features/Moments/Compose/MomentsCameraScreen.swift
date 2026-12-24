@@ -18,6 +18,7 @@ struct MomentsCameraScreen: View {
     let model: MomentsComposerModel
     let onClose: () -> Void
     @Environment(\.momentsDuoScreen) var duo
+    @Environment(\.momentOrPostUnderTabs) var postUnderTabs
     @State var pressing = false
     @State var holdTask: Task<Void, Never>?
 
@@ -40,6 +41,8 @@ struct MomentsCameraScreen: View {
         .onChange(of: duo.pose, initial: true) { _, pose in if pose != .table { camera.cancelCountdown() } }
         // "Pulse, reinvented" (CONTRACT 9h): the compass, read only while the switch is on and the phone has one.
         .task { await MomentsStudioCompass.shared.watch() }
+        // Close drops what is being recorded or taken: Escape leaves that to the button.
+        .closesOnEscape(enabled: !camera.recording && !camera.capturing, perform: onClose)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.camera")
     }
@@ -73,7 +76,7 @@ struct MomentsCameraScreen: View {
     /// What the camera sees, or why it can't show.
     @ViewBuilder var preview: some View {
         if camera.ready == true {
-            MomentsCameraPreview(session: camera.controller.session)
+            MomentsCameraPreview(controller: camera.controller)
         } else if camera.ready == false {
             unavailable
         }
@@ -108,6 +111,7 @@ struct MomentsCameraScreen: View {
             Icon(camera.flash ? .zap : .zapOff, size: 24, color: .white)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .opacity(camera.ready == true ? 1 : 0.4)
@@ -146,6 +150,7 @@ struct MomentsCameraScreen: View {
             .overlay(RoundedRectangle(cornerRadius: size == 46 ? 12 : 13, style: .continuous).stroke(Color.white, lineWidth: 2).padding(-2))
             .frame(width: size, height: size)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: 12)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Choose from your library")
@@ -159,6 +164,7 @@ struct MomentsCameraScreen: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(fill))
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .opacity(camera.ready == true ? 1 : 0.4)

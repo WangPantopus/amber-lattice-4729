@@ -117,6 +117,7 @@ public struct AccountDeleteSheet: View {
             .frame(maxWidth: .infinity)
         }
         .background(Theme.Color.appSurface)
+        .mailClosesOnEscape("Cancel") { if !isDeleting { onCancel() } }
         .accessibilityIdentifier("accountDeleteSheet")
     }
 

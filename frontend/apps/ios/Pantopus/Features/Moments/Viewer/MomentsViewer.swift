@@ -30,9 +30,6 @@ struct MomentsViewer: View {
     @State var confirmsDelete = false
     @State var showsReport = false
     @State var showsBlock = false
-    /// "Pulse, reinvented": your own Moment open in the Studio's 15-minute edit (`MomentsStudioEdit`); never set while
-    /// the switch is off.
-    @State var editing: MomentDTO?
     /// Where the finger has moved the viewer, down or sideways (`MomentsViewerMotion.swift`): never read by this
     /// view's own body, so a finger moving doesn't build the viewer again.
     @State var motion = MomentsViewerMotion()
@@ -60,6 +57,8 @@ struct MomentsViewer: View {
     /// screen that opened it read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    /// The column under a small picture says its words (`MomentRepliesChip` too).
+    @Environment(\.momentWordsBeside) var wordsBeside
     @Environment(\.scenePhase) private var scenePhase
     let onHideAuthor: @MainActor (String) -> Void
     let onShowAuthor: @MainActor (String) -> Void
@@ -110,46 +109,10 @@ struct MomentsViewer: View {
         presentation == .card
     }
 
+    /// In three parts (`framed`, `watched`, `body`), in the order they always had: Xcode 16.4 can't work out the whole chain
+    /// in the time it allows itself.
     var body: some View {
-        menuDialogs(on: layout, active: !isCard)
-            // A card's black and shadow are a plain card behind it (not the playing picture's), and move with it.
-            .background {
-                if isCard {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .fill(Color.black)
-                        .shadow(color: .black.opacity(0.38), radius: 22, x: 0, y: 14)
-                        .shadow(color: .black.opacity(0.22), radius: 4, x: 0, y: 2)
-                }
-            }
-            // It follows a drag down. A card has its own rounded black; behind a cover the black fades with the
-            // drag, and what opened the viewer shows through.
-            .modifier(MomentsDragFollow(motion: motion, fades: !isCard))
-            .modifier(MomentsCoverBackdrop(isCover: !isCard))
-            // Watching is always dark. A card is inside the tab, so only the card goes dark, not the app.
-            .environment(\.colorScheme, .dark)
-            .preferredColorScheme(isCard ? nil : .dark)
-            .readsMomentsDuoScreen(Binding(get: { duo }, set: { if !isCard { ownScreen = $0 } }))
-            .task { model.start() }
-            .onAppear(perform: giveReplyFocusBack)
-            .onDisappear { if stopsOnDisappear { model.stop() } }
-            .onChange(of: model.isClosed) { _, closed in if closed { finish() } }
-            .onChange(of: replyFocused) { _, focused in
-                model.replying = focused || session.showsReactions
-                noteReplyFocus(focused)
-            }
-            .onChange(of: session.showsReactions) { _, open in model.replying = open || replyFocused }
-            // `initial`: a screen built again by a fold starts with nothing covering the Moment.
-            .onChange(of: covered, initial: true) { _, isCovered in model.covered = isCovered }
-            // A reply half-typed for one person is never left in the next person's box.
-            .onChange(of: model.brief?.id) { _, _ in session.replyText = "" }
-            // Another watching in the same place starts where a viewer rests, not where the last one was left.
-            .onChange(of: session.id) { _, _ in motion = MomentsViewerMotion() }
-            // Another app, a call or the notification shade: it waits, and picks up where it was.
-            .onChange(of: scenePhase, initial: true) { _, phase in model.away = phase != .active }
-            // Folding or turning the Duo takes the keyboard just before the new layout: the reply box gets it back.
-            .onChange(of: duo.pose) { _, _ in giveReplyFocusBack() }
-            // The pause button is the table's (board T1): lifted off the table, the Moment plays on.
-            .onChange(of: duo.pose, initial: true) { _, pose in if pose != .table { session.paused = false } }
+        watched
             .alert("Block \(model.ring?.author.shortName ?? "")?", isPresented: $showsBlock) {
                 Button("Block", role: .destructive) { Task { await model.blockAuthor(onHide: onHideAuthor) } }
                     .accessibilityIdentifier("moments.blockConfirm")
@@ -164,15 +127,63 @@ struct MomentsViewer: View {
                 set: { if $0 || showsSeenBySheet { session.showsSeenBy = $0 } }
             )) {
                 MomentsSeenBySheet(model: model)
-                    .presentationDetents([.fraction(0.56), .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.fraction(0.56), .large], dragIndicator: .visible)
                     .presentationBackground(Theme.Color.appSurface)
                     .environment(\.colorScheme, systemScheme)
                     .preferredColorScheme(systemScheme)
             }
             .momentsViewerProfile(session: session, systemScheme: systemScheme)
+            .background { MomentsViewerKeys(session: session) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("moments.viewer")
+    }
+
+    /// The layout with its menus and sheets, on its ground, and the answers beside it.
+    private var framed: some View {
+        menuDialogs(on: layout.modifier(MomentsViewerSheets(model: model)), active: !isCard)
+            // A card's black and shadow are a plain card behind it (not the playing picture's), and move with it.
+            .background {
+                if isCard {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(Color.black)
+                        .shadow(color: .black.opacity(0.38), radius: 22, x: 0, y: 14)
+                        .shadow(color: .black.opacity(0.22), radius: 4, x: 0, y: 2)
+                }
+            }
+            // It follows a drag down. A card has its own rounded black; behind a cover the black fades with the
+            // drag, and what opened the viewer shows through.
+            .modifier(MomentsDragFollow(motion: motion, fades: !isCard))
+            .modifier(MomentsCoverBackdrop(isCover: !isCard))
+            .modifier(MomentAnswersBeside(session: session, isCard: isCard, holdsColumn: holdsColumn))
+            // Watching is always dark. A card is inside the tab, so only the card goes dark, not the app.
+            .environment(\.colorScheme, .dark)
+            .preferredColorScheme(isCard ? nil : .dark)
+            .readsMomentsDuoScreen(Binding(get: { duo }, set: { if !isCard { ownScreen = $0 } }))
+    }
+
+    /// The watching starts and ends with it, and waits for what covers it: a reply, a sheet, another app, a fold.
+    private var watched: some View {
+        framed
+            .task { model.start() }
+            .onAppear(perform: giveReplyFocusBack)
+            .onDisappear { if stopsOnDisappear { model.stop() } }
+            .onChange(of: model.isClosed) { _, closed in if closed { finish() } }
+            .onChange(of: replyFocused) { _, focused in
+                model.replying = focused || session.showsReactions
+                noteReplyFocus(focused)
+            }
+            .onChange(of: session.showsReactions) { _, open in model.replying = open || replyFocused }
+            // `initial`: a screen built again by a fold starts with nothing covering the Moment.
+            .onChange(of: covered, initial: true) { _, isCovered in model.covered = isCovered }
+            .modifier(MomentsReplyWaits(session: session))
+            // Another watching in the same place starts where a viewer rests, not where the last one was left.
+            .onChange(of: session.id) { _, _ in motion = MomentsViewerMotion() }
+            // Another app, a call or the notification shade: it waits, and picks up where it was.
+            .onChange(of: scenePhase, initial: true) { _, phase in model.away = phase != .active }
+            // Folding or turning the Duo takes the keyboard just before the new layout: the reply box gets it back.
+            .onChange(of: duo.pose) { _, _ in giveReplyFocusBack() }
+            // The pause button is the table's (board T1): lifted off the table, the Moment plays on.
+            .onChange(of: duo.pose, initial: true) { _, pose in session.stands(onTable: pose == .table) }
     }
 
     /// The phone's viewer, or the Duo's for how it's held.
@@ -215,8 +226,8 @@ struct MomentsViewer: View {
     private var covered: Bool {
         showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
             || session.buying != nil
-            || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || editing != nil
-            || model.guessCovers
+            || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || session.edit != nil
+            || model.guessCovers || session.isUnderStudio
     }
 }
 
@@ -456,7 +467,7 @@ extension MomentsViewer {
         let text = session.replyText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         Task {
-            if await model.reply(text) {
+            if await session.reply(text) {
                 session.replyText = ""
                 closeReply()
             }
@@ -467,33 +478,5 @@ extension MomentsViewer {
         session.replyClosed()
         session.showsReactions = false
         replyFocused = false
-    }
-
-    // MARK: - The keyboard through a fold
-
-    /// Remembers whether the reply box has the keyboard; losing it without a close (a fold) is noted with the time.
-    private func noteReplyFocus(_ focused: Bool) {
-        if focused {
-            session.replyFocused = true
-            session.replyFocusDropped = nil
-        } else if session.replyFocused {
-            session.replyFocused = false
-            session.replyFocusDropped = Date()
-        }
-    }
-
-    /// A fold took the keyboard a moment ago: the reply box asks for it again, a few times while the new screen
-    /// settles (closing or half folding the Duo drops it just before the screen is laid out again; lifting it off a
-    /// table drops it just after). On the open Duo the card and the cover trade places: the screen that had the
-    /// keyboard goes without saying it lost it, so the session still says the box has it.
-    private func giveReplyFocusBack() {
-        guard session.wantsReplyFocusBack || session.replyFocused else { return }
-        for delay in [80, 250, 500, 1000] {
-            Task {
-                try? await Task.sleep(for: .milliseconds(delay))
-                guard session.replyFocusDropped != nil || session.replyFocused, !replyFocused else { return }
-                replyFocused = true
-            }
-        }
     }
 }

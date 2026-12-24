@@ -206,7 +206,7 @@ async function documentInReview(homeId, userId) {
   return (evidence || []).length > 0;
 }
 
-/** Is a "This wasn't me" case open about this person at this home? Unreadable counts as yes (held). */
+/** Is a "This wasn't me" case open, or kept by a reviewer, about this person at this home? Unreadable counts as yes (held). */
 async function reportedHere(homeId, userId) {
   // eslint-disable-next-line global-require
   return require('./addressValidation/addressReviewService').postcardReportOpen(homeId, userId).catch(() => true);
@@ -383,7 +383,7 @@ async function admit({ homeId, user, kind, countLimit = true }) {
     void countTry(kind, 'refused', ['one_home']);
     throw new FastCheckError('FAST_CHECK_ONE_HOME');
   }
-  // A card they asked for here was reported ("This wasn't me"): held until Pantopus decides the case.
+  // A card they asked for here was reported ("This wasn't me"): held until Pantopus ends the hold.
   if (await reportedHere(homeId, user.id)) {
     void countTry(kind, 'refused', ['reported']);
     throw new FastCheckError('FAST_CHECK_NEEDS_CLAIM');

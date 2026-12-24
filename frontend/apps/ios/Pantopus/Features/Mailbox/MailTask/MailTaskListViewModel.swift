@@ -99,6 +99,8 @@ public final class MailTaskListViewModel {
                 ? .empty
                 : .loaded(active: active, completed: completed)
         case .failure:
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             state = .error(message: "We couldn't load your mail tasks. Check your connection and try again.")
         }
     }

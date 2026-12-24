@@ -17,6 +17,8 @@ struct BusinessOrderTicket: View {
         let onMove: @MainActor (BusinessOrderStatusBody.Status) -> Void
         let onMissed: @MainActor () -> Void
         let onRefund: @MainActor () -> Void
+        /// "Not picked up?", asked at the ticket's own button on a big screen; phones ask from the screen.
+        let missedQuestion: @MainActor (DialogPlace) -> OrderMissedQuestion
     }
 
     let order: BusinessOrderDTO
@@ -162,35 +164,6 @@ struct BusinessOrderTicket: View {
         order.pickupTimezone.flatMap(TimeZone.init(identifier:))
     }
 
-    /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
-    private static func acceptWords(_ left: TimeInterval, until deadline: Date, zone: TimeZone?) -> String {
-        if left <= 60 { return "Accept now" }
-        if left <= 2 * 60 * 60 { return "Accept within \(Int((left / 60).rounded(.up))) min" }
-        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
-        if let zone { style.timeZone = zone }
-        return "Accept by \(deadline.formatted(style))"
-    }
-
-    /// "at 8:45 AM" today, "tomorrow at 8:45 AM", "Sun, Dec 27 at 8:45 AM": a weekday alone could be this week's.
-    private static func startWords(_ start: Date, zone: TimeZone?) -> String {
-        var calendar = Calendar.current
-        if let zone { calendar.timeZone = zone }
-        if calendar.isDateInToday(start) || calendar.isDateInTomorrow(start) { return StorefrontTime.backWords(start, in: zone) }
-        var day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
-        if let zone { day.timeZone = zone }
-        return "\(start.formatted(day)) at \(StorefrontTime.clock(start, in: zone))"
-    }
-
-    private static func ended(_ status: StorefrontOrderStatus) -> String {
-        switch status {
-        case .completed: "Picked up"
-        case .declined: "Declined"
-        case .expired: "Not accepted in time"
-        case .noShow: "Not picked up"
-        default: "Cancelled"
-        }
-    }
-
     // MARK: - What
 
     /// "Punch card reward used: -$5.00", and "Gift card ending 7K2M paid $7.50, their card $2.54".
@@ -254,30 +227,42 @@ struct BusinessOrderTicket: View {
                 main(prepaid ? "Picked up" : "Picked up and paid \(order.totalText)") { actions.onMove(.completed) }
                     .accessibilityIdentifier("businessOrders.completed")
             }
-            HStack(spacing: Spacing.s4) {
-                // Its time is still to come, so saying it's ready is there, but not in the way.
-                if order.allows(.ready), order.isHeldForLater {
-                    plain("Mark ready early", ink: Theme.Color.business) { actions.onMove(.ready) }
-                        .accessibilityIdentifier("businessOrders.ready")
+            if WideLayout.isBigScreen {
+                // A column of the board is narrower than a phone.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s4) { smallButtons }
+                    VStack(alignment: .leading, spacing: Spacing.s0) { smallButtons }
                 }
-                if order.status == .ready, order.allows(.noShow) {
-                    plain("Not picked up") { actions.onMissed() }
-                        .accessibilityIdentifier("businessOrders.noShow")
-                }
-                if order.allows(.decline) {
-                    plain("Decline or sold out") { actions.onDecline() }
-                        .accessibilityIdentifier("businessOrders.decline")
-                } else if order.allows(.cancel) {
-                    plain("Cancel order") { actions.onDecline() }
-                        .accessibilityIdentifier("businessOrders.cancel")
-                }
-                if order.canRefund, order.allows(.refund) {
-                    plain("Refund") { actions.onRefund() }
-                        .accessibilityIdentifier("businessOrders.refund")
-                }
+            } else {
+                HStack(spacing: Spacing.s4) { smallButtons }
             }
         }
         .disabled(isBusy)
+    }
+
+    /// The words under the big button: ready early, not picked up, decline or cancel, refund.
+    @ViewBuilder private var smallButtons: some View {
+        // Its time is still to come, so saying it's ready is there, but not in the way.
+        if order.allows(.ready), order.isHeldForLater {
+            plain("Mark ready early", ink: Theme.Color.business) { actions.onMove(.ready) }
+                .accessibilityIdentifier("businessOrders.ready")
+        }
+        if order.status == .ready, order.allows(.noShow) {
+            plain("Not picked up") { actions.onMissed() }
+                .accessibilityIdentifier("businessOrders.noShow")
+                .dialogsOpenHere { $0.modifier(actions.missedQuestion(.button(order.id))) }
+        }
+        if order.allows(.decline) {
+            plain("Decline or sold out") { actions.onDecline() }
+                .accessibilityIdentifier("businessOrders.decline")
+        } else if order.allows(.cancel) {
+            plain("Cancel order") { actions.onDecline() }
+                .accessibilityIdentifier("businessOrders.cancel")
+        }
+        if order.canRefund, order.allows(.refund) {
+            plain("Refund") { actions.onRefund() }
+                .accessibilityIdentifier("businessOrders.refund")
+        }
     }
 
     private var prepTimes: some View {
@@ -296,6 +281,7 @@ struct BusinessOrderTicket: View {
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 40)
                                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .hitArea(vertical: 2)
                         }
                         .buttonStyle(.plain)
@@ -321,6 +307,7 @@ struct BusinessOrderTicket: View {
             .padding(.vertical, Spacing.s2)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -333,7 +320,63 @@ struct BusinessOrderTicket: View {
                 .foregroundStyle(ink)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Words
+
+private extension BusinessOrderTicket {
+    /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
+    static func acceptWords(_ left: TimeInterval, until deadline: Date, zone: TimeZone?) -> String {
+        if left <= 60 { return "Accept now" }
+        if left <= 2 * 60 * 60 { return "Accept within \(Int((left / 60).rounded(.up))) min" }
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
+        if let zone { style.timeZone = zone }
+        return "Accept by \(deadline.formatted(style))"
+    }
+
+    /// "at 8:45 AM" today, "tomorrow at 8:45 AM", "Sun, Dec 27 at 8:45 AM": a weekday alone could be this week's.
+    static func startWords(_ start: Date, zone: TimeZone?) -> String {
+        var calendar = Calendar.current
+        if let zone { calendar.timeZone = zone }
+        if calendar.isDateInToday(start) || calendar.isDateInTomorrow(start) { return StorefrontTime.backWords(start, in: zone) }
+        var day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        if let zone { day.timeZone = zone }
+        return "\(start.formatted(day)) at \(StorefrontTime.clock(start, in: zone))"
+    }
+
+    static func ended(_ status: StorefrontOrderStatus) -> String {
+        switch status {
+        case .completed: "Picked up"
+        case .declined: "Declined"
+        case .expired: "Not accepted in time"
+        case .noShow: "Not picked up"
+        default: "Cancelled"
+        }
+    }
+}
+
+/// Asked before an order nobody came for is closed.
+struct OrderMissedQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: BusinessOrderDTO?
+    let place: DialogPlace
+    let onMissed: @MainActor (BusinessOrderDTO) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Not picked up?",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { order in
+            Button("Mark as not picked up", role: .destructive) { onMissed(order) }
+            Button("Cancel", role: .cancel) {}
+        } message: { order in
+            Text("\(order.customer.firstName) ordered to pay at pickup and didn't come.")
+        }
     }
 }

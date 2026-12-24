@@ -403,6 +403,7 @@ private struct PackageSenderCard: View {
                 onOpenProfile(userId)
             }
         }
+        .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil, cornerRadius: Radii.lg)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.lg)

@@ -23,6 +23,8 @@ enum PlanComposerStep: Hashable {
 struct PlanComposerRoot: View {
     @State private var model: PlanComposerModel
     @State private var path: [PlanComposerStep] = []
+    /// A kind was picked, so there may be a filled-in details page behind "What are you planning?".
+    @State private var hasPicked = false
     @State private var flags = PlansFlags.shared
     /// The posted plan's id to open, or nil to go back to the map.
     let onFinish: (String?) -> Void
@@ -48,6 +50,7 @@ struct PlanComposerRoot: View {
             if let posted = model.posted, posted.card.isBusiness {
                 // Posted as a business (board B3): bring your regulars.
                 PlanBusinessPostedScreen(plan: posted, onSeePlan: { onFinish(posted.id) }, onDone: { onFinish(nil) })
+                    .readableColumn()
             } else if let posted = model.posted {
                 PlanPostedScreen(
                     plan: posted,
@@ -75,14 +78,17 @@ struct PlanComposerRoot: View {
                                 showsPlaydates: flags.playdates,
                                 showsNewer: flags.kinds,
                                 model: model,
+                                escapeCloses: !hasPicked,
                                 onClose: { onFinish(nil) },
                                 onPick: { kind in
+                                    hasPicked = true
                                     // Anyone on Pantopus may host a playdate (founder decision, November 7).
                                     model.privacy.occasion = nil
                                     model.choose(kind)
                                     path.append(.details)
                                 },
                                 onPickOccasion: { occasion in
+                                    hasPicked = true
                                     model.start(from: occasion)
                                     path.append(.details)
                                 }
@@ -164,6 +170,8 @@ struct PlanTypePicker: View {
     var showsNewer = false
     /// The draft: "Host as" (Plans with businesses, board B1) reads and sets its business.
     var model: PlanComposerModel?
+    /// False once a kind was picked: closing drops what was typed on the page after this one, so Esc doesn't.
+    var escapeCloses = true
     let onClose: () -> Void
     let onPick: (PlanKind) -> Void
     /// Plans for the holidays (board 2): an occasion from "Coming up".
@@ -172,37 +180,32 @@ struct PlanTypePicker: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// "Coming up": the server's occasions in season; empty when there are none or the call failed.
     @State private var occasions: [PlanOccasionDTO] = []
+    /// The kinds grid's width, for how many cards go across, and the open Duo's fold where it runs down the grid.
+    @State private var gridWidth: CGFloat = 0
+    @State private var gridHinge: PlaceHinge?
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Host a plan", leading: .close, trailing: "1 of \(model?.stepCount ?? 3)", onLeading: onClose)
+            PlanNavBar(
+                title: "Host a plan",
+                leading: .close,
+                trailing: "1 of \(model?.stepCount ?? 3)",
+                escapeCloses: escapeCloses,
+                onLeading: onClose
+            )
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    if let model, !model.hostAsOptions.isEmpty, model.fromMoment == nil { PlanHostAsSection(model: model) }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("What are you planning?")
-                            .planFont(.h1)
-                            .foregroundStyle(Theme.Color.appText)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Pick one. You can change the details next.")
-                            .planFont(.body)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                // On a big screen the two shorter ways to start (who hosts, what is coming up) stand beside the kinds.
+                PlanPageSections(onlyGrid: !hasOtherStarts) {
+                    Group {
+                        if let model, asksWhoHosts { PlanHostAsSection(model: model) }
+                        question
+                        if !shownOccasions.isEmpty, let onPickOccasion {
+                            PlanComingUpSection(occasions: shownOccasions, onPick: onPickOccasion)
+                        }
                     }
-                    if !shownOccasions.isEmpty, let onPickOccasion {
-                        PlanComingUpSection(occasions: shownOccasions, onPick: onPickOccasion)
-                        Text.planOverline("Or any kind of plan").padding(.bottom, -Spacing.s3)
-                    }
-                    LazyVGrid(columns: columns, spacing: Spacing.s3) {
-                        ForEach(kinds.filter { $0 != .somethingElse }) { kind in card(kind) }
-                    }
-                    if kinds.contains(.somethingElse) { PlanSomethingElseRow { onPick(.somethingElse) } }
-                    Text(business == nil
-                        ? "Plans are free and for adults. Kids come with a parent."
-                        : "These are the five kinds of plan people host. Yours keeps the same color and pin.")
-                        .planFont(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                    .planPageSection(.leading, order: 0, spacing: Spacing.s5)
+                    everyKind
+                        .planPageSection(hasOtherStarts ? .trailing : .leading, order: 1, spacing: Spacing.s5)
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
@@ -218,6 +221,48 @@ struct PlanTypePicker: View {
             let reply: PlanOccasionsResponse? = try? await APIClient.shared.request(PlansEndpoints.occasions())
             occasions = reply?.occasions ?? []
         }
+    }
+
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What are you planning?")
+                .planFont(.h1)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            Text("Pick one. You can change the details next.")
+                .planFont(.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .besideFold()
+    }
+
+    @ViewBuilder private var everyKind: some View {
+        if !shownOccasions.isEmpty { Text.planOverline("Or any kind of plan").padding(.bottom, -Spacing.s3) }
+        LazyVGrid(columns: columns, spacing: Spacing.s3) {
+            ForEach(kinds.filter { $0 != .somethingElse }) { kind in card(kind) }
+        }
+        // Beside the fold its columns are fixed: the page's room is measured, not theirs.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+        .readsPlaceHinge($gridHinge)
+        if kinds.contains(.somethingElse) { PlanSomethingElseRow { onPick(.somethingElse) }.besideFold() }
+        Text(business == nil
+            ? "Plans are free and for adults. Kids come with a parent."
+            : "These are the five kinds of plan people host. Yours keeps the same color and pin.")
+            .planFont(.small)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .besideFold()
+    }
+
+    private var asksWhoHosts: Bool {
+        model.map { !$0.hostAsOptions.isEmpty && $0.fromMoment == nil } ?? false
+    }
+
+    private var hasOtherStarts: Bool {
+        asksWhoHosts || !shownOccasions.isEmpty
     }
 
     /// The occasions whose kind this host can post.
@@ -236,11 +281,29 @@ struct PlanTypePicker: View {
         model?.hostAs
     }
 
-    /// Two columns; one at the largest text sizes.
+    /// As many as fit at 160 pt but never fewer than two, so every phone keeps its two (a 320 pt screen with Display
+    /// Zoom included); three or four on the open iPhone Duo and an iPad. One at the largest text sizes.
     private var columns: [GridItem] {
-        typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible(), spacing: Spacing.s3)]
+        guard !typeSize.isAccessibilitySize else { return [GridItem(.flexible())] }
+        if let fold = gridHinge, gridWidth > fold.maxX {
+            // Across the open Duo: as many cards each side of the fold as fit, none on it. The sides aren't equally wide.
+            var across = cards(in: fold.minX)
+            across[across.count - 1].spacing = fold.maxX - fold.minX
+            return across + cards(in: gridWidth - fold.maxX)
+        }
+        let across = max(2, fits(in: gridWidth))
+        return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: across)
+    }
+
+    /// The columns that fill one side of the fold.
+    private func cards(in side: CGFloat) -> [GridItem] {
+        let count = max(1, fits(in: side))
+        let width = (side - Spacing.s3 * CGFloat(count - 1)) / CGFloat(count)
+        return Array(repeating: GridItem(.fixed(max(0, width)), spacing: Spacing.s3), count: count)
+    }
+
+    private func fits(in width: CGFloat) -> Int {
+        Int((width + Spacing.s3) / (160 + Spacing.s3))
     }
 
     private func card(_ kind: PlanKind) -> some View {
@@ -273,6 +336,7 @@ struct PlanTypePicker: View {
             .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

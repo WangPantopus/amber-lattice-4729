@@ -142,7 +142,7 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
         accessConfirmed && (access?.can("maintenance.edit") == true || access?.can("maintenance.manage") == true)
     }
 
-    private var canUpdate: Bool {
+    var canUpdate: Bool {
         accessConfirmed && (access?.can("home.edit") == true || access?.can("maintenance.manage") == true)
     }
 
@@ -276,21 +276,41 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
 
     /// Status transition — RN `maintenance.tsx:65` (`updateStatus`).
     func updateStatus(issueId: String, status: String) async {
+        if await saveStatus(issueId: issueId, status: status) != nil { await reloadAfterWrite() }
+    }
+
+    /// The change alone, for the page beside the list, which has the list read its rows again and stays open when the
+    /// change moves the issue to another tab. The issue as the server now has it; nil when it couldn't be saved, and the
+    /// toast says why.
+    func saveStatus(issueId: String, status: String) async -> HomeIssueDTO? {
         do {
-            _ = try await api.request(
+            let answer: HomeIssueResponse = try await api.request(
                 HomeIssuesEndpoints.update(
                     homeId: homeId,
                     issueId: issueId,
                     request: .status(status)
                 )
-            ) as HomeIssueResponse
-            await reloadAfterWrite()
+            )
+            store.markStale(topics: [ScreenTopic.home(homeId)])
+            return answer.issue
         } catch {
             toast = ToastMessage(
                 text: (error as? APIError)?.errorDescription ?? "Failed to update issue",
                 kind: .error
             )
+            return nil
         }
+    }
+
+    /// The page's own step, shown there at once, so the step just taken isn't offered again while the rows are read.
+    func keep(_ issue: HomeIssueDTO) {
+        guard let index = issues?.firstIndex(where: { $0.id == issue.id }) else { return }
+        issues?[index] = issue
+    }
+
+    /// The issue open beside the list.
+    func issue(_ id: String) -> HomeIssueDTO? {
+        issues?.first { $0.id == id }
     }
 
     /// Dismiss after a destructive confirm. The server stores a dismissed
@@ -569,7 +589,7 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
         }
     }
 
-    static func formatDateShort(iso: String?) -> String? {
+    static func formatDateShort(iso: String?, format: String = "MMM d") -> String? {
         guard let iso, !iso.isEmpty else { return nil }
         let isoFull = ISO8601DateFormatter()
         isoFull.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -579,7 +599,7 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
         guard let parsed else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "MMM d"
+        formatter.dateFormat = format
         return formatter.string(from: parsed)
     }
 }

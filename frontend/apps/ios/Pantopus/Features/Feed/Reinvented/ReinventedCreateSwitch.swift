@@ -36,6 +36,13 @@ struct ReinventedPostDraft {
 @MainActor
 @Observable
 final class ReinventedCreateSwitch {
+    /// "Moment or Post?", asked in the app window `id`: asked in another one, it moves there.
+    struct Asking: Identifiable {
+        let id: String
+        /// The button it was asked at, while that is in view: on a big screen it hangs from there. Nil for ⌘N.
+        var button: UUID?
+    }
+
     static let shared = ReinventedCreateSwitch()
 
     /// Counts the times Post was chosen: the new Pulse opens the composer on its own stack each time.
@@ -46,32 +53,41 @@ final class ReinventedCreateSwitch {
     @ObservationIgnored fileprivate weak var offered: MomentsComposerModel?
     /// The Studio that was handed who the Moment is for along with the draft (`openMoment(_:)`).
     @ObservationIgnored fileprivate weak var givenAudience: MomentsComposerModel?
-    /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`).
-    var choosing = false
-    /// What was picked there; it opens once the sheet has gone (`openChosen`).
+    /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`), in the window it was tapped in.
+    var choosing: Asking?
+    /// What was picked there; it opens once the question has gone (`openChosen`).
     @ObservationIgnored private var chosen: ReinventedCreateKind?
+    /// Or the row below Moment and Post that was.
+    @ObservationIgnored private var chosenTile: CreateOrAskTile?
 
     /// + was tapped: the new Pulse asks whether this is a Moment that disappears or a Post that stays.
-    func ask() {
-        chosen = nil
-        choosing = true
+    func ask(at button: UUID? = nil) {
+        (chosen, chosenTile) = (nil, nil)
+        choosing = Asking(id: AppScenes.current?.session.persistentIdentifier ?? "", button: button)
     }
 
-    /// A choice in the sheet: it closes, and what was picked opens once it has gone (`openChosen`).
+    /// A choice in it: it closes, and what was picked opens once it has gone (`openChosen`).
     func choose(_ kind: ReinventedCreateKind) {
         chosen = kind
-        choosing = false
+        choosing = nil
     }
 
-    /// The sheet has gone: the Studio (a Moment) or the composer (a Post) opens, or nothing when it was swiped away.
-    func openChosen() {
-        let kind = chosen
-        chosen = nil
+    func choose(_ tile: CreateOrAskTile) {
+        chosenTile = tile
+        choosing = nil
+    }
+
+    /// The question has gone: the Studio (a Moment) or the composer (a Post) opens, or nothing when it was put away. A row
+    /// below those two is given back, for the tabs to open.
+    func openChosen() -> CreateOrAskTile? {
+        let (kind, tile) = (chosen, chosenTile)
+        (chosen, chosenTile) = (nil, nil)
         switch kind {
         case .moment: openMoment(by: .chooser)
         case .post: startPost(by: .chooser)
         case nil: break
         }
+        return tile
     }
 
     /// Post was chosen from + itself: an empty composer.
@@ -88,11 +104,11 @@ final class ReinventedCreateSwitch {
         // or a second tap's draft comes after the first opened the composer): nothing opens a second time.
         if let from = draft.studio, studio.composing.map({ ObjectIdentifier($0.model) }) != from { return }
         pending = draft
-        if let composing = studio.composing {
+        // A Studio that this Post didn't come from stays open (`hasRoom`).
+        if let composing = studio.composing, draft.studio != nil || studio.hasRoom {
             if pending?.making == nil { pending?.making = composing.model.making?.switched(to: .post, by: start) }
             // The pictures were read into the draft already: what the Studio made ready for a Moment goes.
-            composing.model.abandon()
-            studio.close()
+            studio.abandon()
         }
         postOpenings += 1
     }
@@ -110,6 +126,11 @@ final class ReinventedCreateSwitch {
         openPost(draft, by: .several)
     }
 
+    /// "Post · stays" in the Studio: its picture and caption, or the words of a card being written, go with the person.
+    func openPost(from studio: MomentsComposerModel) {
+        Task { await openPost(ReinventedPostDraft.from(studio: studio)) }
+    }
+
     /// The draft for the composer opening now, once.
     func take() -> ReinventedPostDraft? {
         defer { pending = nil }
@@ -120,6 +141,7 @@ final class ReinventedCreateSwitch {
     /// card when there is no picture.
     /// `by`: chosen from + itself; nil from "Create or ask", which isn't counted.
     func openMoment(_ draft: ReinventedPostDraft? = nil, by start: ReinventedMaking.Start? = nil) {
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let model = MomentsComposerModel()
         model.making = start.map { ReinventedMaking(.moment, by: $0) } ?? draft?.making?.switched(to: .moment)
         offered = model
@@ -136,14 +158,15 @@ final class ReinventedCreateSwitch {
                 model.mode = .text
             }
         }
-        ReinventedStudioPresenter.shared.composing = request
+        ReinventedStudioPresenter.shared.open(request)
     }
 
     /// "Open in Moments" on a Moment the assistant wrote: the Studio, as + opens it, with it filled in.
     func openMoment(from draft: AIMomentDraft) {
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let model = MomentsComposerModel(assistantDraft: draft)
         offered = model
-        ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: model, studio: true)
+        ReinventedStudioPresenter.shared.open(MomentsComposeRequest(model: model, studio: true))
     }
 
     /// A composer picture as a file, for the Studio to take as it takes one shared from another app.
@@ -178,6 +201,8 @@ extension MomentsComposerModel {
 struct ReinventedAddButton: View {
     /// In the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
     var small = false
+    /// This +: what it asks hangs from it on a big screen.
+    @State private var id = UUID()
 
     var body: some View {
         Icon(.plus, size: small ? 18 : 26, strokeWidth: 2.6, color: .white)
@@ -192,16 +217,17 @@ struct ReinventedAddButton: View {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         ReinventedCreateSwitch.shared.startPost(by: .hold)
                     }
-                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask() })
+                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask(at: id) })
             )
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Create")
             .accessibilityHint("Choose a Moment, which disappears in 24 hours, or a Post, which stays.")
-            .accessibilityAction { ReinventedCreateSwitch.shared.ask() }
+            .accessibilityAction { ReinventedCreateSwitch.shared.ask(at: id) }
             .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment(by: .chooser) }
             .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.startPost(by: .chooser) }
             .accessibilityIdentifier("reinventedPulse.add")
+            .holdsCreateQuestion(askedAt: id)
     }
 }
 
@@ -301,6 +327,19 @@ extension ReinventedPostDraft {
     }
 }
 
+private struct MomentOrPostUnderTabsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Library · Camera · Text carry Moment | Post themselves (`MomentsStudioComposer`): in a layout of two halves, where a
+    /// bar across the bottom would lie over the picture. 48 pt taller then; false wherever the switch stands under the page.
+    var momentOrPostUnderTabs: Bool {
+        get { self[MomentOrPostUnderTabsKey.self] }
+        set { self[MomentOrPostUnderTabsKey.self] = newValue }
+    }
+}
+
 /// The capsule under the Studio's Library · Camera · Text: "Moment · 24h" (here) and "Post · stays".
 struct ReinventedMomentPostCapsule: View {
     let onPost: () -> Void
@@ -309,7 +348,7 @@ struct ReinventedMomentPostCapsule: View {
         HStack(spacing: 0) {
             side("Moment", "24h", lit: true)
                 .accessibilityAddTraits(.isSelected)
-            Button(action: onPost) { side("Post", "stays", lit: false) }
+            Button(action: onPost) { side("Post", "stays", lit: false).pointerHighlight(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Post, it stays")
                 .accessibilityHint("Opens the post composer: up to 9 photos and videos, a title and room to write.")
@@ -346,7 +385,7 @@ struct ReinventedPostMomentBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button(action: onMoment) { side("Moment", "24h", lit: false) }
+            Button(action: onMoment) { side("Moment", "24h", lit: false).pointerHighlight(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Moment, it fades in 24 hours")
                 .accessibilityHint("Opens the Studio with your first picture and your words.")
@@ -440,6 +479,7 @@ struct ReinventedPickedChoice: View {
                     .stroke(Color.white.opacity(primary ? 0 : 0.15), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .pointerCardHover(cornerRadius: 16)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

@@ -16,6 +16,7 @@ import SwiftUI
 public struct MyBidsView: View {
     @State private var viewModel: MyBidsViewModel
     @State private var editBidFailure = EditBidFailure()
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: MyBidsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -28,6 +29,10 @@ public struct MyBidsView: View {
         // is the canonical SwiftUI 5 pattern.
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick a bid to see its task here.", icon: .gavel) { row in
+                guard let gigId = viewModel.gigId(ofBid: row.id) else { return [] }
+                return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
+            }
             .accessibilityIdentifier("my-bids")
             .sheet(item: $bindable.withdrawTarget) { target in
                 WithdrawBidSheet(
@@ -37,7 +42,7 @@ public struct MyBidsView: View {
                         Task { await viewModel.confirmWithdraw(reason: reason) }
                     }
                 )
-                .presentationDetents([.medium])
+                .presentationDetentsFittingContentOnIPad([.medium])
             }
             .sheet(item: $bindable.editBidTarget) { target in
                 EditBidSheetView(
@@ -48,7 +53,6 @@ public struct MyBidsView: View {
                     onCancel: { viewModel.cancelEditBid() },
                     failure: editBidFailure
                 )
-                .presentationDetents([.large])
             }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 LeaveReviewSheetView(
@@ -58,7 +62,7 @@ public struct MyBidsView: View {
                     },
                     onCancel: { viewModel.cancelLeaveReview() }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .sheet(isPresented: $bindable.isFilterPresented) {
                 ActivityFilterSheet(
@@ -152,6 +156,7 @@ private struct WithdrawBidSheet: View {
                                     lineWidth: 1
                                 )
                         )
+                        .pointerCardHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("withdraw-reason-\(reason.rawValue)")
@@ -159,10 +164,7 @@ private struct WithdrawBidSheet: View {
             }
 
             HStack(spacing: Spacing.s2) {
-                Button {
-                    onCancel()
-                    dismiss()
-                } label: {
+                Button(action: cancel) {
                     Text("Cancel")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
@@ -172,6 +174,8 @@ private struct WithdrawBidSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("withdraw-cancel")
@@ -189,12 +193,20 @@ private struct WithdrawBidSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .fill(Theme.Color.errorSolid)
                         )
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("withdraw-confirm")
             }
         }
         .padding(Spacing.s4)
+        // No ⌘↩: a key never withdraws a bid.
+        .closesOnEscape("Cancel", perform: cancel)
+    }
+
+    private func cancel() {
+        onCancel()
+        dismiss()
     }
 }
 

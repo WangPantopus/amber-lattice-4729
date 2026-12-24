@@ -70,6 +70,8 @@ public struct MailTaskView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .mailWordHighlight()
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTask_back")
@@ -144,7 +146,7 @@ public struct MailTaskView: View {
     /// (i.e. the sample/preview path) — never faked from live data.
     @ViewBuilder
     private func loaded(_ task: MailTaskContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             padLoaded(task)
         } else {
             phoneLoaded(task)
@@ -323,6 +325,8 @@ public struct MailTaskView: View {
         }
         // Not stretched across an iPad window.
         .mailPadBarWidth()
+        // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
@@ -368,6 +372,7 @@ public struct MailTaskView: View {
                         .stroke(Theme.Color.primary200, lineWidth: 1.5)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .pointerLift(cornerRadius: 14)
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTask_reopen")
@@ -393,6 +398,7 @@ public struct MailTaskView: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
     }
@@ -415,6 +421,7 @@ public struct MailTaskView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -435,6 +442,8 @@ public struct MailTaskView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, 120)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .transition(.opacity)
                 .task {
                     try? await Task.sleep(nanoseconds: 1_800_000_000)

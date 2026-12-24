@@ -111,17 +111,44 @@ extension OrderBookShopView {
         return item.canAskQuote ? .askQuote : nil
     }
 
+    /// The results as they lie in a page this wide: ↑ ↓ ← → go through them (`listKeys`).
+    func resultLines(width: CGFloat) -> [[String]] {
+        guard !model.failed, !model.needsPlace else { return [] }
+        let columns = resultsAcross(in: width)
+        return [model.shownItems.map(\.id), model.shownBusinesses.map(\.id), model.shownListings.map(\.id)]
+            .flatMap { $0.inLines(of: columns) }
+    }
+
+    /// What a tap on it does.
+    func openResult(_ id: String) {
+        if let item = model.shownItems.first(where: { $0.id == id }) {
+            open(item)
+        } else if let business = model.shownBusinesses.first(where: { $0.id == id }) {
+            show(business: business.businessUserId, from: business.id)
+        } else if let listing = model.shownListings.first(where: { $0.id == id }) {
+            open(listing)
+        }
+    }
+
+    private func open(_ item: BusinessItemSearchResponse.Item) {
+        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        show(business: item.business.id, from: item.id)
+    }
+
+    private func open(_ listing: BusinessMapSearchListing) {
+        actions.openMap?(.place(listing, around: model.here))
+    }
+
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
-        Button {
-            StorefrontOpening.want(.item(item.id), businessId: item.business.id)
-            actions.openBusiness(item.business.id)
-        } label: {
+        Button { open(item) } label: {
             row(
                 title: item.match.name,
                 subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
-                pill: pill(leadAction(item))
+                pill: pill(leadAction(item)),
+                isOpen: opened?.row == item.id
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.item")
@@ -129,13 +156,15 @@ extension OrderBookShopView {
 
     func businessRow(_ business: BusinessDiscoverySearchResponse.Item) -> some View {
         let open = business.isOpenNow == true ? "Open now" : nil
-        return Button { actions.openBusiness(business.businessUserId) } label: {
+        return Button { show(business: business.businessUserId, from: business.id) } label: {
             row(
                 title: business.name,
                 subtitle: [String(format: "%.1f mi", business.distanceMiles), open, business.categories.first.map(Self.categoryName)]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
-                pill: pill(business.leadAction(model.intent))
+                pill: pill(business.leadAction(model.intent)),
+                isOpen: opened?.row == business.id
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.business")
@@ -160,6 +189,7 @@ extension OrderBookShopView {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("orderBookShop.showAll")
@@ -174,7 +204,7 @@ extension OrderBookShopView {
     @ViewBuilder var places: some View {
         if !model.shownListings.isEmpty {
             heading(model.places.areFarther ? "Farther away" : "More businesses nearby")
-            ForEach(model.shownListings) { listing in listingRow(listing) }
+            resultGrid { ForEach(model.shownListings) { listing in listingRow(listing).listKeyHighlight(listing.id) } }
             link(icon: .map, "See all on the map", identifier: "orderBookShop.seeAll") {
                 // With neither words nor a chip, around home rather than where the map was left.
                 actions.openMap?(model.mapOpening(words: model.searched) ?? .nearby(words: nil, around: model.here))
@@ -183,6 +213,7 @@ extension OrderBookShopView {
                 .scaledFont(11)
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(OrderBookShopLine())
         }
     }
 
@@ -198,7 +229,9 @@ extension OrderBookShopView {
             )
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
         }
-        .frame(maxWidth: .infinity)
+        // The note keeps its own height, so the link stands right under it.
+        .fixedSize(horizontal: false, vertical: true)
+        .centeredClearOfFold(minHeight: noteHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orderBookShop.needsPlace")
     }
@@ -213,26 +246,29 @@ extension OrderBookShopView {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
     }
 
     private func listingRow(_ listing: BusinessMapSearchListing) -> some View {
-        let open = listing.openNow == true ? "Open now" : nil
-        return Button { actions.openMap?(.place(listing, around: model.here)) } label: {
+        let hours = listing.openNow == true ? "Open now" : nil
+        return Button { open(listing) } label: {
             row(
                 title: listing.name,
-                subtitle: [listing.category.map(BusinessMapWords.kindLabel), BusinessMapWords.place(of: listing), open]
+                subtitle: [listing.category.map(BusinessMapWords.kindLabel), BusinessMapWords.place(of: listing), hours]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: pill(nil)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.listing")
     }
 
-    func row(title: String, subtitle: String, pill: Pill) -> some View {
+    /// `isOpen`: its business stands beside the results.
+    func row(title: String, subtitle: String, pill: Pill, isOpen: Bool = false) -> some View {
         HStack(spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -257,8 +293,12 @@ extension OrderBookShopView {
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOpen ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
+        )
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 }

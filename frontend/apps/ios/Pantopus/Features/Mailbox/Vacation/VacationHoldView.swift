@@ -23,11 +23,6 @@ import SwiftUI
 
 public struct VacationHoldView: View {
     @State private var viewModel: VacationHoldViewModel
-    /// A14.8 — "End hold early" is destructive (the backend marks the
-    /// hold `cancelled` and clears `User.vacation_mode`), so it confirms.
-    @State private var showsEndHoldConfirm = false
-    /// The From / To row whose date picker sheet is open.
-    @State private var pickingDate: VacationDateField?
 
     public init(viewModel: VacationHoldViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -54,11 +49,11 @@ public struct VacationHoldView: View {
                                 dateError: viewModel.dateError,
                                 onPickFromDate: {
                                     viewModel.tapFromDate()
-                                    pickingDate = .from
+                                    viewModel.pickingDate = .from
                                 },
                                 onPickToDate: {
                                     viewModel.tapToDate()
-                                    pickingDate = .to
+                                    viewModel.pickingDate = .to
                                 },
                                 onToggleScope: { kind, isOn in viewModel.toggleScope(kind, isOn: isOn) },
                                 onToggleForwarding: { viewModel.toggleForwarding($0) },
@@ -70,23 +65,23 @@ public struct VacationHoldView: View {
                                 hold: hold,
                                 onTapForwarding: { viewModel.tapForwarding() },
                                 onTapEmergency: { viewModel.tapEmergency() },
-                                onEndHold: { showsEndHoldConfirm = true }
+                                onEndHold: { viewModel.showsEndHoldConfirm = true }
                             )
                         }
                     }
                 }
                 .padding(.bottom, Spacing.s6)
+                // Two dates and a line about them: one column no wider than a form on a big screen.
+                .mailPadFormWidth()
             }
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
-        // On an iPad window wide enough, the dates and what a hold does sit side by side across the window.
-        .wideColumnsScreen()
         .accessibilityIdentifier("vacationHold")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .task { await viewModel.load() }
+        .task { await viewModel.loadIfNeeded() }
         .onAppear { Analytics.track(.screenVacationHoldViewed(mode: modeAnalyticsTag)) }
-        .sheet(item: $pickingDate) { field in
+        .sheet(item: $viewModel.pickingDate) { field in
             if case let .scheduling(draft) = viewModel.mode {
                 VacationDatePickerSheet(
                     title: field == .from ? "From" : "To",
@@ -98,13 +93,15 @@ public struct VacationHoldView: View {
                     } else {
                         viewModel.setToDate(day)
                     }
-                    pickingDate = nil
+                    viewModel.pickingDate = nil
                 }
             }
         }
+        // "End hold early" is destructive (the backend marks the hold `cancelled` and clears `User.vacation_mode`), so it
+        // confirms.
         .confirmationDialog(
             "End the hold?",
-            isPresented: $showsEndHoldConfirm,
+            isPresented: $viewModel.showsEndHoldConfirm,
             titleVisibility: .visible
         ) {
             Button("End the hold", role: .destructive) {
@@ -148,6 +145,8 @@ public struct VacationHoldView: View {
                     label: {
                         Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                 )
                 .accessibilityLabel("Back")
@@ -160,6 +159,8 @@ public struct VacationHoldView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(viewModel.trailingActionTint)
                             .frame(minWidth: 60, minHeight: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                 )
                 .disabled(!viewModel.trailingActionEnabled)
@@ -190,28 +191,13 @@ private struct VacationSchedulingBody: View {
     let onTapEmergency: () -> Void
 
     var body: some View {
-        if WideLayout.isPad {
-            // Two columns on an iPad window wide enough: the dates, and what a hold does beside them.
-            WideColumns {
-                whenSection
-                    .placeColumn(.leading, order: 0)
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    holdHelp
-                }
-                // Level with the dates' card, past its "When" overline.
-                .mailTopPaddingWhenSplit(Spacing.s8)
-                .placeColumn(.trailing, order: 1)
-            }
-            .wideColumnsMargins(Spacing.s0)
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                whenSection
-                holdHelp
-            }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            whenSection
+            holdHelp
         }
     }
 
-    /// What a hold does, under the dates (beside them on an iPad).
+    /// What a hold does, under the dates.
     @ViewBuilder
     private var holdHelp: some View {
         // What a hold does (Mail build contract, SRV-5).
@@ -354,25 +340,9 @@ private struct VacationActiveBody: View {
     let onEndHold: () -> Void
 
     var body: some View {
-        if WideLayout.isPad {
-            // Two columns on an iPad window wide enough: the hold, and ending it beside it.
-            WideColumns {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    holdStatus
-                }
-                .placeColumn(.leading, order: 0)
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    endHold
-                }
-                // Level with the hero at the top of the other column.
-                .placeColumn(.trailing, order: 1, trimsTop: 4)
-            }
-            .wideColumnsMargins(Spacing.s0)
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                holdStatus
-                endHold
-            }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            holdStatus
+            endHold
         }
     }
 
@@ -517,6 +487,7 @@ private struct VacationDateRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -638,6 +609,7 @@ private struct VacationChevronRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -681,6 +653,7 @@ private struct VacationDestructiveRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -748,6 +721,7 @@ private struct VacationDatePickerSheet: View {
     let earliestDay: Date
     let onDone: (Date) -> Void
     @State private var selection: Date
+    @State private var contentHeight: CGFloat = 0
 
     init(title: String, day: Date, earliestDay: Date, onDone: @escaping (Date) -> Void) {
         self.title = title
@@ -776,12 +750,21 @@ private struct VacationDatePickerSheet: View {
             PrimaryButton(title: "Done") {
                 await MainActor.run { onDone(VacationDay.day(fromLocal: selection)) }
             }
+            .mailPadBarWidth()
             .padding(.horizontal, Spacing.s4)
-            Spacer(minLength: 0)
         }
+        .padding(.bottom, Spacing.s4)
+        // At its own height on a big screen, which is measured: a sheet no taller than it must not squeeze the calendar.
+        .fixedSize(horizontal: false, vertical: WideLayout.isBigScreen)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
-        // The graphical calendar, title and Done don't fit the medium detent. On an iPad, a card fitted to them.
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .dismissesOnEscape()
+        // The graphical calendar, title and Done don't fit the medium detent. On a big screen, as tall as they are.
+        .presentationDetentsFittingContentOnIPad(
+            MailPadLayout.sheetDetents(contentHeight: contentHeight),
+            dragIndicator: .visible
+        )
     }
 }
 
@@ -803,6 +786,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

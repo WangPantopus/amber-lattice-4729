@@ -158,6 +158,28 @@ extension MailCampaignComposerViewModel {
         return ticket
     }
 
+    /// Something is written for the chosen format: a reopened draft, or a step back from the words.
+    var hasWords: Bool {
+        let words = isCoupon ? subline : bodyText
+        return !trimmedHeadline.isEmpty || !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The chosen format while its words are still to be written: the same ticket with sample words. Never sent.
+    var sampleTicket: LocalOfferTicketModel {
+        var ticket = previewTicket
+        guard !hasWords else { return ticket }
+        if isCoupon {
+            ticket.subline = "Your next visit"
+        } else if isNote {
+            ticket.amount = "Thank you"
+            ticket.subline = "From Monday we open at 7 in the morning."
+        } else {
+            ticket.amount = "Now open"
+            ticket.subline = "Come by this week and say hello."
+        }
+        return ticket
+    }
+
     /// The morning the mail goes out, as near as the app can tell; the server sets the real one.
     var previewDeliveryDay: Date {
         if !deliversNextRound { return deliverDate }

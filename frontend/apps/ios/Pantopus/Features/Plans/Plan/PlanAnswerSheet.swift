@@ -67,18 +67,35 @@ struct PlanAnswerSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollDismissesKeyboard(.interactively)
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(isChanged || working != nil)
         .onAppear {
-            guard let prefill else { return }
-            adults = min(max(prefill.adults, 1), 10)
-            kids = min(max(prefill.kids, 0), 10)
-            note = prefill.note ?? ""
+            guard prefill != nil else { return }
+            adults = asOpened.adults
+            kids = asOpened.kids
+            note = asOpened.note ?? ""
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planAnswerSheet")
+    }
+
+    /// What the sheet opens with: their last answer, or one adult.
+    private var asOpened: PlanAnswerPrefill {
+        PlanAnswerPrefill(
+            adults: min(max(prefill?.adults ?? 1, 1), 10),
+            kids: min(max(prefill?.kids ?? 0, 0), 10),
+            note: prefill?.note ?? ""
+        )
+    }
+
+    /// Something is typed or counted that isn't sent yet: only this sheet has it.
+    private var isChanged: Bool {
+        PlanAnswerPrefill(adults: adults, kids: kids, note: note) != asOpened
     }
 
     private var header: some View {
@@ -99,10 +116,12 @@ struct PlanAnswerSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(enabled: !isChanged && working == nil) { dismiss() }
         }
     }
 
@@ -158,17 +177,18 @@ struct PlanAnswerSheet: View {
         }
     }
 
+    private var inTitle: String {
+        card.isFull && prefill == nil ? "Join the waitlist" : "I'm in"
+    }
+
     private var buttons: some View {
         VStack(spacing: 10) {
-            Button { run("in") { await onIn(askBody) } } label: {
-                PlanButtonLabel(
-                    title: card.isFull && prefill == nil ? "Join the waitlist" : "I'm in",
-                    kind: .primary,
-                    isLoading: working == "in"
-                )
+            Button(action: sayIn) {
+                PlanButtonLabel(title: inTitle, kind: .primary, isLoading: working == "in")
             }
             .planButton(.primary)
             .accessibilityIdentifier("planAnswerIn")
+            .sendsOnCommandReturn(inTitle, isSending: working != nil, perform: sayIn)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { maybeButton
                     cantButton
@@ -207,13 +227,22 @@ struct PlanAnswerSheet: View {
         )
     }
 
+    private func sayIn() {
+        run("in") { await onIn(askBody) }
+    }
+
     private func run(_ key: String, _ action: @escaping () async -> String?) {
+        guard working == nil else { return }
+        working = key
+        failed = nil
         Task {
-            working = key
-            failed = nil
-            let failure = await action()
-            working = nil
-            if let failure { failed = failure } else { dismiss() }
+            if let failure = await action() {
+                failed = failure
+                working = nil
+            } else {
+                // Still working while the sheet goes, so the answer goes once.
+                dismiss()
+            }
         }
     }
 }

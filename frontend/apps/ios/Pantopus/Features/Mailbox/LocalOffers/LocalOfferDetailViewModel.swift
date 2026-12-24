@@ -50,12 +50,12 @@ final class LocalOfferDetailViewModel {
     /// 0 to 1 of the foreground time a read needs.
     private(set) var readProgress: Double = 0
     private(set) var readOutcome: ReadOutcome = .reading
-
     private(set) var qr: OfferQRResponse?
     /// The QR on screen can still be scanned. False once it ran out before a new one came: it is never shown as live then.
     private(set) var qrIsLive = false
     private(set) var isLoadingQR = false
     var showsQR = false
+    var open = LocalOfferOpenParts()
     private(set) var isClipping = false
     private(set) var isStopping = false
     /// Set once the business is stopped or the piece dismissed: the screen closes.
@@ -65,6 +65,7 @@ final class LocalOfferDetailViewModel {
     var checkout: CounterPayTarget?
     /// The business's booking flow to present, when the order target is a service booked and paid online.
     var booking: ServiceBookingStart?
+    @ObservationIgnored private var bookingCoupon: BookingCoupon.Kept? // rides along with that booking
     /// The business's storefront to present with the coupon already in its bag, when that is the order target (Wave D).
     var storefront: MomentsViewerProfile?
 
@@ -343,7 +344,7 @@ extension LocalOfferDetailViewModel {
         offer: LocalOfferDTO
     ) {
         if LaunchFeatures.publicScheduling, SchedulingFeatureFlags.paidEnabled {
-            BookingCoupon.shared.attach(BookingCoupon.Attached(
+            bookingCoupon = BookingCoupon.shared.attachWhileKept(BookingCoupon.Attached(
                 pageSlug: service.pageSlug,
                 eventTypeSlug: service.eventTypeSlug,
                 redemptionId: redemption.id,
@@ -366,11 +367,10 @@ extension LocalOfferDetailViewModel {
         }
     }
 
-    /// The booking flow closed: the coupon stops riding along; one that wasn't used is let go, then the offer is
-    /// read again (a paid booking used it up).
+    /// The booking flow closed, swiped away too: the coupon stops riding along; one that wasn't used is let go, then
+    /// the offer is read again (a paid booking used it up).
     func bookingClosed() {
-        booking = nil
-        BookingCoupon.shared.clear()
+        bookingCoupon = nil
         Task {
             await reread()
             if offer?.redemption?.status == "reserved" {

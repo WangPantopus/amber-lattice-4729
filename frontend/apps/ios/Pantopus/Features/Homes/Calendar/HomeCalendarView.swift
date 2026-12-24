@@ -7,13 +7,16 @@
 //  member filter-chip row, per-row assignee avatar stacks, booking-union rows
 //  (source:'booking' → badge + status pill, deep-link to Booking Detail E2),
 //  and a FAB create-menu that fans out into Add event / Find a time / Book a
-//  resource / Schedule a visit. Home pillar green.
+//  resource / Schedule a visit. Home pillar green. On a big screen the whole
+//  month stands beside the agenda in place of the strip (HomeCalendarMonth).
 //
 
 import SwiftUI
 
 public struct HomeCalendarView: View {
     @State private var viewModel: HomeCalendarViewModel
+    /// The agenda's width beside the month; 0 without it.
+    @State private var agendaWidth: CGFloat = 0
 
     public init(viewModel: HomeCalendarViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -85,26 +88,41 @@ public struct HomeCalendarView: View {
     /// Every frame keeps the month strip + filter-chip chrome (and, when
     /// offline, the inline amber banner) pinned above a swapping body region.
     /// The design's loading / error / offline frames all retain that chrome.
+    /// On a big screen wide enough the month and the chips have a pane of
+    /// their own on the left; an error has the page to itself.
     private var content: some View {
         VStack(spacing: 0) {
             if isOffline {
                 OfflineCalendarBanner()
             }
-            if let strip = viewModel.monthStrip {
-                MonthStripHeader(
-                    state: strip,
-                    onSelectDay: { iso in viewModel.selectDay(isoDate: iso) },
-                    onPrevMonth: { viewModel.shiftWeek(.previous) },
-                    onNextMonth: { viewModel.shiftWeek(.next) }
-                )
+            BesidePanes(isOn: showsFilterRow) {
+                HomeCalendarMonthPane(viewModel: viewModel)
+            } page: { beside in
+                VStack(spacing: 0) {
+                    if !beside {
+                        weekChrome
+                    }
+                    bodyRegion(beside: beside)
+                }
+                .onGeometryChange(for: CGFloat.self) { beside ? $0.size.width : 0 } action: { agendaWidth = $0 }
             }
-            if showsFilterRow {
-                FilterChipRow(
-                    chips: viewModel.filterChips,
-                    selected: viewModel.memberFilter
-                ) { viewModel.selectFilter($0) }
-            }
-            bodyRegion
+        }
+    }
+
+    @ViewBuilder private var weekChrome: some View {
+        if let strip = viewModel.monthStrip {
+            MonthStripHeader(
+                state: strip,
+                onSelectDay: { iso in viewModel.selectDay(isoDate: iso) },
+                onPrevMonth: { viewModel.shiftWeek(.previous) },
+                onNextMonth: { viewModel.shiftWeek(.next) }
+            )
+        }
+        if showsFilterRow {
+            FilterChipRow(
+                chips: viewModel.filterChips,
+                selected: viewModel.memberFilter
+            ) { viewModel.selectFilter($0) }
         }
     }
 
@@ -116,17 +134,27 @@ public struct HomeCalendarView: View {
         }
     }
 
-    @ViewBuilder private var bodyRegion: some View {
+    /// Beside the month the days go two across where each keeps a phone's width.
+    private func daysAcross(beside: Bool) -> Int {
+        beside && agendaWidth >= 720 ? 2 : 1
+    }
+
+    @ViewBuilder private func bodyRegion(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
-            loadingView
+            loadingView(daysAcross: daysAcross(beside: beside))
         case .error:
             errorView
         default:
             if let empty = viewModel.agendaEmpty {
                 emptyView(empty)
             } else {
-                agendaList
+                HomeAgendaList(
+                    viewModel: viewModel,
+                    besideMonth: beside,
+                    daysAcross: daysAcross(beside: beside),
+                    dimmed: isOffline
+                )
             }
         }
     }
@@ -152,32 +180,8 @@ public struct HomeCalendarView: View {
                 .padding(.top, Spacing.s4)
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("homeCalendar_error")
-    }
-
-    private var agendaList: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s2) {
-                ForEach(viewModel.agendaSections) { section in
-                    Text(section.header)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s1)
-                        .padding(.top, Spacing.s1)
-                    ForEach(section.items) { item in
-                        // Offline frame dims the (stale) synced rows.
-                        HomeAgendaRowCard(item: item, dimmed: isOffline) {
-                            viewModel.openAgendaItem(item)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s2)
-            .padding(.bottom, 96)
-        }
-        .refreshable { await viewModel.refresh() }
     }
 
     @ViewBuilder private func emptyView(_ empty: HomeCalendarViewModel.AgendaEmpty) -> some View {
@@ -193,7 +197,7 @@ public struct HomeCalendarView: View {
                 tint: Theme.Color.homeBg,
                 accent: Theme.Color.home
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
         case let .filteredMember(name):
             FilteredEmpty(
                 title: "No events for \(name) this week",
@@ -207,16 +211,23 @@ public struct HomeCalendarView: View {
         }
     }
 
-    private var loadingView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                Shimmer(width: 130, height: 11)
-                    .padding(.horizontal, Spacing.s1)
-                ForEach(0..<3, id: \.self) { _ in HomeAgendaSkeletonRow() }
-                Shimmer(width: 110, height: 11)
-                    .padding(.horizontal, Spacing.s1)
-                    .padding(.top, Spacing.s2)
-                ForEach(0..<2, id: \.self) { _ in HomeAgendaSkeletonRow() }
+    private func loadingView(daysAcross: Int) -> some View {
+        let days = daysAcross > 1
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s4))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+        return ScrollView {
+            days {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Shimmer(width: 130, height: 11)
+                        .padding(.horizontal, Spacing.s1)
+                    ForEach(0..<3, id: \.self) { _ in HomeAgendaSkeletonRow() }
+                }
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Shimmer(width: 110, height: 11)
+                        .padding(.horizontal, Spacing.s1)
+                        .padding(.top, daysAcross > 1 ? Spacing.s0 : Spacing.s2)
+                    ForEach(0..<2, id: \.self) { _ in HomeAgendaSkeletonRow() }
+                }
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s3)
@@ -234,12 +245,92 @@ public struct HomeCalendarView: View {
                 .background(Theme.Color.homeSolid)
                 .clipShape(Circle())
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(Spacing.s4)
         .padding(.bottom, Spacing.s2)
         .accessibilityLabel("Create")
         .accessibilityIdentifier("homeCalendar_fab")
+    }
+}
+
+// MARK: - Agenda
+
+/// The agenda from today on, day by day: one under another, or two across in a wide pane beside the month.
+private struct HomeAgendaList: View {
+    let viewModel: HomeCalendarViewModel
+    /// The whole month stands beside it: turning the month brings its days up here.
+    let besideMonth: Bool
+    let daysAcross: Int
+    /// Offline frame dims the (stale) synced rows.
+    let dimmed: Bool
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Group {
+                    if besideMonth {
+                        dayBlocks
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: Spacing.s2) {
+                            ForEach(viewModel.agendaSections) { section in day(section) }
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.top, Spacing.s2)
+                .padding(.bottom, 96)
+            }
+            .refreshable { await viewModel.refresh() }
+            // The month's first day with something comes to the top: when the month is turned, when a picked day is
+            // cleared, and when the agenda is drawn anew beside it (back from an event). Whether the month is beside is
+            // asked, not watched: the month coming in beside the agenda (the Duo opened, an iPad turned) keeps its place.
+            .onChange(of: monthOnShow, initial: true) { before, firstDay in
+                guard besideMonth, let firstDay,
+                      let first = viewModel.agendaSections.first(where: { $0.id >= firstDay }),
+                      // Drawn anew, it is at its first day already.
+                      before != firstDay || first.id != viewModel.agendaSections.first?.id else { return }
+                withAnimation(before == firstDay ? nil : .default) { proxy.scrollTo(first.id, anchor: .top) }
+            }
+        }
+    }
+
+    /// The first day of the month on show; nil while one day is picked to see alone.
+    private var monthOnShow: String? {
+        viewModel.selectedDay == nil ? viewModel.month?.firstDay : nil
+    }
+
+    /// Beside the month each day is one block, so a turned month finds it.
+    private var dayBlocks: some View {
+        let sections = viewModel.agendaSections
+        let across = min(daysAcross, max(sections.count, 1))
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s4, alignment: .top), count: across),
+            alignment: .leading,
+            spacing: Spacing.s4
+        ) {
+            ForEach(sections) { section in
+                VStack(alignment: .leading, spacing: Spacing.s2) { day(section) }
+            }
+        }
+        // One day alone in a wide pane keeps a row's width.
+        .frame(maxWidth: across < daysAcross ? 640 : .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func day(_ section: HomeAgendaSection) -> some View {
+        Text(section.header)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .padding(.horizontal, Spacing.s1)
+            .padding(.top, Spacing.s1)
+        ForEach(section.items) { item in
+            HomeAgendaRowCard(item: item, dimmed: dimmed) {
+                viewModel.openAgendaItem(item)
+            }
+        }
     }
 }
 
@@ -254,22 +345,7 @@ private struct FilterChipRow: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 ForEach(chips, id: \.self) { chip in
-                    let isOn = chip == selected
-                    Button { onSelect(chip) } label: {
-                        Text(label(for: chip))
-                            .font(.system(size: 12, weight: isOn ? .bold : .semibold))
-                            .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
-                            .padding(.horizontal, 13)
-                            .frame(height: 30)
-                            .background(isOn ? Theme.Color.homeBg : Theme.Color.appSurface)
-                            .overlay(
-                                Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
-                            )
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("homeCalendar_filter_\(label(for: chip))")
-                    .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+                    HomeCalendarFilterChip(chip: chip, isOn: chip == selected) { onSelect(chip) }
                 }
             }
             .padding(.horizontal, Spacing.s3)
@@ -278,14 +354,6 @@ private struct FilterChipRow: View {
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-        }
-    }
-
-    private func label(for chip: HomeCalendarViewModel.MemberFilter) -> String {
-        switch chip {
-        case .all: "All"
-        case .mine: "Mine"
-        case let .member(_, name): name.split(separator: " ").first.map(String.init) ?? name
         }
     }
 }
@@ -327,13 +395,14 @@ private struct FilteredEmpty: View {
                     Capsule().stroke(Theme.Color.home.opacity(0.3), lineWidth: 1)
                 )
                 .clipShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s3)
             .accessibilityIdentifier("homeCalendar_clearFilter")
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 }
 

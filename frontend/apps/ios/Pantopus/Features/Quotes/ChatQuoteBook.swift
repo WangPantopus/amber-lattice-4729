@@ -90,6 +90,9 @@ final class ChatQuoteBook {
     @ObservationIgnored private var lastAsk = 0
     @ObservationIgnored private var shownAsk: [String: Int] = [:]
     private(set) var busyQuoteId: String?
+    /// The whole quote open from this thread on a big screen. It belongs to the thread, not to one screen of it: in
+    /// Messages a fold or a narrower window rebuilds the screen, which shows it again.
+    @ObservationIgnored var openDetail: QuoteDetailTarget?
     /// Per quote, a job that wasn't called off because its refund didn't go through.
     private var problems: [String: QuoteRefundProblem] = [:]
 
@@ -154,6 +157,7 @@ final class ChatQuoteBook {
         guard cards[card.id] != card || solved else { return }
         cards[card.id] = card
         onChange?()
+        NotificationCenter.default.post(name: .quoteCardChanged, object: nil)
     }
 
     /// Whether the card still offers what a Try again would send (nothing to send: true).
@@ -351,4 +355,9 @@ final class ChatQuoteBook {
             return .failed(message: message)
         }
     }
+}
+
+extension Notification.Name {
+    /// A quote's card in a conversation is new or changed: the business's list of quotes beside it reads its rows again.
+    static let quoteCardChanged = Notification.Name("pantopus.quotes.cardChanged")
 }

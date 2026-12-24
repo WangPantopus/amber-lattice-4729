@@ -25,6 +25,7 @@ public struct DataExportView: View {
             body: { contentBody },
             cta: { ctaBar }
         )
+        .headerBeside()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("dataExport")
         .emailFallbackAlert(address: "privacy@pantopus.com", isPresented: $showsEmailFallback)

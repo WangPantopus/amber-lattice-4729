@@ -22,7 +22,7 @@ extension MomentsViewer {
     /// Seen by is a list beside your Moment, which keeps playing: on the open Duo's left half (board O6), or on a table
     /// on the flat half.
     var seenByBeside: Bool {
-        isCard || duo.pose == .table
+        isCard || duo.pose == .table || columnBeside
     }
 
     /// Boards T1 and T2, from the screen's top-left corner. The root takes the room above the keyboard: the whole screen,
@@ -176,13 +176,23 @@ extension MomentsViewer {
                     .opacity(session.showsReactions ? 0 : 1)
                     .allowsHitTesting(!session.showsReactions)
                     .accessibilityHidden(session.showsReactions)
-                tableUpNext
-                    .padding(.top, 30)
+                // The Moment waits for its answer, so who is next waits too: the two don't both fit.
+                if model.keepWaits {
+                    MomentKeepCard(model: model)
+                        .padding(.horizontal, Spacing.s5)
+                        .padding(.top, Spacing.s5)
+                } else {
+                    tableUpNext
+                        .padding(.top, 30)
+                }
                 Spacer(minLength: 0)
                 if let toast = model.toast {
                     MomentsToastView(toast: toast) { model.runToastAction() }
                         .padding(.bottom, Spacing.s3)
                         .transition(.opacity)
+                } else {
+                    MomentsTableChips(model: model)
+                        .padding(.bottom, Spacing.s3)
                 }
                 Color.clear.frame(height: 23 + 48)
             }
@@ -248,6 +258,8 @@ extension MomentsViewer {
             }
             if model.isMine || author != nil {
                 tableRoundButton(.moreHorizontal, size: 44, label: "More", id: "moments.viewer.more") { showsMenu = true }
+                    // Its options point at it (`MomentsViewer.menuDialogs`).
+                    .anchorPreference(key: MomentsMoreAnchorKey.self, value: .bounds) { $0 }
             }
             tableRoundButton(.x, size: 44, label: "Close", id: "moments.viewer.close") { model.close() }
         }
@@ -265,6 +277,7 @@ extension MomentsViewer {
                     .frame(width: 80, height: 80)
                     .background(Circle().fill(Color.white))
                     .contentShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(session.paused ? "Play" : "Pause")
@@ -301,6 +314,7 @@ extension MomentsViewer {
                                 }
                                 .frame(width: 72)
                                 .contentShape(Rectangle())
+                                .pointerHighlight(cornerRadius: Radii.md)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(ring.mine ? "Your Moments" : ring.author.name)
@@ -378,6 +392,7 @@ extension MomentsViewer {
                 .frame(width: size, height: size)
                 .background(Circle().fill(Color.white.opacity(0.12)))
                 .contentShape(Circle())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -442,9 +457,11 @@ struct MomentsTableReplyBar: View {
                         .frame(width: 48, height: 48)
                         .background(Circle().fill(Theme.Color.primarySolid))
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .sendsOnCommandReturn(enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, perform: onSend)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("moments.viewer.send")
             } else {
@@ -461,6 +478,7 @@ struct MomentsTableReplyBar: View {
                     .frame(width: 48, height: 48)
                     .background(Circle().fill(Color.white.opacity(0.12)))
                     .contentShape(Circle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(signal.map { "Your signal \($0.title). Change" } ?? reaction

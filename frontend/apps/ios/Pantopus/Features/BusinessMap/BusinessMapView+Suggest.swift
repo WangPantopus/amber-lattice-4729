@@ -53,11 +53,12 @@ extension BusinessMapView {
             BusinessMapSuggestOverlay(
                 model: suggest,
                 query: list.text,
+                room: suggestRoom,
                 onPickItem: pickSuggestion,
                 onPickRecent: pickRecent,
                 onSubmit: search
             )
-            .padding(.top, Spacing.s2 + Spacing.s12 + Spacing.s2)
+            .padding(.top, Self.suggestTop)
             .transition(.opacity)
         }
     }
@@ -135,7 +136,7 @@ extension BusinessMapView {
             // One that serves an area has no pin: its card alone.
             if let pin = ref.pin { map.pick(pin) } else { map.chosen = nil }
             withAnimation(.snappy(duration: 0.2)) { card = .listing(ref) }
-            raise()
+            raiseList()
             return
         }
         if s.kind == "business", let businessId = s.businessUserId {
@@ -209,15 +210,16 @@ extension BusinessMapView {
 
     func search() {
         suggest.close()
-        searchedAtRest = map.rests
         widenedTo = nil
         Keyboard.close()
         let trimmed = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { suggest.recordRecent(label: trimmed, kind: "query") }
         card = nil
         map.chosen = nil
+        // First, so the search is for the part of the map the list leaves.
+        raiseList()
+        searchedAtRest = map.rests
         list.search(in: map.box)
-        raise()
     }
 
     func clearSearch() {
@@ -228,38 +230,50 @@ extension BusinessMapView {
 
     /// A search that widened: the map flies to the closest match, into the part left open, unless a finger has moved it
     /// since the search began.
-    func flyToClosest(in geo: GeometryProxy, wide: Bool) {
+    func flyToClosest(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         guard let line = list.closestLine else { return }
-        raise()
+        raiseList()
         AccessibilityNotification.Announcement(line).post()
         guard map.rests == searchedAtRest || !list.movedAway(from: map.restedBox) else { return }
         guard geo.size.height > 0, let closest = closestMatch else { return }
-        let part = openPart(in: geo, wide: wide)
+        let part = openPart(in: geo, beside: sides)
         widenedTo = closest
         map.fly(to: closest, span: BusinessMapModel.townSpan, openTop: part.top, openBottom: part.bottom)
     }
 
     /// Before the map's first frame: at the place it opens on, drawn in the middle of the part left open.
-    func aim(in geo: GeometryProxy, wide: Bool) {
-        map.mapSize = geo.size
-        map.openPart = openPart(in: geo, wide: wide)
-        glide(to: map.chosen?.coordinate, in: geo, wide: wide)
+    func aim(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        // On a big screen a map already drawn says its own size, and `sidesChanged` how the window is shared: what is known
+        // here can still be the first layout, a phone's column, and it would stand for good.
+        if aimed, WideLayout.isBigScreen { return }
+        let inset = geo.safeAreaInsets
+        // Beside the list the map's width counts, which runs on under the window's own margins.
+        map.mapSize = sides == nil ? geo.size : CGSize(
+            width: geo.size.width + inset.leading + inset.trailing,
+            height: geo.size.height + inset.top + inset.bottom
+        )
+        if map.sides == nil {
+            map.openPart = openPart(in: geo, beside: sides)
+            map.sides = sides
+        }
+        glide(to: map.chosen?.coordinate, in: geo, beside: sides)
         aimed = true
     }
 
-    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck).
-    func glide(to point: CLLocationCoordinate2D?, in geo: GeometryProxy, wide: Bool) {
+    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck, or beside the
+    /// list).
+    func glide(to point: CLLocationCoordinate2D?, in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         guard let point, geo.size.height > 0 else { return }
-        let part = openPart(in: geo, wide: wide)
+        let part = openPart(in: geo, beside: sides)
         map.glide(to: point, openTop: part.top, openBottom: part.bottom)
     }
 
     /// The map came to a place just picked, opened or searched for. A flight set off before the map's own first frame can
     /// end with the pin at the sheet's edge, under the sources line: it glides on into the part left open.
-    func keepInSight(in geo: GeometryProxy, wide: Bool) {
+    func keepInSight(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         guard let point = map.arrivedAt, let region = map.region,
               geo.size.height > 0, !map.position.positionedByUser else { return }
-        let part = openPart(in: geo, wide: wide)
+        let part = openPart(in: geo, beside: sides)
         let edge = (part.bottom - part.top) / 4
         let down = 0.5 - (point.latitude - region.center.latitude) / region.span.latitudeDelta
         guard down < Double(part.top + edge) || down > Double(part.bottom - edge) else { return }

@@ -22,18 +22,13 @@ extension PulsePostDetailViewModel {
     }
 }
 
-/// The post page's Repost chooser and the composer it opens.
+/// The composer the post page's Repost chooser opens (the chooser is the ⋯'s, `overflowDialogs`).
 @MainActor
 struct PulsePostDetailRepostSurfaces: ViewModifier {
     @Bindable var viewModel: PulsePostDetailViewModel
 
     func body(content: Content) -> some View {
         content
-            .pulseRepostChooser(
-                $viewModel.repostChooser,
-                onToggle: { _ in Task { await viewModel.toggleRepost() } },
-                onQuote: { _ in viewModel.beginQuote() }
-            )
             .fullScreenCover(item: $viewModel.quoteDraft) { quote in
                 // After posting the composer does what it always does: its toast, and lists read again. The quote
                 // leaves this post's repost and count as they are.

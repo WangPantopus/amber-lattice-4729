@@ -19,6 +19,8 @@ import SwiftUI
 @MainActor
 struct AddEventFormView: View {
     @State private var viewModel: AddEventFormViewModel
+    /// The Home's calendar beside the fields on a big screen; read only where it shows.
+    @State private var day: AddEventDayModel
     private let onClose: @MainActor () -> Void
     private let onCommitted: @MainActor (AddEventFormEvent) -> Void
 
@@ -38,6 +40,7 @@ struct AddEventFormView: View {
             prefilledStart: prefilledStart,
             api: api
         ))
+        _day = State(initialValue: AddEventDayModel(homeId: homeId, api: api))
         self.onClose = onClose
         self.onCommitted = onCommitted
     }
@@ -66,6 +69,7 @@ struct AddEventFormView: View {
                 Color.clear.frame(height: Spacing.s5)
             }
         )
+        .livePreview { AddEventDayPreview(viewModel: viewModel, day: day) }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityIdentifier("addEventForm")
         .overlay { savingOverlay }
@@ -131,6 +135,8 @@ private struct EventSection<Content: View>: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .padding(.horizontal, Spacing.s4)
+        // Two columns of sections on a big screen, as every form's field groups.
+        .formColumnGroup()
     }
 }
 
@@ -277,6 +283,7 @@ private struct CategoryPill: View {
                 Capsule().stroke(isSelected ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -425,6 +432,7 @@ private struct SegmentButton: View {
                 .frame(height: 30)
                 .background(isSelected ? Theme.Color.homeSolid : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                .pointerControl(filled: isSelected, cornerRadius: Radii.sm)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -490,6 +498,7 @@ private struct AttendeeRow: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addEvent_attendee_\(attendee.id)")
@@ -605,6 +614,7 @@ private struct ReminderChip: View {
                 Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addEvent_reminder_\(label)")

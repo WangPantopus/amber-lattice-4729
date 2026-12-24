@@ -188,6 +188,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -207,7 +208,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -252,6 +253,7 @@ private struct LoadedShell: View {
                                     .fontWeight(.semibold)
                                     .foregroundStyle(Theme.Color.error)
                             }
+                            .pointerHighlight(outset: Spacing.s2)
                         }
                         .accessibilityIdentifier("packageDetail_remove")
                         .disabled(saving)
@@ -268,6 +270,8 @@ private struct LoadedShell: View {
                 )
             }
         )
+        // On a big screen: the package and its buttons in a panel, its details beside it.
+        .headerBeside()
     }
 }
 
@@ -300,6 +304,7 @@ private struct PackageCtaStack: View {
                         .pantopusTextStyle(.small)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .accessibilityIdentifier("packageDetail_markMissing")
                 .disabled(saving)

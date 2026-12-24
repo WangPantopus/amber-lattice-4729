@@ -70,14 +70,17 @@ public struct SupportTrainDetailView: View {
     @State private var pendingEarlyDelivery: SlotRowContent?
     /// Sections whose "See all N" was tapped.
     @State private var expandedSections: Set<String> = []
-    /// The screen's width, for the iPad's two panes (`twoPanes`).
+    /// The screen's width, for a big screen's two panes (`twoPanes`).
     @State private var screenWidth: CGFloat = 0
+    /// The open iPhone Duo's fold where it runs down the screen (held sideways): the two panes meet there.
+    @State private var hinge: PlaceHinge?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.besideList) private var besideList
 
-    /// An iPad window wide enough for two phone-wide columns (founder, 2026-11-23: "take advantage of the iPad
-    /// screen"): the train itself (who it's for, the train, Good to know, the calendar) in a side pane with its Sign
-    /// up, beside the updates and dates. Phones, the iPhone Duo, narrow iPad windows and the accessibility text sizes
-    /// keep the one column.
+    /// An iPad window or the open iPhone Duo wide enough for two phone-wide columns (founder, 2026-11-23: "take
+    /// advantage of the iPad screen"; 2026-12-20: the Duo too): the train itself (who it's for, the train, Good to
+    /// know, the calendar) in a side pane with its Sign up, beside the updates and dates. Phones, the Duo closed or held
+    /// upright, narrow iPad windows and the accessibility text sizes keep the one column.
     private var twoPanes: Bool {
         WideLayout.splits(width: screenWidth, dynamicTypeSize: dynamicTypeSize)
     }
@@ -90,8 +93,11 @@ public struct SupportTrainDetailView: View {
         }
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-        // On an iPad window that holds both panes the screen takes the window's whole width.
-        .wideColumnsScreen()
+        .readsPlaceHinge($hinge)
+        // Where both panes fit (an iPad window, the open Duo held sideways) the screen takes the window's whole width.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         .accessibilityIdentifier("supportTrainDetail")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .onDisappear { viewModel.suspend() }
@@ -105,6 +111,9 @@ public struct SupportTrainDetailView: View {
             },
             perform: { await viewModel.refreshFromSignal() }
         )
+        .onChange(of: listedFacts) { old, new in
+            if old != nil, new != nil { besideList?.itemChanged() }
+        }
         .overlay(alignment: .bottom) { toastOverlay }
         .refreshFailureToast($viewModel.refreshFailureMessage)
         .sheet(item: $viewModel.reserveSelection, onDismiss: { viewModel.dismissReserve() }, content: { selection in
@@ -159,6 +168,15 @@ public struct SupportTrainDetailView: View {
         }
     }
 
+    /// What the trains list shows of this train: a change here (a date taken or left) reads the rows beside it again.
+    /// Nil until the server answered: the kept copy that shows first names no role, so the answer isn't a change.
+    private var listedFacts: [String]? {
+        guard viewModel.recipientDetailsAvailable else { return nil }
+        return viewModel.currentContent.map { content in
+            ["\(content.typeDates.slotsFilled) of \(content.typeDates.slotsTotal)", content.viewerRole.rawValue]
+        }
+    }
+
     private func reserveSheet(_ selection: ReserveSheetSelection) -> some View {
         // Keep the same sheet alive even when access is refused. Removing it
         // would discard the helper's unsent fields and leave a blank modal.
@@ -177,8 +195,9 @@ public struct SupportTrainDetailView: View {
             },
             onClose: { viewModel.dismissReserve() }
         )
-        // A card sized to the step in the middle of an iPad window; a full sheet on a phone, as before.
-        .presentationDetentsFittingContentOnIPad([.large])
+        // A card as wide as the calendar and the dates beside it, as tall as the step, in the middle of an iPad window; a
+        // full sheet on a phone, as before.
+        .presentationSizingPageFittedOnIPad([.large])
     }
 
     @ViewBuilder
@@ -198,6 +217,8 @@ public struct SupportTrainDetailView: View {
                     viewModel.acknowledgeToast()
                 }
                 .transition(.opacity)
+                // Half folded like a book, the Duo shows it on the page beside the fold.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("supportTrainDetailToast")
         }
     }
@@ -256,11 +277,12 @@ public struct SupportTrainDetailView: View {
         }
     }
 
-    /// The iPad's two panes: the train itself in a side pane with its Sign up (or Manage) under it, so the main
-    /// action stays in reach however far the dates scroll; the updates, dates, address and host beside it, in a
-    /// comfortable width, the dates two across where the pane holds two rows. Each pane scrolls on its own.
+    /// The two panes: the train itself in a side pane with its Sign up (or Manage) under it, so the main action stays
+    /// in reach however far the dates scroll; the updates, dates, address and host beside it, in a comfortable width,
+    /// the dates two across where the pane holds two rows. Each pane scrolls on its own. On the open Duo they meet at
+    /// its fold.
     private func twoPaneBody(_ content: SupportTrainDetailContent) -> some View {
-        let panes = DetailPanes(width: screenWidth)
+        let panes = DetailPanes(width: screenWidth, hinge: hinge)
         return HStack(alignment: .top, spacing: Spacing.s0) {
             VStack(spacing: Spacing.s0) {
                 ScrollView(.vertical, showsIndicators: true) {
@@ -282,6 +304,7 @@ public struct SupportTrainDetailView: View {
             }
             .frame(width: panes.leading)
 
+            foldGap(panes)
             Rectangle()
                 .fill(Theme.Color.appBorderSubtle)
                 .frame(width: 1)
@@ -304,7 +327,7 @@ public struct SupportTrainDetailView: View {
                     Spacer().frame(height: Spacing.s3)
                 }
                 .frame(maxWidth: DetailPanes.trailingContentWidth)
-                .padding(.horizontal, Spacing.s6)
+                .padding(.horizontal, panes.trailingMargin)
                 .padding(.bottom, Spacing.s6)
                 .frame(maxWidth: .infinity)
             }
@@ -313,7 +336,15 @@ public struct SupportTrainDetailView: View {
         .background(Theme.Color.appBg)
     }
 
-    // MARK: - Sections (one column, or the iPad's two panes)
+    /// Over the Duo's fold: the updates and dates start past it.
+    @ViewBuilder
+    private func foldGap(_ panes: DetailPanes) -> some View {
+        if panes.foldGap > 0 {
+            Color.clear.frame(width: panes.foldGap)
+        }
+    }
+
+    // MARK: - Sections (one column, or a big screen's two panes)
 
     @ViewBuilder
     private func bannerSection(_ content: SupportTrainDetailContent) -> some View {
@@ -336,9 +367,11 @@ public struct SupportTrainDetailView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer(minLength: Spacing.s2)
-                Button("Refresh") { Task { await viewModel.refresh() } }
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .accessibilityIdentifier("supportTrainRetryDetails")
+                Button { Task { await viewModel.refresh() } } label: {
+                    Text("Refresh").pointerHighlight(outset: Spacing.s2).mailTapReach(horizontal: Spacing.s2, vertical: 14)
+                }
+                .font(.system(size: 12.5, weight: .semibold))
+                .accessibilityIdentifier("supportTrainRetryDetails")
             }
             .padding(.top, Spacing.s2)
         }
@@ -607,6 +640,8 @@ public struct SupportTrainDetailView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(destructive ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
+            .mailTapReach(vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSubmitting)
@@ -741,6 +776,7 @@ public struct SupportTrainDetailView: View {
                     Text(action)
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                         // Tap area 44 pt tall without moving the header row: pad the hit shape out, take the padding back.
                         .padding(.horizontal, 8)
                         .padding(.vertical, 15)
@@ -815,9 +851,10 @@ public struct SupportTrainDetailView: View {
         }
     }
 
-    /// The loading shapes in the iPad's two panes, where the loaded train will be.
+    /// The loading shapes in the two panes, where the loaded train will be.
     private var twoPaneLoadingShell: some View {
-        HStack(alignment: .top, spacing: Spacing.s0) {
+        let panes = DetailPanes(width: screenWidth, hinge: hinge)
+        return HStack(alignment: .top, spacing: Spacing.s0) {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 100, cornerRadius: Radii.lg).padding(.top, Spacing.s3)
                 Shimmer(height: 130, cornerRadius: Radii.lg)
@@ -825,7 +862,8 @@ public struct SupportTrainDetailView: View {
                 Spacer(minLength: Spacing.s0)
             }
             .padding(.horizontal, Spacing.s5)
-            .frame(width: DetailPanes(width: screenWidth).leading)
+            .frame(width: panes.leading)
+            foldGap(panes)
             Rectangle()
                 .fill(Theme.Color.appBorderSubtle)
                 .frame(width: 1)
@@ -836,7 +874,7 @@ public struct SupportTrainDetailView: View {
                 Spacer(minLength: Spacing.s0)
             }
             .frame(maxWidth: DetailPanes.trailingContentWidth)
-            .padding(.horizontal, Spacing.s6)
+            .padding(.horizontal, panes.trailingMargin)
             .frame(maxWidth: .infinity)
         }
         .background(Theme.Color.appBg)
@@ -902,6 +940,8 @@ public struct SupportTrainDetailView: View {
         } label: {
             Icon(.moreHorizontal, size: 22, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .accessibilityLabel("More options")
         .accessibilityIdentifier("supportTrainDetailMoreButton")
@@ -915,10 +955,12 @@ public struct SupportTrainDetailView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("supportTrainDetailBackButton")
+            .backHiddenBesideList()
 
             Spacer(minLength: Spacing.s0)
 
@@ -935,6 +977,7 @@ public struct SupportTrainDetailView: View {
                     Icon(.share, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share train")
@@ -955,26 +998,34 @@ public struct SupportTrainDetailView: View {
     }
 }
 
-// MARK: - iPad panes
+// MARK: - Panes
 
-/// The widths of the detail's two panes on an iPad window (`SupportTrainDetailView.twoPanes`).
+/// The widths of the detail's two panes in an iPad window and on the open iPhone Duo (`SupportTrainDetailView.twoPanes`).
 private struct DetailPanes {
     /// The updates and dates keep a comfortable width in a big window, centered in their pane: on the 13-inch iPad
     /// held sideways they fill it.
     static let trailingContentWidth: CGFloat = 880
-    /// The side pane: about a third of the window, from a phone's width (it holds the 7-day calendar) to 440.
+    /// The side pane: about a third of the window, from a phone's width (it holds the 7-day calendar) to 440. On the
+    /// Duo it ends at the fold.
     private static let leadingRange: ClosedRange<CGFloat> = 360...440
     /// The narrowest pane that holds the dates two across, each about a phone row's width.
     private static let twoRowsWidth: CGFloat = 680
 
     let leading: CGFloat
+    /// Over the Duo's fold, between the panes; 0 elsewhere.
+    let foldGap: CGFloat
+    let trailingMargin: CGFloat
     /// Dates per line in the wide pane.
     let slotColumns: Int
 
-    init(width: CGFloat) {
-        let leading = min(max((width * 0.36).rounded(.down), Self.leadingRange.lowerBound), Self.leadingRange.upperBound)
-        self.leading = leading
-        let trailing = min(Self.trailingContentWidth, width - leading - 1 - 2 * Spacing.s6)
+    @MainActor init(width: CGFloat, hinge: PlaceHinge?) {
+        foldGap = ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
+        // Past the fold the pane is a narrow phone's width: a phone's margins, not a window's. A little narrower than a
+        // window's too where the two only just fit (a mini upright).
+        trailingMargin = foldGap > 0 ? Spacing.s4 : WideLayout.margin(in: width) + Spacing.s1
+        let third = min(max((width * 0.36).rounded(.down), Self.leadingRange.lowerBound), Self.leadingRange.upperBound)
+        leading = foldGap > 0 ? ListBesideDetailWidth.list(in: width, hinge: hinge) : third
+        let trailing = min(Self.trailingContentWidth, width - leading - foldGap - 1 - 2 * trailingMargin)
         slotColumns = trailing >= Self.twoRowsWidth ? 2 : 1
     }
 }
@@ -1034,7 +1085,7 @@ private struct HostedByRow: View {
         // Only the host's contact line is tappable, and only when it can open a chat.
         // Otherwise it's plain text, not a disabled button, so it keeps full contrast.
         if let onMessageHost {
-            Button(action: onMessageHost) { row }
+            Button(action: onMessageHost) { row.pointerCardHover(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityText)
@@ -1063,7 +1114,7 @@ private struct HostedByRow: View {
         HStack(spacing: Spacing.s2) {
             if let onOpenProfile {
                 Button(action: onOpenProfile) {
-                    hostPhoto.hitArea(horizontal: 6, vertical: 10)
+                    hostPhoto.pointerLift(cornerRadius: Radii.pill).hitArea(horizontal: 6, vertical: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHidden(true)
@@ -1160,6 +1211,7 @@ private struct GroupChatRow: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorderSubtle, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -1190,6 +1242,7 @@ private struct PrimarySignUpCTA: View {
             .background(isEnabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isEnabled ? .primary : .sm)
+            .pointerLift()
         }
         Group {
             if isEnabled {
@@ -1228,6 +1281,7 @@ private struct SplitCoveredDock: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
                 }
             )
             .buttonStyle(.plain)
@@ -1248,6 +1302,7 @@ private struct SplitCoveredDock: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pantopusShadow(.primary)
+                    .pointerLift(cornerRadius: Radii.md)
                 }
             )
             .buttonStyle(.plain)

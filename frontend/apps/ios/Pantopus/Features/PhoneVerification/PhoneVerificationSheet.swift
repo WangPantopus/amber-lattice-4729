@@ -14,6 +14,8 @@ struct PhoneVerificationSheet: View {
     /// What it is for, under the title.
     private let reason: String
     @Environment(\.dismiss) private var dismiss
+    /// The bar, the words, the code's boxes and their three buttons: an iPad's card can't read it through the stack.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 440
 
     init(model: PhoneVerificationModel, reason: String) {
         _model = State(initialValue: model)
@@ -35,6 +37,7 @@ struct PhoneVerificationSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
+            .mailClosesOnEscape("Cancel", dropsWords: model.isWorking || model.holdsWork) { dismiss() }
             .navigationTitle("Verify your phone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -45,9 +48,9 @@ struct PhoneVerificationSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(model.isWorking)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: formHeight)
+        .keepsTypedWords(model.holdsWork, isBusy: model.isWorking)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("phoneVerify")
     }
@@ -73,11 +76,11 @@ struct PhoneVerificationSheet: View {
                     kind: .primary,
                     isLoading: model.isWorking,
                     isEnabled: model.canSend && wait == 0
-                ) {
-                    Keyboard.close()
-                    await model.send(by: .sms)
-                }
-                .accessibilityIdentifier("phoneVerify.text")
+                ) { await textCode() }
+                    .sendsOnCommandReturn("Text me a code", enabled: model.canSend && wait == 0, isSending: model.isWorking) {
+                        Task { await textCode() }
+                    }
+                    .accessibilityIdentifier("phoneVerify.text")
                 callButton(wait: wait)
             }
         }
@@ -85,6 +88,11 @@ struct PhoneVerificationSheet: View {
             .scaledFont(12)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func textCode() async {
+        Keyboard.close()
+        await model.send(by: .sms)
     }
 
     // MARK: - The code

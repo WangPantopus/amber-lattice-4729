@@ -45,9 +45,10 @@ struct CancellationPolicyEditorView: View {
             BizTopBar(title: "Cancellation & refund policy") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { saveErrorToast }
+        .overlay(alignment: .top) { saveErrorToast.besideFold() }
         .accessibilityIdentifier("scheduling.cancellationPolicyEditor")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
@@ -68,34 +69,41 @@ struct CancellationPolicyEditorView: View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text("Pick how refunds work when someone cancels.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s1)
-                        .padding(.top, Spacing.s1)
+                    // Where the screen holds two phone-wide columns: the presets on the left, what the customer will
+                    // see on the right; elsewhere one column in this order.
+                    WideColumns {
+                        Text("Pick how refunds work when someone cancels.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.horizontal, Spacing.s1)
+                            .padding(.top, Spacing.s1)
+                            .schedulingSection(.leading, order: 0, spacing: Spacing.s2)
 
-                    ForEach(CancellationPolicyEditorViewModel.Preset.allCases, id: \.self) { preset in
-                        PresetCard(
-                            preset: preset,
-                            selected: model.selectedPreset == preset,
-                            accent: model.accent
-                        ) { model.select(preset) }
+                        ForEach(CancellationPolicyEditorViewModel.Preset.allCases, id: \.self) { preset in
+                            PresetCard(
+                                preset: preset,
+                                selected: model.selectedPreset == preset,
+                                accent: model.accent
+                            ) { model.select(preset) }
+                                .schedulingSection(.leading, order: 1, spacing: Spacing.s2)
+                        }
+
+                        if model.isCustom {
+                            customRows.padding(.top, Spacing.s1).schedulingSection(.leading, order: 2, spacing: Spacing.s2)
+                        }
+
+                        preview.padding(.top, Spacing.s1).schedulingSection(.trailing, order: 3, spacing: Spacing.s2)
+
+                        Text(model.footnote)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.horizontal, Spacing.s1)
+                            .schedulingSection(.trailing, order: 4, spacing: Spacing.s2)
                     }
-
-                    if model.isCustom {
-                        customRows.padding(.top, Spacing.s1)
-                    }
-
-                    preview.padding(.top, Spacing.s1)
-
-                    Text(model.footnote)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s1)
 
                     Color.clear.frame(height: Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
                 .padding(.top, Spacing.s2)
             }
 
@@ -164,6 +172,7 @@ struct CancellationPolicyEditorView: View {
                     .padding(.vertical, 11)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .marginRowPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.cancellationPolicyEditor.noShowRow")
@@ -281,6 +290,7 @@ private struct PresetCard: View {
             // JSX: unselected cards carry `0 1px 2px rgba(0,0,0,0.03)`; selected
             // cards are flat (`boxShadow:'none'`).
             .pantopusShadow(selected ? PantopusShadow(color: .black, opacity: 0, radius: 0, x: 0, y: 0) : .sm)
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.cancellationPolicyEditor.preset.\(preset.rawValue)")
@@ -339,6 +349,8 @@ private struct UnitStepper: View {
             }
             .frame(width: 22, height: 22)
             .background(Theme.Color.appSurface, in: Circle())
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: 11, vertical: 11)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

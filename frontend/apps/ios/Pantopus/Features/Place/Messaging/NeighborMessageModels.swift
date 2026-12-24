@@ -116,6 +116,7 @@ struct PlaceActionRowLabel: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .pointerRowHover(cornerRadius: Radii.md)
     }
 }
 

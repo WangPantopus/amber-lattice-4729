@@ -119,6 +119,7 @@ struct PlaceDensityCard: View {
         // The whole card taps through (the chevron says so), as on Android.
         .contentShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .onTapGesture { onTap?() }
+        .placeCardHover(opens: onTap != nil, isCard: chrome)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(onTap == nil ? [] : .isButton)
         .accessibilityIdentifier("place.density")

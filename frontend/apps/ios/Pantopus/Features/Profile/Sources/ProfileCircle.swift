@@ -76,14 +76,22 @@ struct ProfileCircleScreen: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .padding(Spacing.s6)
                 } else {
-                    VStack(spacing: Spacing.s3) {
+                    // In the loaded page's columns, so nothing moves when it arrives.
+                    PadSectionStack {
                         Shimmer(height: 220, cornerRadius: 20)
+                            .padSectionColumn(.leading, order: 0)
                         Shimmer(height: 80, cornerRadius: 20)
+                            .padding(.top, Spacing.s3)
+                            .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                     }
                     .padding(Spacing.s4)
                     .accessibilityHidden(true)
                 }
             }
+            // A page-sized sheet on an iPad: the circle and what a person shares side by side where they fit, else
+            // the profile's column.
+            .padSectionScreen()
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Work circle")
             .navigationBarTitleDisplayMode(.inline)
@@ -92,12 +100,15 @@ struct ProfileCircleScreen: View {
                     Button("Close") { model.closeCircle() }
                 }
             }
+            .closesOnEscape { model.closeCircle() }
         }
         .accessibilityIdentifier("profileCircle")
     }
 
     private func content(_ circle: ProfileCircleDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        // On a wide iPad: the circle on the left, and beside it what a tapped person shares with them, the hiring
+        // line and the note. A phone and the closed iPhone Duo keep the one stack, 16 pt between parts.
+        PadSectionStack {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("Who \(firstName) works with")
                     .scaledFont(22, weight: .bold)
@@ -109,22 +120,34 @@ struct ProfileCircleScreen: View {
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padSectionColumn(.leading, order: 0)
             // At the largest sizes the drawing can't hold its names: each group becomes a list instead.
-            if typeSize.isAccessibilitySize {
-                list(circle)
-            } else {
-                ProfileCircleDiagram(
-                    circle: circle,
-                    centreName: model.content?.header.name,
-                    centrePortrait: model.content?.header.portraitURL,
-                    chosen: model.circleChosen
-                ) { person in Task { await model.choose(person) } }
+            Group {
+                if typeSize.isAccessibilitySize {
+                    list(circle)
+                } else {
+                    ProfileCircleDiagram(
+                        circle: circle,
+                        centreName: model.content?.header.name,
+                        centrePortrait: model.content?.header.portraitURL,
+                        chosen: model.circleChosen
+                    ) { person in Task { await model.choose(person) } }
+                }
             }
+            .padding(.top, Spacing.s4)
+            .padSectionColumn(.leading, order: 1, trimsTop: Spacing.s4)
             if let person = model.circleChosen {
                 shared(with: person)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+            } else if WideLayout.mayBeBigScreen {
+                ProfileCircleHint(firstName: firstName)
+                    .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
             }
             if let hired = circle.hiredBy {
                 ProfileBlockCard { ProfileInkLineView(line: hired.sourceLine(at: 0)) }
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 3, trimsTop: Spacing.s4)
             }
             Text("People are here only for pieces they confirmed, or for names \(firstName) typed.")
                 .scaledFont(13)
@@ -133,6 +156,8 @@ struct ProfileCircleScreen: View {
                 .padding(Spacing.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.top, Spacing.s4)
+                .padSectionColumn(.trailing, order: 4, trimsTop: Spacing.s4)
         }
         .padding(Spacing.s4)
     }
@@ -190,10 +215,32 @@ struct ProfileCircleScreen: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHover()
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity).padding(Spacing.s3)
             }
+        }
+    }
+}
+
+/// Where two columns fit and nobody is tapped yet: what the right one is for. Nothing in one column.
+private struct ProfileCircleHint: View {
+    let firstName: String
+    @Environment(\.wideColumnsSplit) private var splits
+
+    var body: some View {
+        if splits {
+            VStack(spacing: Spacing.s2) {
+                Icon(.users, size: 24, color: Theme.Color.appTextMuted)
+                Text("Pick a person to see the pieces they share with \(firstName).")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.s8)
+            .padding(.top, Spacing.s4)
         }
     }
 }
@@ -246,6 +293,7 @@ extension ProfileCircleScreen {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges(vertical: 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(person))
         .accessibilityHint("Shows the pieces you share")

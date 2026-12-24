@@ -220,15 +220,25 @@ public struct BalanceHero: View {
     }
 
     private var splitStrip: some View {
-        HStack(alignment: .top, spacing: Spacing.s0) {
+        // On a big screen the amounts stand on one line, also where the words over one of them take two (a narrow
+        // column). The lines between the cells are drawn behind them there: in the row they would move with the amounts.
+        let alignsAmounts = WideLayout.isBigScreen
+        return HStack(alignment: alignsAmounts ? .splitAmount : .top, spacing: Spacing.s0) {
             ForEach(Array(split.enumerated()), id: \.offset) { index, cell in
                 splitCellView(cell)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if index < split.count - 1 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.16))
-                        .frame(width: 1)
-                        .padding(.horizontal, Spacing.s3)
+                    splitLine(height: alignsAmounts ? 0 : nil)
+                }
+            }
+        }
+        .background {
+            if alignsAmounts {
+                HStack(spacing: Spacing.s0) {
+                    ForEach(split.indices, id: \.self) { index in
+                        Color.clear.frame(maxWidth: .infinity)
+                        if index < split.count - 1 { splitLine(height: nil) }
+                    }
                 }
             }
         }
@@ -240,6 +250,13 @@ public struct BalanceHero: View {
                 .stroke(Color.white.opacity(0.14), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+    }
+
+    private func splitLine(height: CGFloat?) -> some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.16))
+            .frame(width: 1, height: height)
+            .padding(.horizontal, Spacing.s3)
     }
 
     private func splitCellView(_ cell: SplitCell) -> some View {
@@ -260,6 +277,7 @@ public struct BalanceHero: View {
                 .tracking(-0.25)
                 .foregroundStyle(.white)
                 .monospacedDigit()
+                .alignmentGuide(.splitAmount) { $0[.top] }
             if let note = cell.note {
                 Text(note)
                     .font(.system(size: 10.5))
@@ -295,6 +313,17 @@ public struct BalanceHero: View {
                 .stroke(Theme.Color.warningLight.opacity(0.45), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+private extension VerticalAlignment {
+    /// The top of a split cell's amount.
+    static let splitAmount = VerticalAlignment(SplitAmount.self)
+
+    private enum SplitAmount: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            context[.top]
+        }
     }
 }
 

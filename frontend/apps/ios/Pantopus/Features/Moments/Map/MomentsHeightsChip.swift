@@ -82,6 +82,7 @@ struct MomentsHeightsBar: View {
             .padding(.horizontal, 14)
             .frame(height: Self.chipHeight)
             .background { chipSurface(on: on) }
+            .pointerHighlight(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -118,6 +119,7 @@ struct MomentsHeightsBar: View {
             .padding(.horizontal, Spacing.s3)
             .frame(height: Self.chipHeight)
             .momentsGlass(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }

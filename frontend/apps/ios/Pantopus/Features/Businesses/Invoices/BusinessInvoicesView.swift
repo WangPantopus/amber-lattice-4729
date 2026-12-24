@@ -7,7 +7,8 @@
 //  total · kind badge · status pill · line items · platform fee), the Send
 //  sheet (named invoice · pay-link · counter QR), a paid row's payment and
 //  refund sheet, and a destructive Void behind a confirm. Sending, voiding
-//  and refunding follow the server's `finance.manage`.
+//  and refunding follow the server's `finance.manage`. On a big screen the
+//  picked one opens beside the list: its lines and actions, or its payment.
 //
 //  Mirrors RN `src/components/business/tabs/InvoicesTab.tsx` and Android
 //  `BusinessInvoicesScreen.kt`.
@@ -21,7 +22,14 @@ public struct BusinessInvoicesView: View {
     @State private var sendModel: BusinessSendViewModel?
     @State private var voidTarget: BusinessInvoiceRow?
     @State private var paymentTarget: MoneyPaymentTarget?
-    @State private var shareItem: MoneyShareItem?
+    /// The one open beside the list, on a big screen, and the filter it was listed under.
+    @State private var opened: BusinessInvoiceRow?
+    @State private var openedUnder = BusinessInvoiceFilter.all
+    /// Its payment has a refund in flight: it stays open until the answer is in.
+    @State private var isRefunding = false
+    /// There was something to list: from then on the list keeps its place, whatever a filter finds.
+    @State private var hasHadRows = false
+    @State private var pageHeight: CGFloat = 0
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Drawn as Business Mode's Money · Invoices: the tab's header replaces the bar, "New invoice" stays as a row.
     private let embedded: Bool
@@ -48,21 +56,36 @@ public struct BusinessInvoicesView: View {
     }
 
     public var body: some View {
-        VStack(spacing: Spacing.s0) {
-            EmbeddedTopAction(action: embeddedAction)
-                .accessibilityIdentifier("businessInvoices.new")
-            content
+        ListBesideDetail(opened: openedId, isNew: isNew) { beside in
+            VStack(spacing: Spacing.s0) {
+                EmbeddedTopAction(action: embeddedAction)
+                    .disabled(isRefunding)
+                    .accessibilityIdentifier("businessInvoices.new")
+                if isNew, WideLayout.isBigScreen {
+                    noteAlone
+                } else {
+                    list(beside: beside)
+                }
+            }
+        } detail: { _ in
+            if let opened { detail(opened).readableColumn() }
+        } placeholder: {
+            placeholder
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
         .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
         .navigationBarTitleDisplayMode(.inline)
+        // Beside the list too a refund finishes before its payment can be left, as in its sheet.
+        .navigationBarBackButtonHidden(isRefunding)
+        .swipeBackDisabled(isRefunding)
         .toolbar {
             if viewModel.canManage {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { openSend() } label: {
                         Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
                     }
+                    .disabled(isRefunding)
                     .accessibilityLabel("New invoice")
                     .accessibilityIdentifier("businessInvoices.new")
                 }
@@ -71,8 +94,8 @@ public struct BusinessInvoicesView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("businessInvoices.screen")
         .task { await viewModel.load() }
-        // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
-        .refreshable { await Task { await viewModel.refresh() }.value }
+        .onChange(of: viewModel.state) { _, state in follow(state) }
+        .onChange(of: rows.isEmpty, initial: true) { _, isEmpty in if !isEmpty { hasHadRows = true } }
         .sheet(item: $sendModel) { model in
             CreateBusinessInvoiceSheet(
                 viewModel: model,
@@ -99,33 +122,25 @@ public struct BusinessInvoicesView: View {
                 canRefund: viewModel.canRefund
             ) { Task { await viewModel.refresh() } }
         }
-        .sheet(item: $shareItem) { item in
-            SystemShareSheet(items: item.items)
-        }
-        .confirmationDialog(
-            voidTarget?.voidWords.title ?? "Void invoice?",
-            isPresented: voidBinding,
-            titleVisibility: .visible,
-            presenting: voidTarget
-        ) { row in
-            Button(row.voidWords.confirm, role: .destructive) {
-                let id = row.id
-                voidTarget = nil
-                Task { await viewModel.voidInvoice(id: id) }
-            }
-            .accessibilityIdentifier("businessInvoices_voidConfirm")
-            Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
-        } message: { row in
-            Text(row.voidWords.message)
-        }
+        .modifier(voidQuestion(.screen))
         .overlay(alignment: .bottom) { actionToast }
     }
 
-    private var voidBinding: Binding<Bool> {
-        Binding(
-            get: { voidTarget != nil },
-            set: { if !$0 { voidTarget = nil } }
-        )
+    /// What Void asks first, from the screen on a phone and at the card's button on a big screen.
+    private func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
+        BusinessInvoiceVoidQuestion(target: $voidTarget, place: place) { id in
+            Task {
+                // Not in what was read again: it has left this filter, or is on a later page. Nothing left to do with it.
+                if await viewModel.voidInvoice(id: id), opened?.id == id, !isListed(id) { opened = nil }
+            }
+        }
+    }
+
+    /// The list's cards ask only while none is open: in a window too narrow for both, the list waits behind the opened
+    /// invoice, and that one's own card asks.
+    private var listVoidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)? {
+        guard opened == nil else { return nil }
+        return { place in voidQuestion(place) }
     }
 
     /// Void follows the server's `finance.manage`.
@@ -172,6 +187,7 @@ public struct BusinessInvoicesView: View {
                                     lineWidth: 1
                                 )
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("businessInvoices.filter.\(option.rawValue)")
@@ -188,57 +204,67 @@ public struct BusinessInvoicesView: View {
     /// The chips and every state sit in one vertical scroll view, so the chips scroll with the list. Pinned above the
     /// list in a horizontal scroll view of their own they were the first scroll view under the navigation bar and
     /// were laid out (the accessibility tree lists them) but never painted on iOS 26.
-    private var content: some View {
+    private func list(beside: Bool) -> some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 filterRail
-                stateBody
+                stateBody(beside: beside)
             }
             .padding(.bottom, Spacing.s10)
         }
+        // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
+        .refreshable { await Task { await viewModel.refresh() }.value }
         .accessibilityIdentifier("businessInvoices.list")
+        // Elsewhere a card opens nothing: its buttons are on it.
+        .listKeys(rows, opened: opened?.id, isOn: beside) { open($0) }
+        .offersKeys(create: createKey)
     }
 
-    @ViewBuilder private var stateBody: some View {
+    private var createKey: AppCommandAction? {
+        viewModel.canManage && !isRefunding ? AppCommandAction(title: "New Invoice") { openSend() } : nil
+    }
+
+    /// Nothing sent or paid yet, or the first read failed: there is nothing to filter or pick.
+    private var isNew: Bool {
+        guard !hasHadRows else { return false }
+        return switch viewModel.state {
+        case .loading, .loaded: false
+        case .empty: viewModel.filter == .all
+        case .error: true
+        }
+    }
+
+    /// Until the first one a big screen has the note alone, in the middle of the page.
+    private var noteAlone: some View {
+        ScrollView {
+            stateBody(beside: false)
+                .centeredClearOfFold(minHeight: pageHeight)
+        }
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+        .offersKeys(create: createKey)
+    }
+
+    @ViewBuilder private func stateBody(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             loadingSkeleton
         case let .loaded(rows):
             LazyVStack(spacing: Spacing.s3) {
                 ForEach(rows) { row in
-                    BusinessInvoiceCard(
-                        row: row,
-                        showsPayLinks: viewModel.showsPayLinks,
-                        showsExtras: viewModel.showsExtras,
-                        onVoid: voidAction,
-                        onOpenPayment: openPaymentAction,
-                        onCopied: { viewModel.didCopyLink() },
-                        onShare: { shareItem = $0 }
-                    )
-                    .onAppear {
-                        if row.id == rows.last?.id {
-                            Task { await viewModel.loadMoreIfNeeded() }
+                    card(row, beside: beside)
+                        .listKeyHighlight(row.id)
+                        .onAppear {
+                            if row.id == rows.last?.id {
+                                Task { await viewModel.loadMoreIfNeeded() }
+                            }
                         }
-                    }
                 }
             }
             .padding(.horizontal, Spacing.s4)
         case .empty:
-            EmptyState(
-                icon: .receiptText,
-                headline: viewModel.filter == .all
-                    ? "No invoices yet"
-                    : "No \(viewModel.filter.label.lowercased()) invoices",
-                subcopy: viewModel.showsPayLinks
-                    ? "Send an invoice or a pay-link to get paid for your work."
-                    : "Create an invoice to bill a customer after service delivery.",
-                cta: viewModel.canManage
-                    ? EmptyState.CTA(title: "New invoice") { await MainActor.run { openSend() } }
-                    : nil,
-                tint: Theme.Color.businessBg,
-                accent: Theme.Color.business
-            )
-            .accessibilityIdentifier("businessInvoices.empty")
+            // Beside the list it has the other side to itself (`placeholder`), unless something is still open there.
+            if !beside || opened != nil { nothingYet }
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -250,6 +276,44 @@ public struct BusinessInvoicesView: View {
             )
             .accessibilityIdentifier("businessInvoices.error")
         }
+    }
+
+    /// Beside the list a tap opens it, with its lines and actions; elsewhere the card has them.
+    private func card(_ row: BusinessInvoiceRow, beside: Bool) -> BusinessInvoiceCard {
+        if beside {
+            return BusinessInvoiceCard(
+                row: row,
+                showsPayLinks: viewModel.showsPayLinks,
+                onOpen: { open(row) },
+                isOpen: opened?.id == row.id
+            )
+        }
+        return BusinessInvoiceCard(
+            row: row,
+            showsPayLinks: viewModel.showsPayLinks,
+            showsExtras: viewModel.showsExtras,
+            onVoid: voidAction,
+            voidQuestion: listVoidQuestion,
+            onOpenPayment: openPaymentAction
+        ) { viewModel.didCopyLink() }
+    }
+
+    private var nothingYet: some View {
+        EmptyState(
+            icon: .receiptText,
+            headline: viewModel.filter == .all
+                ? "No invoices yet"
+                : "No \(viewModel.filter.label.lowercased()) invoices",
+            subcopy: viewModel.showsPayLinks
+                ? "Send an invoice or a pay-link to get paid for your work."
+                : "Create an invoice to bill a customer after service delivery.",
+            cta: viewModel.canManage
+                ? EmptyState.CTA(title: "New invoice") { await MainActor.run { openSend() } }
+                : nil,
+            tint: Theme.Color.businessBg,
+            accent: Theme.Color.business
+        )
+        .accessibilityIdentifier("businessInvoices.empty")
     }
 
     private var loadingSkeleton: some View {
@@ -281,9 +345,11 @@ public struct BusinessInvoicesView: View {
             .foregroundStyle(Theme.Color.appTextInverse)
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Across a phone; no wider than any toast on a big screen, and on one side of the Duo's fold.
+            .frame(maxWidth: ToastView.maximumWidth, alignment: .leading)
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .besideFold()
             .padding(Spacing.s4)
             .accessibilityIdentifier("businessInvoices.actionToast")
             .onTapGesture { viewModel.clearAction() }
@@ -291,6 +357,101 @@ public struct BusinessInvoicesView: View {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 viewModel.clearAction()
             }
+    }
+}
+
+// MARK: - Beside the list
+
+private extension BusinessInvoicesView {
+    var openedId: Binding<String?> {
+        Binding(get: { opened?.id }, set: { if $0 == nil, !isRefunding { opened = nil } })
+    }
+
+    func open(_ row: BusinessInvoiceRow) {
+        guard !isRefunding else { return }
+        // A question left open by a card that became an opener doesn't come up at this one.
+        voidTarget = nil
+        opened = row
+        openedUnder = viewModel.filter
+    }
+
+    var rows: [BusinessInvoiceRow] {
+        if case let .loaded(rows) = viewModel.state { rows } else { [] }
+    }
+
+    func isListed(_ id: String) -> Bool {
+        rows.contains { $0.id == id }
+    }
+
+    /// The list was read again: the open one shows as it is now. One another filter leaves out closes, and so does an
+    /// invoice this one no longer has, once there is no later page it could be on (reading again brings the first). A
+    /// payment stays, with what its refund answered, though a refund can take it out of "Paid".
+    func follow(_ state: BusinessInvoicesState) {
+        guard let open = opened, !isRefunding else { return }
+        let listed: [BusinessInvoiceRow]
+        switch state {
+        case let .loaded(rows): listed = rows
+        case .empty: listed = []
+        case .loading, .error: return
+        }
+        if let now = listed.first(where: { $0.id == open.id }) {
+            opened = now
+            openedUnder = viewModel.filter
+        } else if openedUnder != viewModel.filter || (open.paymentId == nil && !viewModel.hasMore) {
+            opened = nil
+        }
+    }
+
+    /// A paid one's payment, with its refund; any other with its lines and what can be done with it.
+    @ViewBuilder func detail(_ row: BusinessInvoiceRow) -> some View {
+        if let paymentId = row.paymentId, viewModel.opensPayments {
+            BusinessPaymentDetailSheet(
+                businessId: viewModel.businessId,
+                paymentId: paymentId,
+                canRefund: viewModel.canRefund,
+                isBesideList: true,
+                items: row.lineItems,
+                onChanged: { Task { await viewModel.refresh() } },
+                onRefunding: { isRefunding = $0 }
+            )
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("\(row.kindLabel) · \(row.recipientName)")
+                        .scaledFont(22, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    BusinessInvoiceCard(
+                        row: row,
+                        showsPayLinks: viewModel.showsPayLinks,
+                        showsExtras: viewModel.showsExtras,
+                        onVoid: voidAction,
+                        voidQuestion: voidQuestion,
+                        onOpenPayment: nil
+                    ) { viewModel.didCopyLink() }
+                }
+                .padding(Spacing.s4)
+            }
+            .accessibilityIdentifier("businessInvoices.opened")
+        }
+    }
+
+    /// Beside the list while none is open.
+    @ViewBuilder var placeholder: some View {
+        switch viewModel.state {
+        case .loaded:
+            BesideListNote(
+                icon: .receiptText,
+                line: viewModel.showsPayLinks
+                    ? "Pick an invoice, a pay-link or a payment to see it here."
+                    : "Pick an invoice to see it here.",
+                identifier: "businessInvoices.besidePlaceholder"
+            )
+        case .empty:
+            nothingYet
+        case .loading, .error:
+            EmptyView()
+        }
     }
 }
 

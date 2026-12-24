@@ -368,3 +368,29 @@ public final class CeremonialMailViewModel: WizardModel {
         return recipient.name ?? recipient.username ?? "Recipient"
     }
 }
+
+// MARK: - Big screens
+
+extension CeremonialMailViewModel: WizardStepNaming {
+    /// The four steps by name, listed down the left of the wizard on a big screen (`WizardShell`).
+    public var stepNames: [String] {
+        ["Porch call", "Address it", "Write it", "Seal and send"]
+    }
+
+    /// The letter as written so far, as its reader will get it: for the preview beside the step on a big screen.
+    func draftLetter(from senderName: String) -> CeremonialMailLetter {
+        CeremonialMailLetter(
+            mailId: "",
+            sender: CeremonialSenderCard(displayName: senderName, handle: nil, trustLabel: nil, avatarUrl: nil),
+            category: "letter",
+            subject: subjectFromIntent(),
+            bodyParagraphs: CeremonialMailLetter.paragraphs(in: bodyText),
+            stationery: CeremonialMailStationeryTone(wire: stationery.rawValue),
+            ink: CeremonialMailInkTone(wire: ink.rawValue),
+            seal: CeremonialMailSealTone(wire: seal.rawValue),
+            voicePostscriptUri: nil,
+            receivedAt: nil,
+            outcomeCtas: []
+        )
+    }
+}

@@ -565,9 +565,13 @@ public final class PublicProfileViewModel {
         return store.wasMarked(topics: topics, kind: .otherPeople, since: postsReadAt)
     }
 
+    /// Counts the follows, connections and blocks changed here: a list this profile is open beside reads its rows again.
+    public private(set) var edgeChanges = 0
+
     /// A follow, connection or block changed this profile's counts and edges:
     /// the next opening reads it again, and so do your connection lists.
     private func profileChanged() {
+        edgeChanges += 1
         store.remove(profileEndpoint)
         if !UserSocialEndpoints.isUUID(routeIdentifier) {
             store.remove(UserSocialEndpoints.profileByUsername(UserSocialEndpoints.normalizeHandle(routeIdentifier)))

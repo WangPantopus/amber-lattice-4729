@@ -6,9 +6,11 @@
 //  2026-11-11). Closed (C3–C5): the picture fills the column beside the side
 //  strip, which is a phone photo's shape, and Close, More and Sound move into
 //  the strip under the clock, with the reaction button at its bottom. Open
-//  upright (U2), and until their own layouts land open sideways and on a
-//  table: the Moment shows whole in its tall shape over a blurred copy of
-//  itself, the header below the clock corner.
+//  upright (U2): the Moment shows whole in its tall shape over a blurred copy
+//  of itself, the header below the clock corner. Opened out or turned sideways
+//  while a Moment is watched full screen (one opened there plays beside the
+//  map instead): the Moment in the left half, its words, signals and replies
+//  in the right.
 //
 
 import SwiftUI
@@ -81,36 +83,53 @@ extension MomentsViewer {
         }
     }
 
-    // MARK: - Upright (and, for now, open sideways and on a table)
+    // MARK: - Upright, and open sideways
 
     /// Board U2: the Moment whole, as tall as the screen, over a blurred copy of itself. The picture never moves
     /// for the keyboard; the reply rides above it. Both layers are GeometryReaders, which take exactly the space
     /// they're offered: a fixed frame bigger than that (the screen, while the keyboard is up) would grow the viewer
-    /// and feed a wrong screen back to the reader.
+    /// and feed a wrong screen back to the reader. On a big window (an iPad) the frame shares the screen with a column
+    /// beside it (`framedPlacement`).
     var framedLayout: some View {
         ZStack {
             GeometryReader { geo in
                 let size = geo.size
-                let width = framedWidth(in: size)
-                let left = ((size.width - width) / 2).rounded()
+                let place = framedPlacement(in: size)
+                let frame = place.frame
                 ZStack(alignment: .topLeading) {
                     MomentsBlurredBackdrop(model: model)
                         .frame(width: size.width, height: size.height)
                     duoStage(
-                        size: CGSize(width: width, height: size.height),
-                        barsTop: barsTop(from: left, to: left + width),
+                        size: frame.size,
+                        // In the frame's own points: under the status bar where the frame reaches the top.
+                        barsTop: max(Spacing.s3, barsTop(from: frame.minX, to: frame.maxX) - frame.minY),
                         headerButtons: true
                     )
-                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: frame.height < size.height - 1 ? 28 : 0, style: .continuous))
                     .shadow(color: .black.opacity(0.5), radius: 30)
-                    .offset(x: left)
+                    .offset(x: frame.minX, y: frame.minY)
                 }
             }
             .ignoresSafeArea()
+            // The layer that rides above the keyboard: the reply box under the frame and, on a big window, the column
+            // (its own reply box stays in view while typing).
             GeometryReader { geo in
-                bottomColumn(floating: true, showsReact: true)
-                    .frame(width: framedWidth(in: duo.size), height: geo.size.height)
-                    .frame(width: geo.size.width, height: geo.size.height)
+                let place = framedPlacement(in: duo.size)
+                let frame = place.frame
+                ZStack(alignment: .topLeading) {
+                    if let column = place.column {
+                        MomentBesideColumn(session: session)
+                            .frame(width: column.width, height: max(min(column.maxY, geo.size.height - Spacing.s3) - column.minY, 0))
+                            .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+                            .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
+                            .offset(x: column.minX, y: column.minY)
+                    }
+                    // Under the frame: its width, its bottom (or the keyboard's top, whichever is higher).
+                    bottomColumn(floating: true, showsReact: true)
+                        .frame(width: frame.width, height: min(geo.size.height, frame.maxY))
+                        .offset(x: frame.minX)
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }
             .ignoresSafeArea(.container)
         }
@@ -119,6 +138,68 @@ extension MomentsViewer {
     /// The Moment's tall frame on a screen this big: as tall as the screen, never wider than it.
     private func framedWidth(in size: CGSize) -> CGFloat {
         min(size.width, (size.height * Self.tallShape).rounded())
+    }
+
+    // MARK: - A big window: the frame with a column beside it
+
+    /// The column's width beside the frame on a big window: the new Pulse's window's (`ReinventedPostWindow.column`).
+    static let besideColumnWidth: CGFloat = 360
+
+    /// A big window with no fold (an iPad window wide enough for two columns, `MomentsDuoScreen.onBigWindow`): the
+    /// Moment's frame with a column beside it, as the new Pulse's window has (founder, 2026-12-20: big screens "not the
+    /// same as iPhone simply"). The column holds the Moment's words, signals and public replies with their reply box
+    /// (`ReinventedPostWindowColumn`), and on your own Moment Seen by while it is open, so neither covers the Moment as
+    /// a sheet. Shown while there is something for it: the signals (`pulse_reinvented` on), shown replies, or Seen by.
+    /// So has the open Duo held sideways, one on each side of its fold (`placementAtFold`). Held upright it keeps its
+    /// approved board (U2), and so does a card beside the map.
+    var columnBeside: Bool {
+        guard holdsColumn else { return false }
+        return signalsOn || model.shownReplies != nil || (session.showsSeenBy && model.isMine)
+            || MomentPlayStore.shared.answered(on: model.moment?.id) != nil
+    }
+
+    /// The window is one a column can stand in, whether there is something for it now or not.
+    var holdsColumn: Bool {
+        !isCard && duo.pose.isWide
+    }
+
+    /// Where the frame and the column go, in the screen's points. Without a column: the frame as tall as the screen in
+    /// the middle. With one: frame and column side by side in the middle, the frame in its 9:16 shape as big as the room
+    /// beside the column allows (as tall as the screen when held sideways), the column level with it, clear of the
+    /// status bar and the home indicator.
+    func framedPlacement(in size: CGSize) -> (frame: CGRect, column: CGRect?) {
+        if let place = placementAtFold(in: size) { return place }
+        guard columnBeside else {
+            let width = framedWidth(in: size)
+            return (CGRect(x: ((size.width - width) / 2).rounded(), y: 0, width: width, height: size.height), nil)
+        }
+        let column = Self.besideColumnWidth
+        let gap = Spacing.s4
+        let room = max(size.width - column - gap - 2 * Spacing.s6, 200)
+        let width = min(room, (size.height * Self.tallShape).rounded())
+        let height = min(size.height, (width / Self.tallShape).rounded())
+        let left = ((size.width - width - gap - column) / 2).rounded()
+        let frame = CGRect(x: left, y: ((size.height - height) / 2).rounded(), width: width, height: height)
+        let columnLeft = frame.maxX + gap
+        let top = max(frame.minY, duo.insets.top + Spacing.s3, duo.occludedBottom(from: columnLeft, to: columnLeft + column) + Spacing.s2)
+        let bottom = min(frame.maxY, size.height - max(duo.insets.bottom, Spacing.s3))
+        return (frame, CGRect(x: columnLeft, y: top, width: column, height: max(bottom - top, 0)))
+    }
+
+    /// The open Duo held sideways: the Moment in its 9:16 shape in the middle of the left half, where the camera's picture
+    /// is (board O7), and the column where the card beside the map is (board O2), so half folded like a book the picture, the
+    /// name and the reply box keep off the crease. With nothing for the column the Moment stands in the middle of the screen
+    /// while the Duo lies flat. Nil on every other screen.
+    private func placementAtFold(in size: CGSize) -> (frame: CGRect, column: CGRect?)? {
+        guard duo.fold != nil, duo.pose.isWide, columnBeside || duo.pose == .wide(book: true) else { return nil }
+        let half = duo.leftHalf.width
+        let room = CGSize(width: max(half - 2 * Spacing.s3, 0), height: duo.card.height)
+        let width = min(room.width, (room.height * Self.tallShape).rounded())
+        let height = min(room.height, (width / Self.tallShape).rounded())
+        let frame = CGRect(
+            x: ((half - width) / 2).rounded(), y: ((size.height - height) / 2).rounded(), width: width, height: height
+        )
+        return (frame, columnBeside ? duo.card : nil)
     }
 
     // MARK: - The Moment in a column or a frame
@@ -145,7 +226,7 @@ extension MomentsViewer {
                         .allowsHitTesting(false)
                 }
                 .overlay(alignment: .bottom) {
-                    if let caption = model.moment?.caption, !caption.isEmpty, model.moment?.kind != .text, !isReplying {
+                    if let caption = model.moment?.caption, !caption.isEmpty, model.moment?.kind != .text, !isReplying, !wordsBeside {
                         MomentsMentionCaption(caption: caption, moment: model.moment, onPerson: openMention).padding(.bottom, captionBottom)
                     }
                 }
@@ -191,5 +272,35 @@ extension MomentsViewer {
             .animation(.easeOut(duration: 0.15), value: model.holding)
         }
         .frame(width: size.width, height: size.height)
+    }
+}
+
+extension MomentsViewer {
+    // MARK: - The keyboard through a fold
+
+    /// Remembers whether the reply box has the keyboard; losing it without a close (a fold) is noted with the time.
+    func noteReplyFocus(_ focused: Bool) {
+        if focused {
+            session.replyFocused = true
+            session.replyFocusDropped = nil
+        } else if session.replyFocused {
+            session.replyFocused = false
+            session.replyFocusDropped = Date()
+        }
+    }
+
+    /// A fold took the keyboard a moment ago: the reply box asks for it again, a few times while the new screen
+    /// settles (closing or half folding the Duo drops it just before the screen is laid out again; lifting it off a
+    /// table drops it just after). On the open Duo the card and the cover trade places: the screen that had the
+    /// keyboard goes without saying it lost it, so the session still says the box has it.
+    func giveReplyFocusBack() {
+        guard session.wantsReplyFocusBack || session.replyFocused else { return }
+        for delay in [80, 250, 500, 1000] {
+            Task {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard session.replyFocusDropped != nil || session.replyFocused, !replyFocused else { return }
+                replyFocused = true
+            }
+        }
     }
 }

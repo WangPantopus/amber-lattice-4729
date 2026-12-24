@@ -30,7 +30,10 @@ struct PulsePrivateMessageSheet: View {
         NavigationStack {
             ChatConversationView(viewModel: chat) { dismiss() }
                 .toolbar(.hidden, for: .navigationBar)
+                .readableColumn()
         }
+        // A whole conversation: page-sized on an iPad (a plain sheet there is a narrow window-tall card).
+        .presentationSizingPageOnIPad()
     }
 }
 

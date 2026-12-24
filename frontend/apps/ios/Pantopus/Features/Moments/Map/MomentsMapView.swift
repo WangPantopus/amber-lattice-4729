@@ -47,6 +47,7 @@ struct MomentsMapView: View {
     @State private var pinTappedAt = Date.distantPast
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appSceneID) var sceneID
     @Environment(\.colorScheme) var colorScheme
     @Environment(AuthManager.self) private var auth
     /// How the iPhone Duo is held (`.phone` on phones), as the Moments tab reads it.
@@ -95,6 +96,7 @@ struct MomentsMapView: View {
                     MomentsMapOpenBottom(
                         viewModel: viewModel,
                         postings: uploads.postings,
+                        me: me,
                         actions: actions,
                         hidden: cardOpen
                     ) { leftCardHeight = $0 }
@@ -128,11 +130,8 @@ struct MomentsMapView: View {
         .onChange(of: viewModel.recenterRequest) { _, _ in recenter() }
         .onChange(of: viewModel.placeRequest) { _, place in showPlace(place) }
         .onChange(of: uploads.finished) { _, _ in
-            // "Your Moment is live" while the map shows somewhere else: go to the new ring.
-            if let spot = uploads.liveSpot {
-                uploads.liveSpot = nil
-                bringIntoView(spot)
-            }
+            // "Your Moment is live" while the map shows somewhere else: go to the new ring, in the window in use.
+            if let spot = uploads.takeLive(in: sceneID).spot { bringIntoView(spot) }
             Task {
                 // The real ring first, then the posting ring makes way: nothing jumps.
                 await viewModel.load()
@@ -161,12 +160,13 @@ struct MomentsMapView: View {
             if phase == .active { Task { await viewModel.load() } }
         }
         .onAppear(perform: restoreCamera)
-        .alert(uploads.notice ?? "", isPresented: Binding(get: { uploads.notice != nil }, set: { if !$0 { uploads.notice = nil } })) {
+        .alert(uploads.notice ?? "", isPresented: saysNotice) {
             Button("OK", role: .cancel) {}
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.map")
+        .offersKeys(create: newMomentKey)
     }
 
     /// You, as your posting ring shows you.
@@ -373,13 +373,16 @@ private struct MomentsFan: View {
                 .shadow(color: .black.opacity(0.3), radius: 1.5, x: 0, y: 1)
             ForEach(Array(rings.enumerated()), id: \.element.id) { index, ring in
                 let offset = MomentsClustering.fanOffset(index: index, of: rings.count)
-                Button { onOpen(ring) } label: { MomentRingPin(ring: ring, playing: ring.moments.contains { playing.contains($0.id) }) }
-                    .buttonStyle(.plain)
-                    // The tail's tip toward the point: the pin stands on its spot round it.
-                    .offset(x: offset.width, y: offset.height - 35)
-                    .accessibilityLabel(MomentsSpeech.label(for: ring))
-                    .accessibilityHint("Plays their Moments")
-                    .accessibilityIdentifier("moments.ring.\(ring.id)")
+                Button { onOpen(ring) } label: {
+                    MomentRingPin(ring: ring, playing: ring.moments.contains { playing.contains($0.id) })
+                        .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                // The tail's tip toward the point: the pin stands on its spot round it.
+                .offset(x: offset.width, y: offset.height - 35)
+                .accessibilityLabel(MomentsSpeech.label(for: ring))
+                .accessibilityHint("Plays their Moments")
+                .accessibilityIdentifier("moments.ring.\(ring.id)")
             }
         }
         .frame(width: reach * 2, height: reach * 2)

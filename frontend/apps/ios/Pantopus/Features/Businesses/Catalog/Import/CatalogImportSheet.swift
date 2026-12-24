@@ -20,10 +20,17 @@ struct CatalogImportSheet: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var isPicking = false
     @State private var isAddingPhotos = false
+    /// Photos dropped in are on their way here, or being made ready: reading waits for them.
+    @State private var isLoadingDrop = false
+    @State private var isAddingDrop = false
     @State private var showsCamera = false
     @State private var picksFile: FileKind?
     @State private var asksToLeave = false
+    /// The sheet's width, for the ways in beside what the chosen one needs.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appSceneID) private var sceneID
     /// Closes the sheet; true when the catalog changed.
     private let onClose: @MainActor (Bool) -> Void
     private let onOpenLocations: (@MainActor () -> Void)?
@@ -97,6 +104,17 @@ struct CatalogImportSheet: View {
             if case let .success(url) = result { open(url) }
         }
         .accessibilityIdentifier("catalogImport")
+        .closesOnEscape(leaveTitle, enabled: leavesByKey, perform: leave)
+        // One key for every step, so held down it can't go on from one to the next.
+        .sendsOnCommandReturn(goOnTitle, enabled: goesOnByKey, isSending: isWorking) { Task { await goOn() } }
+        .acceptsDroppedPhotos(limit: 6 - photos.count, enabled: takesPhotos, isLoading: $isLoadingDrop) { dropped in
+            lane = .photos
+            isAddingDrop = true
+            Task {
+                await add(dropped.count) { dropped[$0].data }
+                isAddingDrop = false
+            }
+        }
     }
 
     private var title: String {
@@ -118,13 +136,13 @@ struct CatalogImportSheet: View {
         ToolbarItem(placement: .cancellationAction) {
             switch model.phase {
             case .choosing:
-                Button("Close") { close() }
+                Button("Close", action: leave)
                     .accessibilityIdentifier("catalogImport.close")
             case .reading:
-                Button("Stop") { model.stopReading() }
+                Button("Stop", action: leave)
                     .accessibilityIdentifier("catalogImport.stop")
             case .reviewing:
-                Button("Close") { asksToLeave = true }
+                Button("Close", action: leave)
                     .accessibilityIdentifier("catalogImport.close")
                     .confirmationDialog("Leave without publishing?", isPresented: $asksToLeave, titleVisibility: .visible) {
                         Button("Leave", role: .destructive) { close() }
@@ -135,7 +153,7 @@ struct CatalogImportSheet: View {
             case .publishing:
                 EmptyView()
             case .published:
-                Button("Done") { close() }
+                Button("Done", action: leave)
                     .accessibilityIdentifier("catalogImport.done")
             }
         }
@@ -161,6 +179,81 @@ struct CatalogImportSheet: View {
     }
 }
 
+// MARK: - Its keys
+
+private extension CatalogImportSheet {
+    /// What the bar's own button does.
+    func leave() {
+        switch model.phase {
+        case .choosing, .published: close()
+        case .reading: model.stopReading()
+        case .reviewing: asksToLeave = true
+        case .publishing: break
+        }
+    }
+
+    var leaveTitle: String {
+        switch model.phase {
+        case .choosing, .reviewing, .publishing: "Close"
+        case .reading: "Stop"
+        case .published: "Done"
+        }
+    }
+
+    /// Close drops a typed address and the photos without asking, so Esc is Close only while there are none.
+    var leavesByKey: Bool {
+        switch model.phase {
+        case .choosing: website.isEmpty && tills.shop.isEmpty && photos.isEmpty && !isAddingPhotos && !isLoadingDrop
+        case .publishing: false
+        case .reading, .reviewing, .published: true
+        }
+    }
+
+    var isWorking: Bool {
+        switch model.phase {
+        case .reading, .publishing: true
+        case .choosing, .reviewing, .published: false
+        }
+    }
+
+    var goOnTitle: String {
+        model.phase == .choosing ? "Read" : "Publish"
+    }
+
+    /// The button of the way in that is open, then the review's Publish. Not while an item of the review is being typed in:
+    /// there the key would read as "done with this one" and put the whole catalog on the page.
+    var goesOnByKey: Bool {
+        switch model.phase {
+        case .choosing: lane == .website ? hasWebsite : lane == .photos && canReadPhotos
+        case .reviewing: model.canPublish && !TextEditingState.shared.isEditing(in: sceneID)
+        case .reading, .publishing, .published: false
+        }
+    }
+
+    func goOn() async {
+        Keyboard.close()
+        if model.phase == .reviewing {
+            await model.publish()
+        } else if lane == .photos {
+            model.read(.photos(photos.map(\.jpeg)))
+        } else {
+            model.read(website: website)
+        }
+    }
+
+    var hasWebsite: Bool {
+        !website.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    var canReadPhotos: Bool {
+        !photos.isEmpty && !isLoadingDrop && !isAddingDrop
+    }
+
+    var takesPhotos: Bool {
+        model.phase == .choosing && photos.count < 6 && !isAddingPhotos
+    }
+}
+
 // MARK: - Choosing
 
 private extension CatalogImportSheet {
@@ -176,15 +269,28 @@ private extension CatalogImportSheet {
                         .accessibilityIdentifier("catalogImport.failure")
                     if !suggested(failure).isEmpty { suggestions(failure) }
                 }
-                tiles
-                laneBody
+                // On a wide sheet the ways in stay on the left and what the chosen one needs is beside them; elsewhere it
+                // is under them. It keeps its place either way, so a turn keeps what was typed or picked in it.
+                WideColumns {
+                    CatalogImportWays(lane: $lane)
+                        .placeColumn(.leading, order: 0)
+                    laneBody
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: isWide ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("catalogImport.lanes")
+    }
+
+    /// A sheet wide enough for two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     private func suggested(_ failure: CatalogImportModel.Failure) -> [CatalogImportLane] {
@@ -210,58 +316,6 @@ private extension CatalogImportSheet {
         case .till: "Connect Square or Shopify"
         case .spreadsheet: "Upload a spreadsheet"
         case .starter: "Start from a ready-made list"
-        }
-    }
-
-    private struct Tile {
-        let lane: CatalogImportLane
-        let icon: PantopusIcon
-        let title: String
-        let sub: String
-    }
-
-    private var tiles: some View {
-        // The spreadsheet and the starter lists share a tile, as they share a need: no website, no till.
-        let ways = [
-            Tile(lane: .website, icon: .globe, title: "From your website", sub: "Shopify, WooCommerce, menus and PDFs"),
-            Tile(lane: .photos, icon: .camera, title: "Snap your menu", sub: "1 to 6 photos, or a PDF"),
-            Tile(lane: .till, icon: .zap, title: "Connect your POS", sub: "Square, Shopify or Stripe, kept in step"),
-            Tile(lane: .starter, icon: .listChecks, title: "Spreadsheet or starter list", sub: "A CSV file, or a list for your trade")
-        ]
-        return LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150), spacing: Spacing.s2, alignment: .top)],
-            spacing: Spacing.s2
-        ) {
-            ForEach(ways, id: \.lane) { way in
-                let on = way.lane == lane || (way.lane == .starter && lane == .spreadsheet)
-                Button { withAnimation(.easeInOut(duration: 0.15)) { lane = way.lane } } label: {
-                    VStack(alignment: .leading, spacing: Spacing.s1) {
-                        Icon(way.icon, size: 20, color: Theme.Color.business)
-                        Text(way.title)
-                            .scaledFont(14, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                        Text(way.sub)
-                            .scaledFont(12)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-                    .padding(Spacing.s3)
-                    .background(
-                        on ? Theme.Color.businessBg : Theme.Color.appSurface,
-                        in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                            .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                .accessibilityIdentifier("catalogImport.lane.\(way.lane.rawValue)")
-            }
         }
     }
 
@@ -296,11 +350,8 @@ private extension CatalogImportSheet {
             .autocorrectionDisabled()
             .submitLabel(.go)
             .onSubmit { model.read(website: website) }
-            PantopusButton(title: "Read my website", kind: .business, isEnabled: !website.trimmingCharacters(in: .whitespaces).isEmpty) {
-                Keyboard.close()
-                model.read(website: website)
-            }
-            .accessibilityIdentifier("catalogImport.website.read")
+            PantopusButton(title: "Read my website", kind: .business, isEnabled: hasWebsite) { await goOn() }
+                .accessibilityIdentifier("catalogImport.website.read")
             Text("Only for a website that's yours. A page with your menu or prices works best.")
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -331,10 +382,12 @@ private extension CatalogImportSheet {
                 GhostButton(title: "Choose a PDF") { picksFile = .pdf }
                     .accessibilityIdentifier("catalogImport.photos.pdf")
             } else {
-                PantopusButton(title: photos.count == 1 ? "Read this photo" : "Read these \(photos.count) photos", kind: .business) {
-                    model.read(.photos(photos.map(\.jpeg)))
-                }
-                .accessibilityIdentifier("catalogImport.photos.read")
+                PantopusButton(
+                    title: photos.count == 1 ? "Read this photo" : "Read these \(photos.count) photos",
+                    kind: .business,
+                    isEnabled: canReadPhotos
+                ) { await goOn() }
+                    .accessibilityIdentifier("catalogImport.photos.read")
             }
             Text("Your photos are read once and never kept.")
                 .scaledFont(12.5)
@@ -354,6 +407,7 @@ private extension CatalogImportSheet {
                     Icon(.x, size: 13, strokeWidth: 2.6, color: Theme.Color.appSurface)
                         .frame(width: 24, height: 24)
                         .background(Theme.Color.appText, in: Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(horizontal: 10, vertical: 10)
                 }
                 .buttonStyle(.plain)
@@ -371,44 +425,14 @@ private extension CatalogImportSheet {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let templates = model.templates {
-                if !templates.recommended.isEmpty { starters("For your business", templates.recommended) }
-                let rest = templates.all.filter { one in !templates.recommended.contains { $0.key == one.key } }
-                if !rest.isEmpty { starters(templates.recommended.isEmpty ? "Starter lists" : "Other trades", rest) }
-            }
-        }
-    }
-
-    private func starters(_ title: String, _ templates: [CatalogTemplateDTO]) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(title)
-                .scaledFont(13, weight: .bold)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.top, Spacing.s1)
-            ForEach(templates) { template in
-                Button { model.read(template: template.key) } label: {
-                    HStack(spacing: Spacing.s3) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(template.label) \u{00B7} \(template.itemCount) items")
-                                .scaledFont(14.5, weight: .semibold)
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(template.sampleItems.joined(separator: ", "))
-                                .scaledFont(12.5)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(2)
-                        }
-                        .multilineTextAlignment(.leading)
-                        Spacer(minLength: Spacing.s0)
-                        Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-                    }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-                    .contentShape(Rectangle())
+                if !templates.recommended.isEmpty {
+                    CatalogImportStarters(title: "For your business", templates: templates.recommended) { model.read(template: $0) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("catalogImport.template.\(template.key)")
+                let rest = templates.all.filter { one in !templates.recommended.contains { $0.key == one.key } }
+                if !rest.isEmpty {
+                    let title = templates.recommended.isEmpty ? "Starter lists" : "Other trades"
+                    CatalogImportStarters(title: title, templates: rest) { model.read(template: $0) }
+                }
             }
         }
     }
@@ -416,11 +440,16 @@ private extension CatalogImportSheet {
     // MARK: - Files
 
     private func add(_ items: [PhotosPickerItem]) async {
+        await add(items.count) { try? await items[$0].loadTransferable(type: Data.self) }
+    }
+
+    /// Picked or dropped, each photo is made ready the same way.
+    private func add(_ count: Int, _ read: (Int) async -> Data?) async {
         isAddingPhotos = true
         defer { isAddingPhotos = false }
         var missing = 0
-        for item in items where photos.count < 6 {
-            if let data = try? await item.loadTransferable(type: Data.self), let photo = await ReviewPhoto(picked: data) {
+        for index in 0..<count where photos.count < 6 {
+            if let data = await read(index), let photo = await ReviewPhoto(picked: data) {
                 photos.append(photo)
             } else {
                 missing += 1

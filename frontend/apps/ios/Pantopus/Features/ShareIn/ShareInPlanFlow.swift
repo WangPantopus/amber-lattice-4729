@@ -7,15 +7,17 @@
 //  plans, soonest first; the one picked opens its chat with the pictures in
 //  the composer and the words in the text box, through the same flow a
 //  message uses (`ShareInChatFlow`). A plan whose chat hasn't opened, or has
-//  closed, says so and stays in the list.
+//  closed, says so and stays in the list. On an iPad and the open iPhone Duo
+//  the list stays and the chat opens beside it, or over it where only one fits.
 //
 
 import SwiftUI
 
 struct ShareInPlanFlow: View {
-    let attachments: [ChatQueuedAttachment]
-    let text: String
-    let onClose: @MainActor () -> Void
+    private let attachments: [ChatQueuedAttachment]
+    private let firstFrames: [String: UIImage]
+    private let text: String
+    private let onClose: @MainActor () -> Void
 
     /// The plans to pick from; nil while reading.
     @State private var plans: [PlanCardDTO]?
@@ -24,16 +26,61 @@ struct ShareInPlanFlow: View {
     @State private var opening: String?
     @State private var roomId: String?
     @State private var note: String?
+    /// The chat beside the list on a big screen, and the plan it is of.
+    @State private var beside: ShareInChatRoute
+    @State private var planBeside: String?
+
+    init(
+        attachments: [ChatQueuedAttachment],
+        firstFrames: [String: UIImage],
+        text: String,
+        onClose: @escaping @MainActor () -> Void
+    ) {
+        self.attachments = attachments
+        self.firstFrames = firstFrames
+        self.text = text
+        self.onClose = onClose
+        _beside = State(initialValue: ShareInChatRoute(
+            attachments: attachments,
+            firstFrames: firstFrames,
+            text: text,
+            roomId: nil
+        ))
+    }
 
     var body: some View {
         Group {
             if let roomId {
-                ShareInChatFlow(attachments: attachments, text: text, roomId: roomId, onClose: onClose)
+                ShareInChatFlow(
+                    attachments: attachments,
+                    firstFrames: firstFrames,
+                    text: text,
+                    roomId: roomId,
+                    onClose: onClose
+                )
+            } else if WideLayout.mayBeBigScreen {
+                ShareInPickerBesideChat(
+                    route: beside,
+                    note: plans.map { !$0.isEmpty } ?? !failed ? "Pick a plan to open its chat here." : nil,
+                    onDone: leave
+                ) { picker }
             } else {
                 picker
             }
         }
         .task { await load() }
+        // Esc is the list's Cancel until a chat is open, and its Done once what was shared has gone.
+        .closesOnEscape(
+            beside.isDone ? "Done" : "Cancel",
+            enabled: roomId == nil && (beside.picksChat || beside.isDone),
+            perform: leave
+        )
+    }
+
+    /// The list's way out: what was shared isn't left as a draft in the chat open beside it.
+    private func leave() {
+        beside.closeBeside()
+        onClose()
     }
 
     private var picker: some View {
@@ -43,16 +90,19 @@ struct ShareInPlanFlow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 HStack {
-                    Button("Cancel") { onClose() }
+                    Button(beside.isDone ? "Done" : "Cancel", action: leave)
                         .font(.system(size: 16))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerHighlight(cornerRadius: Radii.sm)
                         .accessibilityIdentifier("shareIn.plans.cancel")
                     Spacer()
                 }
             }
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 52)
+            // Cancel in the window's top-left corner on an iPad, not mid-screen at the reading column's edge.
+            .topBarSpansWindow()
             Divider()
             if let plans, !plans.isEmpty {
                 ScrollView {
@@ -92,7 +142,8 @@ struct ShareInPlanFlow: View {
     }
 
     private func row(_ plan: PlanCardDTO) -> some View {
-        Button {
+        let isBeside = planBeside == plan.id && beside.besideId != nil
+        return Button {
             Task { await open(plan) }
         } label: {
             HStack(spacing: Spacing.s3) {
@@ -117,10 +168,13 @@ struct ShareInPlanFlow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(isBeside ? Theme.Color.primary50 : Color.clear)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(opening != nil)
+        .accessibilityAddTraits(isBeside ? .isSelected : [])
         .accessibilityHint("Opens the plan's chat with what you shared")
         .accessibilityIdentifier("shareIn.plans.row")
     }
@@ -138,7 +192,8 @@ struct ShareInPlanFlow: View {
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, Try again keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
     }
 
     /// The plans the person hosts or is going to, and ones that just ended: the ones with a chat they're in.
@@ -169,6 +224,11 @@ struct ShareInPlanFlow: View {
                 : "\(plan.title)'s chat has closed."
             return
         }
-        roomId = room
+        if beside.opensBeside {
+            await beside.open(roomId: room, beside: true)
+            planBeside = plan.id
+        } else {
+            roomId = room
+        }
     }
 }

@@ -11,12 +11,35 @@ import SwiftUI
 
 struct MailboxSearchView: View {
     @State private var viewModel: MailboxSearchViewModel
+    @State private var width: CGFloat = 0
+    /// The open Duo's fold where it runs down the search: a match on each side of it.
+    @State private var hinge: PlaceHinge?
 
     init(viewModel: MailboxSearchViewModel) {
         _viewModel = State(initialValue: viewModel)
     }
 
     var body: some View {
+        if WideLayout.mayBeBigScreen {
+            // From an iPad's keyboard: ↑ ↓ ← → ↩ go through the matches once the search box is left (↩ in it, too).
+            ScrollViewReader { proxy in
+                search.modifier(MailListKeys(
+                    proxy: proxy,
+                    lines: { viewModel.results.inLines(of: $0) },
+                    across: MailPadLayout.cardColumnCount(in: width, hinge: hinge, minimum: Self.resultWidth, spacing: 0),
+                    pieceId: { $0.id },
+                    open: viewModel.open
+                ))
+            }
+        } else {
+            search
+        }
+    }
+
+    /// The narrowest a match gets, its margins included.
+    private static let resultWidth = MailPadLayout.pieceWidth + 2 * Spacing.s4
+
+    private var search: some View {
         SearchListShell(
             placeholder: "Search mail",
             query: Binding(
@@ -26,6 +49,9 @@ struct MailboxSearchView: View {
             results: viewModel.results,
             isLoading: viewModel.isLoading,
             emptyState: viewModel.emptyState,
+            // Two pieces of mail across where a big screen has the room, as in the Mailbox.
+            resultColumns: MailPadLayout.cardColumns(in: width, hinge: hinge, minimum: Self.resultWidth, spacing: 0),
+            resultsFooter: viewModel.hasMore ? AnyView(showMore) : nil,
             row: { mail in
                 let piece = viewModel.piece(for: mail)
                 Button { viewModel.open(mail) } label: {
@@ -44,26 +70,31 @@ struct MailboxSearchView: View {
                 .accessibilityAddTraits(.isButton)
                 .mailOpenSelection(id: mail.id)
                 .accessibilityIdentifier("mailboxSearchResult.\(mail.id)")
+                .mailRowEffects(id: mail.id)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s2)
-                if mail.id == viewModel.results.last?.id, viewModel.hasMore {
-                    MailSearchPageControls(
-                        isLoading: viewModel.isLoadingMore,
-                        hasMore: viewModel.hasMore,
-                        failure: viewModel.failureMessage,
-                        action: viewModel.loadMore
-                    )
-                    .accessibilityIdentifier("mailboxSearchMore")
-                    .padding(.horizontal, Spacing.s4)
-                }
             },
             onCancel: { viewModel.onCancel() }
         )
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        .mailWidensAtFold()
         // The shell paints its own header (back chevron + field); hide the
         // system bar so there's no double chrome.
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("mailboxSearch")
         .task { await viewModel.load() }
+    }
+
+    private var showMore: some View {
+        MailSearchPageControls(
+            isLoading: viewModel.isLoadingMore,
+            hasMore: viewModel.hasMore,
+            failure: viewModel.failureMessage,
+            action: viewModel.loadMore
+        )
+        .accessibilityIdentifier("mailboxSearchMore")
+        .padding(.horizontal, Spacing.s4)
     }
 }
 
@@ -86,6 +117,7 @@ struct MailSearchPageControls: View {
                 Button(isLoading ? "Loading…" : failure == nil ? "Show more" : "Try again", action: action)
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .disabled(isLoading)
             }
         }

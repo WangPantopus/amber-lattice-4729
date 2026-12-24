@@ -111,7 +111,6 @@ private struct RelicOpenedAnswer: Decodable {
 final class RelicsNearModel {
     private(set) var relics: [RelicDTO] = []
     private(set) var opening: String?
-    var opened: MomentDTO?
     var problem: String?
 
     func read() async {
@@ -131,9 +130,10 @@ final class RelicsNearModel {
         }
     }
 
-    /// Opens it where it was left, whole for this reader while they stand there; nothing is recorded.
-    func open(_ relic: RelicDTO) async {
-        guard opening == nil else { return }
+    /// Opens it where it was left, whole for this reader while they stand there; nothing is recorded. Nil when it doesn't
+    /// open, with why in `problem`.
+    func open(_ relic: RelicDTO) async -> MomentDTO? {
+        guard opening == nil else { return nil }
         opening = relic.id
         problem = nil
         defer { opening = nil }
@@ -141,7 +141,7 @@ final class RelicsNearModel {
         // list was read: from that older point a relic opened for someone who had since walked away.
         guard let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 8) else {
             problem = "Allow your location to open it where it was left."
-            return
+            return nil
         }
         do {
             let answer: RelicOpenedAnswer = try await MomentsAPI.send(SealEndpoints.open(
@@ -157,18 +157,20 @@ final class RelicsNearModel {
             if let open = answer.open {
                 RelicOpenProof.keep(token: open.token, expiresAt: MomentTime.string(Date().addingTimeInterval(30 * 60)))
             }
-            opened = answer.moment
+            return answer.moment
         } catch let failure as MomentsFailure {
             problem = failure.message.contains("Stand where") ? failure.message : "It couldn't open. Try again."
         } catch {
             problem = "It couldn't open. Try again."
         }
+        return nil
     }
 }
 
 /// On the Spots chip, over the list: the place relics near the reader, opened where they were left.
 struct RelicsNearSection: View {
     @State private var model = RelicsNearModel()
+    @Environment(ReinventedPulseOver.self) private var over: ReinventedPulseOver?
 
     var body: some View {
         // Always drawn (a clear line when there are none), so its read runs when the Spots chip is picked.
@@ -189,11 +191,6 @@ struct RelicsNearSection: View {
         .frame(maxWidth: .infinity, minHeight: 1, alignment: .leading)
         .padding(.horizontal, model.relics.isEmpty ? 0 : Spacing.s4)
         .task { await model.read() }
-        .sheet(item: $model.opened) { moment in
-            MomentRelicOpened(moment: moment)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
         .accessibilityIdentifier("reinventedPulse.relics")
     }
 
@@ -206,10 +203,12 @@ struct RelicsNearSection: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             if relic.here {
-                Button(model.opening == relic.id ? "Opening…" : "Open it") { Task { await model.open(relic) } }
-                    .font(.system(size: 14, weight: .semibold))
-                    .disabled(model.opening != nil)
-                    .accessibilityIdentifier("reinventedPulse.relics.open")
+                Button(model.opening == relic.id ? "Opening…" : "Open it") {
+                    Task { if let moment = await model.open(relic) { over?.relic = moment } }
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .disabled(model.opening != nil)
+                .accessibilityIdentifier("reinventedPulse.relics.open")
             } else {
                 Text("Walk to where it was left to open it.")
                     .font(.system(size: 12.5))
@@ -235,36 +234,63 @@ struct MomentRelicOpened: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Label { Text("Opened where it was left") } icon: { Icon(.lock, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint) }
+            // Where the sheet has two halves (an iPad's page sheet, the open Duo's), the picture on the left and the words
+            // on the right; elsewhere one column, as before.
+            MomentSheetSides {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Label {
+                        Text("Opened where it was left")
+                    } icon: {
+                        Icon(.lock, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint)
+                    }
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryTint)
-                switch moment.kind {
-                case .text:
-                    MomentsTextCard(text: moment.text ?? "", background: moment.background)
-                        .frame(height: 420)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-                case .photo, .video:
-                    AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        Theme.Color.appSurfaceSunken.frame(height: 320)
+                    picture
+                }
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    if let caption = moment.caption, !caption.isEmpty {
+                        Text(caption)
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.Color.appText)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                    Text("Left by \(moment.author.name.isEmpty ? "someone" : moment.author.name)")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                if let caption = moment.caption, !caption.isEmpty {
-                    Text(caption)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.Color.appText)
-                }
-                Text("Left by \(moment.author.name.isEmpty ? "someone" : moment.author.name)")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         .accessibilityIdentifier("reinventedPulse.relics.opened")
+    }
+
+    @ViewBuilder private var picture: some View {
+        switch moment.kind {
+        case .text:
+            MomentsTextCard(text: moment.text ?? "", background: moment.background)
+                .frame(height: 420)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+        case .photo, .video:
+            AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                waiting
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+        }
+    }
+
+    /// Until the picture is here: its own shape on a big screen, so the card doesn't grow when it comes.
+    @ViewBuilder private var waiting: some View {
+        if WideLayout.isBigScreen, let across = moment.width, let down = moment.height, across > 0, down > 0 {
+            Theme.Color.appSurfaceSunken.aspectRatio(CGFloat(across / down), contentMode: .fit)
+        } else {
+            Theme.Color.appSurfaceSunken.frame(height: 320)
+        }
     }
 }
 

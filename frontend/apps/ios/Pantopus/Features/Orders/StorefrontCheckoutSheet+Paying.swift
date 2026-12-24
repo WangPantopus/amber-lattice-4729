@@ -41,6 +41,7 @@ extension StorefrontCheckoutSheet {
                             .padding(.horizontal, Spacing.s4)
                             .frame(minHeight: 44)
                             .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                            .pointerLift()
                     }
                     .buttonStyle(.plain)
                     .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -54,6 +55,7 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13.5, weight: .semibold)
                             .foregroundStyle(Theme.Color.business)
                     }
+                    .pointerHighlight(outset: 6)
                     .hitArea(horizontal: 6, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -88,6 +90,7 @@ extension StorefrontCheckoutSheet {
                 Text(button)
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 10, vertical: 14)
             }
             .buttonStyle(.plain)
@@ -155,15 +158,18 @@ extension StorefrontCheckoutSheet {
                         keyboardType: .decimalPad,
                         identifier: "checkout.tip.amount"
                     )
-                    Button("Set") {
+                    Button {
                         Keyboard.close()
                         typesTip = false
                         model.setTip(BusinessMoneyFormat.cents(fromDollars: tipText).map { .custom(cents: $0) } ?? .none)
+                    } label: {
+                        Text("Set")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .pointerClickArea()
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
                     .accessibilityIdentifier("checkout.tip.set")
                 }
             }
@@ -198,6 +204,7 @@ extension StorefrontCheckoutSheet {
                 .frame(minHeight: 40)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(vertical: 2)
         }
         .buttonStyle(.plain)
@@ -341,6 +348,7 @@ extension StorefrontCheckoutSheet {
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .opacity(model.canPlace || model.isPlacing || asksTime ? 1 : 0.5)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(!model.canPlace && !asksTime)

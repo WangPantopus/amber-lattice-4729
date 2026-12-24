@@ -81,7 +81,10 @@ public struct MapListHybridShell<
 
     @State private var dragTranslation: CGFloat = 0
     @State private var cameraPosition: MapCameraPosition = .automatic
+    /// The list is a panel beside the map (`PanelShowsWholeList`).
+    @State private var listIsPanel = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Vertical room below the safe-area top for the Post-task FAB when
     /// the sheet is at the expanded (90%) stop.
@@ -163,7 +166,11 @@ public struct MapListHybridShell<
     }
 
     public var body: some View {
+        let allowsPanel = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         GeometryReader { geo in
+            // On a big screen wide enough the list is a panel down the leading side and the map fills the rest, as
+            // Maps does on an iPad; the same views either way (only their frames change), so the map keeps its camera.
+            let panel: CGFloat? = allowsPanel && geo.size.width >= MapListPanel.screenWidth ? MapListPanel.width : nil
             let sheetHeight = max(120, detent.height(in: geo.size.height) + dragTranslation)
             let mapStripTop = geo.safeAreaInsets.top
             let maxControlsBottom = max(
@@ -174,21 +181,49 @@ public struct MapListHybridShell<
                 fabLiftAboveSheet,
                 geo.size.height - mapStripTop - Self.fabTopReserve
             )
-            let controlsInset = min(sheetHeight + Self.sheetToControlsGap, maxControlsBottom)
-            let fabInset = min(sheetHeight + fabLiftAboveSheet, maxFabBottom)
+            let bottomClearance = geo.safeAreaInsets.bottom + Self.sheetToControlsGap
+            let controlsInset = panel == nil ? min(sheetHeight + Self.sheetToControlsGap, maxControlsBottom) : bottomClearance
+            let fabInset = panel == nil
+                ? min(sheetHeight + fabLiftAboveSheet, maxFabBottom)
+                : bottomClearance + controlsStackHeight + Self.sheetToControlsGap
+            // Over the map beside the panel, not over the panel.
+            let besidePanel = panel.map { $0 + 2 * MapListPanel.margin } ?? 0
             ZStack(alignment: .top) {
+                // Centred beside the panel, not under it.
                 mapLayer
+                    .safeAreaPadding(.leading, besidePanel)
                     .mapFillsPadWindow()
+                // Half folded like a book, the pill beside the panel keeps to the larger side of the Duo's fold.
                 topPill()
+                    .besideFoldOnBigScreens()
+                    .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridTopPill")
                 categoryChips()
+                    .besideFoldOnBigScreens()
+                    .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridChips")
                 mapControlsLayer(bottomInset: controlsInset)
                 floatingActionLayer(bottomInset: fabInset)
-                bottomSheet(height: sheetHeight, containerHeight: geo.size.height)
+                // The panel runs from a margin under the top to a margin above the bottom safe area (the tab bar);
+                // the ZStack itself runs under it.
+                bottomSheet(
+                    height: panel == nil ? sheetHeight : geo.size.height - 2 * MapListPanel.margin,
+                    containerHeight: geo.size.height,
+                    panel: panel,
+                    bottomSafeArea: geo.safeAreaInsets.bottom
+                )
             }
             .ignoresSafeArea(edges: .bottom)
+            .environment(\.mapListShowsPanel, panel != nil)
         }
+        // The panel and the map take the screen's whole width, not the reading column's.
+        .readableColumnWidens(from: allowsPanel ? MapListPanel.screenWidth : .infinity)
+        .modifier(PanelShowsWholeList(
+            allowsPanel: allowsPanel,
+            panelScreenWidth: MapListPanel.screenWidth,
+            detent: $detent,
+            showsPanel: $listIsPanel
+        ))
         .accessibilityIdentifier("mapListHybridShell")
         .onAppear {
             recenterCamera()
@@ -215,12 +250,16 @@ public struct MapListHybridShell<
                 Annotation("", coordinate: pin.coordinate, anchor: .center) {
                     Button {
                         onPinTap(pin.id)
+                        // In the panel the whole list stays: a snap to the card rail is undone in the same tap, so the
+                        // list isn't rebuilt (a consumer marks the task in it by `mapListShowsPanel`).
+                        if listIsPanel { detent = .expanded }
                     } label: {
                         MapListHybridPinDot(
                             pin: pin,
                             isActive: pin.id == selectedPinId,
                             reduceMotion: reduceMotion
                         )
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(pinIdentifier(pin.id))
@@ -232,7 +271,7 @@ public struct MapListHybridShell<
                     Button {
                         onClusterTap(cluster.id)
                     } label: {
-                        MapListHybridClusterDot(count: cluster.count)
+                        MapListHybridClusterDot(count: cluster.count).pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(clusterIdentifier(index))
@@ -277,17 +316,11 @@ public struct MapListHybridShell<
     }
 
     private func recenterCamera() {
-        if let anchor {
-            cameraPosition = .region(MKCoordinateRegion(
-                center: anchor.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
-            ))
-        } else if let first = pins.first {
-            cameraPosition = .region(MKCoordinateRegion(
-                center: first.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
-            ))
-        }
+        guard let center = anchor?.coordinate ?? pins.first?.coordinate else { return }
+        cameraPosition = .region(MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
+        ))
     }
 
     // MARK: - Floating map controls
@@ -310,22 +343,29 @@ public struct MapListHybridShell<
 
     // MARK: - Bottom sheet
 
-    private func bottomSheet(height: CGFloat, containerHeight: CGFloat) -> some View {
+    /// The list: a sheet over the bottom of the map that drags between its stops, or with `panel` set, a panel that
+    /// wide down the leading side, the map's full height above the bottom safe area, that doesn't drag.
+    private func bottomSheet(height: CGFloat, containerHeight: CGFloat, panel: CGFloat?, bottomSafeArea: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             Spacer(minLength: Spacing.s0)
             VStack(spacing: Spacing.s0) {
-                MapListHybridSheetGrabber()
+                if panel == nil {
+                    MapListHybridSheetGrabber()
+                }
                 sheetHeader()
                     .accessibilityIdentifier("mapListHybridSheetHeader")
                 sheetBody()
                     .frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityIdentifier("mapListHybridSheetBody")
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: panel ?? .infinity)
             .frame(height: height)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: -10)
+            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: panel == nil ? -10 : 4)
+            .padding(.leading, panel == nil ? 0 : MapListPanel.margin)
+            .padding(.bottom, panel == nil ? 0 : bottomSafeArea + MapListPanel.margin)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .gesture(
                 DragGesture()
                     .onChanged { gesture in
@@ -352,7 +392,9 @@ public struct MapListHybridShell<
                             detent = target
                             dragTranslation = 0
                         }
-                    }
+                    },
+                // The panel doesn't drag; its list still scrolls.
+                including: panel == nil ? .all : .subviews
             )
         }
         .accessibilityIdentifier(sheetIdentifier)
@@ -364,6 +406,65 @@ public struct MapListHybridShell<
             return .linear(duration: 0.001)
         }
         return .interpolatingSpring(stiffness: 320, damping: 30)
+    }
+}
+
+/// The list panel beside the map on a big screen.
+private enum MapListPanel {
+    /// The narrowest screen that keeps the list in a panel beside the map instead of a sheet over it.
+    static let screenWidth: CGFloat = 720
+    /// The panel's width, and its margin from the screen's edges.
+    static let width: CGFloat = 380
+    static let margin: CGFloat = 12
+}
+
+private extension View {
+    /// `besideFold()` on an iPad or a Duo (picked by a device that can be big, which a fold doesn't change); other
+    /// iPhones keep the view as it was.
+    @ViewBuilder
+    func besideFoldOnBigScreens() -> some View {
+        if WideLayout.mayBeBigScreen {
+            besideFold()
+        } else {
+            self
+        }
+    }
+}
+
+public extension EnvironmentValues {
+    /// The map-and-list screen shows its list as a panel down the side of the map (a big screen wide enough), not as
+    /// a sheet over it. Set on the shell's slots: the panel shows the whole list, so a consumer marks the selected
+    /// item in it (a tapped pin) instead of showing its card rail.
+    @Entry var mapListShowsPanel = false
+}
+
+/// In the panel the whole list shows: the consumer draws its body from the stop, so while the list is a panel the
+/// shell reports the expanded stop (also after a pin tap snaps it back), and the sheet gets its earlier stop back when
+/// the screen narrows again.
+private struct PanelShowsWholeList: ViewModifier {
+    let allowsPanel: Bool
+    let panelScreenWidth: CGFloat
+    @Binding var detent: MapListHybridDetent
+    @Binding var showsPanel: Bool
+    @State private var detentBeforePanel: MapListHybridDetent?
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Bool.self) { proxy in
+                allowsPanel && proxy.size.width >= panelScreenWidth
+            } action: { showsPanel = $0 }
+            .onChange(of: showsPanel) { _, panel in
+                if panel {
+                    detentBeforePanel = detent
+                    detent = .expanded
+                } else if let earlier = detentBeforePanel {
+                    detent = earlier
+                    detentBeforePanel = nil
+                }
+            }
+            .onChange(of: detent) { _, now in
+                if showsPanel, now != .expanded { detent = .expanded }
+            }
     }
 }
 
@@ -526,14 +627,13 @@ extension MapListHybridRegion {
 }
 
 extension View {
-    /// On an iPad a map runs under the reading column's sides to the window's edges, while the controls and sheet
-    /// over it stay in the column. A phone and the iPhone Duo keep the map as it was.
-    @MainActor @ViewBuilder
+    /// On a big screen (an iPad, the open iPhone Duo) a map runs under the reading column's sides to the window's
+    /// edges, while the controls and sheet over it stay in the column. A phone and the closed Duo keep the map as it
+    /// was.
+    /// The same map either way (ignoring no edges where it keeps to the column), so folding the Duo doesn't make it
+    /// anew and lose where it is looking.
+    @MainActor
     func mapFillsPadWindow() -> some View {
-        if WideLayout.isPad {
-            ignoresSafeArea(.container, edges: .horizontal)
-        } else {
-            self
-        }
+        ignoresSafeArea(.container, edges: WideLayout.isBigScreen ? .horizontal : [])
     }
 }

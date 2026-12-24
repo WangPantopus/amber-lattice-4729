@@ -6,7 +6,9 @@
 //  payment from the Money hub's list: the server's lines in its order (a
 //  negative line is a deduction), the payout, and the Refund card — Full or
 //  Part, the tip rule, and after payout the server's reason plus "Contact
-//  Pantopus support".
+//  Pantopus support". On a big screen the invoice list opens it beside itself
+//  instead: what it was for, the figures and the refund, side by side where
+//  they fit.
 //
 
 import SwiftUI
@@ -22,48 +24,88 @@ struct BusinessPaymentDetailSheet: View {
     @State private var viewModel: BusinessPaymentDetailViewModel
     /// A refund went through: the host re-reads its lists.
     let onChanged: @MainActor () -> Void
+    /// Open beside the list it was picked from, not in a sheet: no Done.
+    private let isBesideList: Bool
+    /// What it was for: the invoice's own lines, shown when it is open beside the list, whose card leaves them out.
+    /// The server's lines are only the money.
+    private let items: [BusinessInvoiceRow.LineItem]
+    /// Whether a refund is in flight: a list this is open beside keeps it open until the answer is in, as the sheet
+    /// can't close until then.
+    private let onRefunding: @MainActor (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var toast: ToastMessage?
     @State private var showsEmailFallback = false
 
-    init(businessId: String, paymentId: String, canRefund: Bool, onChanged: @escaping @MainActor () -> Void = {}) {
+    init(
+        businessId: String,
+        paymentId: String,
+        canRefund: Bool,
+        isBesideList: Bool = false,
+        items: [BusinessInvoiceRow.LineItem] = [],
+        onChanged: @escaping @MainActor () -> Void = {},
+        onRefunding: @escaping @MainActor (Bool) -> Void = { _ in }
+    ) {
         _viewModel = State(initialValue: BusinessPaymentDetailViewModel(
             businessId: businessId,
             paymentId: paymentId,
             canRefund: canRefund
         ))
+        self.isBesideList = isBesideList
+        self.items = items
+        self.onRefunding = onRefunding
         self.onChanged = onChanged
     }
 
+    /// The iPad card's height at the default text size: the figures with the refund form under them, or alone.
+    @ScaledMetric(relativeTo: .body) private var refundHeight: CGFloat = 700
+    @ScaledMetric(relativeTo: .body) private var figuresHeight: CGFloat = 440
+    /// What the loaded figures and the refund form take: a sale with tax and a tip has more lines, and its button was cut.
+    @State private var linesHeight: CGFloat = 0
+    /// The title and Done over them.
+    private static let barHeight: CGFloat = 64
+
     var body: some View {
-        NavigationStack {
+        page
+            .accessibilityIdentifier("moneyPayment.sheet")
+            .task { await viewModel.load() }
+            .onDisappear { if viewModel.attemptedRefund { onChanged() } }
+            .onChange(of: viewModel.isRefunding) { _, isRefunding in onRefunding(isRefunding) }
+            .onChange(of: viewModel.refundDone) { _, done in
+                guard let done else { return }
+                toast = ToastMessage(text: done, kind: .success)
+                viewModel.refundDone = nil
+                onChanged()
+            }
+            .emailFallbackAlert(address: "support@pantopus.com", isPresented: $showsEmailFallback)
+    }
+
+    @ViewBuilder private var page: some View {
+        if isBesideList {
             content
-                .background(Theme.Color.appBg)
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
-                            // A refund in flight finishes before the sheet can close.
-                            .disabled(viewModel.isRefunding)
-                            .accessibilityIdentifier("moneyPayment.done")
-                    }
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .overlay(alignment: .bottom) { toastOverlay }
+        } else {
+            NavigationStack {
+                content
+                    .background(Theme.Color.appBg)
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { dismiss() }
+                                // A refund in flight finishes before the sheet can close.
+                                .disabled(viewModel.isRefunding)
+                                .accessibilityIdentifier("moneyPayment.done")
+                        }
+                    }
+                    .overlay(alignment: .bottom) { toastOverlay }
+            }
+            .frame(idealHeight: linesHeight > 0 ? linesHeight + Self.barHeight : viewModel.canRefund ? refundHeight : figuresHeight)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+            .keepsTypedWords(!viewModel.partText.isEmpty || !viewModel.note.isEmpty, isBusy: viewModel.isRefunding)
+            // Done drops a refund being written without asking, so Esc is Done only while nothing was typed in it.
+            .closesOnEscape("Done", enabled: !viewModel.isRefunding && viewModel.partText.isEmpty && viewModel.note.isEmpty) { dismiss() }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(viewModel.isRefunding)
-        .accessibilityIdentifier("moneyPayment.sheet")
-        .task { await viewModel.load() }
-        .onDisappear { if viewModel.attemptedRefund { onChanged() } }
-        .onChange(of: viewModel.refundDone) { _, done in
-            guard let done else { return }
-            toast = ToastMessage(text: done, kind: .success)
-            viewModel.refundDone = nil
-            onChanged()
-        }
-        .emailFallbackAlert(address: "support@pantopus.com", isPresented: $showsEmailFallback)
     }
 
     private var title: String {
@@ -76,12 +118,9 @@ struct BusinessPaymentDetailSheet: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 64, cornerRadius: Radii.lg)
-                Shimmer(height: 180, cornerRadius: Radii.lg)
-            }
-            .padding(Spacing.s4)
-            .frame(maxHeight: .infinity, alignment: .top)
+            MoneyPaymentLoading(showsRefund: isBesideList && viewModel.canRefund)
+                .padding(Spacing.s4)
+                .frame(maxHeight: .infinity, alignment: .top)
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -93,21 +132,59 @@ struct BusinessPaymentDetailSheet: View {
             )
         case let .loaded(payment):
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header(payment)
-                    MoneyLinesCard(lines: payment.lines)
-                    if let payout = payment.payoutText {
-                        Text(payout)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .accessibilityIdentifier("moneyPayment.payoutText")
+                if isBesideList {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text(title)
+                            .scaledFont(22, weight: .bold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .accessibilityAddTraits(.isHeader)
+                        if viewModel.canRefund, let refundable = payment.refundable {
+                            WideColumns {
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    itemsCard
+                                    figures(payment)
+                                }
+                                .placeColumn(.leading, order: 0)
+                                refundCard(payment, refundable: refundable)
+                                    .padding(.top, Spacing.s4)
+                                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                            }
+                        } else {
+                            itemsCard
+                            figures(payment)
+                        }
                     }
-                    if viewModel.canRefund, let refundable = payment.refundable {
-                        refundCard(payment, refundable: refundable)
+                    .padding(Spacing.s4)
+                } else {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        figures(payment)
+                        if viewModel.canRefund, let refundable = payment.refundable {
+                            refundCard(payment, refundable: refundable)
+                        }
                     }
+                    .padding(Spacing.s4)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { linesHeight = $0 }
                 }
-                .padding(Spacing.s4)
             }
+        }
+    }
+
+    @ViewBuilder private var itemsCard: some View {
+        if !items.isEmpty {
+            MoneyLinesCard(lines: items.map { MoneyLineDTO(key: "item.\($0.id)", label: $0.title, cents: 0, text: $0.amountLabel) })
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("moneyPayment.items")
+        }
+    }
+
+    @ViewBuilder private func figures(_ payment: BusinessPaymentDetailDTO) -> some View {
+        header(payment)
+        MoneyLinesCard(lines: payment.lines)
+        if let payout = payment.payoutText {
+            Text(payout)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityIdentifier("moneyPayment.payoutText")
         }
     }
 
@@ -230,6 +307,7 @@ struct BusinessPaymentDetailSheet: View {
             Text("Contact Pantopus support")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.business)
+                .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moneyPayment.contactSupport")
@@ -267,6 +345,27 @@ struct BusinessPaymentDetailSheet: View {
                 .transition(.opacity)
                 .accessibilityIdentifier("moneyPayment.toast")
                 .dismissToast(after: toast, minimum: 2.5) { self.toast = nil }
+        }
+    }
+}
+
+/// The payment's shape while it is read. Beside a list its refund gets the other column, as it will.
+@MainActor
+private struct MoneyPaymentLoading: View {
+    let showsRefund: Bool
+
+    var body: some View {
+        WideColumns {
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 64, cornerRadius: Radii.lg)
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+            }
+            .placeColumn(.leading, order: 0)
+            if showsRefund {
+                Shimmer(height: 280, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
         }
     }
 }

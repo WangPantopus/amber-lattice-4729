@@ -332,18 +332,32 @@ struct HomeSchedulingRouteHost: View {
 
     @State private var path: [SchedulingRoute] = []
 
+    /// A form's own Close asks before what is filled in is dropped, which Done doesn't: Esc stays off there.
+    private var opensForm: Bool {
+        switch initialRoute {
+        case .findATimeSetup, .scheduleVisit: true
+        default: false
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             SchedulingRouter.destination(
                 for: initialRoute,
                 owner: .home(homeId: homeId)
             ) { path.append($0) }
+                // A cover gets no reading column from the tab it is shown over: each screen keeps its own, so on an
+                // iPad or the open Duo it is centered as it is when pushed in a tab (iPhones: no change).
+                .readableColumn()
                 .swipesBackFromEdge()
+                // Done's own key; a screen pushed from here goes back first.
+                .closesOnEscape("Done", enabled: !opensForm, perform: onDismiss)
                 .navigationDestination(for: SchedulingRoute.self) { route in
                     SchedulingRouter.destination(
                         for: route,
                         owner: .home(homeId: homeId)
                     ) { path.append($0) }
+                        .readableColumn()
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {

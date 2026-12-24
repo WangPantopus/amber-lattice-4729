@@ -75,13 +75,21 @@ extension MomentsTextCardEditor {
     var wideLayout: some View {
         let colors = MomentsPalette.card(model.background)
         let column = duo.card
+        // With Moment | Post under the tabs (48 pt), the colors and all below them start higher, in the free room under
+        // Close: the switch then ends 280 pt down the column, above an iPad mini's keyboard too.
+        let up: CGFloat = postUnderTabs ? 56 : 0
         return ZStack(alignment: .topLeading) {
             // The card in the Moment's tall shape, in the middle of the left half, 12 pt from the top and the keyboard.
             GeometryReader { geo in
-                let height = max(geo.size.height - 24, 160)
-                let width = (height * 9 / 16).rounded()
+                // A big window with no fold (an iPad): no wider than the controls' card beside it, so it fits its half,
+                // and level with it, under the status bar. The Duo keeps board O8.
+                let bigWindow = duo.fold == nil
+                let top = bigWindow ? max(12, column.minY) : 12
+                let tall = max(geo.size.height - top - 12, 160)
+                let width = bigWindow ? min((tall * 9 / 16).rounded(), column.width) : (tall * 9 / 16).rounded()
+                let height = bigWindow ? (width * 16 / 9).rounded() : tall
                 card(colors: colors, width: width, height: height)
-                    .offset(x: ((duo.leftHalf.width - width) / 2).rounded(), y: 12)
+                    .offset(x: ((duo.leftHalf.width - width) / 2).rounded(), y: top)
             }
             .ignoresSafeArea(.container)
             // The right half, in the card's place beside the map.
@@ -91,6 +99,7 @@ extension MomentsTextCardEditor {
                         Icon(.x, size: 26, strokeWidth: 2, color: .white)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -107,16 +116,16 @@ extension MomentsTextCardEditor {
                         .foregroundStyle(Color.white.opacity(0.75))
                         .frame(width: column.width)
                         .accessibilityHidden(true)
-                        .offset(x: column.minX, y: column.minY + 122)
+                        .offset(x: column.minX, y: column.minY + 122 - up)
                     swatches(spacing: 10)
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 146)
+                        .offset(x: column.minX, y: column.minY + 146 - up)
                     counter
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 210)
+                        .offset(x: column.minX, y: column.minY + 210 - up)
                     MomentsModeTabs(model: model)
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 328)
+                        .offset(x: column.minX, y: column.minY + (postUnderTabs ? 188 : 328))
                 }
             }
             .ignoresSafeArea()
@@ -158,21 +167,28 @@ extension MomentsTextCardEditor {
 
     /// The words, white and centered, on the card.
     func field(size: CGFloat, lineSpacing: CGFloat, lines: Int) -> some View {
-        TextField(
-            "",
-            text: Binding(get: { model.text }, set: { model.text = $0 }),
-            prompt: Text("What's happening here?").foregroundColor(Color.white.opacity(0.6)),
-            axis: .vertical
-        )
-        .font(.system(size: size, weight: .semibold))
-        .lineSpacing(lineSpacing)
-        .multilineTextAlignment(.center)
-        .foregroundStyle(.white)
-        .tint(.white)
-        .lineLimit(1...lines)
-        .focused($focused)
-        .accessibilityLabel("Your text")
-        .accessibilityIdentifier("moments.textCard.field")
+        TextField("", text: Binding(get: { model.text }, set: { model.text = $0 }), axis: .vertical)
+            .font(.system(size: size, weight: .semibold))
+            .lineSpacing(lineSpacing)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .tint(.white)
+            .lineLimit(1...lines)
+            .focused($focused)
+            // A field's own prompt keeps to one line and ended in dots on a narrow card.
+            .background {
+                if model.text.isEmpty {
+                    Text("What's happening here?")
+                        .font(.system(size: size, weight: .semibold))
+                        .lineSpacing(lineSpacing)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel("Your text")
+            .accessibilityIdentifier("moments.textCard.field")
     }
 
     var counter: some View {

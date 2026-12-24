@@ -130,6 +130,7 @@ struct ProfileShareLinksSection: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityIdentifier("profileShareMakeLink")
                         ProfileRowDivider(inset: 0)
                     }
@@ -181,7 +182,7 @@ struct ProfileShareLinkEditor: View {
     @State private var working = false
     @State private var error: String?
     @State private var confirmDelete = false
-    @State private var sendItems: [Any]?
+    @State private var isSending = false
     @State private var showCode = false
 
     /// The link as last saved: a change made here (switched off, a new end date) shows at once.
@@ -202,7 +203,8 @@ struct ProfileShareLinkEditor: View {
                         Text(link.detail(in: model.share ?? share)).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Text(link.opensLine).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Button("Copy link") { UIPasteboard.general.url = url }
-                        Button("Send") { sendItems = [url] }
+                        Button("Send") { isSending = true }
+                            .systemShareSheet(isPresented: $isSending) { [url] }
                         Button("Show code") { showCode = true }
                     }
                 }
@@ -248,6 +250,7 @@ struct ProfileShareLinkEditor: View {
                     Section { Text(error).foregroundStyle(Theme.Color.error) }
                 }
             }
+            .readableColumn()
             .navigationTitle(link == nil ? "New link" : link?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -258,7 +261,12 @@ struct ProfileShareLinkEditor: View {
                         .accessibilityIdentifier("profileShareLinkSave")
                 }
             }
+            .sendsOnCommandReturn(link == nil ? "Make link" : "Save", enabled: !trimmedName.isEmpty, isSending: working) {
+                Task { await saveAll() }
+            }
+            .mailClosesOnEscape("Cancel", dropsWords: working || trimmedName != (link?.name ?? ""), perform: onClose)
         }
+        .keepsTypedWords(working || trimmedName != (link?.name ?? ""))
         .onAppear(perform: fill)
         .alert("Delete \(link?.name ?? "this link")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
@@ -270,12 +278,16 @@ struct ProfileShareLinkEditor: View {
         } message: {
             Text("Anyone who has it can't open it any more. This can't be undone.")
         }
-        .sheet(isPresented: Binding(get: { sendItems != nil }, set: { if !$0 { sendItems = nil } })) {
-            if let sendItems { SystemShareSheet(items: sendItems) }
-        }
         .fullScreenCover(isPresented: $showCode) {
             if let url = link?.appURL { ProfileLinkCode(url: url, name: link?.name ?? "") { showCode = false } }
         }
+        // On an iPad a card as tall as the form it opens with: the name, a switch a part, the end date, and for a link
+        // already made the rows to send it and to switch it off or delete it. It scrolls when a choice adds rows.
+        .presentationFitsRowsOnIPad(
+            3 + share.parts.filter { $0.hasContent || link?.parts[$0.key] == true }.count + (link == nil ? 0 : 7),
+            rowHeight: 50,
+            rest: link == nil ? 220 : 300
+        )
     }
 
     /// Parts with something in them, and any this link already shows.

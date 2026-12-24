@@ -167,9 +167,10 @@ struct ReinventedAtlasSearch: View {
     /// The reader's own Moment that has ended opens as its Atlas item (X-H1): a Moment kept only in My Atlas has no kept
     /// card, so the link's reads both answer "ended" for it, while the search already holds all of it.
     var onOpenOwn: ((MomentDTO) -> Void)?
-    @State private var model = ReinventedAtlasSearchModel()
-    @State private var text = ""
-    @State private var guide = false
+    /// Both live as long as My Atlas is open (`ReinventedAtlasModel`).
+    let model: ReinventedAtlasSearchModel
+    @Binding var text: String
+    @Environment(ReinventedPulseOver.self) private var over: ReinventedPulseOver?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -187,10 +188,6 @@ struct ReinventedAtlasSearch: View {
                 ReinventedEchoes()
                 ReinventedCabinet()
             }
-        }
-        .sheet(isPresented: $guide) {
-            MomentsFieldGuide { guide = false }
-                .presentationDetents([.large])
         }
         .onAppear {
             guard let words = ReinventedAtlasSearchPending.words else { return }
@@ -217,6 +214,7 @@ struct ReinventedAtlasSearch: View {
                     Icon(.x, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear the search")
@@ -276,6 +274,7 @@ struct ReinventedAtlasSearch: View {
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedAtlas.search.result.\(result.id)")
@@ -328,7 +327,7 @@ struct ReinventedAtlasSearch: View {
         case let .post(post):
             DeepLinkRouter.shared.handle(path: "/posts/\(post.id)")
         case .card:
-            guide = true
+            over?.shown = .fieldGuide
         }
     }
 }

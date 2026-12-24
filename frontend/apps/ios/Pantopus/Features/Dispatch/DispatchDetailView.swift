@@ -25,6 +25,7 @@ struct DispatchDetailView: View {
     @State private var asksDone = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
     /// Opens the business's chat with the customer over this page, so Back comes back to the job; nil goes by its link.
@@ -42,11 +43,15 @@ struct DispatchDetailView: View {
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("dispatch.detail")
         .task { await model.load() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
+        }
+        // Beside its list: the row shows where it stands now.
+        .onChange(of: model.dispatch?.status) { before, now in
+            if before != nil, now != nil { besideList?.itemChanged() }
         }
         .onChange(of: model.passed) { _, passed in
             if passed {
@@ -97,12 +102,7 @@ struct DispatchDetailView: View {
                 }
             )
         }
-        .confirmationDialog("Cancel this request?", isPresented: $asksCancel, titleVisibility: .visible) {
-            Button("Cancel request", role: .destructive) { Task { await model.cancel() } }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text(cancelWords)
-        }
+        .modifier(cancelDialog(at: .screen))
         .dispatchToast($model.toast)
         .askPantopus($askTopic)
     }
@@ -119,6 +119,10 @@ struct DispatchDetailView: View {
         }
     }
 
+    private func cancelDialog(at place: DialogPlace) -> DispatchCancelDialog {
+        DispatchCancelDialog(place: place, isAsked: $asksCancel, words: cancelWords) { await model.cancel() }
+    }
+
     private var cancelWords: String {
         guard let dispatch = model.dispatch else { return "" }
         if dispatch.role == "fulfiller" { return "The customer is told. A paid deposit goes back to them in full first." }
@@ -129,21 +133,14 @@ struct DispatchDetailView: View {
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    Shimmer(height: 110, cornerRadius: Radii.lg)
-                    Shimmer(height: 180, cornerRadius: Radii.lg)
-                }
-                .padding(Spacing.s4)
-            }
-            .accessibilityIdentifier("dispatch.detail.loading")
+            DispatchDetailLoading()
         case .unavailable:
             EmptyState(
                 icon: .info,
                 headline: "This request isn't available",
                 subcopy: "It may have closed, or it isn't yours to see."
             )
-            .frame(maxHeight: .infinity)
+            .centeredClearOfFold()
             .accessibilityIdentifier("dispatch.detail.unavailable")
         case let .failed(message):
             EmptyState(
@@ -152,57 +149,85 @@ struct DispatchDetailView: View {
                 subcopy: message,
                 cta: EmptyState.CTA(title: "Try again") { await model.load() }
             )
-            .frame(maxHeight: .infinity)
+            .centeredClearOfFold()
         case let .loaded(dispatch):
             loaded(dispatch)
         }
     }
 
+    @ViewBuilder
     private func loaded(_ dispatch: DispatchDTO) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                header(dispatch)
-                if dispatch.dispatchKind == "item" {
-                    // 2C: an item, a want or a rental, with its own steps.
-                    GoodsItemSection(dispatch: dispatch, model: model)
-                } else {
-                    switch dispatch.role {
-                    case "invited", "released":
-                        invitePanel(dispatch)
-                    default:
-                        requesterAndJob(dispatch)
-                    }
-                    DispatchHelpSection(dispatch: dispatch, model: model)
-                    if let scope = dispatch.scope, dispatch.role != "released" {
-                        jobPanel(scope, dispatch: dispatch)
-                    }
+        if WideLayout.mayBeBigScreen {
+            DispatchDetailPanes(
+                splits: dispatch.hasMoreToShow,
+                cards: dispatch.hasQuotesToPick && model.owedDeposit == nil ? dispatch.openQuotes.count : 0,
+                onRefresh: { await model.load() },
+                panel: { room in
+                    header(dispatch)
+                    about(dispatch, in: room)
+                },
+                page: { page(dispatch, in: $0) },
+                bar: { actions(dispatch, isBeside: $0) }
+            )
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) { page(dispatch, in: .phone) }
+                    .padding(Spacing.s4)
+            }
+            .refreshable { await model.load() }
+            .safeAreaInset(edge: .bottom, spacing: 0) { actions(dispatch) }
+        }
+    }
+
+    /// What the request is about, in the panel beside its page: the job or the item; for whoever does it, where and when.
+    @ViewBuilder
+    private func about(_ dispatch: DispatchDTO, in room: DispatchRoom) -> some View {
+        if dispatch.dispatchKind == "item" {
+            if let specs = dispatch.goods?.item?.itemSpecs { GoodsItemPanel(dispatch: dispatch, specs: specs, room: room.width) }
+        } else if dispatch.role == "invited" {
+            invitePanel(dispatch)
+        } else if dispatch.role == "fulfiller" {
+            booked(dispatch)
+        } else if let scope = dispatch.scope {
+            DispatchJobPanel(scope: scope, isMine: true)
+        }
+    }
+
+    /// All of it in a phone's order; beside the panel, what the panel doesn't hold.
+    @ViewBuilder
+    private func page(_ dispatch: DispatchDTO, in room: DispatchRoom) -> some View {
+        // Beside the panel the quotes may take all of the page; a card of words keeps to a column.
+        let textWidth = room.isBeside ? ContentDetailBeside.bodyReadingWidth : nil
+        if !room.isBeside { header(dispatch) }
+        if dispatch.dispatchKind == "item" {
+            // 2C: an item, a want or a rental, with its own steps.
+            GoodsItemSection(dispatch: dispatch, model: model, room: room)
+        } else {
+            switch dispatch.role {
+            case "invited", "released":
+                if !room.isBeside { invitePanel(dispatch) }
+            default:
+                if dispatch.hasQuotesToPick {
+                    DispatchQuotesSection(quotes: dispatch.openQuotes, room: room.width) { picking = $0 }
+                }
+                Group { requesterAndJob(dispatch, in: room) }
+                    .frame(maxWidth: textWidth, alignment: .leading)
+            }
+            let isMine = dispatch.role == "requester"
+            Group {
+                DispatchHelpSection(dispatch: dispatch, model: model)
+                if let scope = dispatch.scope, dispatch.role != "released", !(isMine && room.isBeside) {
+                    DispatchJobPanel(scope: scope, isMine: isMine, photoSize: 150)
                 }
             }
-            .padding(Spacing.s4)
+            .frame(maxWidth: textWidth, alignment: .leading)
         }
-        .refreshable { await model.load() }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions(dispatch) }
     }
 
     @ViewBuilder
-    private func requesterAndJob(_ dispatch: DispatchDTO) -> some View {
-        if dispatch.role == "requester", !dispatch.openQuotes.isEmpty, dispatch.actions.approve {
-            DispatchQuotesSection(quotes: dispatch.openQuotes) { picking = $0 }
-        } else if dispatch.role == "requester", dispatch.status == "routing" {
-            DispatchPanel(identifier: "dispatch.detail.waiting") {
-                DispatchNote(
-                    text: dispatch.asksPeople
-                        ? "Asked privately. We'll tell you when someone says yes."
-                        : "Asked privately. Quotes show here and in Needs you as they arrive.",
-                    icon: .clock
-                )
-                if !dispatch.invitedBusinesses.isEmpty {
-                    Text("You asked: " + dispatch.invitedBusinesses.map(\.shownName).joined(separator: ", "))
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+    private func requesterAndJob(_ dispatch: DispatchDTO, in room: DispatchRoom) -> some View {
+        if dispatch.role == "requester", dispatch.status == "routing", !dispatch.hasQuotesToPick {
+            DispatchWaitingPanel(dispatch: dispatch)
         }
         if let owed = model.owedDeposit {
             DispatchPanel(identifier: "dispatch.detail.deposit") {
@@ -216,11 +241,13 @@ struct DispatchDetailView: View {
             }
         }
         // Booked: the requester once a business is chosen or a person said yes; the one doing it always.
-        if dispatch.role == "fulfiller" || dispatch.fulfiller != nil || dispatch.help?.fulfillerPerson != nil {
+        let isDoer = dispatch.role == "fulfiller"
+        let hasDoer = dispatch.fulfiller != nil || dispatch.help?.fulfillerPerson != nil
+        if (isDoer && !room.isBeside) || (!isDoer && hasDoer) {
             booked(dispatch)
         }
         if let proof = dispatch.completionProof, !proof.isEmpty {
-            proofPanel(proof, mine: dispatch.role == "fulfiller")
+            DispatchProofPanel(proof: proof, isMine: isDoer)
         }
         if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") {
             AskPantopusBox(
@@ -254,7 +281,7 @@ extension DispatchDetailView {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let words = statusWords(dispatch) {
+                if let words = dispatch.statusWords {
                     StatusChip(words, variant: DispatchStatusLook.variant(dispatch.status ?? dispatch.invite?.status ?? ""))
                         .accessibilityIdentifier("dispatch.detail.status")
                 }
@@ -281,21 +308,6 @@ extension DispatchDetailView {
             if dispatch.licenseRequired {
                 DispatchNote(text: "Licensed pros only.", icon: .badgeCheck, tint: Theme.Color.success)
             }
-        }
-    }
-
-    /// The pill: the requester's and the doer's from the dispatch's status; a business's from its own invite.
-    private func statusWords(_ dispatch: DispatchDTO) -> String? {
-        if let status = dispatch.status, !status.isEmpty {
-            if dispatch.goods?.item?.side == "want", status == "routing" { return "Watching" }
-            return DispatchStatusLook.words(status, role: dispatch.role, routeMode: dispatch.routeMode)
-        }
-        switch dispatch.invite?.status {
-        case "sent": return "New"
-        case "quoted": return "Quote sent"
-        case "released": return "Filled"
-        case "expired": return "Closed"
-        default: return nil
         }
     }
 
@@ -407,38 +419,15 @@ extension DispatchDetailView {
         }
     }
 
-    private func proofPanel(_ proof: DispatchProofDTO, mine: Bool) -> some View {
-        DispatchPanel(identifier: "dispatch.detail.proof") {
-            DispatchHeading(text: mine ? "What you left" : "What they left")
-            if !proof.media.isEmpty { DispatchPhotoStrip(photos: proof.media, size: 96) }
-            if let notes = proof.notes, !notes.isEmpty {
-                Text(notes)
-                    .scaledFont(14.5)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func jobPanel(_ scope: DispatchScopeDTO, dispatch: DispatchDTO) -> some View {
-        DispatchPanel(identifier: "dispatch.detail.job") {
-            DispatchHeading(text: dispatch.role == "requester" ? "What you asked for" : "What they asked for")
-            if let summary = scope.summary, !summary.isEmpty {
-                Text(summary)
-                    .scaledFont(14.5)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            DispatchScopeRows(scope: scope)
-            if !scope.photos.isEmpty { DispatchPhotoStrip(photos: scope.photos) }
-        }
-    }
-
     // MARK: - The buttons
 
     @ViewBuilder
-    private func actions(_ dispatch: DispatchDTO) -> some View {
+    private func actions(_ dispatch: DispatchDTO, isBeside: Bool = false) -> some View {
         let buttons = dispatch.actions
+        // Under each other in the panel, where two beside each other are too narrow for their words.
+        let pair = isBeside
+            ? AnyLayout(VStackLayout(spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(spacing: Spacing.s2))
         // An item's steps are its own (the generic routes answer USE_GOODS_ROUTE on one).
         if buttons.hasBarButtons, dispatch.dispatchKind != "item" {
             VStack(spacing: Spacing.s2) {
@@ -475,7 +464,7 @@ extension DispatchDetailView {
                         .accessibilityIdentifier("dispatch.detail.reportDone")
                 }
                 if buttons.attention || buttons.cancel {
-                    HStack(spacing: Spacing.s2) {
+                    pair {
                         if buttons.attention {
                             GhostButton(title: "Something's wrong", isLoading: model.working == "attention") { asksAttention = true }
                                 .accessibilityIdentifier("dispatch.detail.attention")
@@ -483,10 +472,12 @@ extension DispatchDetailView {
                         if buttons.cancel {
                             GhostButton(title: "Cancel", isLoading: model.working == "cancel") { asksCancel = true }
                                 .accessibilityIdentifier("dispatch.detail.cancel")
+                                .dialogsOpenHere { $0.modifier(cancelDialog(at: .button("cancel"))) }
                         }
                     }
                 }
             }
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s2)
             .background(alignment: .top) {

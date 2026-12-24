@@ -35,6 +35,7 @@ struct PlanRepeatMonthField: View {
                         .padding(.vertical, 10)
                         .frame(minHeight: 52)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("planRepeatAddDay")
@@ -60,6 +61,7 @@ struct PlanRepeatMonthField: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, -6)
@@ -168,6 +170,7 @@ struct PlanRepeatEndsField: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -196,7 +199,7 @@ struct PlanRepeatAddDaySheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Add another day", leading: .close, onLeading: onClose)
+            PlanNavBar(title: "Add another day", leading: .close, escapeCloses: !isChanged, onLeading: onClose)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     PlanSegmented(
@@ -229,10 +232,15 @@ struct PlanRepeatAddDaySheet: View {
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .keepsTypedWords(isChanged)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planRepeatAddDaySheet")
+    }
+
+    /// Another day than the one the sheet opens on is picked and isn't added yet.
+    private var isChanged: Bool {
+        rule != .weekday(week: 1, weekday: draft.lockedWeekday)
     }
 
     private var rule: PlanMonthDay {
@@ -275,6 +283,7 @@ struct PlanRepeatAddDaySheet: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Circle().fill(isOn ? Theme.Color.primary600 : Color.clear))
                             .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("The \(PlanRepeatRules.nth(day))")
@@ -299,18 +308,20 @@ struct PlanChangeRepeatsRow: View {
     let card: PlanCardDTO
     let start: Date
     let end: Date
+    var isNarrow = false
 
     @State private var showsRepeats = false
 
     var body: some View {
-        PlanRepeatsRow(value: draft.rowValue) { showsRepeats = true }
+        PlanRepeatsRow(value: draft.rowValue, isNarrow: isNarrow) { showsRepeats = true }
             .onChange(of: start) { _, new in draft.follow(start: new) }
             .navigationDestination(isPresented: $showsRepeats) {
                 PlanRepeatsScreen(
                     draft: draft,
                     start: start,
                     end: end,
-                    noun: PlanRepeatCopy.noun(kind: card.kind, walkKind: card.details?.walkKind, details: card.details)
+                    noun: PlanRepeatCopy.noun(kind: card.kind, walkKind: card.details?.walkKind, details: card.details),
+                    plan: card.title
                 ) { showsRepeats = false }
                     .readableColumn()
             }

@@ -316,6 +316,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     // MARK: - Local data
 
     private var bids: [BidDTO] = []
+    /// Each bid's task, kept once read: a task open beside the list stays when its bid leaves the rows.
+    @ObservationIgnored private var gigIds: [String: String] = [:]
     private var loadedAtLeastOnce = false
     private var counts = TabCounts()
 
@@ -353,6 +355,11 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         await fetch()
     }
 
+    /// The task a bid's row opens; nil for a bid that names none.
+    func gigId(ofBid id: String) -> String? {
+        gigIds[id]
+    }
+
     /// All four tabs come from the same response; we don't paginate.
     public func loadMoreIfNeeded() async {}
 
@@ -362,6 +369,9 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         do {
             let response: MyBidsResponse = try await api.request(OffersEndpoints.myBids())
             bids = response.bids
+            for bid in bids {
+                gigIds[bid.id] = bid.gigId
+            }
             loadedAtLeastOnce = true
             rebuild()
         } catch {
@@ -1108,6 +1118,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                     title: "View details",
                     icon: .fileText,
                     variant: .ghost,
+                    opensRow: true,
                     handler: callbacks.onTap
                 ),
                 RowFooterAction(

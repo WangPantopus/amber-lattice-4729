@@ -28,9 +28,10 @@ struct BusinessSchedulingSettingsView: View {
             BizTopBar(title: "Booking") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { savedToast }
+        .overlay(alignment: .top) { savedToast.besideFold() }
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(
@@ -39,8 +40,9 @@ struct BusinessSchedulingSettingsView: View {
                 onSelect: { id in Task { await model.saveTimezone(id) } },
                 onDone: { model.showTimezoneSheet = false }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
@@ -66,15 +68,18 @@ struct BusinessSchedulingSettingsView: View {
                     .padding(.horizontal, Spacing.s1)
                     .padding(.top, Spacing.s1)
 
-                confirmationCard
-                schedulingGroup
-                notificationsGroup
-                if !model.isGated { paymentsGroup }
-                if model.isGated { gatedNote }
+                // Where the screen holds two phone-wide columns, the groups sit in two; elsewhere one column.
+                WideColumns {
+                    confirmationCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    schedulingGroup.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    notificationsGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                    if !model.isGated { paymentsGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3) }
+                    if model.isGated { gatedNote.schedulingSection(.trailing, order: 4, spacing: Spacing.s3) }
+                }
 
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s2)
         }
     }
@@ -326,6 +331,8 @@ struct BizTopBar: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityLabel("Back")
             Text(title)
@@ -427,7 +434,7 @@ struct BizSettingsRow<Trailing: View>: View {
         .contentShape(Rectangle())
 
         if let onTap {
-            Button(action: onTap) { row }.buttonStyle(.plain)
+            Button(action: onTap) { row.marginRowPointer() }.buttonStyle(.plain)
         } else {
             row
         }
@@ -456,6 +463,9 @@ struct BizSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: 7)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
             }
@@ -474,12 +484,15 @@ private struct BizSettingsSkeleton: View {
     /// rows, each row a 32×32 disc + two stacked text shimmers in a card.
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                shimGroup(rows: 1)
-                shimGroup(rows: 4)
-                shimGroup(rows: 2)
+            // In the settings' two columns where the screen holds them; elsewhere one column in this order.
+            WideColumns {
+                shimGroup(rows: 1).schedulingSection(.leading, order: 0)
+                shimGroup(rows: 4).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                shimGroup(rows: 2).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                SchedulingSplitOnly { shimGroup(rows: 2).padding(.top, Spacing.s3) }
+                    .schedulingSection(.trailing, order: 3, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s4)
         }
     }
@@ -545,10 +558,12 @@ private struct BizSettingsError: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

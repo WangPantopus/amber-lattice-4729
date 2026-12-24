@@ -140,7 +140,7 @@ async function read(homeId, actorId) {
     home_id: homeId, request: refs.request?.status === 'pending' ? project(refs.request) : null,
     current_access: current.mode === 'shared' ? 'shared' : current.mode === 'private_setup' ? 'private_setup' : 'none',
     next_step: next, probation: probationState,
-    mail_available: mayUseMail && await postcardRequests.available({ homeId, actorId }).catch(() => false),
+    mail_available: mayUseMail && await postcardRequests.offered({ homeId, actorId }).catch(() => false),
   };
 }
 function sendError(res, error) {

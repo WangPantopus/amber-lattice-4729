@@ -29,11 +29,15 @@ final class PosConnectionsModel {
         case notHere
     }
 
+    /// What a first read that failed says when the server gave no reason.
+    static let unread = "Couldn't load your connections."
     private(set) var state: State = .loading
     private(set) var providers: [PosConnectionDTO] = []
     private(set) var busy: PosProvider?
     /// The last thing that happened, and whether it went wrong.
     private(set) var note: (text: String, isProblem: Bool)?
+    /// The one that note is about.
+    private(set) var noteAbout: PosProvider?
     /// Something in the catalog may have changed.
     var changedCatalog: Bool {
         catalogChanges > 0
@@ -41,6 +45,8 @@ final class PosConnectionsModel {
 
     /// How often that happened: the catalog beside it (Business Mode's Items & stock) reads again each time.
     private(set) var catalogChanges = 0
+    /// "Your shop's address", as typed for Shopify; empty again once it is connected.
+    var shop = ""
     private let businessId: String
     private let api: APIClient
     private let browser = OAuthWebAuthenticationCoordinator()
@@ -64,7 +70,7 @@ final class PosConnectionsModel {
             if let refusal = failure.refusal, refusal.status == 404, refusal.code == nil {
                 state = .notHere
             } else {
-                state = .failed(message: failure.message(or: "Couldn't load your connections."))
+                state = .failed(message: failure.message(or: Self.unread))
             }
         } catch {}
     }
@@ -102,6 +108,7 @@ final class PosConnectionsModel {
             PosSyncEndpoints.finishConnecting(businessId: businessId, provider: provider.provider, ticket: ticket)
         )
         note = ("\(provider.label) is connected. Your items are coming in.", false)
+        if provider.needsShopDomain { shop = "" }
     }
 
     // MARK: - Once connected
@@ -148,6 +155,7 @@ final class PosConnectionsModel {
         guard busy == nil else { return }
         busy = provider
         note = nil
+        noteAbout = provider
         do {
             try await work()
             catalogChanges += 1

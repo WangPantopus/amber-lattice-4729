@@ -31,9 +31,14 @@ struct MemberWorkingHoursSheet: View {
         self.onClose = onClose
     }
 
+    /// On a big screen neither Esc nor a tap beside the card drops changed hours; the ✕ does.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && !model.isUntouched
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            BizSheetHeader(title: model.title, onClose: onClose)
+            BizSheetHeader(title: model.title, escCloses: !holdsChanges, onClose: onClose)
             content
             if !model.isReadOnly, case .ready = model.phase {
                 BizSheetFooter {
@@ -45,15 +50,18 @@ struct MemberWorkingHoursSheet: View {
                         BizPrimaryButton(
                             title: model.isSaving ? "Saving" : "Save hours",
                             isSaving: model.isSaving,
-                            isDisabled: !model.formValid
-                        ) { Task { if await model.save() { onClose() } } }
+                            isDisabled: !model.formValid,
+                            action: save
+                        )
+                        .sendsOnCommandReturn("Save hours", enabled: model.formValid, isSending: model.isSaving, perform: save)
                     }
                 }
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        // A page's width on an iPad, so the week drawn sits beside its hours; no taller than what it holds.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        .keepsTypedWords(holdsChanges)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(
@@ -62,9 +70,14 @@ struct MemberWorkingHoursSheet: View {
                 onSelect: { model.changeTimezone($0) },
                 onDone: { model.showTimezoneSheet = false }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
+    }
+
+    private func save() {
+        Task { if await model.save() { onClose() } }
     }
 
     @ViewBuilder
@@ -84,8 +97,11 @@ struct MemberWorkingHoursSheet: View {
 
     private var editingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                tzChip
+            // Where the sheet holds two phone-wide columns: the hours on the left, the week they make, its time zone and
+            // the days that differ on the right; elsewhere one column in this order.
+            WideColumns {
+                weekPicture
+                tzChip.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
                 if let exception = model.upcomingException {
                     datedCard(
                         icon: exception.isBlocked ? .ban : .calendarClock,
@@ -93,16 +109,30 @@ struct MemberWorkingHoursSheet: View {
                         sub: exception.sub,
                         isError: exception.isBlocked
                     )
+                    .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 }
-                weekCard(readonly: false)
-                copyLink
-                BizOverline(text: "Date overrides")
-                overrideRows
-                Color.clear.frame(height: Spacing.s4)
+                weekCard(readonly: false).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                copyLink.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                BizOverline(text: "Date overrides").schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                overrideRows.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s4)
         }
+    }
+
+    /// The week the hours make, at the top of the right-hand column; nothing in one column, or while no day is open.
+    private var weekPicture: some View {
+        SchedulingSplitOnly {
+            if let week = SchedulingWeek(model.days.map { (weekday: $0.weekday, ranges: $0.ranges) }) {
+                BizCard(padding: EdgeInsets(top: Spacing.s3, leading: 13, bottom: Spacing.s3, trailing: 13)) {
+                    SchedulingWeekPicture(week: week, accent: accent)
+                }
+                .padding(.bottom, Spacing.s3)
+            }
+        }
+        .schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
     }
 
     private var tzChip: some View {
@@ -116,6 +146,8 @@ struct MemberWorkingHoursSheet: View {
             .frame(height: 30)
             .background(Theme.Color.businessBg)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(model.timezoneId)")
@@ -162,6 +194,9 @@ struct MemberWorkingHoursSheet: View {
                         Icon(.plus, size: 13, color: accent)
                     }
                     .frame(width: 26, height: 26)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a range to \(Weekday.longName(day.weekday))")
@@ -199,9 +234,14 @@ struct MemberWorkingHoursSheet: View {
                 Text(range.display)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(range.isValid ? accent : Theme.Color.error)
+                    .pointerHighlightsWords()
+                    .menuRoom(horizontal: 5, vertical: 11)
             }
+            .menuRoomBack(horizontal: 5, vertical: 11)
             Button { model.removeRange(weekday: weekday, id: range.id) } label: {
                 Icon(.x, size: 11, strokeWidth: 2.6, color: accent)
+                    .iconPointer(reach: Spacing.s1)
+                    .hitAreaOnBigScreens(horizontal: 5, vertical: 11)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(range.display)")
@@ -219,6 +259,8 @@ struct MemberWorkingHoursSheet: View {
                 Text("Copy Monday to weekdays")
                     .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
     }
@@ -251,6 +293,7 @@ struct MemberWorkingHoursSheet: View {
             }
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
     }
@@ -294,20 +337,22 @@ struct MemberWorkingHoursSheet: View {
 
     private var readOnlyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 // The design's `Header` carries the timezone chip on EVERY
                 // frame, `FrameInherits` included — inert here, since a
                 // teammate's hours are read-only.
                 tzChip
                     .disabled(true)
-                inheritsLinkRow
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                inheritsLinkRow.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 weekCard(readonly: true)
                     .opacity(0.6)
                     .allowsHitTesting(false)
-                Color.clear.frame(height: Spacing.s4)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s4)
         }
     }
 
@@ -326,6 +371,8 @@ struct MemberWorkingHoursSheet: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .lineLimit(1)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .buttonStyle(.plain)
         }
@@ -339,8 +386,13 @@ struct MemberWorkingHoursSheet: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
+                SchedulingSplitOnly {
+                    Shimmer(height: 305, cornerRadius: Radii.xl).padding(.bottom, Spacing.s3)
+                }
+                .schedulingSection(.trailing, order: 2, spacing: Spacing.s0)
                 Shimmer(width: 150, height: 30, cornerRadius: Radii.pill)
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
                 BizCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<7, id: \.self) { idx in
@@ -354,8 +406,9 @@ struct MemberWorkingHoursSheet: View {
                         }
                     }
                 }
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
         }
     }
@@ -376,10 +429,12 @@ struct MemberWorkingHoursSheet: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 

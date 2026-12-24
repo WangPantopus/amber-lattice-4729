@@ -31,6 +31,7 @@ struct VisitDetailView: View {
                 removedBody
             }
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle("Visit")
         .navigationBarTitleDisplayMode(.inline)
@@ -64,24 +65,25 @@ struct VisitDetailView: View {
         .task { await viewModel.load() }
         .sheet(isPresented: $viewModel.isEditing) {
             VisitEditSheet(viewModel: viewModel)
+                // A card sized to the form on iPad; the phone keeps its full-height sheet.
+                .presentationDetentsFittingContentOnIPad([.large])
         }
         .alert("Couldn't update", isPresented: actionErrorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.actionError ?? "")
         }
-        .confirmationDialog(
-            "Cancel this visit?",
-            isPresented: $viewModel.showCancelConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Cancel visit", role: .destructive) {
-                Task { if await viewModel.cancelVisit() { dismiss() } }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This removes the visit from the family calendar.")
-        }
+        .asks(cancelQuestion, from: .page)
+    }
+
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this visit?",
+            message: "This removes the visit from the family calendar.",
+            yes: "Cancel visit",
+            no: "Keep",
+            isAsked: $viewModel.showCancelConfirm
+        ) { Task { if await viewModel.cancelVisit() { dismiss() } } }
     }
 
     // MARK: Loaded
@@ -89,17 +91,20 @@ struct VisitDetailView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    headerCard
-                    banner
-                    statusTimeline
-                    hostsCard
+                // Where the screen holds two phone-wide columns: the visit and its status on the left, who's
+                // hosting and how they get in on the right; elsewhere one column in this order.
+                WideColumns {
+                    headerCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    Group { banner }.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    statusTimeline.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                    hostsCard.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                     if viewModel.entryNote != nil {
-                        accessCard
+                        accessCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     }
                 }
-                .padding(Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3 + Spacing.s10)
             }
             .refreshable { await viewModel.refresh() }
             footer
@@ -323,6 +328,7 @@ struct VisitDetailView: View {
                 HomeSecondaryButton(title: "Cancel", icon: .x, tone: Theme.Color.error) {
                     viewModel.showCancelConfirm = true
                 }
+                .asks(cancelQuestion, from: .button)
                 HomePrimaryButton(title: "Reschedule", icon: .calendarClock) {
                     viewModel.beginEdit()
                 }
@@ -332,12 +338,12 @@ struct VisitDetailView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
+        .dockedAction(margin: Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
     }
 
@@ -345,12 +351,14 @@ struct VisitDetailView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 110, cornerRadius: Radii.lg)
-                Shimmer(height: 60, cornerRadius: Radii.lg)
-                Shimmer(height: 70, cornerRadius: Radii.lg)
+            // In the visit's two columns where they fit; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(height: 110, cornerRadius: Radii.lg).schedulingSection(.leading, order: 0)
+                Shimmer(height: 60, cornerRadius: Radii.lg).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                Shimmer(height: 70, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
-            .padding(Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
+            .padding(.vertical, Spacing.s3)
         }
     }
 
@@ -370,7 +378,7 @@ struct VisitDetailView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var removedBody: some View {
@@ -387,7 +395,7 @@ struct VisitDetailView: View {
                 .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var timeColor: Color {
@@ -452,6 +460,8 @@ private struct VisitEditSheet: View {
                                 Spacer()
                                 SelectionCheck(isOn: viewModel.editWhoIsHome.contains(member.id))
                             }
+                            .marginRowPointer()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 7)
                         }
                         .buttonStyle(.plain)
                         if index < viewModel.members.count - 1 {

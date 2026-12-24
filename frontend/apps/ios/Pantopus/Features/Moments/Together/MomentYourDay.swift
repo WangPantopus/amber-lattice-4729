@@ -171,6 +171,15 @@ final class YourDayModel {
     /// The photos the person picked in Apple's picker, read from their own files: where and when each was taken. One
     /// with no place in it, or not taken today, goes aside with its reason; nothing is guessed.
     func pick(_ items: [PhotosPickerItem]) async {
+        await add(items.map { item in { try? await item.loadTransferable(type: Data.self) } })
+    }
+
+    /// Photos dragged onto the card from another app beside this one: read as picked ones are.
+    func drop(_ dropped: [DroppedPhoto]) async {
+        await add(dropped.map { photo in { photo.data } })
+    }
+
+    private func add(_ items: [@Sendable () async -> Data?]) async {
         guard !items.isEmpty, phase == .invites || phase == .ready else { return }
         let account = MomentsComposerModel.account
         phase = .reading
@@ -182,7 +191,7 @@ final class YourDayModel {
         var apart: [YourDayAside] = []
         var unreadable = 0
         for item in items.prefix(room) {
-            guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+            guard let data = await item(), let image = UIImage(data: data) else {
                 unreadable += 1
                 continue
             }
@@ -239,14 +248,16 @@ final class YourDayModel {
     /// there is an ordinary Moment: never part of the day.
     func postAsMoment(_ photo: YourDayAside) {
         guard phase == .invites || phase == .ready || isPosted, aside.contains(where: { $0.id == photo.id }) else { return }
+        // A Moment is being made in another window: the photo stays on the card, and the person is told.
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         // The Studio's own copy: this card's files go when it is put away, which may be before the Studio reads it.
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("shared-\(UUID().uuidString)-your-day")
         guard (try? FileManager.default.copyItem(at: photo.file, to: copy)) != nil else { return }
         aside.removeAll { $0.id == photo.id }
         Self.drop([photo.file])
-        ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(
+        ReinventedStudioPresenter.shared.open(MomentsComposeRequest(
             model: MomentsComposerModel(), studio: true, shared: MomentsSharedMedia(file: copy, isVideo: false)
-        )
+        ))
     }
 
     private var isPosted: Bool {

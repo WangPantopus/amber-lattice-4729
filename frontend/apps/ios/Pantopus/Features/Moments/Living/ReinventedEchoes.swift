@@ -141,6 +141,7 @@ struct ReinventedEchoes: View {
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
+                    .pointerCardHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .disabled(line.momentId == nil)

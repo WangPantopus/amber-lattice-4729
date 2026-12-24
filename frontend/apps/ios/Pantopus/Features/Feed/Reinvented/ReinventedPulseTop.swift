@@ -11,16 +11,15 @@ import SwiftUI
 
 struct ReinventedPulseTopLine: View {
     let model: ReinventedPulseModel
+    let placeSearched: ReinventedSearchedPlace.Place?
     let inAtlas: Bool
     /// Filters and When apply (not in My Atlas or Explore).
     let filtering: Bool
-    @Binding var lensOpen: Bool
     @Binding var showsFilters: Bool
     let onMap: () -> Void
     let onAtlas: () -> Void
     /// ✕ on the place searched in the lens (2026-11-29).
     var onClearPlace: () -> Void = {}
-    @State private var showsDial = false
     /// The line is narrow (a 402 pt iPhone): Map | Atlas draw as icons so the town keeps its name (lead, BRIEF 9).
     @State private var compactSwitch = false
     /// At the accessibility sizes they are icons on every phone: the two words alone left the rest of the line no room.
@@ -28,7 +27,7 @@ struct ReinventedPulseTopLine: View {
 
     /// The place searched in the lens, while Around me shows it.
     private var searched: ReinventedSearchedPlace.Place? {
-        inAtlas || model.reach != "around" ? nil : ReinventedSearchedPlace.shared.place
+        inAtlas || model.reach != "around" ? nil : placeSearched
     }
 
     var body: some View {
@@ -45,7 +44,7 @@ struct ReinventedPulseTopLine: View {
                         scopePill
                         ReinventedPlacePill(place: searched, onClear: onClearPlace)
                     }
-                    ReinventedPlacePill(place: searched, onClear: onClearPlace) { showsDial = true }
+                    ReinventedPlacePill(place: searched, onClear: onClearPlace) { model.over.shown = .dial }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -67,11 +66,6 @@ struct ReinventedPulseTopLine: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { compactSwitch = $0 < 420 }
         .contentShape(Rectangle())
         .gesture(pullDown)
-        .sheet(isPresented: $showsDial) {
-            ReinventedReachDial(reach: model.reach, miles: model.miles, circle: model.circle) { reach, miles, circle in
-                Task { await model.pick(reach: reach, miles: miles, circle: circle) }
-            }
-        }
     }
 
     /// A pull down from the top line (the map's top) drops the Filters sheet (PHASE-6 A3, the gesture the founder asked for).
@@ -86,7 +80,7 @@ struct ReinventedPulseTopLine: View {
 
     /// The town's name (or Close circle, or Explore); it opens the reach dial.
     private var scopePill: some View {
-        Button { showsDial = true } label: {
+        Button { model.over.shown = .dial } label: {
             HStack(spacing: 5) {
                 Icon(scopeIcon, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryTint)
                 // The town and its reach where it fits; on a narrow phone (the 375 pt iPhone SE read "Nearby · 25…"),
@@ -102,6 +96,7 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 10)
             .frame(height: 36)
             .background(Capsule().fill(.regularMaterial))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -164,6 +159,7 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 8)
             .frame(height: 32)
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
+            .pointerControl(filled: on, cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -176,11 +172,12 @@ struct ReinventedPulseTopLine: View {
     /// The search lens: one field for both jobs (Ask the map, and search).
     private var lensButton: some View {
         Button {
-            withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
+            withAnimation(.snappy(duration: 0.2)) { model.over.opensSearch() }
         } label: {
             Icon(.search, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(.regularMaterial))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -205,7 +202,7 @@ struct ReinventedPulsePills: View {
         }
         if let asked = Self.askedLine(map: map) {
             ReinventedFilterPill(words: asked, onOpen: onLens) {
-                ReinventedMapAsk.shared.clear()
+                map.ask.clear()
             }
         }
     }
@@ -218,7 +215,7 @@ struct ReinventedPulsePills: View {
 
     /// "3 lit for "cafe"", the grounded answer headline, that nothing here matched, or why it couldn't ask.
     static func askedLine(map: ReinventedMapModel) -> String? {
-        let ask = ReinventedMapAsk.shared
+        let ask = map.ask
         if let error = ask.error { return error }
         guard let lit = ask.lit else { return nil }
         let shown = map.items.filter { lit.pins[$0.id] != nil }.count

@@ -157,6 +157,16 @@ public enum CommentsLoadState: Equatable, Sendable {
     }
 }
 
+/// Which parts of a post page a `BodyReactionsBody` draws: both (one page), or the post in a detail page's side panel
+/// and its conversation in the body beside it (`\.contentDetailIsBeside`).
+public enum BodyReactionsParts: Sendable {
+    case all
+    /// The words, source, event rows, detail line, media, the cards above and below the reactions, and the reactions.
+    case post
+    /// The reply banner or closed note, the reply box and the replies.
+    case conversation
+}
+
 /// Pulse post body — text + media + reactions + comments. Pure render
 /// surface; all state lives in the host view-model.
 @MainActor
@@ -191,6 +201,9 @@ public struct BodyReactionsBody: View {
     private let onCommentLike: (@MainActor (String) -> Void)?
     private let onCommentDelete: (@MainActor (String) -> Void)?
     private let onCommentReport: (@MainActor (String) -> Void)?
+    /// The dialogs a reply's Report opens (by its id), on a clear view drawn behind that button for a big screen's bubble to
+    /// point at. Nil draws nothing.
+    private let reportDialogs: (@MainActor (String) -> AnyView)?
     /// Place label for the media grid's map-pin badge (A10.4).
     private let mediaLocationBadge: String?
     /// One line of details under the text, such as a Lost & Found post's
@@ -224,6 +237,8 @@ public struct BodyReactionsBody: View {
     private let onCommentBusinessTap: (@MainActor (String) -> Void)?
     /// Wave B: handles tapping a hydrated action chip on a verified business comment.
     private let onCommentActionTap: (@MainActor (PostCommentRow, PostCommentBusinessAttachmentDTO) -> Void)?
+    /// Which parts this copy draws (the post, its conversation, or both).
+    private let parts: BodyReactionsParts
 
     public init(
         body: String,
@@ -253,6 +268,7 @@ public struct BodyReactionsBody: View {
         onCommentLike: (@MainActor (String) -> Void)? = nil,
         onCommentDelete: (@MainActor (String) -> Void)? = nil,
         onCommentReport: (@MainActor (String) -> Void)? = nil,
+        reportDialogs: (@MainActor (String) -> AnyView)? = nil,
         aboveReactions: AnyView? = nil,
         belowReactions: AnyView? = nil,
         repliesClosedNote: String? = nil,
@@ -261,8 +277,10 @@ public struct BodyReactionsBody: View {
         onCommentPenNameTap: @escaping @MainActor (String) -> Void = { _ in },
         onCommentBusinessTap: (@MainActor (String) -> Void)? = nil,
         onCommentActionTap: (@MainActor (PostCommentRow, PostCommentBusinessAttachmentDTO) -> Void)? = nil,
-        onCommentAvatarTap: @escaping @MainActor (String) -> Void = { _ in }
+        onCommentAvatarTap: @escaping @MainActor (String) -> Void = { _ in },
+        parts: BodyReactionsParts = .all
     ) {
+        self.parts = parts
         self.composerPrompt = composerPrompt
         self.aboveComposer = aboveComposer
         self.onCommentPenNameTap = onCommentPenNameTap
@@ -298,6 +316,7 @@ public struct BodyReactionsBody: View {
         self.onCommentLike = onCommentLike
         self.onCommentDelete = onCommentDelete
         self.onCommentReport = onCommentReport
+        self.reportDialogs = reportDialogs
         self.onCommentAvatarTap = onCommentAvatarTap
     }
 
@@ -305,168 +324,183 @@ public struct BodyReactionsBody: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             // While the reply is typed, a tap on the post only closes the
             // keyboard (founder request 2026-10-29); the reply box is below.
-            Group {
-                if !bodyText.isEmpty {
-                    PostLinkText(bodyText)
-                        .font(.system(size: 15, weight: .regular))
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineSpacing(7) // 15 + 7 ≈ 22pt line height
-                        .padding(.horizontal, Spacing.s4)
-                        .accessibilityLabel(bodyText)
-                }
+            if parts != .conversation {
+                postParts
+            }
+            if parts != .post {
+                conversationParts
+            }
+        }
+    }
 
-                if let source {
-                    PostSourceLink(source: source, accessibilityID: "pulsePostDetail-source") {
-                        openedSource = source
-                    }
+    /// The post: its words, source, event rows, detail line, media and reactions.
+    private var postParts: some View {
+        Group {
+            if !bodyText.isEmpty {
+                PostLinkText(bodyText)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineSpacing(7) // 15 + 7 ≈ 22pt line height
                     .padding(.horizontal, Spacing.s4)
-                    .postSourceBrowser($openedSource)
-                }
+                    .accessibilityLabel(bodyText)
+            }
 
-                if let eventDetails {
-                    PulseEventDetailRows(
-                        details: eventDetails,
-                        style: .page,
-                        whenIdentifier: "pulsePostDetail-eventWhen",
-                        placeIdentifier: "pulsePostDetail-eventPlace"
-                    )
-                    .padding(.horizontal, Spacing.s4)
+            if let source {
+                PostSourceLink(source: source, accessibilityID: "pulsePostDetail-source") {
+                    openedSource = source
                 }
+                .padding(.horizontal, Spacing.s4)
+                .postSourceBrowser($openedSource)
+            }
 
-                if let detailLine {
-                    // Selectable, so a phone number can be copied.
-                    Text(detailLine)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, Spacing.s4)
-                        .accessibilityIdentifier("pulsePostDetail-detailLine")
-                }
-
-                if !media.isEmpty {
-                    PostMediaGridView(
-                        items: media,
-                        style: .regular,
-                        accessibilityID: "pulsePostDetail-media",
-                        locationBadge: mediaLocationBadge,
-                        usesSharpPreviews: true,
-                        edgeToEdge: true,
-                        // An outlet's own pictures: one that can't load is left out.
-                        dropsFailed: source != nil
-                    )
-                }
-
-                if let aboveReactions {
-                    aboveReactions
-                        .padding(.horizontal, Spacing.s4)
-                }
-
-                ReactionsBar(
-                    counts: reactions,
-                    commentCount: visibleCommentCount,
-                    commentsAreFresh: threadIsEmpty,
-                    postedRecently: postedRecently,
-                    onTap: onReactionTap,
-                    onPick: onReactionPick
+            if let eventDetails {
+                PulseEventDetailRows(
+                    details: eventDetails,
+                    style: .page,
+                    whenIdentifier: "pulsePostDetail-eventWhen",
+                    placeIdentifier: "pulsePostDetail-eventPlace"
                 )
                 .padding(.horizontal, Spacing.s4)
-
-                Rectangle()
-                    .fill(Theme.Color.appBorder)
-                    .frame(height: 1)
-                    .padding(.horizontal, Spacing.s4)
-
-                if let belowReactions {
-                    belowReactions
-                        .padding(.horizontal, Spacing.s4)
-                }
-            }
-            .closesKeyboardFirst()
-
-            if repliesClosedNote == nil, let replyingToName {
-                HStack(spacing: Spacing.s2) {
-                    Icon(.reply, size: 12, color: Theme.Color.appTextSecondary)
-                    Text("Replying to ")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        + Text(replyingToName)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                    Spacer()
-                    if let onCancelReply {
-                        Button(action: { onCancelReply() }) {
-                            Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
-                                .frame(width: 28, height: 28)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Cancel reply")
-                        .accessibilityIdentifier("pulsePostDetail-cancelReply")
-                    }
-                }
-                .padding(.horizontal, Spacing.s3)
-                .padding(.vertical, Spacing.s1)
-                .background(Theme.Color.appSurfaceSunken)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                .padding(.horizontal, Spacing.s4)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("pulsePostDetail-replyBanner")
             }
 
-            if let repliesClosedNote {
-                Text(repliesClosedNote)
-                    .font(.system(size: PantopusTextStyle.small.size))
+            if let detailLine {
+                // Selectable, so a phone number can be copied.
+                Text(detailLine)
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .textSelection(.enabled)
                     .padding(.horizontal, Spacing.s4)
-                    .accessibilityIdentifier("pulsePostDetail-repliesClosed")
-            } else {
-                if let aboveComposer {
-                    aboveComposer
-                        .padding(.horizontal, Spacing.s4)
-                }
-                CommentComposer(
-                    avatarName: composerAvatarName,
-                    avatarURL: composerAvatarURL,
-                    text: $composerText,
-                    placeholder: composerPlaceholder,
-                    isFocusedPresentation: threadIsEmpty,
-                    isSending: isSending,
-                    onSend: onSendTap
-                )
-                .padding(.horizontal, Spacing.s4)
+                    .accessibilityIdentifier("pulsePostDetail-detailLine")
             }
 
-            if !comments.isEmpty {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(comments) { comment in
-                        commentRow(comment)
-                    }
-                    if hiddenReplyCount > 0, let onShowMoreReplies {
-                        Button {
-                            onShowMoreReplies()
-                        } label: {
-                            Text("View \(hiddenReplyCount) more \(hiddenReplyCount == 1 ? "reply" : "replies")")
-                                .font(.system(size: PantopusTextStyle.small.size, weight: .semibold))
-                                .foregroundStyle(Theme.Color.primaryInk)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("View \(hiddenReplyCount) more replies")
-                        .padding(.leading, 28 + Spacing.s3) // align with comment body
-                    }
-                }
-                .padding(.horizontal, Spacing.s4)
-                .closesKeyboardFirst()
-            } else if !threadIsEmpty {
-                pendingThread
-            } else if repliesClosedNote == nil {
-                EmptyThreadState(
-                    intent: intent,
-                    prompts: intent.quickReplyPrompts
-                ) { prompt in
-                    composerText = prompt.label
-                }
-                .padding(.horizontal, Spacing.s4)
+            if !media.isEmpty {
+                PostMediaGridView(
+                    items: media,
+                    style: .regular,
+                    accessibilityID: "pulsePostDetail-media",
+                    locationBadge: mediaLocationBadge,
+                    usesSharpPreviews: true,
+                    edgeToEdge: true,
+                    // An outlet's own pictures: one that can't load is left out.
+                    dropsFailed: source != nil
+                )
             }
+
+            if let aboveReactions {
+                aboveReactions
+                    .padding(.horizontal, Spacing.s4)
+            }
+
+            ReactionsBar(
+                counts: reactions,
+                commentCount: visibleCommentCount,
+                commentsAreFresh: threadIsEmpty,
+                postedRecently: postedRecently,
+                onTap: onReactionTap,
+                onPick: onReactionPick
+            )
+            .padding(.horizontal, Spacing.s4)
+
+            Rectangle()
+                .fill(Theme.Color.appBorder)
+                .frame(height: 1)
+                .padding(.horizontal, Spacing.s4)
+
+            if let belowReactions {
+                belowReactions
+                    .padding(.horizontal, Spacing.s4)
+            }
+        }
+        .closesKeyboardFirst()
+    }
+
+    /// The conversation: the reply banner or closed note, the reply box and the replies.
+    @ViewBuilder private var conversationParts: some View {
+        if repliesClosedNote == nil, let replyingToName {
+            HStack(spacing: Spacing.s2) {
+                Icon(.reply, size: 12, color: Theme.Color.appTextSecondary)
+                Text("Replying to ")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    + Text(replyingToName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextStrong)
+                Spacer()
+                if let onCancelReply {
+                    Button(action: { onCancelReply() }) {
+                        Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
+                            .frame(width: 28, height: 28)
+                            .pointerHighlight(cornerRadius: Radii.pill)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel reply")
+                    .accessibilityIdentifier("pulsePostDetail-cancelReply")
+                }
+            }
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, Spacing.s1)
+            .background(Theme.Color.appSurfaceSunken)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .padding(.horizontal, Spacing.s4)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("pulsePostDetail-replyBanner")
+        }
+
+        if let repliesClosedNote {
+            Text(repliesClosedNote)
+                .font(.system(size: PantopusTextStyle.small.size))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .padding(.horizontal, Spacing.s4)
+                .accessibilityIdentifier("pulsePostDetail-repliesClosed")
+        } else {
+            if let aboveComposer {
+                aboveComposer
+                    .padding(.horizontal, Spacing.s4)
+            }
+            CommentComposer(
+                avatarName: composerAvatarName,
+                avatarURL: composerAvatarURL,
+                text: $composerText,
+                placeholder: composerPlaceholder,
+                isFocusedPresentation: threadIsEmpty,
+                isSending: isSending,
+                onSend: onSendTap
+            )
+            .padding(.horizontal, Spacing.s4)
+        }
+
+        if !comments.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                ForEach(comments) { comment in
+                    commentRow(comment)
+                }
+                if hiddenReplyCount > 0, let onShowMoreReplies {
+                    Button {
+                        onShowMoreReplies()
+                    } label: {
+                        Text("View \(hiddenReplyCount) more \(hiddenReplyCount == 1 ? "reply" : "replies")")
+                            .font(.system(size: PantopusTextStyle.small.size, weight: .semibold))
+                            .foregroundStyle(Theme.Color.primaryInk)
+                            .frame(minHeight: 44)
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("View \(hiddenReplyCount) more replies")
+                    .padding(.leading, 28 + Spacing.s3) // align with comment body
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .closesKeyboardFirst()
+        } else if !threadIsEmpty {
+            pendingThread
+        } else if repliesClosedNote == nil {
+            EmptyThreadState(
+                intent: intent,
+                prompts: intent.quickReplyPrompts
+            ) { prompt in
+                composerText = prompt.label
+            }
+            .padding(.horizontal, Spacing.s4)
         }
     }
 }
@@ -512,6 +546,7 @@ private extension BodyReactionsBody {
                         .font(.system(size: PantopusTextStyle.small.size, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("pulsePostDetail-commentsRetry")
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -553,6 +588,7 @@ private extension BodyReactionsBody {
             onToggleLike: onCommentLike.map { handler in { handler(comment.id) } },
             onDelete: onCommentDelete.map { handler in { handler(comment.id) } },
             onReport: onCommentReport.map { handler in { handler(comment.id) } },
+            reportDialogs: reportDialogs.map { dialogs in { dialogs(comment.id) } },
             onBusinessAction: onCommentActionTap.map { handler in
                 { attachment in handler(comment, attachment) }
             }
@@ -715,6 +751,7 @@ private struct ReactionPill: View {
                 .stroke(border, lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private var foreground: Color {

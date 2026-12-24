@@ -42,9 +42,16 @@ struct WaitlistJoinSheet: View {
             }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
+        .dismissesOnEscape(enabled: !holdsWords && !viewModel.isJoining)
+        .keepsTypedWords(holdsWords)
         .accessibilityIdentifier("scheduling.waitlistJoin")
+    }
+
+    /// Typed and not sent yet.
+    private var holdsWords: Bool {
+        !viewModel.didJoin && !viewModel.alreadyJoined
+            && !(viewModel.name.isEmpty && viewModel.phone.isEmpty && viewModel.preferredTime.isEmpty)
     }
 
     // MARK: Form (Frame 1)
@@ -53,7 +60,7 @@ struct WaitlistJoinSheet: View {
         @Bindable var viewModel = viewModel
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                fullyBookedPill
+                fullyBookedPill.closesSheetAtCorner()
                 Text(viewModel.windowLabel)
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
@@ -184,10 +191,11 @@ struct WaitlistJoinSheet: View {
             // Design (Frame 2): "Leave waitlist" ghost CTA. There is no leave
             // endpoint yet (backend gap); the button closes the sheet for now.
             ExtrasGhostButton(title: "Leave waitlist") { onClose() }
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
     }
 
@@ -220,10 +228,11 @@ struct WaitlistJoinSheet: View {
             // Design (Frame 3): "Leave waitlist" ghost CTA. No leave endpoint
             // yet (backend gap); closes the sheet for now.
             ExtrasGhostButton(title: "Leave waitlist") { onClose() }
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
     }
 

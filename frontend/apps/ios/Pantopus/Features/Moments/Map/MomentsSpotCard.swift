@@ -60,6 +60,7 @@ struct MomentsSpotCard: View {
                 .shadow(color: .black.opacity(0.24), radius: 22, x: 0, y: 14)
                 .shadow(color: .black.opacity(0.12), radius: 4, x: 0, y: 2)
         }
+        .closesOnEscape(perform: onClose)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Moments at \(title)")
         .accessibilityIdentifier("moments.spot")
@@ -86,6 +87,7 @@ struct MomentsSpotCard: View {
                 Icon(.x, size: 18, strokeWidth: 2.4, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appText.opacity(colorScheme == .dark ? 0.10 : 0.07)))
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -114,6 +116,7 @@ struct MomentsSpotCard: View {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Capsule().fill(Theme.Color.primarySolid))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.top, 14)
@@ -174,6 +177,7 @@ struct MomentsSpotCard: View {
             .padding(.trailing, Spacing.s3)
             .frame(height: 72)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(MomentsSpeech.label(for: person))

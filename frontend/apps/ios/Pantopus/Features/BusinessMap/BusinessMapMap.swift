@@ -68,13 +68,7 @@ struct BusinessMapMap: View {
             map.moving = false
             map.moved(to: context.region)
         }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { map.mapSize = geo.size }
-                    .onChange(of: geo.size) { _, size in map.mapSize = size }
-            }
-        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { map.mapSize = $0 }
         .accessibilityIdentifier("businessMap.map")
     }
 

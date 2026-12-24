@@ -19,6 +19,7 @@ extension EditProfileView {
                         EditProfilePromptRow(prompt: prompt)
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHoverPastEdges()
                     .accessibilityHint("Change or remove your answer")
                     .accessibilityIdentifier("editProfilePrompt_\(prompt.key)")
                     Divider()
@@ -36,6 +37,7 @@ extension EditProfileView {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("editProfileAddPrompt")
                 }
                 Text(prompts.isEmpty
@@ -131,6 +133,7 @@ private struct EditProfilePinnedRow: View {
                     .hitArea(horizontal: 8, vertical: 13)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel("Unpin \(ProfilePinnedPost.title(post))")
             .accessibilityIdentifier("editProfileUnpin_\(post.id)")
         }
@@ -143,6 +146,8 @@ struct EditProfilePromptSheets: ViewModifier {
     let viewModel: EditProfileViewModel
     @Binding var showsPicker: Bool
     @Binding var editing: ProfilePrompt?
+    /// The answer's card on an iPad: its bar, the question, the field and Remove.
+    @ScaledMetric(relativeTo: .body) private var answerHeight: CGFloat = 320
 
     func body(content: Content) -> some View {
         content
@@ -150,6 +155,8 @@ struct EditProfilePromptSheets: ViewModifier {
                 ProfilePromptPicker(usedKeys: Set((viewModel.prompts ?? []).map(\.key))) { prompt in
                     viewModel.setPrompt(prompt)
                 }
+                // A short list to choose from: on an iPad a card as tall as its rows.
+                .presentationFitsRowsOnIPad(ProfilePromptCatalog.all.count, rowHeight: 55, rest: 125)
             }
             .sheet(item: $editing) { prompt in
                 NavigationStack {
@@ -160,17 +167,17 @@ struct EditProfilePromptSheets: ViewModifier {
                             viewModel.removePrompt(key: prompt.key)
                             editing = nil
                         },
+                        onCancel: { editing = nil },
                         onSave: { answer in
                             viewModel.setPrompt(ProfilePrompt(key: prompt.key, answer: answer))
                             editing = nil
                         }
                     )
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { editing = nil }
-                        }
-                    }
                 }
+                // One answer: a card sized to it on an iPad, the whole height on a phone as before. A stack doesn't pass
+                // its content's height on, so the card is given it.
+                .frame(idealHeight: answerHeight)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
     }
 }

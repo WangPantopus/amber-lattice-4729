@@ -151,6 +151,8 @@ final class ReinventedPulseSuggestModel {
         PulseSuggestStarter(id: "lost-found", label: "Lost and found", query: "Lost and found", icon: "search")
     ]
 
+    /// What is typed in the search.
+    var text = ""
     private(set) var result: PulseSuggestResponse?
     private(set) var loading = false
     private(set) var recents: [String] = []
@@ -245,7 +247,7 @@ extension ReinventedPulseView {
     }
 
     /// A face or a name in the list: the person's profile on the Pulse tab's stack (by its link without one), a
-    /// business's page by its link, as today's Pulse opens them (`RouteStack.open(_:sideBySide:)`).
+    /// business's page by its link, as today's Pulse opens them (`PulseTabRoot.openAuthor`).
     func openAuthor(_ link: PulseAuthorLink) {
         switch link {
         case let .person(userId):
@@ -310,8 +312,8 @@ extension ReinventedPulseView {
 
     /// "Show 3 earlier matches in All time": the map turns to All time and is asked the same words there.
     func switchAskToAllTime() {
-        guard let words = ReinventedMapAsk.shared.lit?.q else { return }
+        guard let words = map.ask.lit?.q else { return }
         map.pick(time: "all")
-        ReinventedMapAsk.shared.ask(words, on: map)
+        map.ask.ask(words, on: map)
     }
 }

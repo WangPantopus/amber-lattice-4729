@@ -18,6 +18,8 @@ import SwiftUI
 public struct ListingComposeWizardView: View {
     @State private var viewModel: ListingComposeWizardViewModel
     @SceneStorage("listingComposeWizardForm") private var storedForm: String = ""
+    /// Whose form it is: the next person to sign in here starts with an empty one.
+    @SceneStorage("listingComposeWizardFormOwner") private var storedFormOwner: String = ""
     @State private var hasRestored = false
     @State private var didLoadExisting = false
     @State private var photoPendingRemoval: ListingComposePhoto?
@@ -53,6 +55,22 @@ public struct ListingComposeWizardView: View {
                 }
             }
         }
+        // On a big screen wide enough, the listing as it will look in the Marketplace, beside the step.
+        .livePreview {
+            ListingComposeDraftPreview(
+                form: viewModel.form,
+                isEditing: mode.isEdit,
+                isLoading: viewModel.isLoadingExisting,
+                isListed: viewModel.currentStep == .success
+            )
+        }
+        // Photos dragged in from another app, on the steps with a photo button. The next step waits until they're in.
+        .acceptsDroppedPhotos(
+            limit: viewModel.photoRoom,
+            enabled: viewModel.photoRoom > 0,
+            isLoading: $viewModel.isReceivingDrop,
+            perform: addDropped
+        )
         .task {
             // Edit mode: fetch the listing on first appear. Idempotent
             // — the VM no-ops once the form is non-empty.
@@ -118,6 +136,24 @@ public struct ListingComposeWizardView: View {
         }
     }
 
+    /// Prepared as the photo button's picks are (made smaller, without the place they were taken), away from the main
+    /// thread, and added together as those are: "Review suggestions" sends the AI all of them.
+    private func addDropped(_ dropped: [DroppedPhoto]) {
+        viewModel.dropsPreparing += 1
+        Task {
+            defer { viewModel.dropsPreparing -= 1 }
+            var images: [Data] = []
+            for photo in dropped {
+                let data = photo.data
+                let image = await Task.detached(priority: .userInitiated) { ListingPhotoProcessor.uploadData(from: data) }.value
+                if let image { images.append(image) }
+            }
+            // A second drop on the camera step may have taken its last places meanwhile.
+            let room = viewModel.isCameraCaptureStep ? viewModel.photoRoom : images.count
+            viewModel.addLibraryPhotos(Array(images.prefix(room)))
+        }
+    }
+
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
@@ -125,6 +161,10 @@ public struct ListingComposeWizardView: View {
         // the backend instead so a stale create-draft can't blow away
         // the listing being edited.
         guard !mode.isEdit else { return }
+        guard storedFormOwner == ScreenStore.accountKey else {
+            storedForm = ""
+            return
+        }
         guard let data = storedForm.data(using: .utf8),
               let snapshot = try? JSONDecoder().decode(ListingComposeFormState.self, from: data)
         else { return }
@@ -140,6 +180,7 @@ public struct ListingComposeWizardView: View {
               let json = String(data: data, encoding: .utf8)
         else { return }
         storedForm = json
+        storedFormOwner = ScreenStore.accountKey
     }
 
     private func handle(_ event: ListingComposeOutboundEvent?) {
@@ -178,7 +219,7 @@ private struct ListingComposeAnalyzingBlock: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Shimmer()
-                .frame(height: 168)
+                .modifier(ListingPhotoStripHeight())
             Shimmer()
                 .frame(height: 52)
             Shimmer()

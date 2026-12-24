@@ -1,0 +1,47 @@
+//
+//  BusinessOrdersChip.swift
+//  Pantopus
+//
+//  One of the order queue's status chips (New 3 · In progress · Ready 1 …), and on a big screen's board the Now and
+//  Completed chips: the business's violet when chosen, with the count in a small pill.
+//
+
+import SwiftUI
+
+struct BusinessOrdersChip: View {
+    let title: String
+    let number: Int
+    let isOn: Bool
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s1) {
+                Text(title)
+                    .scaledFont(13.5, weight: .semibold)
+                if number > 0 {
+                    Text("\(number)")
+                        .scaledFont(12, weight: .bold)
+                        .monospacedDigit()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(
+                            Capsule().fill(isOn ? Theme.Color.appTextInverse.opacity(0.22) : Theme.Color.businessBg)
+                        )
+                }
+            }
+            .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(isOn ? Theme.Color.businessSolid : Theme.Color.appSurface))
+            .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitArea(vertical: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(number > 0 ? "\(title), \(number)" : title)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(identifier)
+    }
+}
