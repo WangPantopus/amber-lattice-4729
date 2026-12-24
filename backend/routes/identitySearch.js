@@ -520,18 +520,18 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
         patterns,
         eq: { status: 'active' },
       });
-      for (const persona of personaCandidates) {
-        if (!matchesTokens(persona, PERSONA_SEARCH_FIELDS, tokens)) continue;
+      // The best are picked by their words before anything more is read, a few more than shown in case some are hidden.
+      const wanted = personaCandidates.filter((persona) => matchesTokens(persona, PERSONA_SEARCH_FIELDS, tokens))
+        .map((persona) => ({ persona, score: scoreRow(persona, PERSONA_SEARCH_FIELDS, normalizedQuery, tokens)
+          - Math.min(10, Math.floor(Number(persona.follower_count || 0) / 1000)) }))
+        .sort((a, b) => a.score - b.score).slice(0, limit + 10);
+      const made = await Promise.all(wanted.map(async ({ persona, score }) => {
         const followState = await getPersonaFollowState(persona.id, viewerId);
-        if (!(await canDiscoverPersona(persona, viewerId, followState))) continue;
+        if (!(await canDiscoverPersona(persona, viewerId, followState))) return null;
         const result = await publicProfileResult(persona, followState);
-        if (!result) continue;
-        results.push({
-          ...result,
-          score: scoreRow(persona, PERSONA_SEARCH_FIELDS, normalizedQuery, tokens)
-            - Math.min(10, Math.floor(Number(persona.follower_count || 0) / 1000)),
-        });
-      }
+        return result ? { ...result, score } : null;
+      }));
+      results.push(...made.filter(Boolean));
     }
 
     const sorted = sortResults(results)

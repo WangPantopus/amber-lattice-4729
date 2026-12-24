@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowUpLeft, Clock, MapPin, Navigation, Search, Store, Tag } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { searchFailedText } from '@/lib/searchText';
 import type { BusinessMapGroup, BusinessSuggestion } from '@pantopus/api';
 import type { Box, Point } from '@/components/reinvented/pulse/listApi';
 
@@ -92,7 +93,8 @@ interface Props {
   onPickRecent(item: RecentSearch): void;
   onClearRecents(): void;
   onSubmitQuery(query: string): void;
-  onSuggestionsChange?(items: BusinessSuggestion[]): void;
+  /** The suggestions, and the words they answer: null while the answer is on its way. */
+  onSuggestionsChange?(items: BusinessSuggestion[], answered: string | null): void;
 }
 
 export default function BusinessSearchSuggest({
@@ -143,6 +145,8 @@ export default function BusinessSearchSuggest({
         { signal },
       ),
     enabled: open && debounced.length >= 2,
+    // The last words' suggestions stay until the next ones are here.
+    placeholderData: debounced.length >= 2 ? keepPreviousData : undefined,
     staleTime: 20_000,
     retry: 0,
   });
@@ -151,9 +155,10 @@ export default function BusinessSearchSuggest({
     () => (debounced.length >= 2 ? suggestRead.data?.suggestions ?? [] : []),
     [debounced.length, suggestRead.data?.suggestions],
   );
+  const answered = debounced.length >= 2 && !suggestRead.isPending && !suggestRead.isPlaceholderData ? debounced : null;
   useEffect(() => {
-    onSuggestionsChange?.(suggestions);
-  }, [suggestions, onSuggestionsChange]);
+    onSuggestionsChange?.(suggestions, answered);
+  }, [suggestions, answered, onSuggestionsChange]);
 
   if (!open) return null;
 
@@ -197,7 +202,7 @@ export default function BusinessSearchSuggest({
 
   return (
     <div className="bm-suggest" role="listbox" aria-label="Search suggestions" data-testid="business-map-suggest">
-      <ul className="bm-suggest-list">
+      <ul className="bm-suggest-list kept-results" aria-busy={suggestRead.isPlaceholderData}>
         {suggestions.map((item, idx) => {
           const dist = formatMiles(item.distance_m);
           return (
@@ -245,7 +250,7 @@ export default function BusinessSearchSuggest({
             </span>
             <span className="bm-suggest-body">
               <span className="bm-suggest-title">{`Search for “${trimmed}”`}</span>
-              <span className="bm-suggest-sub">{suggestRead.isFetching ? 'Finding matches…' : 'Show all results on the map'}</span>
+              <span className="bm-suggest-sub">{suggestRead.isFetching ? 'Finding matches…' : suggestRead.isError ? searchFailedText(suggestRead.error, 'Suggestions didn’t load. Search the map instead.') : 'Show all results on the map'}</span>
             </span>
           </button>
         </li>

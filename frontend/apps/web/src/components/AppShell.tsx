@@ -389,10 +389,11 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     }
   }, [viewerHome]);
 
+  const searchedWords = (pathname === '/app/discover' && searchParams.get('q')) || '';
   useEffect(() => {
-    if (!pathname.startsWith('/app/network')) return;
-    appDispatch({ type: 'SET_DISCOVER_QUERY', value: searchParams.get('q') || '' });
-  }, [pathname, searchParams]);
+    // The words searched stand in the bar on the search's own page, and leave with it.
+    appDispatch({ type: 'SET_DISCOVER_QUERY', value: searchedWords });
+  }, [pathname, searchedWords]);
 
   // "Repost with your words": the composer opens with the post it quotes under the text box.
   const [quotedPost, setQuotedPost] = useState<Post | null>(null);

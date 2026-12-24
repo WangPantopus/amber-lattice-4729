@@ -15,9 +15,11 @@ import PageHeader from '@/components/PageHeader';
 import SearchInput from '@/components/SearchInput';
 import { ChatSearchResults } from '@/components/chat/ChatSearch';
 import { useSocketConnected } from '@/hooks/useSocket';
-import { queryKeys } from '@/lib/query-keys';
+import { connectionsQuery } from '@/lib/connections';
+import { matchesTyped, searchFailedText } from '@/lib/searchText';
 import { shareBusinessInvite } from '@/lib/businessInvite';
-import type { UnifiedConversationItem, ConversationTopic, Relationship, RelationshipUser, User } from '@pantopus/types';
+import type { UnifiedConversationItem, ConversationTopic, User } from '@pantopus/types';
+import type { RelationshipUser } from '@pantopus/api/endpoints/relationships';
 import { launchFeatures } from '@/lib/featureFlags';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
@@ -114,15 +116,19 @@ export default function ChatListPage() {
   const [search, setSearch] = useState('');
   const [inboxSearch, setInboxSearch] = useState('');
   useEffect(() => {
-    const timer = setTimeout(() => setInboxSearch(search.trim()), 300);
+    const timer = setTimeout(() => setInboxSearch(search.trim()), search.trim() ? 300 : 0);
     return () => clearTimeout(timer);
   }, [search]);
+  /** How many messages the search found; null until its answer is in. */
+  const [messageMatches, setMessageMatches] = useState<number | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const newChatTitleId = useId();
   const [newChatQuery, setNewChatQuery] = useState('');
   const [newChatResults, setNewChatResults] = useState<User[]>([]);
   const [newChatSearching, setNewChatSearching] = useState(false);
   const [newChatError, setNewChatError] = useState<string | null>(null);
+  const [newChatSearchFailed, setNewChatSearchFailed] = useState<string | null>(null);
+  const [newChatAttempt, setNewChatAttempt] = useState(0);
   const [startingChatUserId, setStartingChatUserId] = useState<string | null>(null);
   const connected = useSocketConnected();
 
@@ -130,10 +136,14 @@ export default function ChatListPage() {
   const pages = useConversationPages(inboxSearch);
   useRetainFirstContent();
   const conversationsQuery = pages.query;
-  const conversations = pages.conversations;
+  // The last list stays on screen, dimmed, until the one for the new words is here.
+  const [lastConversations, setLastConversations] = useState<UnifiedConversationItem[] | null>(null);
+  useEffect(() => { if (conversationsQuery.data) setLastConversations(pages.conversations); }, [conversationsQuery.data, pages.conversations]);
+  const conversations = conversationsQuery.isPending && lastConversations ? lastConversations : pages.conversations;
+  const waiting = search.trim() !== inboxSearch || conversationsQuery.isPending;
   const totalUnread = Number(conversationsQuery.data?.totalUnread || 0);
   const offlineUnavailable = !isOnline && pages.restored && !conversationsQuery.data;
-  const loading = !offlineUnavailable && (search.trim() !== inboxSearch || conversationsQuery.isPending);
+  const loading = !offlineUnavailable && conversationsQuery.isPending && !lastConversations;
   // A failed first read has no list to describe: no count, no empty-inbox card.
   const listFailed = offlineUnavailable || conversationsQuery.isError && !conversationsQuery.data;
   const error = offlineUnavailable ? 'No saved inbox is available on this browser. Reconnect to load Messages.' : conversationsQuery.error
@@ -151,24 +161,13 @@ export default function ChatListPage() {
 
   // "Start new chat" lists your connections, as the iOS and Android pickers do. Search finds only
   // neighbor profiles, so a connection without one couldn't be reached from here.
-  const connectionsQuery = useQuery({
-    queryKey: queryKeys.connections(),
-    queryFn: async (): Promise<Relationship[]> => {
-      const res = await api.relationships.getConnections();
-      return res.relationships || [];
-    },
-    staleTime: 30_000,
-    enabled: newChatOpen,
-  });
+  const connections = useQuery({ ...connectionsQuery(), enabled: newChatOpen });
 
-  const newChatConnections = useMemo<NewChatPerson[]>(() => {
-    const q = newChatQuery.trim().replace(/^@+/, '').toLowerCase();
-    return (connectionsQuery.data || [])
-      .map((rel) => rel.other_user)
-      .filter((user): user is RelationshipUser => Boolean(user?.id))
-      .filter((user) => !q || connectionNames(user).some((text) => text.toLowerCase().includes(q)))
-      .map(connectedPerson);
-  }, [connectionsQuery.data, newChatQuery]);
+  const newChatConnections = useMemo<NewChatPerson[]>(() => (connections.data || [])
+    .map((rel) => rel.other_user)
+    .filter((user): user is RelationshipUser => Boolean(user?.id))
+    .filter((user) => matchesTyped(newChatQuery, ...connectionNames(user)))
+    .map(connectedPerson), [connections.data, newChatQuery]);
 
   const newChatPeople = useMemo<NewChatPerson[]>(() => {
     const listed = new Set(newChatConnections.map((person) => person.id));
@@ -225,9 +224,10 @@ export default function ChatListPage() {
   useEffect(() => {
     if (!newChatOpen) return;
     const q = newChatQuery.trim().replace(/^@+/, '');
-    setNewChatResults([]);
     setNewChatError(null);
+    setNewChatSearchFailed(null);
     if (q.length < 2) {
+      setNewChatResults([]);
       setNewChatSearching(false);
       return;
     }
@@ -236,11 +236,10 @@ export default function ChatListPage() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        setNewChatError(null);
         const resp = await api.users.searchUsers(q, { type: 'people', limit: 8 });
         if (!cancelled) setNewChatResults(resp?.users || []);
       } catch (e: unknown) {
-        if (!cancelled) setNewChatError(e instanceof Error ? e.message : 'Failed to search users');
+        if (!cancelled) { setNewChatResults([]); setNewChatSearchFailed(searchFailedText(e)); }
       } finally {
         if (!cancelled) setNewChatSearching(false);
       }
@@ -250,7 +249,7 @@ export default function ChatListPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [newChatOpen, newChatQuery]);
+  }, [newChatOpen, newChatQuery, newChatAttempt]);
 
   const getLastMessagePreview = (conv: UnifiedConversationItem) => {
     if (conv.last_message_moment) return inboxMomentLabel(conv.last_message_moment);
@@ -273,6 +272,7 @@ export default function ChatListPage() {
     setNewChatResults([]);
     setNewChatSearching(false);
     setNewChatError(null);
+    setNewChatSearchFailed(null);
     setStartingChatUserId(null);
   };
 
@@ -351,7 +351,7 @@ export default function ChatListPage() {
       </div>
 
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pb-6">
-        {search.trim() && <div className="mb-4"><ChatSearchResults query={search} target={{ currentUserId }} /></div>}
+        {search.trim() && <div className="mb-4"><ChatSearchResults query={search} target={{ currentUserId }} onAnswer={setMessageMatches} /></div>}
         {error && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             {error}
@@ -373,7 +373,10 @@ export default function ChatListPage() {
               </div>
             ))}
           </div>
-        ) : listFailed ? null : conversations.length === 0 && !inboxSearch ? (
+        ) : listFailed ? null : conversations.length === 0 && waiting ? (
+          // While the messages are still being looked for, their own box above says so.
+          search.trim() && messageMatches === null ? null : <p role="status" className="py-10 text-center text-sm text-app-text-secondary">Searching…</p>
+        ) : conversations.length === 0 && !inboxSearch ? (
           <>
           {/* Before a first conversation the assistant is still reachable here. */}
           <div className="bg-surface rounded-xl border border-app shadow-sm overflow-hidden">
@@ -389,14 +392,15 @@ export default function ChatListPage() {
             </div>
           </div>
           </>
-        ) : filteredConversations.length === 0 ? (
+        ) : filteredConversations.length === 0 && messageMatches !== 0 ? null // The messages found, or still being looked for, stand above.
+        : filteredConversations.length === 0 ? (
           <div className="bg-surface rounded-2xl border border-app shadow-sm p-10 text-center mt-4">
             <div className="mb-3 flex justify-center"><Search className="w-8 h-8 text-app-muted" /></div>
             <div className="text-app font-semibold text-lg">No matches</div>
-            <div className="text-sm text-app-text-secondary mt-1">No conversations match &ldquo;{search}&rdquo;</div>
+            <div className="text-sm text-app-text-secondary mt-1">No conversations or messages match &ldquo;{search}&rdquo;. Try a name or another word.</div>
           </div>
         ) : (
-          <div className="bg-surface rounded-xl border border-app shadow-sm overflow-hidden">
+          <div className="kept-results bg-surface rounded-xl border border-app shadow-sm overflow-hidden" aria-busy={waiting}>
             {/* Pinned AI Assistant entry (outside the virtualized list) */}
             <AIAssistantEntry onOpen={() => router.push('/app/chat/ai-assistant')} />
 
@@ -518,7 +522,7 @@ export default function ChatListPage() {
           </div>
         )}
         {!loading && pages.moreError && <p role="alert" className="mt-3 text-sm text-red-600">{pages.moreError}</p>}
-        {!loading && pages.hasMore && <button className="mt-3 w-full rounded-lg border border-app px-3 py-2 text-sm text-app hover-bg-app disabled:opacity-50"
+        {!loading && !waiting && pages.hasMore && <button className="mt-3 w-full rounded-lg border border-app px-3 py-2 text-sm text-app hover-bg-app disabled:opacity-50"
           disabled={pages.loadingMore} onClick={() => void pages.loadMore()}>{pages.loadingMore ? 'Loading conversations…' : 'Load more conversations'}</button>}
       </div>
 
@@ -553,10 +557,14 @@ export default function ChatListPage() {
                 value={newChatQuery}
                 onChange={(value) => {
                   setNewChatQuery(value.slice(0, 100));
-                  // "Searching…" from the first keystroke, so "No users found." only follows an answer.
-                  setNewChatResults([]);
+                  // "Searching…" from the first keystroke, so "No one by that name." only follows an answer.
                   setNewChatError(null);
+                  setNewChatSearchFailed(null);
                   setNewChatSearching(value.trim().replace(/^@+/, '').length >= 2);
+                }}
+                onEnter={() => {
+                  const first = newChatConnections[0] ?? (newChatSearching ? undefined : newChatPeople[0]);
+                  if (newChatQuery.trim() && first && !startingChatUserId) void startDirectChat(first.id);
                 }}
                 placeholder="Search by name or username…"
               />
@@ -567,7 +575,20 @@ export default function ChatListPage() {
                 </div>
               )}
 
+              {newChatSearchFailed && (
+                <div role="alert" className="mt-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {newChatSearchFailed}
+                  <button type="button" onClick={() => setNewChatAttempt((n) => n + 1)} className="ml-2 underline font-medium">Try again</button>
+                </div>
+              )}
+
               <div className="mt-3 max-h-80 overflow-auto rounded-xl border border-app divide-y divide-app">
+                {connections.isError && !connections.data && (
+                  <div role="alert" className="p-4 text-sm text-app-muted">
+                    Your connections didn&rsquo;t load.{' '}
+                    <button type="button" onClick={() => void connections.refetch()} className="font-semibold underline">Try again</button>
+                  </div>
+                )}
                 {newChatConnections.length > 0 && (
                   <NewChatSection title="Connections">
                     {newChatConnections.map((person) => (
@@ -586,8 +607,6 @@ export default function ChatListPage() {
                   )
                 ) : newChatQuery.trim().replace(/^@+/, '').length < 2 ? (
                   <div className="p-4 text-sm text-app-muted">Enter at least 2 characters to search.</div>
-                ) : newChatSearching ? (
-                  <div className="p-4 text-sm text-app-muted">Searching…</div>
                 ) : newChatPeople.length > 0 ? (
                   <NewChatSection title="People">
                     {newChatPeople.map((person) => (
@@ -599,9 +618,11 @@ export default function ChatListPage() {
                       />
                     ))}
                   </NewChatSection>
-                ) : !newChatError && newChatConnections.length === 0 ? (
+                ) : newChatSearching ? (
+                  <div className="p-4 text-sm text-app-muted">Searching…</div>
+                ) : !newChatError && !newChatSearchFailed && newChatConnections.length === 0 ? (
                   <div className="p-4 text-sm text-app-muted">
-                    <p>No users found.</p>
+                    <p>No one by that name. Check the spelling, or try their username.</p>
                     <button type="button" onClick={() => void shareBusinessInvite(newChatQuery)} data-testid="new-chat-invite-business"
                       className="mt-2 font-semibold text-violet-700 hover:underline dark:text-violet-300">
                       Is it a business? Invite them

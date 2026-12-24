@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { BadgeCheck, ShoppingBag } from 'lucide-react';
 import { businesses, type ItemSearchResult, type MatchedItem } from '@pantopus/api';
 import type { BusinessPageSource } from '@pantopus/api';
 import { businessPagePath } from '@/components/business/public/publicEvents';
+import { searchFailedText } from '@/lib/searchText';
 
 // Finding the thing, not only the shop (Wave D): what a search matched on a business, and a list of things to buy or book
 // nearby. Every order of results is the server's (the words, what can be ordered, how near); nothing in it is paid for.
@@ -94,6 +95,8 @@ function useItemsNearby({ words, point, radiusMiles }: ItemsAsk, orderable = fal
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_more ?? last.page * last.page_size < last.total ? last.page + 1 : undefined),
     enabled: on && q.length >= 2,
+    // The last words' things stay until the next ones are here.
+    placeholderData: on && q.length >= 2 ? keepPreviousData : undefined,
     staleTime: 60_000,
     retry: 1,
   });
@@ -135,15 +138,15 @@ export default function ItemResults({ words, point, radiusMiles, source }: Items
   return (
     <div data-testid="items-nearby">
       <div className="flex items-center justify-between gap-3 px-3 py-2">
-        <p className="text-xs text-app-text-secondary" role="status">{list.data ? `${list.data.pages[0].total} nearby` : 'Looking nearby…'}</p>
+        <p className="text-xs text-app-text-secondary" role="status">{list.data && !list.isPlaceholderData ? `${list.data.pages[0].total} nearby` : 'Looking nearby…'}</p>
         <button type="button" aria-pressed={orderable} onClick={() => setOrderable(!orderable)}
           className={`h-8 rounded-full border px-3 text-xs font-semibold ${orderable ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>Order now</button>
       </div>
       {list.isError && !list.data ? (
         <p role="alert" className="p-6 text-center text-sm text-app-text-secondary">
-          {code === 'LOCATION_REQUIRED' ? 'Add your home, or share where you are, to look nearby.' : <>This search didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></>}
+          {code === 'LOCATION_REQUIRED' ? 'Add your home, or share where you are, to look nearby.' : <>{searchFailedText(list.error, 'This search didn’t load.')} <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></>}
         </p>
-      ) : list.isPending ? (
+      ) : list.isPending || (list.isPlaceholderData && items.length === 0) ? (
         <div className="space-y-2 p-3" aria-busy="true">{[0, 1, 2].map((n) => <div key={n} className="h-16 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>
       ) : items.length === 0 ? (
         <p className="p-6 text-center text-sm text-app-text-secondary">Nothing nearby matches “{q}”{orderable ? ' that you can order now' : ''} yet. Try another word.</p>

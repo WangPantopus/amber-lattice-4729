@@ -72,6 +72,9 @@ function DiscoverBusinessesPage() {
     // Universal results
     uniResults,
     uniLoading,
+    uniStale,
+    uniError,
+    retryUni,
     uniItems,
     uniItemsTotal,
     showUniResults,
@@ -109,8 +112,6 @@ function DiscoverBusinessesPage() {
       {/* ── MAP VIEW (full-page, business scope only) ─────────── */}
       {isMapView && showBusinessUI && (
         <DiscoverMapView
-          query={query}
-          setQuery={setQuery}
           scope={scope}
           setScope={setScope}
           viewMode={viewMode}
@@ -170,6 +171,9 @@ function DiscoverBusinessesPage() {
           handleContact={handleContact}
           uniResults={uniResults}
           uniLoading={uniLoading}
+          uniStale={uniStale}
+          uniError={uniError}
+          retryUni={retryUni}
           uniItems={uniItems}
           uniItemsTotal={uniItemsTotal}
           showUniResults={showUniResults}

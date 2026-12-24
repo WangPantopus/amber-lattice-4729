@@ -12,6 +12,7 @@ import type { Bounds } from '@/components/map';
 import type { ClusterPoint } from '@/components/map';
 import type { NearestActivityCenter } from '@/components/map';
 import { useAreaPicker } from '@/hooks/useAreaPicker';
+import { matchesTyped } from '@/lib/searchText';
 import ChangeLocationModal from '@/components/hub/ChangeLocationModal';
 import type { MapTaskListItem } from '@/components/gig-browse/mapTaskTypes';
 
@@ -81,8 +82,10 @@ export default function GigsMap({
 
   // Fetch pins for current bounds
   const ZOOM_GATE = 8;
+  const newestFetch = useRef(0);
   const fetchPins = useCallback(
     async (bounds: Bounds) => {
+      const mine = ++newestFetch.current;
       try {
         setLoading(true);
         const result = await api.gigs.getGigsInBounds({
@@ -91,8 +94,11 @@ export default function GigsMap({
           min_lon: bounds.west,
           max_lon: bounds.east,
           status: 'open',
+          ...(selectedCategory !== 'All' ? { category: selectedCategory } : {}),
           limit: 200,
         });
+        // The map or the words moved on meanwhile: the newer read answers.
+        if (mine !== newestFetch.current) return;
 
         const items = ((result.gigs || []) as GigMapPin[]).filter((gig) => {
           const lat = Number(gig.latitude);
@@ -109,8 +115,8 @@ export default function GigsMap({
                 category: gig.category || undefined,
               },
               selectedCategory,
-              searchQuery
-            )
+              ''
+            ) && matchesTyped(searchQuery, gig.title, gig.description, gig.category)
           )
           .filter((gig) => matchesPriceFilter(gig, priceFilter));
         const sorted = sortGigs(filtered, sortOption) as GigMapPin[];
@@ -131,13 +137,14 @@ export default function GigsMap({
           return prev.filter((g) => byId.has(g.id));
         });
       } catch (err) {
+        if (mine !== newestFetch.current) return;
         console.warn('Failed to fetch gig pins:', err);
         setError(true);
         setPins([]);
         setNearestActivity(null);
         onVisibleGigsChange?.([]);
       } finally {
-        setLoading(false);
+        if (mine === newestFetch.current) setLoading(false);
       }
     },
     [onVisibleGigsChange, priceFilter, searchQuery, selectedCategory, sortOption]

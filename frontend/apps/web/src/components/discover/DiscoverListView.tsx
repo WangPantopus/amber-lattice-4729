@@ -72,6 +72,11 @@ interface DiscoverListViewProps {
   // Universal results
   uniResults: UnifiedResult[];
   uniLoading: boolean;
+  /** What is shown answers the words before these. */
+  uniStale?: boolean;
+  /** What a failed search says; its retry. */
+  uniError?: string | null;
+  retryUni?: () => void;
   /** Things to buy or book nearby that the words found (Phase C1), and how many in all. */
   uniItems?: ItemSearchResult[];
   uniItemsTotal?: number;
@@ -127,6 +132,9 @@ export default function DiscoverListView({
   handleContact,
   uniResults,
   uniLoading,
+  uniStale = false,
+  uniError = null,
+  retryUni,
   uniItems = [],
   uniItemsTotal = 0,
   showUniResults,
@@ -185,7 +193,7 @@ export default function DiscoverListView({
         : scope === 'items'
           ? 'Search items nearby...'
           // Launch cuts #3/#4: only the kinds still searchable.
-          : `Search ${['profiles', launchFeatures.openGigs && 'tasks', launchFeatures.marketplace && 'listings'].filter(Boolean).join(', ')}...`;
+          : `Search ${['profiles', launchFeatures.businessDirectory && 'businesses', launchFeatures.openGigs && 'tasks', launchFeatures.marketplace && 'listings'].filter(Boolean).join(', ')}...`;
   const scopeForGroup = (type: UnifiedResult['type']): SearchScope => {
     if (type === 'local_profile') return 'local_profiles';
     if (type === 'public_profile') return 'public_profiles';
@@ -206,6 +214,11 @@ export default function DiscoverListView({
       </ul>
     </section>
   );
+  // The words typed and the ones answered: while they differ the last results stay, dimmed, and "No results" waits.
+  const uniShown = showUniResults && words.length >= 2;
+  const uniNothing = uniResults.length === 0 && !itemsNearby;
+  const uniWaiting = uniStale || words !== searched;
+  const uniSearching = uniLoading || (uniShown && uniWaiting && uniNothing && scope !== 'items' && !uniError);
   // People and businesses first, then things, then the rest.
   const beforeItems = (groupedUniResults ?? []).filter((group) => ['local_profile', 'public_profile', 'business'].includes(group.type));
   const afterItems = (groupedUniResults ?? []).filter((group) => !beforeItems.includes(group));
@@ -459,7 +472,7 @@ export default function DiscoverListView({
       {showUniversalUI && (
         <div className="mt-4">
           {/* Loading */}
-          {uniLoading && (
+          {uniSearching && (
             <div className="space-y-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <UnifiedResultSkeleton key={i} />
@@ -468,12 +481,12 @@ export default function DiscoverListView({
           )}
 
           {/* Things to buy or book, all of them */}
-          {scope === 'items' && showUniResults && (
+          {scope === 'items' && uniShown && (
             <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} source="global_search" /></div>
           )}
 
           {/* No query prompt */}
-          {!uniLoading && !showUniResults && (
+          {!uniSearching && !uniShown && (
             <div className="text-center py-16 px-6">
               <div className="mb-4 flex justify-center"><Search className="w-10 h-10 text-app-muted" /></div>
               <h3 className="text-lg font-semibold text-app-strong mb-1">Search Pantopus</h3>
@@ -483,14 +496,24 @@ export default function DiscoverListView({
             </div>
           )}
 
+          {/* A search that couldn't be read is not "No results" */}
+          {uniShown && uniError && (
+            <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 mb-4">
+              <p className="text-sm text-amber-800 font-medium">{uniError}</p>
+              <button onClick={retryUni} className="mt-2 px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-100 hover:bg-amber-200 rounded-lg transition">
+                Retry Search
+              </button>
+            </div>
+          )}
+
           {/* No results */}
-          {!uniLoading && showUniResults && scope !== 'items' && uniResults.length === 0 && !itemsNearby && (
+          {!uniSearching && uniShown && !uniError && scope !== 'items' && uniNothing && (
             cardAnswer ? <NothingElse /> : <EmptyState scope={scope} />
           )}
 
           {/* "All" scope: grouped sections */}
-          {!uniLoading && scope === 'all' && (itemsNearby || (groupedUniResults && groupedUniResults.length > 0)) && (
-            <div className="space-y-6">
+          {!uniSearching && uniShown && scope === 'all' && (itemsNearby || (groupedUniResults && groupedUniResults.length > 0)) && (
+            <div className="kept-results space-y-6" aria-busy={uniWaiting}>
               {beforeItems.map(resultGroup)}
               {itemsNearby}
               {afterItems.map(resultGroup)}
@@ -498,8 +521,8 @@ export default function DiscoverListView({
           )}
 
           {/* Filtered scope: flat list */}
-          {!uniLoading && scope !== 'all' && uniResults.length > 0 && (
-            <div className="space-y-2">
+          {!uniSearching && uniShown && scope !== 'all' && uniResults.length > 0 && (
+            <div className="kept-results space-y-2" aria-busy={uniWaiting}>
               <p className="text-xs text-app-muted mb-3">
                 {uniResults.length} result{uniResults.length !== 1 ? 's' : ''} found
               </p>

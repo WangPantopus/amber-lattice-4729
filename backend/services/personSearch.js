@@ -13,7 +13,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { loadUserSearchAccess, unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { localProfileVisibilityFor } = require('../utils/identityProfiles');
 
-const ACCOUNT_SELECT = 'id, username, account_type, profile_visibility, name, first_name, middle_name, last_name, profile_picture_url';
+const ACCOUNT_SELECT = 'id, username, account_type, profile_visibility, name, first_name, middle_name, last_name, profile_picture_url, verified';
 
 // A search answers in a few milliseconds. One that takes this long is refused, and the person can try again.
 const SEARCH_TIMEOUT_MS = 3000;

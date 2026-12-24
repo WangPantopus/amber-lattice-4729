@@ -49,16 +49,27 @@ export default function VaultPage() {
   const filed = useDrawerTab(drawer, 'vault');
   const { addressee, timeZone } = useMailAddressee();
 
-  // Search: the server's search of all your mail, filed and archived too.
-  const [text, setText] = useState('');
-  const [query, setQuery] = useState('');
+  // Search: the server's search of all your mail, filed and archived too. The words stay in the address, so Back from a
+  // piece finds them again.
+  const params = useSearchParams();
+  const [text, setText] = useState(() => params.get('q') ?? '');
+  const [query, setQuery] = useState(() => (params.get('q') ?? '').trim());
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(text.trim()), 350);
     return () => window.clearTimeout(timer);
   }, [text]);
   const search = useMailSearch(query);
   const results = search.data?.pages.flatMap((page) => page.items) ?? [];
-  const searching = query.length > 0;
+  const searching = query.length > 0 && text.trim().length > 0;
+  // While the next answer is on its way the last mail stays, and "No mail matches" waits for it.
+  const looking = text.trim() !== query || search.isPlaceholderData;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get('q') ?? '') === query) return;
+    if (query) url.searchParams.set('q', query);
+    else url.searchParams.delete('q');
+    window.history.replaceState(null, '', url.pathname + url.search);
+  }, [query]);
 
   // This drawer's folders; Home folders by the Home they belong to.
   const homes = drawers?.homes ?? [];
@@ -118,7 +129,7 @@ export default function VaultPage() {
           onChange={(event) => setText(event.target.value)}
           placeholder="Search all your mail, filed too"
           autoComplete="off"
-          className="w-full rounded-xl border border-app-border bg-app-surface py-2.5 pl-9 pr-10 text-sm text-app-text placeholder:text-app-text-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-500"
+          className="w-full rounded-xl border border-app-border bg-app-surface py-2.5 pl-9 pr-10 text-sm text-app-text placeholder:text-app-text-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-500 [&::-webkit-search-cancel-button]:hidden"
         />
         {text ? (
           <button type="button" onClick={() => { setText(''); setQuery(''); }} aria-label="Clear search" className="absolute right-5 top-[calc(50%+7px)] flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-app-text-muted hover:text-app-text">
@@ -131,20 +142,20 @@ export default function VaultPage() {
         <div className="px-3 pb-8 pt-3" aria-live="polite">
           {query.length < 2 ? (
             <p className="px-1 text-sm text-app-text-secondary">Type at least 2 letters to search.</p>
-          ) : search.isPending ? (
+          ) : search.isPending || (looking && results.length === 0 && !search.isError) ? (
             <div className="space-y-5 px-1" role="status" aria-label="Searching your mail">
               {[1, 2].map((i) => <div key={i} className="h-[150px] rounded-md bg-app-surface-sunken animate-pulse" />)}
             </div>
           ) : search.isError && results.length === 0 ? (
             <ErrorState title="Couldn't search your mail" message={mailLoadMessage(search.error)} onRetry={() => { void search.refetch(); }} />
           ) : results.length === 0 ? (
-            <p className="px-1 pt-4 text-center text-sm text-app-text-secondary">No mail matches &ldquo;{query}&rdquo;.</p>
+            <p className="px-1 pt-4 text-center text-sm text-app-text-secondary">No mail matches &ldquo;{query}&rdquo;. Try a sender&apos;s name or another word.</p>
           ) : (
             <>
               <p className="px-1 pb-2 text-xs text-app-text-muted">
                 {results.length} {results.length === 1 ? 'piece shown' : 'pieces shown'} for &ldquo;{query}&rdquo;
               </p>
-              <div role="list" aria-label="Search results" className="space-y-4">
+              <div role="list" aria-label="Search results" className="kept-results space-y-4" aria-busy={looking}>
                 {results.map((item) => {
                   const to = addressee(item);
                   return <div role="listitem" key={item.id}><MailRow item={item} recipientName={to.name} recipientLine={to.line} timeZone={timeZone} onOpen={() => openPiece(item)} /></div>;

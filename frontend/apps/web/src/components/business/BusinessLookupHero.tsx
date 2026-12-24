@@ -3,12 +3,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { stampEntryIntent } from '@/lib/entryIntent';
+import { searchFailedText } from '@/lib/searchText';
 
 // The words a record uses for a licence or registration in force (backend/services/publicRecords GOOD_STATUS).
 const GOOD_STATUS = /^(active|open|current|licensed|issued|unconditional exemption|in good standing|good standing)$/i;
+
+/** A state counts once both its letters are there. */
+const wholeState = (typed: string) => { const state = typed.trim().toUpperCase(); return state.length === 2 ? state : ''; };
 
 function claimDestination(c: api.businesses.PublicBusinessSearchCandidate): string {
   if (c.already_claimed && c.claimed_username) return `/b/${encodeURIComponent(c.claimed_username)}`;
@@ -34,10 +38,12 @@ export default function BusinessLookupHero() {
   // Debounce live typing once the visitor types 3+ characters so the search feels instant.
   useEffect(() => {
     const trimmed = qInput.trim();
-    if (trimmed.length < 3) return undefined;
-    const id = window.setTimeout(() => {
-      setSubmitted({ q: trimmed, city: cityInput.trim(), state: stateInput.trim().toUpperCase().slice(0, 2) });
-    }, 320);
+    if (trimmed.length < 3) {
+      // Emptied: what the words before found goes with them. Two letters wait for the button.
+      setSubmitted((was) => (was && was.q === trimmed ? was : null));
+      return undefined;
+    }
+    const id = window.setTimeout(() => setSubmitted({ q: trimmed, city: cityInput.trim(), state: wholeState(stateInput) }), 320);
     return () => window.clearTimeout(id);
   }, [qInput, cityInput, stateInput]);
 
@@ -54,18 +60,21 @@ export default function BusinessLookupHero() {
     enabled: Boolean(submitted && submitted.q.length >= 2),
     staleTime: 60 * 1000,
     retry: false,
+    // The last matches stay until the next ones are here.
+    placeholderData: submitted ? keepPreviousData : undefined,
   });
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = qInput.trim();
     if (trimmed.length < 2) return;
-    setSubmitted({ q: trimmed, city: cityInput.trim(), state: stateInput.trim().toUpperCase().slice(0, 2) });
+    setSubmitted({ q: trimmed, city: cityInput.trim(), state: wholeState(stateInput) });
   };
 
   const results = search.data?.results || [];
   const phoneBlocked = Boolean(search.data?.phone_requires_signin);
   const searched = Boolean(submitted && submitted.q.length >= 2);
+  const looking = search.isFetching || (submitted != null && submitted.q !== qInput.trim());
 
   return (
     <div style={{ marginTop: 28, maxWidth: 740 }}>
@@ -167,7 +176,7 @@ export default function BusinessLookupHero() {
             gap: 10,
           }}
         >
-          {search.isFetching && !search.data && (
+          {looking && !search.isError && results.length === 0 && !phoneBlocked && (
             <div style={{ padding: 14, borderRadius: 14, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(13,20,44,0.72)', fontSize: 14 }}>
               Searching public business records…
             </div>
@@ -175,7 +184,8 @@ export default function BusinessLookupHero() {
 
           {search.isError && (
             <div role="alert" style={{ padding: 14, borderRadius: 14, border: '1px solid rgba(248,113,113,0.4)', background: 'rgba(69,10,10,0.45)', fontSize: 14 }}>
-              Couldn’t search right now. You can still{' '}
+              {searchFailedText(search.error, 'Couldn’t search right now.')}{' '}
+              <button type="button" onClick={() => void search.refetch()} style={{ color: '#ffc867', textDecoration: 'underline', background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer' }}>Try again</button>. You can still{' '}
               <Link href="/list-your-business" style={{ color: '#ffc867', textDecoration: 'underline' }}>list your business free</Link>.
             </div>
           )}
@@ -187,7 +197,7 @@ export default function BusinessLookupHero() {
             </div>
           )}
 
-          {!search.isFetching && !phoneBlocked && !search.isError && results.length === 0 && (
+          {!looking && !phoneBlocked && !search.isError && results.length === 0 && (
             <div style={{ padding: 16, borderRadius: 14, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(13,20,44,0.78)', display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 14 }}>No public listing matched “{submitted?.q}”.</span>
               <Link
