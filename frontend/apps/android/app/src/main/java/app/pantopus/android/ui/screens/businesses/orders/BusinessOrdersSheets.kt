@@ -22,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +41,7 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -92,13 +92,15 @@ internal fun OrdersSheetFrame(
     tag: String,
     text: String? = null,
     error: String? = null,
+    busy: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = commercePalette
+    val sheet = rememberWaitingSheet(busy = busy, onDismiss = onDismiss)
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = palette.background,
     ) {
         Column(
@@ -286,9 +288,10 @@ private fun DeclineSheet(
     OrdersSheetFrame(
         title = if (isNew) "Decline ${order.orderNumber}?" else "Cancel ${order.orderNumber}?",
         text = declineWords(order, isNew),
-        onDismiss = { if (!working) viewModel.open(null) },
+        onDismiss = { viewModel.open(null) },
         tag = "businessOrders.declineSheet",
         error = ui.sheetError,
+        busy = working,
     ) {
         DECLINE_REASONS.forEach { (key, label) ->
             CommerceButton(
@@ -361,9 +364,10 @@ private fun OrderRefundSheet(
     OrdersSheetFrame(
         title = "Refund ${order.orderNumber}",
         text = refundWords(order),
-        onDismiss = { if (!working) viewModel.open(null) },
+        onDismiss = { viewModel.open(null) },
         tag = "businessOrders.refundSheet",
         error = ui.sheetError,
+        busy = working,
     ) {
         MoneySegmented(
             options = listOf("All of it", "A part"),
