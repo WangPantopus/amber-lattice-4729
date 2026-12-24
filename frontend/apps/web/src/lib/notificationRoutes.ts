@@ -69,9 +69,10 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (legacySupport && uuid.test(legacySupport[1])) return `/app/support-trains/${legacySupport[1]}`;
 
   // A rule's or the memory review's notice carries an address from the assistant's own catalog.
-  if (notification?.type && (TAKEN_CARE_OF_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type))) return webPathForAppLink(trimmed);
+  if (notification?.type && TAKEN_CARE_OF_TYPES.has(notification.type)) return webPathForAppLink(trimmed);
 
-  if (notification?.type && REFUND_TYPES.has(notification.type) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
+  // These come with either address: the app's own, or the website's, which goes on below.
+  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;

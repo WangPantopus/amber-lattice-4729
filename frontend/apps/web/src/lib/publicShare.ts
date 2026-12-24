@@ -450,6 +450,8 @@ export type PublicPlanStillComing = {
   line: string;
   place: { name: string; address: string | null } | null;
   group_line: string | null;
+  /** "Mill Café is holding a table.", for the plan's own place and time only. */
+  table_line?: string | null;
   yes: string;
   no: string;
   after_no: string | null;
