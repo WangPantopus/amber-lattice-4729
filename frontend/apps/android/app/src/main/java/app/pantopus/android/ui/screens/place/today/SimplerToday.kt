@@ -181,8 +181,12 @@ fun rememberNeedsYouActions(
     cantCome?.let { (item, action) ->
         // The second of two quick taps on "Can't make it" isn't an answer to this question.
         val askedAt = remember(item, action) { SystemClock.uptimeMillis() }
+        val close = {
+            cantCome = null
+            AfterAQuestion.closed()
+        }
         AlertDialog(
-            onDismissRequest = { cantCome = null },
+            onDismissRequest = close,
             containerColor = PantopusColors.appSurface,
             title = { Text("Can't make it?") },
             text = {
@@ -194,7 +198,7 @@ fun rememberNeedsYouActions(
                 TextButton(
                     onClick = {
                         if (SystemClock.uptimeMillis() - askedAt >= NeedsNow.REST_MS) {
-                            cantCome = null
+                            close()
                             needs.stillComing(item, action)
                         }
                     },
@@ -202,7 +206,7 @@ fun rememberNeedsYouActions(
                 ) { Text("I can't make it", color = PantopusColors.error) }
             },
             dismissButton = {
-                TextButton(onClick = { cantCome = null }) { Text("Not now", color = PantopusColors.appTextSecondary) }
+                TextButton(onClick = close) { Text("Not now", color = PantopusColors.appTextSecondary) }
             },
         )
     }
