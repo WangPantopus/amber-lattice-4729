@@ -51,9 +51,9 @@ export function ForTheHouse({ title = 'For the house', jobs, picked, onPick, onA
 /** What was just added, with the way back. */
 export function Added({ title, line, onUndo, undoing = false, headingId, problem }: { title: string; line: string | null; /** null: it can't be undone any more. */ onUndo: (() => void) | null; undoing?: boolean; headingId?: string; problem?: string | null }) {
   return (
-    <div className="mb-6 flex items-center gap-3.5 rounded-2xl border border-app-border bg-app-surface p-4">
-      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white"><Check className="h-5 w-5" strokeWidth={2.75} /></span>
-      <span role="status" className="min-w-0 flex-1"><span id={headingId} tabIndex={-1} className="block text-[16px] font-bold text-app-text outline-none">{title}</span>{line ? <span className="block text-[14px] text-app-text-secondary">{line}</span> : null}{problem ? <span className="mt-0.5 block text-[14px] font-semibold text-app-text">{problem}</span> : null}</span>
+    <div className="mb-6 flex items-center gap-3.5 max-[260px]:flex-wrap rounded-2xl border border-app-border bg-app-surface p-4">
+      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white max-[260px]:hidden"><Check className="h-5 w-5" strokeWidth={2.75} /></span>
+      <span role="status" className="min-w-0 flex-1 max-[260px]:basis-full"><span id={headingId} tabIndex={-1} className="block text-[16px] font-bold text-app-text outline-none">{title}</span>{line ? <span className="block text-[14px] text-app-text-secondary">{line}</span> : null}{problem ? <span className="mt-0.5 block text-[14px] font-semibold text-app-text">{problem}</span> : null}</span>
       {onUndo ? <button type="button" onClick={undoing ? undefined : onUndo} aria-busy={undoing || undefined} className={`min-h-[44px] shrink-0 rounded-lg px-3 text-[15px] font-semibold text-primary-600 hover:underline ${FOCUS}`}>{undoing ? 'Undoing…' : 'Undo'}</button> : null}
     </div>
   );

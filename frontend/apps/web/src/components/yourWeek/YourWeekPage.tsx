@@ -147,6 +147,9 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
 
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ at: 'house' | 'added' | 'question'; words: string } | null>(null);
+  // What only partly worked is said in the answer to the tap alone, and the page is read again right after: kept here
+  // until the next tap.
+  const [partly, setPartly] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
   // A phone starts on the house; what sends a message is opened from its list, or follows once the jobs are added.
   const [asking, setAsking] = useState<string | null>(null);
@@ -156,10 +159,11 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
     if (busy || !online) return;
     setBusy(name);
     setProblem(null);
+    setPartly(null);
     try {
       const page = await act();
       goTo.current = next;
-      if (page) onWeek(page); else onAgain();
+      if (page) { setPartly(page.house?.added?.problem ?? null); onWeek(page); } else onAgain();
     } catch (failure) {
       setProblem({ at, words: whyNot(failure) });
       // It changed since: the page as it is now.
@@ -225,8 +229,8 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   // A source couldn't be read: said, never passed off as a quiet week.
   const unsure = week.problem ? <p role="status" className="mb-4 px-1 text-[15px] text-app-text-secondary">{[week.problem.title, week.problem.line].filter(Boolean).join('. ').replace(/\.\. /, '. ')}</p> : null;
   const say = (at: string) => (problem?.at === at ? <p role="alert" className="mt-3 text-[15px] font-semibold leading-5 text-app-text" data-testid="week.problem">{problem.words}</p> : null);
-  const unsaved = added && !added.line ? added.problem : null;
-  const banner = added?.line ? <><Added headingId={ADDED} title={added.line} line={added.seen_line} problem={added.problem} onUndo={added.can_undo && online ? () => { void undo(); } : null} undoing={busy === 'undo'} />{problem?.at === 'added' ? <div className="-mt-4 mb-6 px-1">{say('added')}</div> : null}</> : null;
+  const unsaved = added?.line ? null : partly;
+  const banner = added?.line ? <><Added headingId={ADDED} title={added.line} line={added.seen_line} problem={partly} onUndo={added.can_undo && online ? () => { void undo(); } : null} undoing={busy === 'undo'} />{problem?.at === 'added' ? <div className="-mt-4 mb-6 px-1">{say('added')}</div> : null}</> : null;
   const done = !question && (!!added?.line || open.length === 0) && (week.questions.length > 0 || !!added);
   const end = week.end ?? (done ? SET : null);
   const endCard = end ? <div><AllSetCard look={END_LOOK[week.state]} title={end.title} body={end.line} />{week.state === 'paused' ? <Link href={TAKEN_CARE_OF_PATH} className={`mt-4 w-full sm:w-auto ${FILLED_BUTTON}`}>Taken care of</Link> : null}</div> : null;
