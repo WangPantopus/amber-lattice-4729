@@ -20,7 +20,9 @@ export default function AgeLine({ readAt, updating, always = false, offline = fa
     return () => clearTimeout(timer);
   }, [updating]);
   if (!readAt || (isOnline && !((slow || always) && updating))) return null;
-  const time = new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const at = new Date(readAt);
+  // With the day when it isn't today's: "Tuesday, 8:02 AM".
+  const time = at.toLocaleString('en-US', { ...(at.toDateString() === new Date().toDateString() ? {} : { weekday: 'long' }), hour: 'numeric', minute: '2-digit' }).replace(/^(\w+day),? (?:at )?/, '$1, ');
   const Icon = isOnline ? Loader2 : WifiOff;
   return (
     <p role="status" className={`mb-3 flex items-center gap-2 text-[14px] ${isOnline ? 'justify-center text-app-text-secondary' : 'rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 font-semibold text-app-warning'}`} data-testid="ageLine">

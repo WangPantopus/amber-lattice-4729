@@ -12,6 +12,8 @@ import { kindLook, restingLook } from './looks';
 import { FOCUS, Row, RowList } from './parts';
 import type { NeedsYou } from './useNeedsYou';
 import { useTakingCare } from './useTakingCare';
+import AtHome from '@/components/homeAway/AtHome';
+import HomeClock from '@/components/homeAway/HomeClock';
 import TellGroup from '@/components/planMessages/TellGroup';
 
 const LISTED = 4;
@@ -55,6 +57,7 @@ export default function TodayNeeds({ needs, wide }: { needs: NeedsYou; wide: boo
   const { lead, quiet, problem, elsewhere, takingCare, undoing } = needs;
   return (
     <NeedsYouPlace reading={needs.waiting} failed={!!problem} settling={needs.settling}>
+      {needs.homeClock ? <HomeClock clock={needs.homeClock} /> : null}
       {undoing ? <UndoLine title={undoing.title} onUndo={needs.undo} /> : null}
       {needs.waiting ? <NeedsYouWaiting />
         : lead ? <NeedsYouCard lead={lead} others={needs.others} rows={wide ? 2 : 0} moreHref={NEEDS_YOU_PATH} moreLine={needs.moreLine} incomplete={needs.incomplete} trying={needs.trying} onRetry={needs.retry} />
@@ -63,6 +66,7 @@ export default function TodayNeeds({ needs, wide }: { needs: NeedsYou; wide: boo
             : quiet && !undoing ? <AllSetCard title={quiet.title} body={quiet.line} />
               : elsewhere ? <section className="rounded-2xl border border-app-border bg-app-surface p-4 text-[15px] text-app-text" data-testid="needsYou.elsewhere">{elsewhere}</section>
                 : null}
+      {needs.away ? <AtHome away={needs.away} /> : null}
       {takingCare?.line ? (wide ? <TakingCareList line={takingCare.line} /> : <TakingCareLine label={takingCare.line} href={TAKEN_CARE_OF_PATH} />) : null}
       <TellGroup tell={needs.telling} onClose={needs.closeTelling} onSent={needs.told} />
     </NeedsYouPlace>

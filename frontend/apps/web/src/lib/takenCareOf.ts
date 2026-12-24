@@ -16,6 +16,8 @@ export const MEMORY_PATH = '/app/settings/memory';
 export const WEEK_PATH = '/app/today/week';
 /** A table asked for at a café, by its request. */
 export const TABLES_PATH = '/app/tables';
+/** Home while they are away (contract 16). */
+export const AWAY_PATH = '/app/away';
 /** The café's side of them. */
 export const cafeTablesPath = (businessId: string) => `/app/businesses/${businessId}/tables`;
 
@@ -28,6 +30,8 @@ const FINDING_THINGS_KEPT = 'pantopus.findingThings';
 const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
 /** And for `plan_messages`. */
 const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
+/** And for `home_while_away`: only whether the door is there, never whether they are away. */
+const HOME_AWAY_KEPT = 'pantopus.homeWhileAway';
 
 function keptFor(key: string): string | null {
   try {
@@ -85,3 +89,5 @@ export const useFindingThings = (enabled = true): { on: boolean; known: boolean 
 export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);
 /** Telling a plan's group, and the forecast on Taken care of (`plan_messages`). */
 export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);
+/** Home while you're away (`home_while_away`). */
+export const useHomeWhileAway = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('home_while_away', HOME_AWAY_KEPT, enabled);

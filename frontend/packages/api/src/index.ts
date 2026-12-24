@@ -79,6 +79,7 @@ export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameChec
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
 export * as tableRequests from './endpoints/tableRequests'; // Asking a café for a table, and its answers (contract 15; off unless the server says)
+export * as homeAway from './endpoints/homeAway'; // Home while you're away (contract 16; off unless the server says)
 export * as planMessages from './endpoints/planMessages'; // Telling a plan's group about the forecast (contract 15; off unless the server says)
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as storefrontOrders from './endpoints/storefrontOrders'; // Ordering from a business's page, and its order queue (Wave D)

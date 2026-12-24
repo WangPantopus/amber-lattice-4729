@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import GuestAnswer from '@/app/(site)/plans/[id]/GuestAnswer';
+import AwayPage from '@/components/homeAway/AwayPage';
 import AskForTable from '@/components/tableRequests/AskForTable';
 import CafeTables from '@/components/tableRequests/CafeTables';
 import TablePage from '@/components/tableRequests/TablePage';
@@ -12,6 +13,7 @@ import TellGroup, { type Tell } from '@/components/planMessages/TellGroup';
 import { FILLED_BUTTON, PageFrame } from '@/components/takenCareOf/parts';
 import { TheList } from '@/components/takenCareOf/TakenCareOf';
 import { pretend, type Pretend } from './pretend';
+import { awayServer } from './away';
 import { CAFE, TABLE, tableServer } from './tables';
 import { forecastRows, friendPlan, PLAN, tellServer } from './plans';
 
@@ -23,6 +25,8 @@ export const CONNECTED: [string, string][] = [
   ['ask-table', 'Asking a café for a table, for a plan'], ['ask-table-no-plan', 'Asking a café for a table, without a plan'], ['ask-table-cant', 'Asking a café: it’s too soon'], ['ask-table-lost', 'Asking a café: the first try is lost'],
   ...['asked', 'held', 'other_time', 'taken', 'said_no', 'no_answer', 'let_go', 'withdrawn', 'fell_through', 'gone'].map((state): [string, string] => [`table-${state}`, `Your table: ${state}`]),
   ['table-moved', 'Your table: the café was faster'], ['table-lost-held', 'Your table: the first try is lost'],
+  ['away', 'Home while you’re away'], ['away-empty', 'Away: nothing on the list'], ['away-alone', 'Away: living alone'], ['away-part', 'Away: a part couldn’t be read'], ['away-failed', 'Away: it couldn’t be read'],
+  ['away-lost', 'Away: the first tap is lost'], ['away-changed', 'Away: something changed meanwhile'], ['away-none', 'Away: no dates'], ['away-back', 'Away: turn these back on'], ['away-none-back', 'Away: turn these back on, without dates'],
   ['cafe-list', 'The café: its list'], ['cafe-empty', 'The café: nothing asked'], ['cafe-refused', 'The café: a role that may not'],
   ...['asked', 'held', 'other_time', 'taken', 'let_go', 'fell_through'].map((state): [string, string] => [`cafe-one-${state}`, `The café: ${state}`]), ['cafe-one-moved', 'The café: a colleague was faster'],
 ];
@@ -88,9 +92,15 @@ function Tables({ mode }: { mode: string }) {
   );
 }
 
+function Away({ mode }: { mode: string }) {
+  const server = useMemo(() => awayServer(mode), [mode]);
+  return <With server={server}><AwayPage /></With>;
+}
+
 export default function Connected({ id }: { id: string }) {
   if (id.startsWith('tell')) return <TellScreen key={id} mode={id} />;
   if (/^(ask-table|table|cafe)/.test(id)) return <Tables key={id} mode={id} />;
+  if (id.startsWith('away')) return <Away key={id} mode={id} />;
   if (id === 'forecast') return <Forecast />;
   if (id.startsWith('friend')) return <Friend needsEmail={id === 'friend-email'} />;
   return <main className="p-8"><ul className="space-y-2">{CONNECTED.map(([name, words]) => <li key={name}><Link href={`/dev/day/connected/${name}`} className="text-primary-600 hover:underline">{words}</Link></li>)}</ul></main>;
