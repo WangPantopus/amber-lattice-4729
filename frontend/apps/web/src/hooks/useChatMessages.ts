@@ -48,8 +48,18 @@ function compareMessages(a: ChatMessage, b: ChatMessage): number {
   return first.fraction.localeCompare(second.fraction) || String(a.id).localeCompare(String(b.id));
 }
 
+/**
+ * The order they're shown in: what is still on its way comes after everything that has arrived, in the order it was sent.
+ * Its time is this computer's and theirs the server's: sorted together, a text sent after a photo jumped above it when the
+ * photo was accepted. A message that failed stays at its own time.
+ */
+function compareRows(a: ChatMessage, b: ChatMessage): number {
+  const waiting = Number(Boolean((a as Record<string, any>)._optimistic)) - Number(Boolean((b as Record<string, any>)._optimistic));
+  return waiting || compareMessages(a, b);
+}
+
 function sortAsc(items: ChatMessage[]): ChatMessage[] {
-  return [...items].sort(compareMessages);
+  return [...items].sort(compareRows);
 }
 
 function clientMessageId(message: ChatMessage): string | undefined {
@@ -113,7 +123,7 @@ function insertMessageSorted(messages: ChatMessage[], incoming: ChatMessage): Ch
   let hi = result.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (compareMessages(result[mid], message) < 0) lo = mid + 1;
+    if (compareRows(result[mid], message) < 0) lo = mid + 1;
     else hi = mid;
   }
   result.splice(lo, 0, message);
