@@ -35,7 +35,8 @@ extension PlaceVerifySheet {
                         }
                     }
                     if !fastRows.isEmpty { fastGroup("Fastest", rows: fastRows) }
-                    if !mailRows.isEmpty { fastGroup("Or by mail", rows: mailRows) }
+                    // A document or the landlord alone isn't "by mail".
+                    if !mailRows.isEmpty { fastGroup(options.offers(.mail) ? "Or by mail" : nil, rows: mailRows) }
                 }
                 .padding(.bottom, 16)
             }
@@ -162,9 +163,9 @@ extension PlaceVerifySheet {
         return rows
     }
 
-    private func fastGroup(_ title: String, rows: [FastRow]) -> some View {
+    private func fastGroup(_ title: String?, rows: [FastRow]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            overline(title)
+            if let title { overline(title) }
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
                     fastRow(item)
