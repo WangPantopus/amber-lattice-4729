@@ -31,6 +31,8 @@ extension StorefrontPresenter {
     struct Suggested {
         let itemId: String
         let locationId: String?
+        /// Its choices changed since it was shown: said in the bag, too.
+        var said: String?
     }
 
     func openSuggested(
@@ -40,13 +42,18 @@ extension StorefrontPresenter {
         viewModel: BusinessProfileViewModel
     ) async {
         isSuggested = true
-        guard var storefront = page.storefront else { return }
+        guard var storefront = page.storefront else {
+            return tell("\(page.header.displayName) isn\u{2019}t taking orders on Pantopus right now.", viewModel)
+        }
         let asked = link.asked
         let missing = asked.filter { storefront.item($0) == nil }
         if !missing.isEmpty {
             // Further down a menu too long for its page: asked for by its id, not counted as gone.
-            storefront = await storefront.adding(viewModel.menuItems(missing, places: storefront.places))
+            let more = await viewModel.menuItems(missing, places: storefront.places)
             guard !Task.isCancelled else { return }
+            guard let more else { return tell("We couldn\u{2019}t check the menu just now. Try again in a moment.", viewModel) }
+            storefront = storefront.adding(more)
+            menu = storefront
         }
         let place = suggestion.locationId.flatMap { id in storefront.places.first { $0.id == id }?.id }
         let lines = link.lines(from: storefront)
@@ -54,15 +61,19 @@ extension StorefrontPresenter {
         if lines.isEmpty {
             // Something with a choice to make, or whose choices changed since: the person chooses.
             if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder, item.inStock {
-                suggested = Suggested(itemId: item.id, locationId: place)
+                let hasChanged = !link.entries.isEmpty
+                suggested = Suggested(
+                    itemId: item.id,
+                    locationId: place,
+                    said: hasChanged ? "\(item.name) has other choices now, so the price may be another one." : nil
+                )
                 self.item = item
             } else if !asked.isEmpty {
-                viewModel.toastSeconds = 6
-                viewModel.toastMessage = Self.words(gone: asked, in: storefront)
+                tell(Self.words(gone: asked, in: storefront), viewModel)
             }
             return
         }
-        guard var target = StorefrontCheckoutTarget(page, pickupAt: link.pickupAt) else { return }
+        guard var target = StorefrontCheckoutTarget(page, menu: storefront, pickupAt: link.pickupAt) else { return }
         // Said in the bag, which covers the page.
         if !gone.isEmpty { target.missing = Self.words(gone: gone, in: storefront) }
         let mine = StorefrontBags.shared.bag(page.businessId)
@@ -77,7 +88,7 @@ extension StorefrontPresenter {
         bag.seenCents = gone.isEmpty ? suggestion.seenCents : nil
         let waiting = SuggestedBag(
             bag: bag,
-            movesPlace: place != nil && place != (mine?.locationId ?? storefront.places.first?.id),
+            movesPlace: place != nil && place != mine.flatMap { Self.place(of: $0, in: storefront) },
             target: target,
             count: mine?.count ?? 0
         )
@@ -86,6 +97,19 @@ extension StorefrontPresenter {
         } else {
             take(waiting)
         }
+    }
+
+    /// It stays long enough to be read: without it the page would only look as if nothing had happened.
+    private func tell(_ words: String, _ viewModel: BusinessProfileViewModel) {
+        viewModel.toastSeconds = 6
+        viewModel.toastMessage = words
+    }
+
+    /// Where the checkout picks a bag up: the place chosen, else the first that sells everything in it.
+    private static func place(of bag: StorefrontBag, in storefront: Storefront) -> String? {
+        bag.locationId ?? (storefront.places.first { place in
+            bag.lines.allSatisfy { line in storefront.item(line.itemId)?.soldAt?.contains(place.id) ?? true }
+        } ?? storefront.places.first)?.id
     }
 
     func take(_ waiting: SuggestedBag) {

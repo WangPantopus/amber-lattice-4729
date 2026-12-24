@@ -78,6 +78,11 @@ struct IdeaChatCard: View {
         .accessibilityIdentifier("chatIdeaCard")
     }
 
+    /// With nothing to order the server's sentence doesn't name the place to eat: its buttons stand with its name.
+    private var isOrder: Bool {
+        model.want == .order
+    }
+
     @ViewBuilder private var answer: some View {
         if let decision = OrderIdea.decision(model) {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
@@ -95,12 +100,12 @@ struct IdeaChatCard: View {
             IdeaPassedCard(model: model)
         } else if let answer = model.answer {
             IdeaMessageCard(message: answer.message ?? IdeaSentences.failed) {
-                ForEach(IdeaActs.shown(answer.nearest?.actions) + IdeaActs.shown(answer.actions), id: \.self) { action in
+                ForEach((isOrder ? [] : IdeaActs.shown(answer.nearest?.actions)) + IdeaActs.shown(answer.actions), id: \.self) { action in
                     DecisionButton(act: IdeaActs.act(action)) { run(action) }
                 }
                 elsewhere
             }
-            if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, showsButtons: false, onRun: run) {} }
+            if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, showsButtons: isOrder, onRun: run) {} }
         }
     }
 

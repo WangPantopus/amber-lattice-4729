@@ -41,6 +41,8 @@ final class OneIdeaModel {
     /// Looking for more than a second: "Looking nearby…" with Stop.
     private(set) var isSlow = false
     private(set) var isLocating = false
+    /// Suggesting an order went off for this person: its line goes too.
+    private(set) var isOff = false
     /// The phone didn't say where it is.
     private(set) var couldNotLocate = false
     /// The field for a town or ZIP code shows in the question.
@@ -200,15 +202,18 @@ final class OneIdeaModel {
         question = .where(want ?? .eat, heading: heading)
     }
 
-    /// Leaves the question; what showed stays.
+    /// Leaves the question; what showed stays, and its buttons come where the question's were.
     func closeQuestion() {
         stop()
         question = nil
         forgetQuestion()
+        settle()
     }
 
     /// Ends the request, or the reading of the location; what showed stays.
     func stop() {
+        // Another button comes where "Stop" was.
+        if isLooking { settle() }
         number += 1
         asking?.cancel()
         asking = nil
@@ -328,8 +333,13 @@ extension OneIdeaModel {
         heading = fresh.heading ?? heading
         readAt = Date()
         hasPassed = false
-        settledAt = Date().addingTimeInterval(0.5)
+        settle()
         if let id = fresh.idea?.id, !shown.contains(id) { shown.append(id) }
+    }
+
+    /// The second of two quick taps was meant for what stood there before.
+    private func settle() {
+        settledAt = Date().addingTimeInterval(0.5)
     }
 
     /// Takes the answer away when it stops being true. A card in a conversation starts it when it comes into view.
@@ -356,7 +366,12 @@ extension OneIdeaModel {
         switch error {
         case APIError.notFound where want == .order:
             // Suggesting an order went off for this person, and only that: what was there before it stays.
-            if isInChat { trouble = .failed } else { close() }
+            if isInChat {
+                trouble = .failed
+            } else {
+                close()
+                isOff = true
+            }
         case APIError.notFound:
             // The switch went off for this person: the screens from before it.
             FindingThingsFlags.shared.wentOff()

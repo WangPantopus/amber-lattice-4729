@@ -30,8 +30,9 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
 
 extension StorefrontCheckoutTarget {
     /// The bag at the business whose page this is; nil while it takes no orders.
-    init?(_ page: BusinessProfileContent, pickupAt: Date? = nil) {
-        guard let storefront = page.storefront else { return nil }
+    /// `menu`: the page's, with things from further down it.
+    init?(_ page: BusinessProfileContent, menu: Storefront? = nil, pickupAt: Date? = nil) {
+        guard let storefront = menu ?? page.storefront else { return nil }
         self.init(
             businessId: page.businessId,
             businessName: page.header.displayName,

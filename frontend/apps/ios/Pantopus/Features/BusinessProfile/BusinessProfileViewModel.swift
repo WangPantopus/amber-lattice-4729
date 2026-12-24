@@ -796,12 +796,13 @@ extension BusinessProfileViewModel {
         )
     }
 
-    /// Things on its menu that the page's first 300 don't have, by their ids; none when they can't be read, or are gone.
-    func menuItems(_ ids: [String], places: [Storefront.Place]) async -> [StorefrontItem] {
+    /// Things on its menu that the page's first 300 don't have, by their ids: without those that are gone,
+    /// and nil when nobody could tell.
+    func menuItems(_ ids: [String], places: [Storefront.Place]) async -> [StorefrontItem]? {
         guard case let .loaded(content) = state, let handle = content.header.handle,
               let answer: BusinessCatalogItemsResponse = try? await client.request(
                   BusinessesEndpoints.menuItems(username: handle, ids: ids)
-              ) else { return [] }
+              ) else { return nil }
         return answer.items.map { item in
             StorefrontItem(
                 item,

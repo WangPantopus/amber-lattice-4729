@@ -200,7 +200,15 @@ struct OrdersInstead: ViewModifier {
                     )
                 }
             )
-            .onChange(of: isOrdering) { _, isOpen in if !isOpen { orders.close() } }
+            .onChange(of: isOrdering) { _, isOpen in
+                guard !isOpen else { return }
+                orders.stop()
+                // Its words stay while the sheet slides away; then the answer goes, and the place with it.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if !isOrdering { orders.close() }
+                }
+            }
             // Its switch went off for this person.
             .onChange(of: orders.want == nil) { _, isClosed in if isClosed { isOrdering = false } }
     }
