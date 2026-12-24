@@ -14,11 +14,13 @@ const Joi = require('joi');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
+const { soldAtOf } = require('./soldAt');
 
 const MAX_PAGE_ITEMS = 300;
 const ORDERABLE_KINDS = ['product', 'menu_item'];
 const MIN_ORDERABLE_CENTS = 50;
-const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes';
+const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
+  + 'available_at_location_ids';
 const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory', 'stock_quantity', 'in_stock', 'prep_minutes'];
 
 const tracked = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
@@ -39,13 +41,15 @@ function publicModifiers(modifiers) {
  * The page's catalog and its `commerce` object, read here in one go. `columns` is the page's own select list;
  * `featuredFirst`: how the page orders its items (featured first, or plain sort order). The page carries the active
  * catalog, up to `most` items from `offset`, whether or not the business takes orders (`limit`: fewer while ordering is off),
- * and `total` says how many there are. Never throws: a catalog that couldn't be read is empty, with `unread` true.
+ * and `total` says how many there are. `ids`: only these items. Never throws: a catalog that couldn't be read is empty,
+ * with `unread` true.
  * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean }>}
  */
-async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, most = MAX_PAGE_ITEMS, limit = most, offset = 0 }) {
+async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, most = MAX_PAGE_ITEMS, limit = most, offset = 0, ids = null }) {
   let total = 0;
   const readItems = async (select, size) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(select, { count: 'exact' }).eq('business_user_id', businessUserId).eq('status', 'active');
+    if (ids) query = query.in('id', ids);
     if (featuredFirst) query = query.order('is_featured', { ascending: false });
     const { data, error, count } = await query.order('sort_order').order('id').range(offset, offset + size - 1);
     // Asked for what comes after the last item: there is nothing there.
@@ -65,15 +69,20 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
+    const soldAt = await soldAtOf(businessUserId, rows);
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
-        prep_minutes: _p, ...row } = item;
+        prep_minutes: _p, available_at_location_ids: _l, ...row } = item;
+      const at = soldAt(item);
       return {
         ...row,
         category_id: item.category_id || null,
         category_name: item.category_id ? categoryName.get(item.category_id) || null : null,
-        is_orderable: item.is_orderable === true,
+        // Sold at none of the business's locations any more: there is nowhere to pick it up.
+        is_orderable: item.is_orderable === true && at?.length !== 0,
+        // Null: at every location.
+        sold_at_location_ids: at,
         fulfillment_modes: Array.isArray(item.fulfillment_modes) ? item.fulfillment_modes : ['pickup'],
         in_stock: inStock(item),
         track_inventory: item.track_inventory === true,

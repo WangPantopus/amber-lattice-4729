@@ -110,6 +110,7 @@ internal fun StorefrontItemSheet(
                 }
             }
             item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
+            item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
             item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
                 ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
             }

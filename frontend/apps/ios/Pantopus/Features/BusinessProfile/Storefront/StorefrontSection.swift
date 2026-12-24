@@ -275,6 +275,13 @@ struct StorefrontItemWords: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .lineLimit(2)
             }
+            if let onlyAt = item.onlyAt {
+                Text(onlyAt)
+                    .scaledFont(12, weight: .medium)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("storefront.item.onlyAt")
+            }
             let line = isStacked
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                 : AnyLayout(HStackLayout(spacing: Spacing.s2))

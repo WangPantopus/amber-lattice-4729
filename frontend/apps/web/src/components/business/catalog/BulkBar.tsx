@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import * as api from '@pantopus/api';
-import type { CatalogCategory } from '@pantopus/api';
+import type { BusinessLocation, CatalogCategory } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { PlaceList } from '../shared/SoldAt';
+import { onlyAt } from '../shared/placeNames';
 import type { ItemRow } from './ItemList';
 
 type Changes = Parameters<typeof api.businesses.changeCatalogItems>[2];
@@ -12,10 +14,12 @@ const ROUNDING = [[1, 'the cent'], [5, '5¢'], [25, '25¢'], [50, '50¢'], [100,
 const count = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
 /** What to do with the items picked: one change to all of them, saved whole or not at all. */
-export default function BulkBar({ businessId, chosen, categories, archived, canManage, allPicked, allCount, onAll, onDone }: {
+export default function BulkBar({ businessId, chosen, categories, places, archived, canManage, allPicked, allCount, onAll, onDone }: {
   businessId: string;
   chosen: ItemRow[];
   categories: CatalogCategory[];
+  /** The locations it sells at. */
+  places: BusinessLocation[];
   archived: boolean;
   canManage: boolean;
   allPicked: boolean;
@@ -25,6 +29,8 @@ export default function BulkBar({ businessId, chosen, categories, archived, canM
 }) {
   const [saving, setSaving] = useState(false);
   const [pricing, setPricing] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [soldAt, setSoldAt] = useState<string[]>(() => places.map((place) => place.id));
   const [percent, setPercent] = useState('');
   const [round, setRound] = useState(1);
   const none = chosen.length === 0 || saving;
@@ -77,11 +83,26 @@ export default function BulkBar({ businessId, chosen, categories, archived, canM
                 <option value="none">No category</option>
               </select>
             )}
-            <button type="button" disabled={none} onClick={() => setPricing(!pricing)} aria-expanded={pricing} className={BUTTON}>Change prices</button>
+            <button type="button" disabled={none} onClick={() => { setPlacing(false); setPricing(!pricing); }} aria-expanded={pricing} className={BUTTON}>Change prices</button>
+            {places.length > 1 && <button type="button" disabled={none} onClick={() => { setPricing(false); setPlacing(!placing); }} aria-expanded={placing} className={BUTTON}>Where they’re sold</button>}
             {canManage && <button type="button" disabled={none} onClick={() => void archive()} className={`${BUTTON} text-red-600`}>Archive</button>}
           </>
         )}
       </div>
+      {placing && !archived && (
+        <form className="space-y-3" data-testid="bulk-sold-at" onSubmit={(e) => {
+          e.preventDefault();
+          if (none || soldAt.length === 0) return;
+          const every = soldAt.length === places.length;
+          void change({ available_at_location_ids: every ? [] : soldAt }, (a) => `${count(a.updated)} sold ${every ? 'at every location' : onlyAt(soldAt, places)?.replace('Only', 'only')}.`);
+        }}>
+          <PlaceList places={places} value={soldAt} onChange={setSoldAt} disabled={saving} />
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={none || soldAt.length === 0} className="h-9 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Change {count(chosen.length)}</button>
+            <p className="text-xs text-app-secondary" role="status">{soldAt.length === 0 ? 'Tick at least one location.' : soldAt.length === places.length ? 'At every location, and any you open later.' : `${onlyAt(soldAt, places)}.`}</p>
+          </div>
+        </form>
+      )}
       {pricing && !archived && (
         <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
           e.preventDefault();

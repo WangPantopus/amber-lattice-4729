@@ -92,6 +92,15 @@ internal fun BusinessOrderTicket(
             }
         }
         order.scheduledPickupText?.let { PickupWindow(it, order) }
+        order.pickupPlace?.let {
+            Text(
+                "Pickup at $it",
+                color = palette.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("businessOrders.ticket.place"),
+            )
+        }
         Text(customerLine(order.customer), color = palette.textSecondary, fontSize = 13.5.sp)
         TicketItems(order)
         order.customerNote?.takeIf { it.isNotBlank() }?.let {

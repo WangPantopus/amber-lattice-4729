@@ -29,6 +29,10 @@ export interface CatalogItemForm {
   /** `stock` as the item came: the count is sent only when it was changed, since orders move it meanwhile. */
   stock_was: string;
   modifiers: OptionGroupForm[];
+  /** The locations it is sold at; null is all of them. */
+  sold_at: string[] | null;
+  /** `sold_at` as the item came: it is sent only when it was changed. */
+  sold_was: string[] | null;
 }
 
 /** A group of choices ("Size") as it is typed. */
@@ -54,6 +58,7 @@ export const kindLabel = (kind: string | null | undefined) => {
 
 export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItemForm {
   const stock = item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '';
+  const soldAt = item?.available_at_location_ids?.length ? item.available_at_location_ids : null;
   return {
     name: item?.name || '',
     kind: item?.kind || 'service',
@@ -77,6 +82,8 @@ export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItem
       id: group.id, name: group.name, required: group.required, many: group.max_select > 1, max_select: group.max_select,
       options: group.options.map((option) => ({ id: option.id, name: option.name, price: option.price_delta_cents ? priceInputFromCents(option.price_delta_cents) : '' })),
     })),
+    sold_at: soldAt,
+    sold_was: soldAt,
   };
 }
 
@@ -86,7 +93,7 @@ export function catalogItemCopy(item: Partial<CatalogItem>): CatalogItemForm {
   // Its photo is the new item's to send, and its groups of options are its own.
   return {
     ...form, name: `${form.name} (copy)`.slice(0, 200), is_featured: false, status: form.status === 'archived' ? 'active' : form.status,
-    stock: '', stock_was: '', image_was: '',
+    stock: '', stock_was: '', image_was: '', sold_was: null,
   };
 }
 
@@ -132,6 +139,7 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
   if (orderable && price !== null && price < 50) return { error: 'Something people order costs at least $0.50.' } as const;
   if (orderable && form.prep_minutes.trim() && !whole(form.prep_minutes.trim(), 1, 240)) return { error: 'Enter 1 to 240 minutes to make it, or leave it empty.' } as const;
   if (orderable && form.stock.trim() && !whole(form.stock.trim(), 0, 100000)) return { error: 'Enter how many are left as a whole number, or leave it empty.' } as const;
+  if (form.sold_at && form.sold_at.length === 0) return { error: 'Tick the locations that have it, or choose All locations.' } as const;
   const options = optionGroups(orderable ? form.modifiers : []);
   if ('error' in options) return { error: options.error } as const;
   const count = form.stock.trim();
@@ -147,6 +155,7 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
         } : {}),
         // Turned into something people book or ask about: it can't be ordered any more, and the switch for it is gone.
       } : ordering && form.is_orderable ? { is_orderable: false } : {}),
+      ...(String(form.sold_at) !== String(form.sold_was) ? { available_at_location_ids: form.sold_at ?? [] } : {}),
       ...(form.image_url !== form.image_was ? { image_url: form.image_url || null, image_file_id: form.image_url ? form.image_file_id : null } : {}),
       name,
       kind: form.kind,

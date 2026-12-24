@@ -41,6 +41,7 @@ import StorefrontProvider, { useStorefront } from '@/components/storefront/Store
 import { queryKeys } from '@/lib/query-keys';
 import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
+import OnlyAt from './shared/OnlyAt';
 import { storeLine } from '@/components/storefront/storeWords';
 import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
@@ -420,8 +421,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const socials = socialLinksOf(profile.social_links);
 
   return (
-    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={catalog}
-      location={primaryLocation || null} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
+    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={catalog} catalogTotal={catalogTotal}
+      locations={locations} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
     <div
       className="bg-app-surface-raised min-h-screen"
       // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
@@ -726,7 +727,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
+          <CatalogTab catalog={catalog} locations={locations} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -879,7 +880,7 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
+function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: PublicCatalogItem[]; locations: BusinessLocation[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -959,6 +960,7 @@ function CatalogTab({ catalog, left = 0, onMore, linkedItemId = null, businessId
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
+                  <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
                   <OrderButton item={item} />
                   <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
                 </div>

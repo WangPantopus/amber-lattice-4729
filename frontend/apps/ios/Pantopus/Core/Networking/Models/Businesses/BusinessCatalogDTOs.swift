@@ -147,9 +147,12 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let externalProvider: String?
     public let imageUrl: String?
     public let imageFileId: String?
+    /// Where it is sold; empty is every location.
+    public let soldAt: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category, modifiers
+        case soldAt = "available_at_location_ids"
         case imageUrl = "image_url"
         case imageFileId = "image_file_id"
         case prepMinutes = "prep_minutes"
@@ -217,6 +220,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
     public let ordering: Ordering?
     /// Its photo; nil leaves the one it has.
     public let photo: Photo?
+    /// Where it is sold, empty being every location; nil leaves it as it is.
+    public let soldAt: [String]?
 
     public enum Photo: Sendable, Hashable {
         case removed
@@ -267,7 +272,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         categoryId: String?,
         clientRequestId: String? = nil,
         ordering: Ordering? = nil,
-        photo: Photo? = nil
+        photo: Photo? = nil,
+        soldAt: [String]? = nil
     ) {
         self.name = name
         self.description = description
@@ -282,6 +288,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         self.clientRequestId = clientRequestId
         self.ordering = ordering
         self.photo = photo
+        self.soldAt = soldAt
     }
 
     /// The same body carrying a create's client key.
@@ -299,7 +306,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             categoryId: categoryId,
             clientRequestId: id,
             ordering: ordering,
-            photo: photo
+            photo: photo,
+            soldAt: soldAt
         )
     }
 
@@ -317,6 +325,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case stockQuantity = "stock_quantity"
         case prepMinutes = "prep_minutes"
         case modifiers
+        case soldAt = "available_at_location_ids"
         case imageUrl = "image_url"
         case imageFileId = "image_file_id"
     }
@@ -336,6 +345,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         try container.encode(isFeatured, forKey: .isFeatured)
         try container.encode(categoryId, forKey: .categoryId)
         try container.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
+        try container.encodeIfPresent(soldAt, forKey: .soldAt)
         switch photo {
         case nil:
             break

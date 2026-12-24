@@ -37,12 +37,13 @@ interface StorefrontOrdersApi {
         @Body body: OrderPreviewRequest,
     ): OrderPreviewDto
 
-    /** The pickup windows a customer can order for, at the store's pickup location. */
+    /** The pickup windows a customer can order for, at [locationId]; null is the store's main location. */
     @GET("api/businesses/{businessId}/pickup-slots")
     suspend fun pickupSlots(
         @Path("businessId") businessId: String,
         /** `no-cache` after a window was refused: a copy kept on the way would offer it again. */
         @Header("Cache-Control") cacheControl: String? = null,
+        @Query("location_id") locationId: String? = null,
     ): PickupSlotsResponse
 
     @POST("api/businesses/{businessId}/orders")

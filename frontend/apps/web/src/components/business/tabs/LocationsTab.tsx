@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { BusinessLocation } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -23,12 +24,15 @@ export default function LocationsTab({ locations, businessId, onUpdate, canManag
   // The editor, on a location or (null) on a new one.
   const [editing, setEditing] = useState<{ location: OwnLocation | null } | null>(null);
 
+  const queryClient = useQueryClient();
   const removeLocation = async (locationId: string) => {
     const main = locations.length > 1 && locations.find((loc) => loc.id === locationId)?.is_primary;
     const yes = await confirmStore.open({ title: 'Remove this location?', ...(main ? { description: 'It is your main location. The next one takes its place.' } : {}), confirmLabel: 'Remove', variant: 'destructive' });
     if (!yes) return;
     try {
-      await api.businesses.deleteLocation(businessId, locationId);
+      const { items_sold_nowhere: unsold } = await api.businesses.deleteLocation(businessId, locationId);
+      if (unsold) toast.info(`${unsold} ${unsold === 1 ? 'item was' : 'items were'} sold only there. Choose where in Catalog, or archive ${unsold === 1 ? 'it' : 'them'}.`);
+      void queryClient.invalidateQueries({ queryKey: ['business-other-locations', businessId] });
       onUpdate();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed';

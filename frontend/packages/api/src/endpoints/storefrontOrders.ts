@@ -395,6 +395,8 @@ export interface QueueOrder extends OrderCore {
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
   allowed_actions?: (QueueAction | (string & {}))[];
   no_show_available_at?: string | null;
+  /** Which location it is picked up at ("Downtown, Camas"), for a business with several. Absent from an older server. */
+  pickup_place?: string | null;
   /** An order for later: when to start making it, and whether that is still a way off (nothing to do yet). */
   start_prep_at?: string | null;
   scheduled_hold?: boolean;

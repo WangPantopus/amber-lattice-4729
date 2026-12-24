@@ -57,6 +57,8 @@ data class StorefrontBag(
     val note: String = "",
     /** Where the person found the business (wire contract `way_in`). */
     val wayIn: String? = null,
+    /** The location chosen to pick it up at; null until someone chooses. */
+    val locationId: String? = null,
     val at: Long = 0,
 ) {
     val count: Int get() = lines.sumOf { it.quantity }
@@ -98,7 +100,7 @@ data class StorefrontBag(
     /** The same things, as many of each: nothing to price again. */
     fun asksTheSame(other: StorefrontBag): Boolean =
         offerDeliveryId == other.offerDeliveryId && couponCode == other.couponCode &&
-            useReward == other.useReward && giftCardId == other.giftCardId &&
+            useReward == other.useReward && giftCardId == other.giftCardId && locationId == other.locationId &&
             lines.map { it.key to it.quantity } == other.lines.map { it.key to it.quantity }
 
     companion object {

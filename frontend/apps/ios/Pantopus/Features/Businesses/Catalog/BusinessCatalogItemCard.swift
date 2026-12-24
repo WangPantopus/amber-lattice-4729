@@ -18,6 +18,8 @@ struct BusinessCatalogItemCard: View {
     /// Only the whole list, in its own order, can be put in another.
     var canReorder = true
     var isChangingStock = false
+    /// Where the business sells: says which of them have the item.
+    var places: [Storefront.Place] = []
     /// Sold out or back in stock, on an item people can order (Wave D).
     var onStock: @MainActor (Bool) -> Void = { _ in }
     let canMoveUp: Bool
@@ -164,6 +166,13 @@ struct BusinessCatalogItemCard: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
+                if let soldAt {
+                    Text(soldAt)
+                        .scaledFont(11, weight: isSoldNowhere ? .semibold : .regular)
+                        .foregroundStyle(isSoldNowhere ? Theme.Color.warningStrong : Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: Spacing.s2)
             if let priceLabel = row.priceLabel {
@@ -174,7 +183,7 @@ struct BusinessCatalogItemCard: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.name), \(row.metaLabel)\(row.priceLabel.map { ", \($0)" } ?? "")")
+        .accessibilityLabel([row.name, row.metaLabel, row.priceLabel, soldAt].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(rights.edits ? "Opens the item editor" : "")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
@@ -215,6 +224,16 @@ struct BusinessCatalogItemCard: View {
         }
         if row.taxDeductible { badge("Tax-deductible", tint: Theme.Color.success, bg: Theme.Color.successBg) }
         if row.status == .draft { badge("Draft", tint: Theme.Color.warning, bg: Theme.Color.warningBg) }
+    }
+
+    /// Its only locations were removed since.
+    private var isSoldNowhere: Bool {
+        !places.isEmpty && !row.soldAt.isEmpty && !places.contains { row.soldAt.contains($0.id) }
+    }
+
+    private var soldAt: String? {
+        if isSoldNowhere { return "Its location was removed. Open it to choose where it\u{2019}s sold." }
+        return row.soldAt.isEmpty ? nil : SoldAt.words(row.soldAt, of: places)
     }
 
     private func badge(_ text: String, tint: Color, bg: Color) -> some View {

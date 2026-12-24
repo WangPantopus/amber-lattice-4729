@@ -216,6 +216,8 @@ data class BusinessOrderDto(
     /** What the buyer's card paid or will pay. */
     @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
     @Json(name = "amount_due_text") val amountDueText: String? = null,
+    /** Which location it is picked up at ("Downtown, Camas"), for a business with several. */
+    @Json(name = "pickup_place") val pickupPlace: String? = null,
     /** When to start making a scheduled order. */
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */

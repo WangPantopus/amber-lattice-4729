@@ -14,7 +14,10 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.asPlace
 import app.pantopus.android.ui.screens.businesses.BusinessAccessCheck
 import app.pantopus.android.ui.screens.businesses.BusinessAccessState
 import app.pantopus.android.ui.screens.businesses.setsStock
@@ -68,6 +71,7 @@ class BusinessCatalogViewModel
         private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
         private val orders: StorefrontOrdersRepository,
+        private val businesses: BusinessesRepository,
     ) : ViewModel() {
         private val businessId: String =
             requireNotNull(savedStateHandle[BUSINESS_CATALOG_BUSINESS_ID_KEY]) {
@@ -94,6 +98,11 @@ class BusinessCatalogViewModel
 
         /** How the business takes orders (Wave D); null until it is read, and from an older server: no import, no stock. */
         val commerce: StateFlow<CommerceSettingsDto?> = _commerce.asStateFlow()
+
+        private val _places = MutableStateFlow<List<StorefrontPlace>>(emptyList())
+
+        /** Where the business sells, its main location first; empty until they are read, or for someone who may not see them. */
+        val places: StateFlow<List<StorefrontPlace>> = _places.asStateFlow()
 
         private val _stockWorking = MutableStateFlow<Set<String>>(emptySet())
 
@@ -193,9 +202,18 @@ class BusinessCatalogViewModel
                 answer == BusinessAccessState.Failed -> _state.value = BusinessCatalogUiState.Error(CATALOG_CHECK_FAILED)
                 access?.allows(BusinessPermission.CATALOG_VIEW) == true -> {
                     if (access.setsStock) readCommerce()
+                    readPlaces()
                     fetch(request)
                 }
                 else -> _state.value = BusinessCatalogUiState.Error(NO_CATALOG_ACCESS)
+            }
+        }
+
+        private fun readPlaces() {
+            viewModelScope.launch {
+                val read = (businesses.locations(businessId) as? NetworkResult.Success)?.data?.locations ?: return@launch
+                _places.value =
+                    read.filter { it.locationType != "mailing_only" }.sortedByDescending { it.isPrimary == true }.map { it.asPlace() }
             }
         }
 
@@ -531,5 +549,6 @@ class BusinessCatalogViewModel
                 imageFileId = dto.imageFileId,
                 prepMinutes = dto.prepMinutes,
                 options = dto.modifiers.orEmpty(),
+                soldAt = dto.soldAt.orEmpty(),
             )
     }

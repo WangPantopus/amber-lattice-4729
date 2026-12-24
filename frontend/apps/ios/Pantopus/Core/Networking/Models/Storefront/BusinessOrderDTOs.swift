@@ -23,6 +23,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let noShowAvailableAt: String?
     /// When an order for later has to be started.
     public let startPrepAt: String?
+    /// Which location it is picked up at ("Downtown, Camas"), for a business with several.
+    public let pickupPlace: String?
     /// Accepted for later, and nothing to do for it yet.
     public let isHeldForLater: Bool
 
@@ -85,6 +87,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case allowedActions = "allowed_actions"
         case noShowAvailableAt = "no_show_available_at"
         case startPrepAt = "start_prep_at"
+        case pickupPlace = "pickup_place"
         case isHeldForLater = "scheduled_hold"
     }
 
@@ -97,6 +100,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         allowedActions = Set((c.lenient([String].self, forKey: .allowedActions) ?? []).compactMap(Action.init(rawValue:)))
         noShowAvailableAt = c.lenient(String.self, forKey: .noShowAvailableAt)
         startPrepAt = c.lenient(String.self, forKey: .startPrepAt)
+        pickupPlace = c.lenient(String.self, forKey: .pickupPlace)
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
     }
 }

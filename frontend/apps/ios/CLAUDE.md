@@ -207,10 +207,13 @@ For every change, the Android counterpart must:
   Android `Modifier.testTag(…)`),
 - hit the same backend endpoint with the same query params.
 
-When in doubt, write the test first against the projection, mirror to
-Android, then mirror the screen.
+Don't write new unit tests for a change ([AGENTS.md](../../../AGENTS.md)). If an
+intended change breaks an existing test, update or remove it in the same PR, and
+mirror the change to Android.
 
 ## Testing
+
+For updating the tests that exist:
 
 - Networking-bound projections: drive `APIClient(retryPolicy: .none, session:
   SequencedURLProtocol.makeSession())` with `SequencedURLProtocol.sequence =

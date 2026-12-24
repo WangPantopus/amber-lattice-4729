@@ -21,6 +21,7 @@ import app.pantopus.android.data.api.models.rewards.GiftCardDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.SoldOutLine
 import app.pantopus.android.data.orders.StorefrontBag
@@ -66,6 +67,8 @@ sealed interface TipChoice {
 
 data class StorefrontCheckoutUi(
     val bag: StorefrontBag = StorefrontBag(),
+    /** Where this business's orders are picked up, and what isn't sold at all of them. */
+    val places: StorefrontPlaces = StorefrontPlaces(),
     val businessName: String = "",
     /** The server's totals for the bag as it is; the last ones stay while new ones are on their way. */
     val preview: OrderPreviewDto? = null,
@@ -93,6 +96,16 @@ data class StorefrontCheckoutUi(
     /** A gift card's code, typed for this order only: in memory, never saved. */
     val giftCode: String? = null,
 ) {
+    /** Where this bag is picked up. */
+    val place: StorefrontPlace? get() = places.placeFor(bag)
+
+    /** Sent only for a business with several; otherwise the server uses its one. */
+    val placeId: String? get() = place?.id?.takeIf { places.places.size > 1 }
+
+    /** What is in the bag and isn't sold there: said on its line, and left out of the price. */
+    val notHere: List<BagLine> get() = bag.lines.filterNot { places.isSold(it.itemId, place) }
+    val here: List<BagLine> get() = bag.lines.filter { places.isSold(it.itemId, place) }
+
     val modes get() = preview?.paymentModesAvailable
     val takesCards: Boolean get() = modes?.prepaid == true
     val takesPickupPay: Boolean get() = modes?.payAtPickup == true
@@ -144,7 +157,7 @@ data class StorefrontCheckoutUi(
     val canPlace: Boolean
         get() =
             preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
-                !pickup.owesTime &&
+                !pickup.owesTime && notHere.isEmpty() &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
 
@@ -197,6 +210,9 @@ class StorefrontCheckoutViewModel
         private var priceJob: Job? = null
         private var timesJob: Job? = null
 
+        /** The location the pickup windows were last read for. */
+        private var timesAt: String? = null
+
         /** The window a link asked for, until the store's windows have been read once. */
         private var askedPickupAt: String? = null
         private var heardPickupAt: String? = null
@@ -209,6 +225,7 @@ class StorefrontCheckoutViewModel
             businessId: String,
             businessName: String,
             commerce: StorefrontCommerceDto?,
+            places: StorefrontPlaces = StorefrontPlaces(),
             pickupAt: String? = null,
         ) {
             // What was chosen here before is kept for the same store only: two stores can share a name.
@@ -224,6 +241,7 @@ class StorefrontCheckoutViewModel
                 val fresh = pickupTimeOf(commerce)
                 StorefrontCheckoutUi(
                     businessName = businessName,
+                    places = places,
                     payMode = kept?.payMode ?: mode,
                     tip = kept?.tip ?: TipChoice.None,
                     // The page's word that the store takes no orders for later now (switched off, or paused) wins over
@@ -232,6 +250,7 @@ class StorefrontCheckoutViewModel
                     giftCode = kept?.giftCode,
                 )
             }
+            timesAt = _ui.value.placeId
             // The windows are read when they are wanted, or to learn whether there are any where the page didn't say.
             if (_ui.value.pickup.later || commerce == null || askedPickupAt != null) readPickupTimes()
             watch =
@@ -251,6 +270,7 @@ class StorefrontCheckoutViewModel
                             val note = if (first) bag.note else ui.bag.note
                             ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
                         }
+                        placeMoved()
                         if (first || !bag.asksTheSame(before)) {
                             price(wait = !first)
                         }
@@ -262,6 +282,35 @@ class StorefrontCheckoutViewModel
         fun close() {
             watch?.cancel()
             priceJob?.cancel()
+        }
+
+        // ---- where it is picked up ----
+
+        /** The page was read again while the bag is up. */
+        fun know(places: StorefrontPlaces) {
+            if (places == _ui.value.places) return
+            _ui.update { it.copy(places = places) }
+            placeMoved()
+            price()
+        }
+
+        fun pickUpAt(place: StorefrontPlace) {
+            if (place.id == _ui.value.place?.id) return
+            _ui.update { it.copy(notice = null) }
+            change { it.copy(locationId = place.id) }
+        }
+
+        /** Another location has its own hours, so its windows are read and one is chosen again. */
+        private fun placeMoved() {
+            val now = _ui.value.placeId
+            if (now == timesAt) return
+            timesAt = now
+            val wanted = _ui.value.pickup.later || askedPickupAt != null
+            timesJob?.cancel()
+            _ui.update {
+                it.copy(pickup = it.pickup.copy(days = emptyList(), slot = null, gone = null, lost = emptyMap(), loading = false))
+            }
+            if (wanted) readPickupTimes()
         }
 
         // ---- when it is picked up ----
@@ -301,7 +350,7 @@ class StorefrontCheckoutViewModel
             timesJob =
                 viewModelScope.launch {
                     val before = _ui.value.pickup
-                    when (val result = orders.pickupSlots(businessId, fresh)) {
+                    when (val result = orders.pickupSlots(businessId, fresh, timesAt)) {
                         is NetworkResult.Success -> {
                             val off = result.data.enabled != true
                             val asked = askedPickupAt
@@ -426,7 +475,8 @@ class StorefrontCheckoutViewModel
 
         private fun price(wait: Boolean = false) {
             priceJob?.cancel()
-            if (_ui.value.bag.isEmpty) {
+            // Nothing in the bag is sold at this location: its lines say so, and there is nothing to price.
+            if (_ui.value.here.isEmpty()) {
                 _ui.update { it.copy(preview = null, pricing = false, warning = null, warningCode = null, failed = null) }
                 return
             }
@@ -458,8 +508,9 @@ class StorefrontCheckoutViewModel
             ui: StorefrontCheckoutUi,
             tipCents: Int,
         ) = OrderPreviewRequest(
+            locationId = ui.placeId,
             paymentMode = ui.payMode,
-            items = linesOf(ui.bag),
+            items = linesOf(ui.here),
             tipCents = tipCents,
             couponCode = ui.bag.couponCode,
             offerDeliveryId = ui.bag.offerDeliveryId,
@@ -471,8 +522,8 @@ class StorefrontCheckoutViewModel
             giftCardCode = ui.giftCode.takeIf { ui.bag.giftCardId == null },
         )
 
-        private fun linesOf(bag: StorefrontBag): List<OrderLineRequest> =
-            bag.lines.map { OrderLineRequest(it.itemId, it.quantity, it.optionIds, it.note) }
+        private fun linesOf(lines: List<BagLine>): List<OrderLineRequest> =
+            lines.map { OrderLineRequest(it.itemId, it.quantity, it.optionIds, it.note) }
 
         private fun tipFor(preview: OrderPreviewDto?): Int {
             val ui = _ui.value
@@ -584,8 +635,9 @@ class StorefrontCheckoutViewModel
                         clientRequestId = started.requestId,
                         expectedTotalCents = preview.totalCents,
                         customerNote = ui.bag.note.trim().ifEmpty { null },
+                        locationId = ui.placeId,
                         paymentMode = ui.payMode,
-                        items = linesOf(ui.bag),
+                        items = linesOf(ui.here),
                         tipCents = preview.tipCents,
                         // One that comes off nothing stays behind: the total on the button never had it.
                         couponCode = ui.bag.couponCode?.takeIf { preview.coupon?.applied == true },

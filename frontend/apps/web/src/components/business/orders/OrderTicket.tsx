@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BadgeCheck, CalendarClock, Clock } from 'lucide-react';
+import { BadgeCheck, CalendarClock, Clock, MapPin } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -96,6 +96,10 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? 'bg-blue-100 text-blue-700' : settled ? 'bg-green-100 text-green-700' : order.payment_state === 'due_at_pickup' || !prepaid ? 'bg-amber-100 text-amber-700' : 'bg-app-surface-sunken text-app-text-secondary'}`}>{paymentText}</span>
       </header>
+
+      {order.pickup_place && (
+        <p className="mt-2 flex items-start gap-1.5 text-sm font-semibold text-app-text" data-testid="ticket-place"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden /> {order.pickup_place}</p>
+      )}
 
       {order.scheduled_pickup_text && (
         <p className="mt-3 flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-app-text" data-testid="ticket-scheduled">

@@ -333,7 +333,7 @@ extension StorefrontCheckoutSheet {
         VStack(spacing: Spacing.s2) {
             Button {
                 Keyboard.close()
-                if model.needsTime { picksTime = true } else { Task { await model.place() } }
+                if asksTime { picksTime = true } else { Task { await model.place() } }
             } label: {
                 ZStack {
                     Text(placeTitle)
@@ -347,11 +347,11 @@ extension StorefrontCheckoutSheet {
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .opacity(model.canPlace || model.isPlacing || model.needsTime ? 1 : 0.5)
+                .opacity(model.canPlace || model.isPlacing || asksTime ? 1 : 0.5)
                 .pointerLift()
             }
             .buttonStyle(.plain)
-            .disabled(!model.canPlace && !model.needsTime)
+            .disabled(!model.canPlace && !asksTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
         }
@@ -363,7 +363,13 @@ extension StorefrontCheckoutSheet {
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
 
+    /// Choosing a time is the next step.
+    private var asksTime: Bool {
+        model.needsTime && model.linesNotHere.isEmpty
+    }
+
     var placeTitle: String {
+        if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }
         if model.mode == .prepaid, !preview.needsCard { return "Place order" }

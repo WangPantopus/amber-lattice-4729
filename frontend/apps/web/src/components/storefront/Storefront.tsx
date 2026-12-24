@@ -6,7 +6,7 @@ import * as api from '@pantopus/api';
 import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@pantopus/api';
 import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, emptyBag, setCoupon, setPickup, useBag, useShownLines, type Bag, type ShownLine } from './bag';
+import { addToBag, emptyBag, pickupPlaces, placeFor, setCoupon, setPickup, useBag, useShownLines, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import { linesFromPrefill, pickupFromLink } from './prefill';
@@ -24,6 +24,9 @@ interface StorefrontValue {
   signedIn: boolean;
   commerce: StorefrontCommerce;
   catalog: PublicCatalogItem[];
+  /** Where orders can be picked up, the main location first; and where this bag is. */
+  places: BusinessLocation[];
+  place: BusinessLocation | null;
   bag: Bag;
   lines: ShownLine[];
   /** "+ Add", or its options first where it has some. */
@@ -60,14 +63,15 @@ function takeStorefrontLink() {
   return { order, bag, offer, itemId, prefill, pickupAt };
 }
 
-export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, location, signedIn, isTeam, getSource, onOrderLink, children }: {
+export default function StorefrontProvider({ business, username, commerce: seen, catalog: seenCatalog, catalogTotal = 0, locations: seenLocations, signedIn, isTeam, getSource, onOrderLink, children }: {
   business: { id: string; name: string };
   username: string;
   /** The server's word on ordering here; nothing from an older server. */
   commerce: StorefrontCommerce | null | undefined;
   catalog: PublicCatalogItem[];
-  /** Where orders are picked up. */
-  location: BusinessLocation | null;
+  /** How many items it sells in all: a long catalog's page carries its first ones. */
+  catalogTotal?: number;
+  locations: BusinessLocation[];
   signedIn: boolean;
   /** The business's own account sees its storefront as it is and can't order from it. */
   isTeam: boolean;
@@ -78,21 +82,43 @@ export default function StorefrontProvider({ business, username, commerce: seen,
 }) {
   const businessId = String(business.id);
   // What was read here after the page's own answer: stock moves faster than a page.
-  const [fresh, setFresh] = useState<{ commerce: StorefrontCommerce | null; catalog: PublicCatalogItem[] } | null>(null);
+  const [fresh, setFresh] = useState<{ commerce: StorefrontCommerce | null; catalog: PublicCatalogItem[]; locations: BusinessLocation[] } | null>(null);
   useEffect(() => setFresh(null), [seen, seenCatalog]);
   const commerce = fresh ? fresh.commerce : seen ?? null;
-  const catalog = fresh ? fresh.catalog : seenCatalog;
+  const onPage = fresh ? fresh.catalog : seenCatalog;
+  // What the bag holds from further down a catalog too long for its page.
+  const [further, setFurther] = useState<PublicCatalogItem[]>([]);
+  const catalog = useMemo(() => {
+    const there = new Set(onPage.map((item) => item.id));
+    const more = further.filter((item) => !there.has(item.id));
+    return more.length ? [...onPage, ...more] : onPage;
+  }, [onPage, further]);
+  const locations = fresh?.locations ?? seenLocations;
   const open = commerce?.ordering_enabled === true;
 
   const bag = useBag(businessId);
-  const lines = useShownLines(bag, catalog);
+  const places = useMemo(() => pickupPlaces(locations), [locations]);
+  const place = useMemo(() => placeFor(bag, catalog, places), [bag, catalog, places]);
+  const lines = useShownLines(bag, catalog, place?.id ?? null);
+  const unseen = catalogTotal > onPage.length ? [...new Set(lines.filter((line) => !line.item).map((line) => line.itemId))].sort().join(',') : '';
+  useEffect(() => {
+    if (!unseen || !open) return undefined;
+    let here = true;
+    api.businesses.getPublicCatalogItems(username, 0, unseen.split(',')).then(({ items }) => { if (here) setFurther((now) => [...now, ...items]); })
+      .catch(() => { /* The bag says they aren't on the menu; opening the page again asks again. */ });
+    return () => { here = false; };
+  }, [unseen, open, username]);
   const [choosing, setChoosing] = useState<PublicCatalogItem | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const page = await api.businesses.getPublicBusinessPage(username, { countView: false });
-    setFresh({ commerce: page.commerce ?? null, catalog: page.catalog ?? [] });
-  }, [username]);
+    const first = page.catalog ?? [];
+    const there = new Set(first.map((item) => item.id));
+    // What was opened with "Show more" stays: the page answers its first items only.
+    const opened = (page.catalog_total ?? 0) > first.length ? seenCatalog.slice(first.length).filter((item) => !there.has(item.id)) : [];
+    setFresh({ commerce: page.commerce ?? null, catalog: [...first, ...opened], locations: page.locations ?? [] });
+  }, [username, seenCatalog]);
 
   // A signed-out visitor's page was drawn by the web's server and may be a minute old, and a tab left open goes stale:
   // what is sold out is asked for again when the page opens and when it is looked at again.
@@ -157,9 +183,9 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   }, [business.name, businessId, catalog, commerce, getSource, isTeam, onOrderLink, open]);
 
   const value = useMemo<StorefrontValue | null>(() => (open && commerce && !isTeam ? {
-    businessId, businessName: business.name, username, signedIn, commerce, catalog, bag, lines, add,
+    businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
     openItem: setChoosing, openBag: () => setBagOpen(true), refresh,
-  } : null), [open, commerce, isTeam, businessId, business.name, username, signedIn, catalog, bag, lines, add, refresh]);
+  } : null), [open, commerce, isTeam, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
 
   return (
     <StorefrontContext.Provider value={value}>
@@ -169,7 +195,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
         <OptionsSheet key={choosing.id} item={choosing} onClose={() => setChoosing(null)}
           onAdd={(quantity, optionIds, note) => { put(choosing, quantity, optionIds, note); setChoosing(null); }} />
       )}
-      {value && bagOpen && <BagSheet location={location} onClose={() => setBagOpen(false)} />}
+      {value && bagOpen && <BagSheet onClose={() => setBagOpen(false)} />}
     </StorefrontContext.Provider>
   );
 }
