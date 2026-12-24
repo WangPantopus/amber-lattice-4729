@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/components/takenCareOf/OnlineLink';
 import { ChevronRight } from 'lucide-react';
 import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';

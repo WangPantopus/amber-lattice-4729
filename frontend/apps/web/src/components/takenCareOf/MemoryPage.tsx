@@ -8,10 +8,10 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, ChevronDown, Lock } from 'lucide-react';
 import { ai } from '@pantopus/api';
-import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { MEMORY_PATH } from '@/lib/takenCareOf';
 import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON, useSwitchedPage } from './parts';
+import { askFirst } from './useSettling';
 
 export const MEMORY_KEY = ['assistant', 'memory'] as const;
 const LONGEST = 280;
@@ -24,12 +24,11 @@ function dayOf(iso: string): string {
   return at.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 }
 
-/** "Home · Maple St · Private · From a chat on October 22", in the words the apps use. */
+/** "Home · Maple St · From a chat on October 22", in the words the apps use. */
 function captionOf(item: ai.MemoryItem): string {
   return [
     item.kind === 'plan_alert' ? 'Plans you’d like' : TOPICS[item.topic] ?? 'Other',
     item.home?.label,
-    item.sensitive ? 'Private' : null,
     item.from ? `From a chat on ${dayOf(item.from.at)}` : `Saved ${dayOf(item.created_at)}`,
   ].filter(Boolean).join(' · ');
 }
@@ -142,7 +141,7 @@ export default function MemoryPage() {
   const readAgain = () => client.invalidateQueries({ queryKey: ['assistant'] });
 
   const forget = async (item: ai.MemoryItem) => {
-    const yes = await confirmStore.open({
+    const yes = await askFirst({
       title: 'Forget this?',
       description: item.kind === 'plan_alert' ? `“${item.fact}” Pantopus stops telling you about these. This can’t be undone.` : `“${item.fact}” This can’t be undone.`,
       confirmLabel: 'Forget it', variant: 'destructive',
@@ -162,7 +161,7 @@ export default function MemoryPage() {
   };
 
   const forgetAll = async () => {
-    const yes = await confirmStore.open({
+    const yes = await askFirst({
       title: items.length === 1 ? 'Forget the 1 thing Pantopus remembers?' : `Forget all ${items.length} things?`,
       description: `${alerts ? 'Your plan alerts stop too. ' : ''}Plans and reminders you set up keep going until you stop them. This can’t be undone.`,
       confirmLabel: 'Forget everything', variant: 'destructive',
