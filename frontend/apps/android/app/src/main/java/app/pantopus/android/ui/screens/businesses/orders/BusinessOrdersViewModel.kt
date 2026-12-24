@@ -319,9 +319,11 @@ class BusinessOrdersViewModel
                         is NetworkResult.Success -> {
                             closedCursor = result.data.nextCursor
                             _ui.update { ui ->
-                                val rows = if (first) emptyList() else ui.closed
+                                val got = result.data.orders.orEmpty()
+                                // The one a notice opened stays on top, however far down the list it would be.
+                                val rows = ui.closed.filter { !first || it.id == ui.focusId && got.none { one -> one.id == it.id } }
                                 ui.copy(
-                                    closed = (rows + result.data.orders.orEmpty()).distinctBy(BusinessOrderDto::id),
+                                    closed = (rows + got).distinctBy(BusinessOrderDto::id),
                                     closedLoaded = true,
                                     closedMore = result.data.nextCursor != null,
                                     refreshing = false,
@@ -469,7 +471,8 @@ class BusinessOrdersViewModel
                     answer.order?.let(::put)
                     if (error == null) {
                         _ui.update { it.copy(working = it.working - orderId, sheet = null, refund = null) }
-                        _notices.emit(OrdersNotice("Refunded"))
+                        // Asked for, it is "refunded" once the payment is confirmed; the ticket says how far it is.
+                        _notices.emit(OrdersNotice(if (answer.order?.refundAsk == null) "Refunded" else "Refund sent"))
                     } else {
                         notRefunded(orderId, sent, error, again = before != null)
                     }
@@ -509,14 +512,18 @@ class BusinessOrdersViewModel
             val name = _ui.value.order(orderId)?.customer?.firstName?.takeIf { it.isNotBlank() } ?: "Your customer"
             _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
             viewModelScope.launch {
-                val answer = orders.declineRefundAsk(businessId, orderId, note.trim().ifEmpty { null })
+                // Also when the screen is left meanwhile.
+                val answer = withContext(NonCancellable) { orders.declineRefundAsk(businessId, orderId, note.trim().ifEmpty { null }) }
                 val error = answer.error
                 val conflict = error?.code == CONFLICT
+                val unheard = error != null && (error.code ?: 0) !in REFUSALS
                 // Someone on the team was faster, or it ended meanwhile: the order as it is now.
-                val now = answer.order ?: if (conflict) readAgain(orderId) else null
+                val now = answer.order ?: if (conflict || unheard) readAgain(orderId) else null
                 now?.let(::put)
-                val closes = error == null || now != null || conflict
-                val words = error?.let { if ((it.code ?: 0) in REFUSALS) it.message else UNSURE }
+                // An answer that was lost may have gone through all the same: then there is nothing left to say no to.
+                val wentThrough = unheard && now?.refundAsk?.state == SAID_NO
+                val closes = error == null || conflict || wentThrough
+                val words = error?.takeUnless { wentThrough }?.let { if (unheard) UNSURE else it.message }
                 _ui.update {
                     it.copy(
                         working = it.working - orderId,
@@ -710,6 +717,7 @@ class BusinessOrdersViewModel
             const val UNSURE = "We couldn't tell if that went through. Try again."
             const val CONFLICT = 409
             const val TIMED_OUT = 408
+            const val SAID_NO = "said_no"
             val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."

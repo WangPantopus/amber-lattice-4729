@@ -72,7 +72,9 @@ class OrderTrackerViewModel
                 viewModelScope.launch {
                     while (true) {
                         delay(READ_AGAIN_MS)
-                        if (_ui.value.order?.isOpen != false) read()
+                        val order = _ui.value.order
+                        // Also after pickup, while they wait for the shop's answer or for the money.
+                        if (order?.isOpen != false || order.help?.state in WAITS_FOR) read()
                     }
                 }
         }
@@ -150,6 +152,7 @@ class OrderTrackerViewModel
 
         private companion object {
             const val READ_AGAIN_MS = 15_000L
+            val WAITS_FOR = setOf("asked", "agreed")
         }
     }
 

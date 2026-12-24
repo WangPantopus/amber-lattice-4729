@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -32,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +49,7 @@ import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.components.rememberStayingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -99,7 +101,10 @@ data class DecisionUi(
     val ifNothing: String? = null,
     /** A business decides in violet. */
     val business: Boolean = false,
-)
+) {
+    /** Something it started is on its way. */
+    val isBusy: Boolean get() = (listOfNotNull(primary, outlined) + quiet).any { it.busy }
+}
 
 /**
  * [ui] as a sheet from the bottom; at the largest text sizes a full page, where the facts, the price and "if you do
@@ -116,7 +121,7 @@ fun DecisionSheet(
     takesKeyboard: Boolean = false,
 ) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
     if (largestText) {
-        DecisionFullPage(onClose, takesKeyboard) { DecisionPage(ui, onButton, onClose, picture) }
+        DecisionFullPage(ui.isBusy, onClose, takesKeyboard) { DecisionPage(ui, onButton, onClose, picture) }
     } else {
         DecisionBottomSheet(ui, onButton, onClose, picture, takesKeyboard)
     }
@@ -126,13 +131,15 @@ fun DecisionSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DecisionFullPage(
+    busy: Boolean,
     onClose: () -> Unit,
     takesKeyboard: Boolean,
     content: @Composable () -> Unit,
 ) {
+    val sheet = rememberStayingSheet(busy, onClose)
     ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.dismiss,
+        sheetState = sheet.state,
         sheetMaxWidth = Dp.Unspecified,
         shape = RectangleShape,
         containerColor = PantopusColors.appSurface,
@@ -151,9 +158,10 @@ private fun DecisionBottomSheet(
     picture: (@Composable () -> Unit)?,
     takesKeyboard: Boolean,
 ) {
+    val sheet = rememberStayingSheet(ui.isBusy, onClose)
     ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.dismiss,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = (if (takesKeyboard) Modifier.sheetKeyboardRules() else Modifier).testTag("decision.sheet"),
     ) {
@@ -379,7 +387,7 @@ fun WarningNote(
                 .background(PantopusColors.warmAmberSoft)
                 .border(1.dp, PantopusColors.warmAmberBorder, shape)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
-                .semantics(mergeDescendants = true) {},
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

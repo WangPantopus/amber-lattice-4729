@@ -81,7 +81,11 @@ class OrderHelpViewModel
 
         fun open() = _ui.update { it.copy(step = OrderHelpStep.Why, problem = null) }
 
-        fun pick(reason: String) = _ui.update { it.copy(step = OrderHelpStep.Words(reason), problem = null) }
+        fun pick(reason: String) {
+            // The words come up where the choice was: a quick second tap must not send them unread.
+            rest()
+            _ui.update { it.copy(step = OrderHelpStep.Words(reason), problem = null) }
+        }
 
         /** Back from the words to the choices. */
         fun back() {
@@ -106,7 +110,7 @@ class OrderHelpViewModel
             run(
                 orderId,
                 if (ask) OrderHelpDto.ASK_REFUND else OrderHelpDto.TELL_SHOP,
-                went = { help -> if (ask) help?.isChoosing != true else help?.toldLine != null },
+                went = { help -> if (ask) !help.isChoosing else help.toldLine != null },
                 done = { order ->
                     // Asked: the page itself says how it stands. Told: that is all there is to it.
                     val told = OrderHelpStep.Told(order.help?.toldLine ?: "${order.businessName} has your note")
@@ -116,12 +120,12 @@ class OrderHelpViewModel
         }
 
         fun takeBack(orderId: String) =
-            run(orderId, OrderHelpDto.TAKE_BACK, went = { it?.state != "asked" }, done = {}) { orders.takeBackHelp(orderId) }
+            run(orderId, OrderHelpDto.TAKE_BACK, went = { it.state != "asked" }, done = {}) { orders.takeBackHelp(orderId) }
 
         private fun run(
             orderId: String,
             name: String,
-            went: (OrderHelpDto?) -> Boolean,
+            went: (OrderHelpDto) -> Boolean,
             done: (BuyerOrderDto) -> Unit,
             send: suspend () -> OrderAnswer<BuyerOrderDto>,
         ) {
@@ -138,9 +142,11 @@ class OrderHelpViewModel
                         else -> (orders.order(orderId) as? NetworkResult.Success)?.data
                     }
                 rest()
-                now?.let { _changed.tryEmit(it) }
-                val worked = now != null && (error == null || went(now.help))
-                val problem = if (worked) null else error?.takeIf { it.isRefusal }?.message ?: if (now != null) NOT_SENT else UNSURE
+                // An order that couldn't be read whole comes without its help: that says nothing about what was sent.
+                val help = now?.help
+                val worked = now != null && (error == null || help != null && went(help))
+                if (now != null && (worked || help != null)) _changed.tryEmit(now)
+                val problem = if (worked) null else error?.takeIf { it.isRefusal }?.message ?: if (help != null) NOT_SENT else UNSURE
                 _ui.update { it.copy(busy = null, problem = problem) }
                 if (worked && now != null) done(now)
             }

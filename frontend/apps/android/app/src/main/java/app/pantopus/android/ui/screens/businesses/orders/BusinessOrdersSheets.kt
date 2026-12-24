@@ -23,7 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.rememberStayingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -98,13 +98,15 @@ internal fun OrdersSheetFrame(
     tag: String,
     text: String? = null,
     error: String? = null,
+    busy: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = commercePalette
+    val sheet = rememberStayingSheet(busy, onDismiss)
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.dismiss,
+        sheetState = sheet.state,
         containerColor = palette.background,
     ) {
         Column(
@@ -374,6 +376,7 @@ private fun OrderRefundSheet(
         text = refundWords(order),
         onDismiss = { if (!working) viewModel.open(null) },
         tag = "businessOrders.refundSheet",
+        busy = working,
         error = ui.sheetError,
     ) {
         order.returnedNote?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.refund.returnedNote")) }
@@ -423,6 +426,7 @@ private fun RefundStepSheet(
         title = "Refund ${order.orderNumber}",
         onDismiss = { if (!working) viewModel.open(null) },
         tag = "businessOrders.refundStep",
+        busy = working,
         error = "Still no answer. Try again in a moment.".takeIf { unsure?.again == true && !working },
     ) {
         // The question comes where the button was: a second quick tap answers nothing.
@@ -483,6 +487,7 @@ private fun SayNoSheet(
         text = "Order ${order.orderNumber}",
         onDismiss = { if (!working) viewModel.open(null) },
         tag = "businessOrders.sayNoSheet",
+        busy = working,
         error = ui.sheetError,
     ) {
         PantopusTextField(

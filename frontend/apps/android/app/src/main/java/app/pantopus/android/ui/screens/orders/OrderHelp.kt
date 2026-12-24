@@ -18,6 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -60,8 +63,11 @@ internal fun OrderHelp(
     /** The app's own feedback form, about this order. */
     onWrite: (about: String) -> Unit,
 ) {
-    val help = order.help ?: return
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    var last by remember(order.id) { mutableStateOf(order.help) }
+    LaunchedEffect(order.help) { order.help?.let { last = it } }
+    // A read that came without it doesn't take away the sheet they are writing in.
+    val help = order.help ?: last.takeIf { ui.step != null } ?: return
     val online by viewModel.online.collectAsStateWithLifecycle()
     val write = { onWrite("${help.action(OrderHelpDto.WRITE)?.about ?: "Order ${order.orderNumber}"}, ${order.businessName}") }
     if (help.isChoosing) {
