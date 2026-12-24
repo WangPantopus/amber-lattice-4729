@@ -31,7 +31,7 @@ const COULD_NOT_CHECK = {
 
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
-  'business_orders', 'order', 'invoice', 'activity', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+  'business_orders', 'order', 'invoice', 'activity', 'week', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -217,6 +217,20 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       setBusy(null);
     }
   };
+  // "Not now" on Your week: it leaves this list; the page itself stays open until the week closes.
+  const notNow = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    if (busy) return;
+    setBusy(`${item.id}:${i}`);
+    try {
+      await ai.weekNotNow(action.week_id as string);
+      act();
+      await refetch();
+    } catch {
+      toast.error(DID_NOT_SAVE);
+    } finally {
+      setBusy(null);
+    }
+  };
   const buttonOf = (item: ai.NeedItem, action: ai.NeedAction, i: number): NeedButton[] => {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
@@ -228,6 +242,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
         return action.home_id && action.task_id
           ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
       case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
+      case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
       default: return [];
     }

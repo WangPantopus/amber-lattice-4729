@@ -42,6 +42,8 @@ function ask(id: string) {
   timer ??= setTimeout(() => { timer = undefined; const ids = [...wanted]; wanted.clear(); void read(ids); }, 60);
 }
 
+/** Reads one card again now. */
+export const readCard = (id: string): void => ask(id);
 /** The message changed (a request was answered): its card, which the live copy doesn't bring, is read now. */
 export function messageChanged(message: Pick<ChatMessage, 'has_item'>, id: string) { if (message.has_item) ask(id); }
 

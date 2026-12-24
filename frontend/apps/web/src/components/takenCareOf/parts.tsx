@@ -35,14 +35,16 @@ export function useSwitchedPage(path: string, elsewhere: string): boolean {
 }
 
 /** The page: a way back, its name, an action beside it (under it when there is no room), then what it holds. */
-export function PageFrame({ title, note, back, onBack, backClass = '', action, children, testId }: {
+export function PageFrame({ title, note, back, onBack, backClass = '', action, children, testId, width = 'max-w-2xl' }: {
   title: string; note?: ReactNode; back: string; onBack?: () => void; backClass?: string; action?: ReactNode; children: ReactNode; testId: string;
+  /** The page's own width, where it isn't a list. */
+  width?: string;
 }) {
   const router = useRouter();
   // Opened in a tab of its own there is nothing behind it: up one page instead.
   const goBack = () => (window.history.length > 1 ? router.back() : router.push(back));
   return (
-    <div className="mx-auto max-w-2xl px-4 py-6" data-testid={testId}>
+    <div className={`mx-auto ${width} px-4 py-6`} data-testid={testId}>
       <div className="mb-5 flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-2">
         <button type="button" aria-label="Back" onClick={onBack ?? goBack} className={`-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition hover:bg-app-hover ${FOCUS} ${backClass}`}>
           <ArrowLeft aria-hidden className="h-5 w-5 text-app-text" />
