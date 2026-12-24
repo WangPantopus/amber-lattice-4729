@@ -634,6 +634,7 @@ extension AuthManager {
         ChatBadgeStore.shared.reset()
         MailBadgeStore.shared.reset()
         LinkPreviewStore.shared.clear()
+        ChatItemStore.shared.clear()
         ChatPhotoPreviews.shared.clear()
         AIConversationStore.shared.clear()
         SupportTrainReservationsStore.shared.reset()

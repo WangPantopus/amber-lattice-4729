@@ -10,7 +10,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -76,7 +79,7 @@ import kotlinx.coroutines.launch
  *
  * Dragging a photo down closes the viewer: the photo follows the finger and the black behind it fades, and letting go
  * far enough down, or flicking down, closes it; otherwise it settles back. Video and PDF pages keep the drag for their
- * own controls (the player, pinch-zoom), so they close with the X.
+ * own controls (the player, pinch-zoom), so they close with the X. A photo zooms with a pinch or a double tap.
  */
 @Composable
 fun MediaViewerDialog(
@@ -84,6 +87,8 @@ fun MediaViewerDialog(
     startIndex: Int,
     onDismiss: () -> Unit,
     localPdfFile: java.io.File? = null,
+    // Beside the close button, for the page on screen (a chat's Save and Share).
+    actions: (@Composable (PostMediaItem) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val pagerState =
@@ -114,16 +119,19 @@ fun MediaViewerDialog(
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().pullDownToClose(pullDown)) { page ->
                 val item = items[page]
                 when (item.kind) {
-                    PostMediaKind.Image ->
+                    PostMediaKind.Image -> {
+                        val zoom = remember(item.id) { PhotoZoom() }
+                        LaunchedEffect(pagerState.currentPage) { if (pagerState.currentPage != page) zoom.reset() }
                         MediaStillTile(
                             url = item.url,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().zooms(zoom),
                             // Originals are never written to the disk cache (Instant Screens §6).
                             cacheOnDisk = false,
                             // On the black canvas, so only the photo moves when it's pulled down.
                             background = Color.Transparent,
                         )
+                    }
                     PostMediaKind.Document -> PostPdfSlide(url = item.url, localFile = localPdfFile)
                     PostMediaKind.Video ->
                         ViewerVideoSlide(
@@ -162,24 +170,28 @@ fun MediaViewerDialog(
                 )
             }
 
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Spacing.s3)
-                        .size(36.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                        .clickable(onClick = onDismiss)
-                        .testTag("mediaViewerClose")
-                        .semantics { contentDescription = "Close media viewer" },
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(Spacing.s3),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
-                PantopusIconImage(
-                    icon = PantopusIcon.X,
-                    contentDescription = null,
-                    size = 18.dp,
-                    tint = Color.White,
-                )
+                actions?.invoke(items[pagerState.currentPage.coerceIn(items.indices)])
+                Box(
+                    modifier =
+                        Modifier
+                            .size(36.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                            .clickable(onClick = onDismiss)
+                            .testTag("mediaViewerClose")
+                            .semantics { contentDescription = "Close media viewer" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.X,
+                        contentDescription = null,
+                        size = 18.dp,
+                        tint = Color.White,
+                    )
+                }
             }
         }
     }
@@ -279,6 +291,7 @@ private fun ViewerVideoSlide(
     isActive: Boolean,
 ) {
     val context = LocalContext.current
+    val headers = LocalMediaHeaders.current
     var player by remember(url) { mutableStateOf<ExoPlayer?>(null) }
     var position by rememberSaveable(url) { mutableStateOf(0L) }
     var resumePlayback by rememberSaveable(url) { mutableStateOf(true) }
@@ -289,7 +302,7 @@ private fun ViewerVideoSlide(
     LifecycleStartEffect(url, isActive) {
         val activePlayer =
             if (isActive) {
-                ExoPlayer.Builder(context).build().apply {
+                mediaPlayer(context, headers).apply {
                     setMediaItem(MediaItem.fromUri(url))
                     seekTo(position)
                     playWhenReady = resumePlayback

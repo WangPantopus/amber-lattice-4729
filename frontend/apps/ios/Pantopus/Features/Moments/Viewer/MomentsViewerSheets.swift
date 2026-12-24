@@ -49,12 +49,14 @@ extension MomentsViewerModel {
 /// On the viewer's layout, inside its dark, where the chips and the cards are.
 struct MomentsViewerSheets: ViewModifier {
     let model: MomentsViewerModel
+    @Binding var sendingInChat: ChatItemRef?
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     func body(content: Content) -> some View {
         content
             .environment(\.momentsViewer, model)
             .sheet(item: Binding(get: { model.shownOver }, set: { model.over = $0 })) { sheet($0) }
+            .sendsInChat($sendingInChat)
     }
 
     @ViewBuilder

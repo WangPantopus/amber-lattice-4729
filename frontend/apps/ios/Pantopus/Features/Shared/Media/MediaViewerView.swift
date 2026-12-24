@@ -15,6 +15,8 @@ import SwiftUI
 /// Full-screen, horizontally paged gallery over a post's media.
 public struct MediaViewerView: View {
     private let items: [PostMediaItem]
+    /// Offers the system's share sheet for the one on screen: Save to Photos, or another app.
+    private let sharesItems: Bool
     /// "Pulse, reinvented": the post whose first photo carries what its author placed in the Studio, drawn over that
     /// photo here (`ReinventedPostLayersOverlay`). Nil everywhere else: today's viewer.
     private let cover: PostMediaCover?
@@ -46,11 +48,12 @@ public struct MediaViewerView: View {
         case horizontal
     }
 
-    public init(items: [PostMediaItem], startIndex: Int = 0) {
-        self.init(items: items, startIndex: startIndex, cover: nil)
+    public init(items: [PostMediaItem], startIndex: Int = 0, sharesItems: Bool = false) {
+        self.init(items: items, startIndex: startIndex, cover: nil, sharesItems: sharesItems)
     }
 
-    init(items: [PostMediaItem], startIndex: Int, cover: PostMediaCover?) {
+    init(items: [PostMediaItem], startIndex: Int, cover: PostMediaCover?, sharesItems: Bool = false) {
+        self.sharesItems = sharesItems
         self.items = items
         self.cover = cover
         _selection = State(initialValue: min(max(0, startIndex), max(0, items.count - 1)))
@@ -132,6 +135,7 @@ public struct MediaViewerView: View {
                     .accessibilityLabel("Item \(selection + 1) of \(items.count)")
             }
             Spacer()
+            if sharesItems, items.indices.contains(selection) { MediaShareButton(item: items[selection]).id(items[selection].id) }
             Button {
                 dismiss()
             } label: {

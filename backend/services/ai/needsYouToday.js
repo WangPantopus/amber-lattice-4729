@@ -27,6 +27,7 @@ const { isUuid, clip, homesOf, zoneOr } = require('./assistantKit');
 const { sources: old, withinTime } = require('./needsYou');
 const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
 const takingCare = require('./takingCare');
+const { todaysIdea, ideasOn } = require('../ideas');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -381,7 +382,10 @@ const view = ({ id, type, group, title, subtitle, line, deadline, hideAfter, lin
   id, type, group, title, subtitle, line, deadline: deadline ? iso(deadline.toMillis()) : null, hide_after: hideAfter ? iso(hideAfter.toMillis()) : null, link, subject, actions,
 });
 
-const quietWords = (now) => ({ title: "You're all set.", line: `Enjoy your ${now.hour >= 4 && now.hour < 12 ? 'morning' : now.hour >= 12 && now.hour < 17 ? 'afternoon' : 'evening'}.` });
+const quietWords = (now) => ({
+  title: "You're all set.",
+  line: now.hour >= 22 || now.hour < 4 ? 'Have a good night.' : `Enjoy your ${now.hour < 12 ? 'morning' : now.hour < 17 ? 'afternoon' : 'evening'}.`,
+});
 
 /** The names an app sent in `opens`, or null when it sent none (then nothing is left out). */
 function openNames(opens) {
@@ -406,7 +410,7 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     logger.warn('needs_you.source_failed', { userId: user.id, view: 'today', source, error: error?.message });
   };
   const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
-  const [zone, plans, dispatch] = await Promise.all([zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch')]);
+  const [zone, plans, dispatch, ideas] = await Promise.all([zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer)]);
   let homes = null;
   const read = {
     userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true,
@@ -430,18 +434,19 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['question_answered', carried(old.questionItems)],
     ['nudges', nudgeItems],
   ].filter(([, run]) => run);
-  // The line under Needs you is told beside it; it never makes the list partial.
-  const [results, taking] = await Promise.all([
+  const names = openNames(opens);
+  // The line under Needs you is told beside it, and so is Today's one idea (Finding things): neither makes the list partial.
+  const [results, taking, idea] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
     withinTime(takingCare.summary(user.id, at)).catch((err) => {
       logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
       return null;
     }),
+    ideas ? withinTime(todaysIdea({ user: viewer, opens: names, now: at })).catch(() => null) : null,
   ]);
   const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
 
-  const names = openNames(opens);
   const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);
   const items = all.filter((item) => canOpen(item, names)).map((item) => placed(item, read.now)).sort(inOrder);
   const elsewhere = all.filter((item) => !canOpen(item, names) && item.step !== STEP.optional).length;
@@ -466,6 +471,9 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
       : { title: "We couldn't check what needs you", line: "Something may be waiting. Things you've set up, like a weekly plan, may still go ahead." },
     elsewhere: elsewhere ? { count: elsewhere, line: `${elsewhere} ${elsewhere === 1 ? 'thing is' : 'things are'} waiting in the Pantopus phone app.` } : null,
     taking_care: taking,
+    // One timely idea, only on a day when nothing needs the person and they haven't paused what Pantopus does
+    // (11-finding-things-contract.md, section 7). The field exists only for people with that switch.
+    ...(ideas ? { idea: state === 'quiet' && taking && !taking.paused ? idea : null } : {}),
   };
 }
 

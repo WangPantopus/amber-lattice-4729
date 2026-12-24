@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.inbox.items.chatItemShows
+import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -35,7 +37,7 @@ internal class ChatBubbleScope(
     val onOpenListing: (String) -> Unit,
     val onOpenLocation: (Double, Double) -> Unit,
     val onOpenUrl: (String) -> Unit,
-    val onOpenPhotos: ((List<String>, Int) -> Unit)?,
+    val onOpenPhotos: ((List<PostMediaItem>, Int) -> Unit)?,
     val onOpenAttachment: ((ChatBubbleBody.Attachment) -> Unit)?,
 ) {
     // Incoming bubbles are white with a hairline border; outgoing are solid blue.
@@ -74,7 +76,7 @@ internal fun ChatBubbleScope.TextBody(body: ChatBubbleBody.Text) {
             Column(modifier = Modifier.widthIn(max = maxWidth)) {
                 ReplyPreview(preview = content.replyPreview, isOut = isOut)
                 LinkifiedBubbleText(
-                    text = body.text,
+                    text = wordsAroundCard(body.text, content.linkedItem),
                     isOut = isOut,
                     textColor = textColor,
                     onOpenUrl = onOpenUrl,
@@ -82,6 +84,16 @@ internal fun ChatBubbleScope.TextBody(body: ChatBubbleBody.Text) {
             }
         }
     }
+}
+
+/** With its card under them, the words don't need the address of the same thing. */
+@Composable
+private fun wordsAroundCard(
+    text: String,
+    linked: ChatItemBubble?,
+): String {
+    val link = linked?.takeIf { chatItemShows(it) }?.let { firstHttpUrl(text) } ?: return text
+    return text.replaceFirst(link, "").trim().ifEmpty { text }
 }
 
 @Composable

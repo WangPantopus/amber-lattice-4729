@@ -270,11 +270,11 @@ struct MomentsStudioComposer: View {
         .accessibilityIdentifier("moments.compose")
     }
 
-    /// The camera and the text card in two halves (a big screen held sideways) or half folded on a table are laid out
-    /// over the whole screen: a bar across the bottom lay over the foot of the picture there, or over the tabs, and
+    /// The camera and the text card in two halves (a big screen held sideways), half folded on a table or on the closed
+    /// Duo are laid out over the whole screen: a bar across the bottom lay over the foot of the picture there, or over the tabs, and
     /// across the fold. The tabs carry Moment | Post themselves then. The library ends above the bar in every pose.
     private var switchUnderTabs: Bool {
-        model.offersPost && model.mode != .library && (duo.pose.isWide || duo.pose == .table)
+        model.offersPost && model.mode != .library && (duo.pose.isWide || duo.pose == .table || duo.pose == .closed)
     }
 
     private func posted() {

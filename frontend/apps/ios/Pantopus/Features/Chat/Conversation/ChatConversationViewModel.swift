@@ -650,10 +650,8 @@ public final class ChatConversationViewModel {
         didSet { if oldValue != queuedAttachments { scheduleDraftSave() } }
     }
 
-    public private(set) var shareableGigs: [ChatShareGigOption] = []
-    public private(set) var shareableListings: [ChatShareListingOption] = []
-    public private(set) var isLoadingShareOptions = false
-    public private(set) var shareOptionsError: String?
+    /// The room things from Pantopus go to, once the + menu has asked for it (`ChatConversationViewModel+Items`).
+    var itemRoomId: String?
     public private(set) var isSharingLocation = false
 
     /// Capability chips for the AI welcome card (tap-to-send). A thread
@@ -739,7 +737,7 @@ public final class ChatConversationViewModel {
         hasMore && oldestCursor != nil
     }
 
-    private let api: APIClient
+    let api: APIClient
     /// The thread as last seen this session, with a bounded encrypted recent
     /// copy for relaunch. Both are cleared when the account changes.
     private let store: ScreenStore
@@ -2092,7 +2090,7 @@ public final class ChatConversationViewModel {
     /// (`backend/routes/chats.js:159`), so a prefixed id fails the whole
     /// request with a 400. The `client_` prefix lives only on the local
     /// optimistic row id.
-    private static func newClientMessageId() -> String {
+    static func newClientMessageId() -> String {
         UUID().uuidString.lowercased()
     }
 
@@ -2210,7 +2208,7 @@ public final class ChatConversationViewModel {
         }
         if !documents.isEmpty, !references.isEmpty {
             aiSentFiles[userMessage.id] = documents.map {
-                ChatSentFile(name: $0.filename, sizeLabel: Self.fileSizeLabel($0.data?.count))
+                ChatSentFile(name: $0.filename, sizeLabel: ChatMessageKinds.sizeLabel($0.data?.count))
             }
         }
         return AIOutgoing(
@@ -3083,113 +3081,32 @@ public final class ChatConversationViewModel {
         )
     }
 
-    public func loadShareableGigs() async {
-        isLoadingShareOptions = true
-        shareOptionsError = nil
-        defer { isLoadingShareOptions = false }
-        do {
-            let response: MyGigsResponse = try await api.request(GigsEndpoints.myGigs())
-            shareableGigs = response.gigs.map {
-                ChatShareGigOption(
-                    id: $0.id,
-                    title: $0.title,
-                    category: $0.category,
-                    price: $0.price,
-                    status: $0.status
-                )
-            }
-        } catch {
-            shareOptionsError = friendlyMessage(error)
-            shareableGigs = []
-        }
-    }
-
-    public func loadShareableListings() async {
-        isLoadingShareOptions = true
-        shareOptionsError = nil
-        defer { isLoadingShareOptions = false }
-        do {
-            let response: MyListingsResponse = try await api.request(ListingsEndpoints.myListings(limit: 100))
-            shareableListings = response.listings.compactMap { listing in
-                guard let title = listing.title, !title.isEmpty else { return nil }
-                let imageURL = listing.firstImage ?? listing.mediaUrls?.first
-                return ChatShareListingOption(
-                    id: listing.id,
-                    title: title,
-                    category: listing.category,
-                    price: listing.price,
-                    isFree: listing.isFree ?? false,
-                    condition: listing.condition,
-                    imageURL: imageURL
-                )
-            }
-        } catch {
-            shareOptionsError = friendlyMessage(error)
-            shareableListings = []
-        }
-    }
-
     public func sendCurrentLocation() async {
-        guard !isSharingLocation, !isSending else { return }
+        guard !isSharingLocation, !isSending, let place = await currentPlace() else { return }
+        await sendRichMessage(messageText: place["address"]?.stringValue ?? "", messageType: "location", metadata: place)
+    }
+
+    /// Where the person is, with a readable name; nil when it can't be read. Also answers "Where are you?".
+    func currentPlace() async -> [String: JSONValue]? {
+        guard !isSharingLocation else { return nil }
         isSharingLocation = true
         defer { isSharingLocation = false }
-        guard let coordinate = await locationProvider.requestCurrent(timeoutSeconds: 4) else { return }
+        guard let coordinate = await locationProvider.requestCurrent(timeoutSeconds: 4) else { return nil }
         var address = String(format: "%.2f, %.2f", coordinate.latitude, coordinate.longitude)
-        do {
-            let response: GeoReverseResponse = try await api.request(
-                GeoEndpoints.reverse(latitude: coordinate.latitude, longitude: coordinate.longitude)
-            )
-            let locality = response.normalized.localityLabel
-            if !locality.isEmpty { address = locality }
-        } catch {
-            // keep coordinate fallback
+        // The coordinates stand in when the place has no name.
+        if let response: GeoReverseResponse = try? await api.request(
+            GeoEndpoints.reverse(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        ), !response.normalized.localityLabel.isEmpty {
+            address = response.normalized.localityLabel
         }
-        await sendRichMessage(
-            messageText: address,
-            messageType: "location",
-            metadata: [
-                "latitude": .number(coordinate.latitude),
-                "longitude": .number(coordinate.longitude),
-                "address": .string(address)
-            ]
-        )
-    }
-
-    public func sendGigOffer(_ gig: ChatShareGigOption) async {
-        var metadata: [String: JSONValue] = [
-            "gigId": .string(gig.id),
-            "title": .string(gig.title)
+        return [
+            "latitude": .number(coordinate.latitude),
+            "longitude": .number(coordinate.longitude),
+            "address": .string(address)
         ]
-        if let category = gig.category { metadata["category"] = .string(category) }
-        if let price = gig.price { metadata["price"] = .number(price) }
-        if let status = gig.status { metadata["status"] = .string(status) }
-        await sendRichMessage(
-            messageText: gig.title,
-            messageType: "gig_offer",
-            metadata: metadata,
-            topicForPerson: ("task", gig.id, gig.title)
-        )
     }
 
-    public func sendListingOffer(_ listing: ChatShareListingOption) async {
-        var metadata: [String: JSONValue] = [
-            "listingId": .string(listing.id),
-            "title": .string(listing.title),
-            "isFree": .bool(listing.isFree)
-        ]
-        if let category = listing.category { metadata["category"] = .string(category) }
-        if let price = listing.price { metadata["price"] = .number(price) }
-        if let condition = listing.condition { metadata["condition"] = .string(condition) }
-        if let imageURL = listing.imageURL { metadata["imageUrl"] = .string(imageURL) }
-        await sendRichMessage(
-            messageText: listing.title,
-            messageType: "listing_offer",
-            metadata: metadata,
-            topicForPerson: ("listing", listing.id, listing.title)
-        )
-    }
-
-    private func sendRichMessage(
+    func sendRichMessage(
         messageText: String,
         messageType: String,
         metadata: [String: JSONValue],
@@ -4274,7 +4191,7 @@ public final class ChatConversationViewModel {
     /// created via `POST /api/chat/direct` and cached — never to a
     /// shared gig/group room surfaced by the aggregated fetch, which
     /// would misfile plain DMs and trip gig pre-bid send limits.
-    private func ensureRoomId() async throws -> String {
+    func ensureRoomId() async throws -> String {
         switch mode {
         case let .room(id):
             return id
@@ -4740,6 +4657,7 @@ public final class ChatConversationViewModel {
             return
         }
         applyUpdatedMessage(updated)
+        if updated.hasItem { ChatItemStore.shared.messageChanged(messages.first { $0.id == event.id } ?? updated) }
     }
 
     private func handleRead(_ event: ChatRealtimeRead, recoverOtherRooms: Bool = true) {
@@ -4927,8 +4845,7 @@ public final class ChatConversationViewModel {
             return selectedTopicId == nil && !topics.isEmpty
         }()
         var rows: [ChatTimelineRow] = []
-        var lastDayKey: String?
-        var lastTopicId: String?
+        var (lastDayKey, lastTopicId): (String?, String?)
         for (index, message) in combined.enumerated() {
             let dayKey = Self.dayKey(for: message.createdAt)
             if dayKey != lastDayKey {
@@ -4994,7 +4911,8 @@ public final class ChatConversationViewModel {
                     ? (aiLinksByMessageId[message.id] ?? []).filter { !$0.asksIdentity || message.id == identityAskId }
                     : [],
                 attachments: message.attachments,
-                momentQuote: ChatMomentQuote(message.moment, side: side)
+                momentQuote: ChatMomentQuote(message.moment, side: side),
+                linkedItem: ChatMessageKinds.linkedItem(in: message)
             )))
         }
         state = .loaded(rows: rows)
@@ -5019,7 +4937,7 @@ public final class ChatConversationViewModel {
             return .textWithImages(text: message.messageText ?? "", imageURLs: photos, files: files)
         }
         if let sending = pendingPhotoBody(for: message) { return sending }
-        guard message.messageType == "ai_reply" else { return Self.bodyForMessage(message) }
+        guard message.messageType == "ai_reply" else { return ChatMessageKinds.body(for: message) }
         return .aiReply(text: message.messageText ?? "", estimate: nil, drafts: aiDraftsByMessageId[message.id] ?? [])
     }
 
@@ -5042,7 +4960,7 @@ public final class ChatConversationViewModel {
     /// The sent copy shows the same pictures while its photos first load.
     private func carryPhotoPreviews(to message: ChatMessageDTO) {
         guard let clientId = message.clientMessageId, let photoIds = pendingPhotoIds[clientId],
-              case let .image(first?, _, more) = Self.bodyForMessage(message) else { return }
+              case let .image(first?, _, more) = ChatMessageKinds.body(for: message) else { return }
         ChatPhotoPreviews.shared.alias([first] + more, to: photoIds)
     }
 
@@ -5156,158 +5074,7 @@ public final class ChatConversationViewModel {
         rebuild()
     }
 
-    // MARK: - Body / stamp helpers
-
-    private static func bodyForMessage(_ message: ChatMessageDTO) -> ChatBubbleContent.Body {
-        if let urls = message.metadata?.dictValue?["image_urls"]?.arrayValue?
-            .compactMap(\.stringValue)
-            .compactMap({ Self.resolvedMediaURL($0) }),
-            !urls.isEmpty {
-            return .textWithImages(text: message.messageText ?? "", imageURLs: urls)
-        }
-        if let attachmentBody = attachmentBody(for: message) {
-            return attachmentBody
-        }
-        switch message.messageType {
-        case "ai_reply":
-            return .aiReply(text: message.messageText ?? "", estimate: nil, drafts: [])
-        case "image":
-            let url = (message.metadata?.dictValue?["image_url"]?.stringValue).flatMap(Self.resolvedMediaURL)
-            return .image(url: url)
-        case "file", "audio":
-            let name = message.metadata?.dictValue?["filename"]?.stringValue ?? "Attachment"
-            return .attachment(filename: name, sizeLabel: nil)
-        case "gig_offer":
-            let meta = message.metadata?.dictValue
-            let gigId = Self.metaString(meta, keys: "gigId", "gig_id")
-                ?? Self.extractEntityId(from: message.messageText, collection: "gigs")
-            let title = Self.metaString(meta, keys: "title") ?? message.messageText ?? "Shared gig"
-            return .gigOfferCard(ChatGigOfferCard(
-                gigId: gigId ?? "",
-                title: title,
-                category: Self.metaString(meta, keys: "category"),
-                priceLabel: Self.metaPriceLabel(meta),
-                status: Self.metaString(meta, keys: "status")
-            ))
-        case "listing_offer":
-            let meta = message.metadata?.dictValue
-            let listingId = Self.metaString(meta, keys: "listingId", "listing_id")
-                ?? Self.extractEntityId(from: message.messageText, collection: "listings")
-            let title = Self.metaString(meta, keys: "title") ?? message.messageText ?? "Shared listing"
-            let isFree = Self.metaBool(meta, keys: "isFree", "is_free") ?? false
-            let imageRaw = Self.metaString(meta, keys: "imageUrl", "image_url")
-            return .listingOfferCard(ChatListingOfferCard(
-                listingId: listingId ?? "",
-                title: title,
-                category: Self.metaString(meta, keys: "category"),
-                priceLabel: Self.metaListingPriceLabel(meta, isFree: isFree),
-                condition: Self.metaString(meta, keys: "condition"),
-                imageURL: imageRaw.flatMap(URL.init(string:))
-            ))
-        case "location":
-            let meta = message.metadata?.dictValue
-            let address = Self.metaString(meta, keys: "address") ?? message.messageText ?? "Pinned location"
-            let latitude = Self.metaDouble(meta, keys: "latitude", "lat") ?? 0
-            let longitude = Self.metaDouble(meta, keys: "longitude", "lng", "lon") ?? 0
-            return .locationCard(ChatLocationCard(
-                latitude: latitude,
-                longitude: longitude,
-                address: address
-            ))
-        default:
-            return .text(message.messageText ?? "")
-        }
-    }
-
-    /// Photos and files keep the text sent with them as a caption, and
-    /// every photo in the message shows, not just the first attachment.
-    private static func attachmentBody(for message: ChatMessageDTO) -> ChatBubbleContent.Body? {
-        guard let file = message.attachments.first else { return nil }
-        let text = (message.messageText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let caption = text.isEmpty || isAttachmentPlaceholder(text) ? nil : text
-        let photoURLs = message.attachments
-            .filter { ($0.mimeType ?? "").hasPrefix("image/") }
-            .compactMap { resolvedMediaURL($0.fileURL) }
-        if let first = photoURLs.first {
-            return .image(url: first, caption: caption, moreURLs: Array(photoURLs.dropFirst()))
-        }
-        return .attachment(
-            filename: file.originalFilename ?? "Attachment",
-            sizeLabel: fileSizeLabel(file.fileSize),
-            fileURL: file.fileURL,
-            mimeType: file.mimeType,
-            caption: caption
-        )
-    }
-
-    /// Text the server fills in for a message that is only attachments
-    /// ("Photo", "Document"), or an older client's "[1 attachment]"; not
-    /// a caption.
-    private static func isAttachmentPlaceholder(_ text: String) -> Bool {
-        ["photo", "video", "document", "media"].contains(text.lowercased())
-            || text.range(of: #"^\[.+ attachments?\]$"#, options: [.regularExpression, .caseInsensitive]) != nil
-    }
-
-    private static func resolvedMediaURL(_ raw: String?) -> URL? {
-        ChatMediaURL.resolve(raw: raw)
-    }
-
-    private static func metaString(_ meta: [String: JSONValue]?, keys: String...) -> String? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.stringValue, !value.isEmpty { return value }
-        }
-        return nil
-    }
-
-    private static func metaDouble(_ meta: [String: JSONValue]?, keys: String...) -> Double? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.numberValue { return value }
-            if let value = meta[key]?.stringValue, let parsed = Double(value) { return parsed }
-        }
-        return nil
-    }
-
-    private static func metaBool(_ meta: [String: JSONValue]?, keys: String...) -> Bool? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.boolValue { return value }
-        }
-        return nil
-    }
-
-    private static func metaPriceLabel(_ meta: [String: JSONValue]?) -> String? {
-        guard let raw = metaDouble(meta, keys: "price") else { return nil }
-        return "$\(Int(raw.rounded()))"
-    }
-
-    private static func metaListingPriceLabel(_ meta: [String: JSONValue]?, isFree: Bool) -> String {
-        if isFree { return "FREE" }
-        guard let raw = metaDouble(meta, keys: "price") else { return "Make Offer" }
-        return "$\(Int(raw.rounded()))"
-    }
-
-    private static func extractEntityId(from text: String?, collection: String) -> String? {
-        guard let text, !text.isEmpty else { return nil }
-        let pattern = #"/\#(collection)/([A-Za-z0-9-]+)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = regex.firstMatch(in: text, range: range),
-              let idRange = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[idRange])
-    }
-
-    private static func fileSizeLabel(_ bytes: Int?) -> String? {
-        guard let bytes else { return nil }
-        if bytes >= 1_000_000 {
-            return String(format: "%.1f MB", Double(bytes) / 1_000_000)
-        }
-        if bytes >= 1000 {
-            return "\(bytes / 1000) KB"
-        }
-        return "\(bytes) B"
-    }
+    // MARK: - Stamp helpers
 
     private static func replyPreview(
         for message: ChatMessageDTO,
@@ -5365,7 +5132,8 @@ public final class ChatConversationViewModel {
     /// carries the id of whoever caused it ("Ben let in Ava"), and the next message from that
     /// person still shows their name and photo.
     private static func sharesBubbleGroup(_ message: ChatMessageDTO, _ neighbor: ChatMessageDTO, dayKey: String) -> Bool {
-        neighbor.messageType != "system" && neighbor.messageType != "broadcast_reference" &&
+        guard !ChatMessageKinds.isItem(message), !ChatMessageKinds.isItem(neighbor) else { return false }
+        return neighbor.messageType != "system" && neighbor.messageType != "broadcast_reference" &&
             neighbor.userId == message.userId && Self.dayKey(for: neighbor.createdAt) == dayKey
     }
 

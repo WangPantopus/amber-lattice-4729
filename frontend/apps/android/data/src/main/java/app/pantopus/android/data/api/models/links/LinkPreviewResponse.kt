@@ -13,4 +13,6 @@ data class LinkPreviewResponse(
     val description: String? = null,
     val siteName: String? = null,
     val url: String? = null,
+    /** In a chat only: a path on the API, never the site's own address. */
+    val imageUrl: String? = null,
 )

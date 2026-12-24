@@ -2,7 +2,7 @@
 
 // Alive right now (Pulse, reinvented, phase 1, board B1): a strip of tall previews over the list. Live from here Moments
 // with their weather, plans starting soon, and a ring for each person you know with a live Moment
-// (GET /api/reinvented/strip, coord/CONTRACT.md §6c). Convergences join in phase 3.
+// (GET /api/reinvented/strip, coord/CONTRACT.md §6c), with the reader's own Moments that share later first.
 
 import type { Ring } from '@pantopus/api/endpoints/moments';
 import { MomentFace } from '@/components/moments/MomentFace';
@@ -55,6 +55,20 @@ function PlanCard({ ticket: t, now, onOpen }: { ticket: MapTicket; now: number; 
   );
 }
 
+/** The reader's own Moment that shares later; it opens in the viewer, which can delete it before its time. */
+function ScheduledCard({ moment: m, now, onOpen }: { moment: ListMoment; now: number; onOpen(): void }) {
+  const at = new Date(m.share_at!);
+  const today = at.toDateString() === new Date(now).toDateString();
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const when = today ? time : `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+  return (
+    <button type="button" className="rp-alive-person rp-alive-later" onClick={onOpen} aria-label={`Your Moment shares at ${when}`}>
+      <MomentFace author={m.author} fresh={false} segments={1} />
+      <span>Shares {when}</span>
+    </button>
+  );
+}
+
 function PersonRing({ ring, onOpen }: { ring: Ring; onOpen(): void }) {
   return (
     <button type="button" className="rp-alive-person" onClick={onOpen} aria-label={`${ring.author.name}’s Moments${ring.unseen_count ? `, ${ring.unseen_count} new` : ''}`}>
@@ -69,12 +83,16 @@ export default function AliveStrip({ strip, bandLabel, now, onMoments, onPlan }:
   const live = strip.live_here || [];
   const plans = strip.plans_soon || [];
   const people = strip.people || [];
-  if (!live.length && !plans.length && !people.length) return null;
+  const waiting = (strip.scheduled || []).filter((m) => m.share_at && Date.parse(m.share_at) > now);
+  if (!live.length && !plans.length && !people.length && !waiting.length) return null;
   const liveIds = live.map((l) => l.moment.id);
   return (
     <section className="rp-alive" aria-label="Alive right now">
       <h2 className="rp-alive-title">Alive right now</h2>
       <div className="rp-alive-row" ref={rowRef} onPointerDown={onPointerDown} onClickCapture={onClickCapture}>
+        {waiting.map((m) => (
+          <ScheduledCard key={`w:${m.id}`} moment={m} now={now} onOpen={() => onMoments([m.id], m.id)} />
+        ))}
         {people.map((ring) => (
           <PersonRing
             key={`p:${ring.id}`}

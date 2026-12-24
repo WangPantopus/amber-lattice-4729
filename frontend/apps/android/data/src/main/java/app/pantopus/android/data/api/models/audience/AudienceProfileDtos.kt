@@ -143,6 +143,8 @@ data class PersonaPostsResponse(
 @JsonClass(generateAdapter = true)
 data class PersonaPostDto(
     val id: String,
+    /** Its words, as the server sends them. */
+    val content: String? = null,
     val body: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     val visibility: String? = null,

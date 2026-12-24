@@ -351,7 +351,7 @@ class AudienceProfileViewModel
             private fun updateCard(dto: PersonaPostDto): UpdateCardContent =
                 UpdateCardContent(
                     id = dto.id,
-                    body = dto.body.orEmpty(),
+                    body = (dto.content ?: dto.body).orEmpty(),
                     timeAgo = timeAgo(dto.createdAt),
                     visibility = UpdateVisibility.fromWire(dto.visibility),
                     targetTierRank = dto.targetTierRank,

@@ -234,6 +234,13 @@ data class PostDetailDto(
             !isRemovedByModerator &&
                 permitsExternalPostShare(readScope, visibility, audience, allowExternalShare, moderationState)
 
+    /**
+     * Whether it could go in a chat: a post for its author's connections has no link to share, but they may open it. The
+     * server says who can before anything is sent.
+     */
+    val canSendInChat: Boolean
+        get() = canShareExternally || (!isRemovedByModerator && audience in setOf("connections", "followers"))
+
     /** Its emoji reactions as the page shows them (an event's are its Going, counted in [likeCount]). */
     val reactionSummary: PostReactionSummary
         get() = PostReactionSummary.of(reactions, likeCount, userReaction, userHasLiked)
