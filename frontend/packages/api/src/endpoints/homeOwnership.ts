@@ -539,6 +539,28 @@ export async function contestRemovalVote(homeId: string, voteId: string): Promis
   return post(`/api/homes/${homeId}/removal-votes/${voteId}/contest`, {});
 }
 
+/** "This person moved out" (home members page): what the viewer sees. Who reported is never shown to anyone. */
+export interface MovedOutReports {
+  /** An open report about the viewer. */
+  about_you: { id: string; reported_at: string; answered: boolean } | null;
+  /** Members the viewer reported, still with Pantopus. */
+  reported: string[];
+  /** Members the viewer could report now. */
+  can_report: string[];
+}
+
+export async function getMovedOutReports(homeId: string): Promise<MovedOutReports> {
+  return get(`/api/homes/${homeId}/moved-out-reports`);
+}
+
+export async function reportMovedOut(homeId: string, targetUserId: string, note?: string): Promise<{ reported: boolean }> {
+  return post(`/api/homes/${homeId}/moved-out-reports`, { target_user_id: targetUserId, ...(note ? { note } : {}) });
+}
+
+export async function answerMovedOutReport(homeId: string, reportId: string): Promise<{ answered: boolean }> {
+  return post(`/api/homes/${homeId}/moved-out-reports/${reportId}/still-here`, {});
+}
+
 // ============================================================
 // DISPUTE
 // ============================================================

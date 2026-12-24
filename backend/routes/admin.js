@@ -353,6 +353,27 @@ router.get('/claims/counts', async (_req, res) => {
 // CLAIM DETAIL — View a specific claim + its evidence
 // ============================================================
 
+// Who approving would affect: the current owners (approving a sale ends their ownership) and how many other people live
+// there (a new owner sees the household's records). Null when it couldn't be read.
+async function householdFor(homeId, claimantId) {
+  try {
+    const [owners, members] = await Promise.all([
+      supabaseAdmin.from('HomeOwner').select('subject_id, subject_type').eq('home_id', homeId).eq('owner_status', 'verified'),
+      supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', homeId).eq('is_active', true).eq('verification_status', 'verified'),
+    ]);
+    if (owners.error || members.error) return null;
+    const others = (owners.data || []).filter(owner => owner.subject_id !== claimantId);
+    const people = others.filter(owner => owner.subject_type === 'user').map(owner => owner.subject_id);
+    const { data: users } = people.length
+      ? await supabaseAdmin.from('User').select('id, name, username').in('id', people) : { data: [] };
+    const names = new Map((users || []).map(user => [user.id, user.name || user.username]));
+    return {
+      current_owners: others.map(owner => ({ id: owner.subject_id, name: names.get(owner.subject_id) || null })),
+      other_members: (members.data || []).filter(member => member.user_id !== claimantId && !people.includes(member.user_id)).length,
+    };
+  } catch (_) { return null; }
+}
+
 /**
  * GET /api/admin/claims/:claimId
  * Returns the current claim snapshot and safe evidence metadata.
@@ -364,9 +385,10 @@ router.get('/claims/:claimId', async (req, res) => {
     const archived = !homeClaimRoutingService.isOpenForReview(result.claim);
     const approval = !archived
       ? await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId) : null;
+    const household = archived ? null : await householdFor(result.homeId, result.claim.claimant_user_id);
     res.set('Cache-Control', 'private, no-store');
     res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) },
-      home: result.home, claimant: result.claimant, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.evidence), evidence_archived: archived, approval,
+      home: result.home, claimant: result.claimant, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.evidence), evidence_archived: archived, approval, household,
       claim_session: { ...getRequestSessionScope(req), home_id: result.homeId, claim_id: result.claimId } });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
@@ -375,19 +397,19 @@ router.get('/claims/:claimId', async (req, res) => {
 const APPROVE_AS_ROLES = ['owner', 'admin', 'manager', 'member', 'lease_resident', 'restricted_member', 'guest'];
 
 router.post('/claims/:claimId/review', async (req, res) => {
-  const { action, approve_as: approveAs = null, identity_confirmed: identityConfirmed = false } = req.body;
+  const { action, approve_as: approveAs = null, identity_confirmed: identityConfirmed = false, home_sold: homeSold = false } = req.body;
   if (!['approve', 'reject', 'request_more_info'].includes(action)) {
     return res.status(400).json({ error: 'Invalid claim review action.' });
   }
   if ((approveAs !== null && !APPROVE_AS_ROLES.includes(approveAs)) || typeof identityConfirmed !== 'boolean'
-    || ((approveAs !== null || identityConfirmed) && action !== 'approve')) {
+    || typeof homeSold !== 'boolean' || ((approveAs !== null || identityConfirmed || homeSold) && action !== 'approve')) {
     return res.status(400).json({ error: 'Invalid claim review action.' });
   }
   try {
     if (!requireExpectedSessionScope(req, res)) return;
     const result = await homeClaimReviewService.mutate({ claimId: req.params.claimId, actorId: req.user.id,
       action, reviewToken: req.body.review_token, note: req.body.note, platformAdmin: true,
-      role: approveAs, identityConfirmed });
+      role: approveAs, identityConfirmed, homeSold });
     res.json({ ...result, message: 'Claim review saved.' });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });

@@ -17,6 +17,7 @@ const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const addressReviewService = require('../services/addressValidation/addressReviewService');
 const homeRemovalVotes = require('../services/homeRemovalVoteService');
+const homeMovedOut = require('../services/homeMovedOutService');
 const postcardReview = require('../services/homePostcardVerificationService');
 const { writeAuditLog } = require('../utils/homePermissions');
 
@@ -58,6 +59,8 @@ router.post('/:caseId/resolve', validate(resolveSchema), async (req, res) => {
     // Home claims PR 5: a contested household removal vote's case decides the vote too (homeRemovalVoteService).
     const result = await postcardReview.resolveDisputeCase({ caseId, reviewerId, outcome, note: note || null })
       || await homeRemovalVotes.resolveReviewCase({ caseId, reviewerId, outcome, note: note || null })
+      // "This person moved out": approving ends their membership (homeMovedOutService).
+      || await homeMovedOut.resolveCase({ caseId, reviewerId, outcome, note: note || null })
       || await addressReviewService.resolveCase({
         caseId, reviewerId, outcome, note: note || null,
       });

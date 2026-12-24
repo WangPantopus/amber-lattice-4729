@@ -95,6 +95,9 @@ export function ResidencyReviewPanel({ homeId, claimId, initialAction, fromMembe
   // Nobody answered their request in 7 days (home claims PR 4): a rejection also ends their membership.
   const onProbation = occupancy?.verification_source === 'probation' && occupancy.is_active
     && occupancy.verification_status === 'provisional';
+  // They proved the address by mail and are waiting out the review window: a rejection sends that proof to Pantopus.
+  const provedByMail = occupancy?.verification_source === 'address' && occupancy.is_active
+    && occupancy.verification_status === 'provisional';
   const button = 'rounded-lg border border-app-border px-4 py-2 text-sm font-medium disabled:opacity-50';
   return <main aria-label="Residency review" className="mx-auto max-w-2xl space-y-5 px-4 py-8 text-app-text">
     <Link href={back} prefetch={false} className="text-sm underline">{fromMembers ? 'Back to household members' : 'Back to residency claims'}</Link>
@@ -157,7 +160,9 @@ export function ResidencyReviewPanel({ homeId, claimId, initialAction, fromMembe
           ? 'Approving lets them into this Home with the role you choose. It doesn’t make them an owner.'
           : onProbation
             ? 'They’re on probation, so rejecting also ends their membership here, and they can’t ask again. If they prove the address by mail, Pantopus reviews it.'
-            : 'Rejecting declines this request. It doesn’t change anyone’s current access.'}</p>
+            : provedByMail
+              ? 'They proved this address by mail, so if you reject, Pantopus reviews their proof and decides. They have no access until then.'
+              : 'Rejecting declines this request. It doesn’t change anyone’s current access.'}</p>
         {action === 'approve' ? <div><label htmlFor="residency-role" className="mb-1 block font-medium">Their role</label>
           <select id="residency-role" value={role} onChange={e => { setRole(e.target.value as ResidencyReviewRole); setReviewed(false); }}
             className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2">

@@ -10,7 +10,8 @@ const MESSAGES = {
   CLAIM_SELF_REVIEW_FORBIDDEN: 'You cannot review your own claim.',
   CLAIM_REVIEW_CHANGED: 'The claim or its evidence changed. Reopen it before reviewing.',
   CLAIM_NOT_ELIGIBLE: 'This claim can no longer be changed through this action.',
-  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'This claim needs the dedicated dispute review flow.',
+  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'Only Pantopus can review this claim, because this home already has an owner or the claim is disputed.',
+  HOME_SALE_NO_OWNER: 'This home has no current owner whose ownership could end. Approve the claim without that choice.',
   CLAIM_VERIFIED_EVIDENCE_REQUIRED: 'No document has been checked yet. Verify the claimant\'s document first, or use Request info to ask for one. Older uploads need a new private upload.',
   CLAIM_EVIDENCE_PRIVATE_REUPLOAD_REQUIRED: 'Private document uploads are temporarily unavailable. Your claim is unchanged. Please try again later.',
   IDENTITY_CONFIRMATION_REQUIRED: 'The claimant\'s identity isn\'t confirmed yet, so this claim can\'t be approved.',
@@ -28,7 +29,7 @@ const MESSAGES = {
 const OWNERSHIP_REVIEW_REASONS = {
   ownership_disputed: 'This person\'s ownership of this home is in dispute. Settle the dispute before approving this claim.',
   ownership_ended: 'This person was an owner of this home before and that ownership was ended, so this claim can\'t be approved.',
-  home_has_owner: 'This home already has a verified owner, so this claim can\'t make this person its owner. The current owner can add them as a co-owner.',
+  home_has_owner: 'This home already has a verified owner, so this claim can\'t make this person its owner. If the home was sold, choose that when you approve. Otherwise the current owner can add them as a co-owner.',
   owner_record: 'This person already has an owner record on this home, so they can\'t be approved in a non-owner role. Approve as Owner if their proof supports it, or reject this claim.',
   verified_role_higher: 'This person is already a verified member of this home in a higher role, so this claim can\'t lower it.',
   primary_place_held: 'Another owner record on this home is disputed or not finished, so this person can\'t be approved as its owner yet.',
@@ -62,12 +63,14 @@ async function read({ homeId = null, claimId, actorId, platformAdmin = false }) 
   return result;
 }
 async function mutate({ homeId = null, claimId, actorId, action, reviewToken = null, note = null, platformAdmin = false,
-  role = null, identityConfirmed = false }) {
+  role = null, identityConfirmed = false, homeSold = false }) {
   // A platform admin may approve as another role or attest identity; the defaults send exactly the previous call.
   const result = await call('mutate_home_claim_review', { p_home_id: homeId, p_claim_id: claimId, p_actor_id: actorId,
     p_action: action, p_review_token: reviewToken, p_note: note, p_platform_admin: platformAdmin,
     p_validity_days: verificationAge.validityDays(),
-    ...(role ? { p_role: role } : {}), ...(identityConfirmed ? { p_identity_confirmed: true } : {}) });
+    ...(role ? { p_role: role } : {}), ...(identityConfirmed ? { p_identity_confirmed: true } : {}),
+    ...(homeSold ? { p_home_sold: true } : {}) });
+  if (homeSold && (result.home_sold !== true || !Array.isArray(result.ended_owner_ids))) throw failure();
   if (action === 'approve' && role && result.occupancy?.role_base !== role) throw failure();
   if (result.action !== action || typeof result.replayed !== 'boolean' || typeof result.state !== 'string') throw failure();
   if (action === 'withdraw' && (result.withdrawn !== true || result.deleted !== false)) throw failure();
@@ -91,6 +94,10 @@ async function mutate({ homeId = null, claimId, actorId, action, reviewToken = n
           claimType: claim.claimType, address: claim.address, note: reviewerNote }).catch(() => {});
       }
     } catch (error) { logger.warn('Claim review notification failed after commit', { claimId, errorCode: error.code }); }
+  }
+  if (homeSold && !result.replayed) {
+    await require('./homeClaimNotices').tellFormerOwners({ homeId: result.homeId, claimId,
+      userIds: result.ended_owner_ids.filter(id => typeof id === 'string') });
   }
   // A rejected residency document takes off the Verified mark a bill read gave (FASTVERIFY), and says so.
   if (action === 'reject' && !result.replayed) {
