@@ -222,7 +222,7 @@ struct PlanScreen: View {
             }
             // Nothing to share once it's cancelled or over (as on Android), nor ever for a private plan (invitations only).
             if !card.isPrivate, card.state != .cancelled, card.state != .ended, let url = card.shareUrl.flatMap(URL.init(string:)) {
-                ShareLink(item: url, message: Text(card.title)) {
+                ThingShareMenu(ref: ChatItemRef(kind: "plan", id: card.id), url: url, message: card.title) {
                     PlanGlassIcon(icon: .share)
                 }
                 .accessibilityLabel("Share")

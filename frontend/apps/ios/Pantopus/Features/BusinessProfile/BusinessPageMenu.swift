@@ -16,6 +16,7 @@ struct BusinessPageMenu: ViewModifier {
     /// Saves its place, or removes it; nil for a page without one.
     let onToggleSaved: (@MainActor () -> Void)?
     let isSaved: Bool
+    var onSendInChat: (@MainActor () -> Void)?
     let onShare: @MainActor () -> Void
     let onReport: @MainActor () -> Void
 
@@ -31,6 +32,7 @@ struct BusinessPageMenu: ViewModifier {
             if let onToggleSaved {
                 Button(isSaved ? "Remove saved place" : "Save business") { onToggleSaved() }
             }
+            if let onSendInChat { Button("Send in a chat") { onSendInChat() } }
             Button("Share business") { onShare() }
             Button("Report", role: .destructive) { onReport() }
             Button("Cancel", role: .cancel) {}

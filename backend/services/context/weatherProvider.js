@@ -5,6 +5,8 @@
  * Returns a unified WeatherResult regardless of which provider served it.
  * Includes circuit breaker: after 3 consecutive WeatherKit failures in
  * 10 minutes, skips directly to Open-Meteo.
+ *
+ * The place asked about never goes in the log.
  */
 
 const logger = require('../../utils/logger');
@@ -43,22 +45,22 @@ function recordWkFailure() {
  *
  * @param {number} latitude
  * @param {number} longitude
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy: for a place someone gave for one
+ *   answer (services/ideas/weather.js)
  * @returns {Promise<import('./providerInterfaces').WeatherResult & {source: string}>}
  */
-async function fetchWeather(latitude, longitude) {
+async function fetchWeather(latitude, longitude, { keep = true } = {}) {
   const startMs = Date.now();
 
   // Circuit breaker: skip WeatherKit if it's been failing
   if (isCircuitOpen()) {
     logger.info('weatherProvider: circuit open, skipping WeatherKit', {
       failures: wkConsecutiveFailures,
-      lat: latitude,
-      lng: longitude,
     });
   } else {
     // 1. Try WeatherKit first
     const wkStart = Date.now();
-    const wkResult = await weatherkit.fetchWeather(latitude, longitude);
+    const wkResult = await weatherkit.fetchWeather(latitude, longitude, { keep });
     const wkMs = Date.now() - wkStart;
 
     if (wkResult.source !== 'unavailable' && wkResult.source !== 'error') {
@@ -76,15 +78,13 @@ async function fetchWeather(latitude, longitude) {
       logger.warn('weatherProvider: WeatherKit failed', {
         latency_ms: wkMs,
         consecutive_failures: wkConsecutiveFailures,
-        lat: latitude,
-        lng: longitude,
       });
     }
   }
 
   // 2. Fallback to Open-Meteo
   const omStart = Date.now();
-  const omResult = await openMeteo.fetchWeather(latitude, longitude);
+  const omResult = await openMeteo.fetchWeather(latitude, longitude, { keep });
   const omMs = Date.now() - omStart;
   const totalMs = Date.now() - startMs;
 
@@ -100,8 +100,6 @@ async function fetchWeather(latitude, longitude) {
   // 3. Both failed
   logger.warn('weatherProvider: all providers failed', {
     total_ms: totalMs,
-    lat: latitude,
-    lng: longitude,
   });
   return {
     current: null,

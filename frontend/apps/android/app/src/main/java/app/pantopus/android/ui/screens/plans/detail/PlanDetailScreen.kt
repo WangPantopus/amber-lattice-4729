@@ -270,7 +270,7 @@ private fun PlanReady(
         scope = scopeChip(plan),
         scopeIcon = if (plan.isBusiness) PantopusIcon.MapPin else PantopusIcon.Lock,
         // A private plan is never shared by link (Plans step 1): its host invites, a guest may bring a friend.
-        onShare = if (plan.shareUrl != null && !closed && !plan.isPrivate) ({ context.sharePlan(plan) }) else null,
+        share = if (plan.shareUrl != null && !closed && !plan.isPrivate) plan.id to { context.sharePlan(plan) } else null,
         menu = menu,
         footer =
             footerFor(

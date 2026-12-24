@@ -161,6 +161,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesChip
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesState
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepWaits
 import app.pantopus.android.ui.screens.feed.reinvented.window.nextByItself
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.moments.components.MomentBeforeAfterLayer
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentCurtainGrab
@@ -858,6 +859,13 @@ fun MomentsViewerScreen(
                                 toast.show("Moment link copied")
                             }
                         },
+                    onSendInChat =
+                        moment?.takeIf { it.state == "live" }?.let { live ->
+                            {
+                                menuOpen = false
+                                SendInChat.open("moment", live.id)
+                            }
+                        },
                 )
                 // Under the name: "Live from here", then "Taken here", and the weather for a Moment the app's camera took
                 // at its spot (API v4.1); "Taken Oct 3" for a photo taken more than a day before it was posted (v3.3).
@@ -1438,6 +1446,7 @@ private fun ViewerHeader(
     onAuthor: (() -> Unit)? = null,
     /** "Copy link", as on the web and iPhone: a live Moment's link; null hides it. */
     onCopyLink: (() -> Unit)? = null,
+    onSendInChat: (() -> Unit)? = null,
 ) {
     val ring = state.ring?.ring
     val opensAuthor =
@@ -1595,6 +1604,7 @@ private fun ViewerHeader(
                     containerColor = PantopusColors.momentMenuSurface,
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
                 ) {
+                    if (onSendInChat != null) SendInChatMenuItem(onSendInChat)
                     if (onCopyLink != null) CopyLinkMenuItem(onCopyLink)
                     if (mine) {
                         OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit)
@@ -1654,6 +1664,16 @@ private fun CopyLinkMenuItem(onCopyLink: () -> Unit) {
         leadingIcon = { PantopusIconImage(icon = PantopusIcon.Link, contentDescription = null, size = 18.dp, tint = Color.White) },
         onClick = onCopyLink,
         modifier = Modifier.testTag("moments.menu.copyLink"),
+    )
+}
+
+@Composable
+private fun SendInChatMenuItem(onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Send in a chat", color = Color.White) },
+        leadingIcon = { PantopusIconImage(icon = PantopusIcon.Send, contentDescription = null, size = 18.dp, tint = Color.White) },
+        onClick = onClick,
+        modifier = Modifier.testTag("moments.menu.sendInChat"),
     )
 }
 

@@ -21,6 +21,12 @@ extension ProfilePieceViewing {
         return ProfilePieceViewing(items: pages, start: start)
     }
 
+    /// A video or a document, not a picture.
+    static func isFile(_ item: PortfolioItem) -> Bool {
+        guard let kind = portfolio([item], from: item)?.items.first?.kind else { return false }
+        return kind == .video || kind == .document
+    }
+
     /// The photos of every review in the list, open at one of `review`'s.
     static func reviewPhotos(_ reviews: [ProfileGigReview], from review: ProfileGigReview, photo: URL) -> ProfilePieceViewing? {
         let pages = reviews.flatMap { review in

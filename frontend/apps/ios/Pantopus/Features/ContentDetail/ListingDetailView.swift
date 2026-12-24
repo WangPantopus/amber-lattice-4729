@@ -12,6 +12,7 @@ import SwiftUI
 public struct ListingDetailView: View {
     @State private var viewModel: ListingDetailViewModel
     @State private var offerSheetVisible = false
+    @State private var sendingInChat: ChatItemRef?
     @State private var offerSending = false
     @State private var offerError: String?
     /// The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
@@ -67,6 +68,7 @@ public struct ListingDetailView: View {
         )
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
+        .sendsInChat($sendingInChat)
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(
@@ -117,11 +119,13 @@ public struct ListingDetailView: View {
     /// stay clean ("Message" + "View offers"). Buyers see no overflow at
     /// all (avoids signaling actions they can't perform).
     private var overflowItems: [ContentDetailOverflowItem] {
-        guard let onEditListing,
-              let listing = viewModel.rawListing,
-              viewModel.isOwnedByMe
-        else { return [] }
+        guard let listing = viewModel.rawListing else { return [] }
+        let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
+            sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
+        }
+        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
         return [
+            send,
             ContentDetailOverflowItem(
                 label: "Edit listing",
                 icon: .pencil,

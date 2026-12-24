@@ -50,8 +50,11 @@ struct PlanChangeDealRow: View {
                 if let error { PlanDealFieldError(text: error) }
             }
             .sheet(item: $editing) { draft in
-                PlanChangeDealSheet(card: card, business: business, draft: draft, isSaving: isSaving) { save(draft) } onCancel: {
+                PlanChangeDealSheet(card: card, business: business, draft: draft, isSaving: isSaving, error: error) {
+                    save(draft)
+                } onCancel: {
                     editing = nil
+                    error = nil
                 }
                 // As tall as the deal's form on an iPad and the open Duo; the phone sheet as before.
                 .presentationDetentsFittingContentOnIPad([.large])
@@ -118,6 +121,8 @@ private struct PlanChangeDealSheet: View {
     let business: PlanHostAsBusinessDTO?
     @Bindable var draft: PlanDealDraft
     let isSaving: Bool
+    /// Why it wasn't saved: here, where Save was tapped, not under the sheet.
+    let error: String?
     let onSave: () -> Void
     let onCancel: () -> Void
     /// The deal as the sheet opened on it.
@@ -150,6 +155,7 @@ private struct PlanChangeDealSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             VStack(spacing: Spacing.s2) {
+                if let error { PlanDealFieldError(text: error) }
                 Button(action: onSave) { PlanButtonLabel(title: "Save", kind: .primary, isLoading: isSaving) }
                     .planButton(.primary)
                     .disabled(!canSave)

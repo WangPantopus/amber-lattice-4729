@@ -108,6 +108,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPre
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.profile.ReportUserSheet
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
@@ -557,6 +558,13 @@ fun BusinessProfileScreen(
                         viewModel.setShowOverflow(false)
                         pending?.let(savedPlacesStore::toggle)
                     },
+                    onSendInChat =
+                        content?.takeIf { it.hasPublicPage }?.let { shown ->
+                            {
+                                viewModel.setShowOverflow(false)
+                                SendInChat.open("business", shown.businessId)
+                            }
+                        },
                     onShare = {
                         viewModel.setShowOverflow(false)
                         content?.let { onShare(businessShareText(it)) }
@@ -1556,6 +1564,7 @@ private fun ErrorLayout(
 @Composable
 private fun OverflowSheetContent(
     onSave: () -> Unit,
+    onSendInChat: (() -> Unit)?,
     onShare: () -> Unit,
     onReport: () -> Unit,
     onCancel: () -> Unit,
@@ -1574,6 +1583,7 @@ private fun OverflowSheetContent(
         if (showSave) {
             OverflowRow(label = saveLabel, onClick = onSave)
         }
+        if (onSendInChat != null) OverflowRow(label = "Send in a chat", onClick = onSendInChat)
         OverflowRow(label = "Share business", onClick = onShare)
         OverflowRow(label = "Report", destructive = true, onClick = onReport)
         OverflowRow(label = "Cancel", onClick = onCancel)

@@ -60,6 +60,10 @@ class StoreSync
                     if (isConnectionNotice(payload.optString("type"))) store.markStale(StoreTopics.CONNECTIONS)
                 }
             }
+            // An order of the person's, or one at a business whose queue this phone has open, moved on.
+            listOf("order:status", "business:order:new", "business:order:updated").forEach { event ->
+                scope.launch { socket.eventsOf(event).collect { store.markStale(StoreTopics.ORDERS) } }
+            }
             scope.launch {
                 // Sent on every connect and for every chat message: the bell reads again only when its count moved.
                 socket.eventsOf("badge:update").collect { payload ->

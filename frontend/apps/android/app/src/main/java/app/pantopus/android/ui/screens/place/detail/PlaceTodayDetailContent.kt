@@ -220,6 +220,16 @@ data class TodayTabParts(
      * leaves out exactly those bands and names; every hour, temperature, chance of rain and the source line stay.
      */
     val dedupeAlertBand: Boolean = false,
+    /**
+     * Above everything, the weather too: what needs the person at the largest text sizes (`taken_care_of`), where a
+     * card under the sky would be a page away; null: none.
+     */
+    val first: (@Composable () -> Unit)? = null,
+    /** Tasks Needs you already has (`taken_care_of`): "Coming up at home" leaves them out, so nothing shows twice. */
+    val needsYouTaskIds: Set<String> = emptySet(),
+    /** Needs you's own button asked for the pickup days: the calendar opens and comes into view, once. */
+    val pickupDaysAsked: Boolean = false,
+    val onPickupDaysShown: () -> Unit = {},
 )
 
 /**
@@ -284,15 +294,16 @@ fun PlaceTodayDetailContent(
     // What is coming up at home: read first, since the house's picture and its card need to know what it lists.
     val ballot = BallotPlacement.ballot(intel)
     val election = intel.section(PlaceSectionId.CIVIC_ELECTION)?.civicElection?.takeIf { ballot != null }?.let { it.name to it.date }
+    val tasks = remember(tab.tasks, tab.needsYouTaskIds) { tab.tasks.filterNot { it.id in tab.needsYouTaskIds } }
     val items =
-        remember(shownCalendar, ballot, election, tab.tasks, tab.plans, now.toLocalDate()) {
+        remember(shownCalendar, ballot, election, tasks, tab.plans, now.toLocalDate()) {
             TodayAgenda.items(
                 now.toLocalDate(),
                 zone,
                 shownCalendar,
                 ballot?.card,
                 election,
-                tab.tasks,
+                tasks,
                 tab.plans,
                 guest = intel.viewer?.role == "nonresident",
             )
@@ -308,6 +319,13 @@ fun PlaceTodayDetailContent(
         }
         Unit
     }
+    LaunchedEffect(tab.pickupDaysAsked) {
+        if (tab.pickupDaysAsked) {
+            showBins()
+            tab.onPickupDaysShown()
+        }
+    }
+    tab.first?.invoke()
     // 3. What's in effect now, before anything else.
     TodayAdvisorySummary(
         active,

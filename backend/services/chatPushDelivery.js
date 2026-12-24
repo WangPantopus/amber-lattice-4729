@@ -4,6 +4,7 @@ const logger = require('../utils/logger');
 const { loadChatPeople } = require('./chatPeople');
 const pushService = require('./pushService');
 const notificationService = require('./notificationService');
+const { withoutLink } = require('./chatItems');
 let stopped = true;
 let running = false;
 let again = false;
@@ -84,7 +85,7 @@ function messagePreview(message) {
   if (type === 'location') return clip(`📍 ${meta.address || text || 'Location'}`);
   if (type === 'gig_offer') return clip(`📋 ${meta.title || text || 'Task'}`);
   if (type === 'listing_offer') return clip(`🏷️ ${meta.title || text || 'Listing'}`);
-  return clip(text) || 'New message';
+  return clip(withoutLink(text)) || 'New message';
 }
 
 /** A group, Home, plan or Support Train chat's name in the Messages list; null for a direct or task chat. */

@@ -212,6 +212,10 @@ data class ChatMessageDto(
      * viewer. Left as it came so an unreadable one can't fail the page; `BusinessQuoteCards.parse` reads it.
      */
     val quote: Any? = null,
+    /** Anything else in Pantopus this message is about, as this reader may see it (`backend/services/chatItems`). */
+    val item: ChatItemCardDto? = null,
+    /** It has a card this copy doesn't carry (one sent to the whole room): [ChatItemCardDto] is asked for. */
+    @Json(name = "has_item") val hasItem: Boolean = false,
 )
 
 /** Body text — API may return canonical `message` or alias `message_text`. */
@@ -232,6 +236,12 @@ data class ChatAttachmentDto(
     @Json(name = "file_type") val fileType: String? = null,
     @Json(name = "live_video_file_id") val liveVideoFileId: String? = null,
     @Json(name = "live_photo_file_id") val livePhotoFileId: String? = null,
+    /** Upright, in pixels; null on older messages, like the two below. */
+    val width: Int? = null,
+    val height: Int? = null,
+    @Json(name = "duration_ms") val durationMs: Long? = null,
+    /** A small copy of a photo, or a video's first frame. */
+    @Json(name = "thumbnail_url") val thumbnailUrl: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

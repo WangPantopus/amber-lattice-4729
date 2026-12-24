@@ -82,6 +82,7 @@ import app.pantopus.android.ui.screens.feed.pulse.aroundTopicTitle
 import app.pantopus.android.ui.screens.feed.pulse.pulseEventDetails
 import app.pantopus.android.ui.screens.feed.pulse.pulseStory
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.pennames.PenNameCardSheet
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import app.pantopus.android.ui.screens.pennames.PenNameCopy
@@ -339,13 +340,18 @@ fun PulsePostDetailScreen(
                         ),
                     // Only its author still sees a post a moderator removed, so nothing offers to spread it.
                     topBarSecondaryAction =
-                        if (!content.post.canShareExternally) {
+                        if (!content.post.canSendInChat) {
                             null
                         } else {
                             ContentDetailTopBarAction(
                                 icon = PantopusIcon.Share,
                                 contentDescription = "Share post",
-                                onClick = { launchShareSheet() },
+                                menu =
+                                    listOfNotNull(
+                                        "Send in a chat" to { SendInChat.open("post", content.post.id) },
+                                        ("Share link" to { launchShareSheet() }).takeIf { content.post.canShareExternally },
+                                    ),
+                                onClick = {},
                             )
                         },
                     topBarTertiaryAction =
