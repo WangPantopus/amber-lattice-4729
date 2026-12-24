@@ -609,6 +609,7 @@ public struct PublicProfileView: View {
                 posts: payload.posts,
                 onUnlock: { _ in },
                 onEmptyCTA: { onOpenMessages(payload.profile) },
+                canSayHi: viewModel.mayMessage,
                 localName: payload.header.displayName,
                 loadFailed: viewModel.postsLoadFailed,
                 onRetry: retryLoad,
@@ -639,10 +640,11 @@ public struct PublicProfileView: View {
     }
 
     /// The header's buttons for where you stand with this person:
-    /// - none: Connect (opens the Connect sheet) + Message
-    /// - request sent: Message + Requested (tap to withdraw, with a confirm)
-    /// - request received: "<name> wants to connect" with Accept / Not now, above Message
+    /// - none: Connect (opens the Connect sheet)
+    /// - request sent: Requested (tap to withdraw, with a confirm)
+    /// - request received: "<name> wants to connect" with Accept / Not now
     /// - connected: Message + Connected ▾ (Disconnect, with a confirm)
+    /// - someone you share a home with: Message beside the first three (`mayMessage`)
     /// - blocked: none (the posts say so; ⋯ unblocks)
     /// - your own profile: Edit profile, never Message or Connect
     @ViewBuilder
@@ -652,7 +654,6 @@ public struct PublicProfileView: View {
                 .button { showEditProfile = true }
                 .accessibilityIdentifier("publicProfileEditProfile")
         } else if viewModel.connection != .blocked {
-            let message = ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if viewModel.relationshipLoaded, viewModel.connection == .pendingReceived {
                     ProfileRequestBanner(
@@ -661,15 +662,16 @@ public struct PublicProfileView: View {
                         onAccept: { Task { await viewModel.connect() } },
                         onDecline: { Task { await viewModel.declineRequest() } }
                     )
-                    ProfileActionRow {
-                        message.button { onOpenMessages(payload.profile) }
-                            .accessibilityIdentifier("publicProfileMessageCta")
-                        sendCardButton(for: payload)
+                    if viewModel.mayMessage || canSendCard {
+                        ProfileActionRow {
+                            messageButton(for: payload, style: .secondary)
+                            sendCardButton(for: payload)
+                        }
                     }
                 } else {
                     // "Send a card" sits beside Message, or on its own line when the row already holds two.
                     ProfileActionRow {
-                        relationshipButtons(for: payload, message: message)
+                        relationshipButtons(for: payload)
                         if !relationshipRowIsFull { sendCardButton(for: payload) }
                     }
                     if relationshipRowIsFull { sendCardButton(for: payload) }
@@ -681,11 +683,22 @@ public struct PublicProfileView: View {
         }
     }
 
-    /// The relationship row already holds two buttons (Connect, Requested or
-    /// Connected beside Message, or Connect's placeholder while it loads).
+    /// The relationship row already holds two buttons (Message beside Connect,
+    /// Requested or Connected, or beside Connect's placeholder while it loads).
     private var relationshipRowIsFull: Bool {
-        (viewModel.relationshipLoaded && viewModel.canFollow)
+        guard viewModel.mayMessage else { return false }
+        return (viewModel.relationshipLoaded && viewModel.canFollow)
             || (viewModel.hasSignedInViewer && !viewModel.relationshipLoaded && !viewModel.relationshipReadFailed)
+    }
+
+    /// Message, for someone the viewer may message.
+    @ViewBuilder
+    private func messageButton(for payload: PublicProfileContent, style: ProfileActionButton.Style) -> some View {
+        if viewModel.mayMessage {
+            ProfileActionButton(title: "Message", icon: .messageSquare, style: style)
+                .button { onOpenMessages(payload.profile) }
+                .accessibilityIdentifier("publicProfileMessageCta")
+        }
     }
 
     /// "Send a card" (TABCARD, drawing Profile): the Christmas card flow in
@@ -703,8 +716,7 @@ public struct PublicProfileView: View {
     }
 
     @ViewBuilder
-    private func relationshipButtons(for payload: PublicProfileContent, message: ProfileActionButton) -> some View {
-        let openMessages: @MainActor () -> Void = { onOpenMessages(payload.profile) }
+    private func relationshipButtons(for payload: PublicProfileContent) -> some View {
         if viewModel.relationshipLoaded, viewModel.canFollow {
             switch viewModel.connection {
             case .none, .blocked, .pendingReceived:
@@ -712,20 +724,15 @@ public struct PublicProfileView: View {
                     .button { showConnectSheet = true }
                     .disabled(viewModel.connectState == .inFlight)
                     .accessibilityIdentifier("publicProfileConnectCta")
-                message.button(action: openMessages)
-                    .accessibilityIdentifier("publicProfileMessageCta")
+                messageButton(for: payload, style: .secondary)
             case .pendingSent:
-                ProfileActionButton(title: "Message", icon: .messageSquare)
-                    .button(action: openMessages)
-                    .accessibilityIdentifier("publicProfileMessageCta")
+                messageButton(for: payload, style: .primary)
                 ProfileActionButton(title: "Requested", icon: .clock, style: .secondary)
                     .button(spoken: "Requested. Withdraw request") { viewModel.showWithdrawConfirm = true }
                     .disabled(viewModel.connectState == .inFlight)
                     .accessibilityIdentifier("publicProfileConnectCta")
             case .connected:
-                ProfileActionButton(title: "Message", icon: .messageSquare)
-                    .button(action: openMessages)
-                    .accessibilityIdentifier("publicProfileMessageCta")
+                messageButton(for: payload, style: .primary)
                 Menu {
                     Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
                 } label: {
@@ -745,8 +752,7 @@ public struct PublicProfileView: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)
             }
-            message.button(action: openMessages)
-                .accessibilityIdentifier("publicProfileMessageCta")
+            messageButton(for: payload, style: .secondary)
         }
     }
 
