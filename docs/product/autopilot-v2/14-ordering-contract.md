@@ -190,7 +190,7 @@ The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), the
 
 1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now, and long enough to accept and make it. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
 2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. One whose address is hidden only when the shop wrote how to pick up: otherwise nobody would learn where to go. The address itself is never named. Distance, hours, time zone and checkout are all that place's.
-3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`, nor anything of its family. The families follow published lists of allergens and the dishes they are found in (`services/ideas/avoid.js` names them). "Vegan" and "vegetarian" stand for what they leave out.
+3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`, nor anything of its family. The families follow published lists of allergens and the dishes they are found in (`services/ideas/avoid.js` names them). "Vegan", "vegetarian" and the like stand for what they leave out. The part of the menu a dish is in counts too.
 4. **Priced for this person** by the checkout's own rules. If the checkout would refuse it for any reason, it isn't suggested.
 5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. Three are priced at a time, until one can be ordered or the time is up.
 6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. When it would be ready more than 45 minutes before `by`, the last pickup time that ends before `by`, where the shop offers them. The answer adds: "We can't tell how long the way takes."
@@ -361,7 +361,7 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 | 409 | `ALREADY_ASKED` | From another phone. The same request again is answered as the first was. |
 | 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered, after the time ran out, or while the shop is refunding it |
 | 429 | `RATE_LIMITED` | |
-| 503 | `HELP_UNAVAILABLE` | "That didn't send. Try again." |
+| 503 | `HELP_UNAVAILABLE`, or `UNAVAILABLE` when the order can't be read | The sentence in `error`: "That didn't send. Try again." |
 
 ---
 
@@ -390,8 +390,9 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
 - **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard: `{ "count", "line", "order_id" }`). `order_id` only when `count` is 1, else `null`: then the line opens the orders below.
+- **On Today,** several of them open `pantopus://businesses/{business}/orders?status=refund_asks`, the same list. An app that doesn't know the filter opens the orders.
 - **"Refunds asked for":** `GET /api/businesses/{business}/orders?status=refund_asks` answers the orders whose request waits, the first to end first, up to 100 and all at once. `counts.refund_asks` is beside the other counts in every list. For people who may not refund: `403`, and no such count.
-- The team is told once when it comes, and once more a day before it ends.
+- The team is told once when it comes, and once more a day before it ends, unless it came less than two hours before that. When its refund fails, it is told that too.
 
 | Status | Code | What the app does |
 |---|---|---|

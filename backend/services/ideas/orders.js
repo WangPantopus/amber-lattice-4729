@@ -51,7 +51,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order';
+  + 'available_at_location_ids, sort_order, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
@@ -170,8 +170,8 @@ async function offersOf(shops, words, now, until) {
   };
 }
 
-/** Everything a shop says of a thing: its name, its description, its tags and its choices. */
-const textsOf = (item) => [item.name, item.description, ...(item.tags || []),
+/** What a shop says of a thing beside its name: the part of the menu it is in, its description, its tags and its choices. */
+const textsOf = (item) => [item.section?.name, item.description, ...(item.tags || []),
   ...(Array.isArray(item.modifiers) ? item.modifiers : []).flatMap((group) => [group.name, ...(group.options || []).map((one) => one.name)])];
 
 /** The cheapest way through the choices a thing needs: { ids, asks }. `asks`: there is really something to choose. */
@@ -352,7 +352,7 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
   const avoided = avoiding(asked.avoid);
   /** What of these fits the ask, by what is known before it is priced. */
   const fits = (one) => {
-    if (avoided?.mentions(textsOf(one.item))) return [];
+    if (avoided?.mentions(one.item.name, textsOf(one.item))) return [];
     const choice = neededChoice(one.item);
     const cents = one.item.price_cents + choice.cents;
     if (asked.most_cents && cents + Math.round((cents * one.shop.settings.tax_rate_bps) / 10000) > asked.most_cents) return [];

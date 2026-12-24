@@ -63,10 +63,13 @@ async function forBookings(user, bookings, now = new Date()) {
   if (!(await isOn(user))) return null;
   const open = bookings.filter((booking) => isOpen(booking, user.id, now.getTime()));
   if (!open.length) return new Map();
-  const [described, zone] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: user.id }), zoneFor(user.id)]);
-  return new Map(open.map((booking) => {
+  const { isBlocked } = require('../blockService');
+  const [described, zone, blocked] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: user.id }), zoneFor(user.id),
+    // Across a block the booking can't be moved (bookingService.assertNoBlock): only keeping it is offered.
+    Promise.all(open.map((booking) => isBlocked(user.id, booking.owner_id).catch(() => false)))]);
+  return new Map(open.map((booking, i) => {
     const { stays: _stays, ...words } = wordsOf(booking, { zone: booking.invitee_timezone || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
-    return [booking.id, words];
+    return [booking.id, blocked[i] ? { ...words, actions: words.actions.filter((one) => one.kind !== 'booking_new_time_yes') } : words];
   }));
 }
 
@@ -100,6 +103,13 @@ async function justMoved(bookingId, startAt) {
   return false;
 }
 
+/** Whether "keep it" is true already: nobody suggests another time any more, and it wasn't moved to the one on their screen. */
+async function isKept(bookingId, startAt) {
+  const { data } = await supabaseAdmin.from('Booking').select('status, start_at, proposed_start_at').eq('id', bookingId).maybeSingle();
+  return Boolean(data) && ['pending', 'confirmed'].includes(data.status) && !data.proposed_start_at && Date.parse(data.start_at) > Date.now()
+    && Date.parse(data.start_at) !== Date.parse(startAt);
+}
+
 async function putBack(booking) {
   const { error } = await supabaseAdmin.from('Booking')
     .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by })
@@ -120,7 +130,7 @@ async function answer(user, bookingId, { startAt, accept }) {
   if (error && error.code !== '22P02') throw new Error(`Booking read failed: ${error.message}`);
   if (!booking || !(await bookingService.isTheirs(booking, user))) throw notFound();
   if (!isOpen(booking, user.id, Date.now()) || Date.parse(booking.proposed_start_at) !== Date.parse(startAt) || !(await takeOff(booking))) {
-    if (accept && await justMoved(booking.id, startAt)) return;
+    if (accept ? await justMoved(booking.id, startAt) : await isKept(booking.id, startAt)) return;
     throw CHANGED();
   }
   const notify = require('./bookingNotifyService');

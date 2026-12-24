@@ -79,7 +79,8 @@ const FAMILIES = [
   { called: 'alcohol', has: 'wine beer cider cocktail whiskey whisky bourbon vodka rum tequila sangria mimosa margarita sake martini mojito spritz prosecco champagne gin liqueur ale lager stout ipa soju brandy '
     + 'cognac amaretto aperol campari negroni kahlua sherry marsala bourguignon coq tiramisu irish_coffee' },
 ];
-// A way of eating is what it leaves out. A dish that says it is one, is one.
+// A way of eating is what it leaves out. A dish whose own name says that it is one may be called what it replaces ("Vegan burger"):
+// its name isn't held against it then, and everything else that is said of it is.
 const DIETS = {
   vegan: { avoids: ['meat', 'fish', 'shellfish', 'milk', 'eggs', 'honey'], says: ['vegan', 'plantbased'] },
   plantbased: { avoids: ['meat', 'fish', 'shellfish', 'milk', 'eggs', 'honey'], says: ['vegan', 'plantbased'] },
@@ -154,7 +155,7 @@ function thingOf(typed) {
 const orList = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]);
 
 /**
- * What somebody avoids, ready to hold against many menus: { mentions(texts), named }, or null when they named nothing.
+ * What somebody avoids, ready to hold against many menus: { mentions(name, rest), named }, or null when they named nothing.
  * `named`: their own words for it, for a sentence ("fish or nuts").
  */
 function avoiding(avoid) {
@@ -170,12 +171,14 @@ function avoiding(avoid) {
   const names = [...new Set(things.map(({ name }) => name))];
   // Only when a way of eating is all they said: next to an allergy, "vegan" on a menu says nothing about nuts.
   const fine = diets.length === typed.filter((one) => wordsIn(one).length).length && diets.every(({ says }) => says.length) ? diets : [];
-  const saysSo = ({ exact, lines }) => fine.length > 0 && fine.every(({ says }) => says.some((word) => exact.includes(` ${word} `))) && !lines.some((line) => / (?:not|non|isn t|except|unless) (?:\S+ )?(?:vegan|vegetarian|plant) /.test(line));
+  const saysSo = ({ exact, lines }) => fine.length > 0 && fine.every(({ says }) => says.some((word) => exact.includes(` ${word} `)))
+    && !lines.some((line) => / (?:not|non|isn t|or|option|optional|available) /.test(line));
   return {
     named: orList(names.length > 6 ? [...names.slice(0, 5), 'the other things you avoid'] : names),
-    mentions(texts) {
-      const text = textOf(texts);
-      return !saysSo(text) && things.some(({ found }) => found(text));
+    /** `name`: the dish's own; `rest`: everything else the menu says of it. */
+    mentions(name, rest = []) {
+      const text = textOf(saysSo(textOf([name])) ? rest : [name, ...rest]);
+      return things.some(({ found }) => found(text));
     },
   };
 }
