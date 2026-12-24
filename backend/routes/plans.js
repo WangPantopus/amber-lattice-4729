@@ -302,6 +302,8 @@ router.get('/:id', async (req, res) => {
     if (body?.my_invite) planInvites.markOpened(viewer.id, body.id).catch(() => {});
     // Playdate links open for everyone on Pantopus: the J9 "verify your address" answer ended November 7.
     if (!body) return fail(res, 404, 'not_found', "This plan isn't available.");
+    // Whether they saved it (services/saved/savedList.js); a read that fails leaves the button as unsaved.
+    body.saved = await require('../services/saved/savedList').planSaved(viewer.id, body.id).catch(() => false);
     if (body.viewer.role === 'none') {
       recordFunnelEvent('plan_viewed', { userId: viewer.id, meta: { plan_id: body.id, kind: body.kind } });
     }

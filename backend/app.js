@@ -635,6 +635,7 @@ app.use('/api', listingTradeRoutes);                    // Listing Trades (stand
 app.use('/api/marketplace', marketplaceRoutes);          // Marketplace (price intel, reputation)
 app.use('/api/link-preview', linkPreviewRoutes);         // Link preview (OG metadata extraction)
 app.use('/api/saved-places', require('./routes/savedPlaces')); // Saved Places
+app.use('/api/saved', require('./routes/saved')); // Everything a person saved, in one list
 app.use('/api/around-you', require('./routes/aroundYou'));     // Around you Magazine: Story Reader, topic mutes
 app.use('/api/neighbor-messages', require('./routes/neighborMessages')); // Place — verified-only neighbor messaging (W2.6)
 app.use('/api/v1/address', require('./routes/addressValidation')); // Address validation pipeline
