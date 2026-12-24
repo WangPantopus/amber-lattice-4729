@@ -51,6 +51,7 @@ import app.pantopus.android.data.chats.ChatOutboxTopic
 import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.chats.ChatSendTarget
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.ideas.AskWords
 import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.data.links.LinkPreviewRepository
 import app.pantopus.android.data.location.LocationProvider
@@ -61,6 +62,7 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.sharein.ShareInRequest
+import app.pantopus.android.ui.screens.calls.ChatCallLine
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -120,6 +122,8 @@ class ChatConversationViewModel
         private val money: MoneyRepository? = null,
         /** Quote cards (Wave C): live states. */
         quotes: BusinessQuotesRepository? = null,
+        /** Words an idea hands to the box (`finding_things`). */
+        private val askWords: AskWords? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -1357,6 +1361,12 @@ class ChatConversationViewModel
                     if (_composerText.value.isBlank()) setComposerText(words)
                     true
                 }
+                // Words an idea's "Ask Pantopus" handed over in memory.
+                "handed" -> {
+                    val words = askWords?.take()
+                    if (words != null && _composerText.value.isBlank()) setComposerText(words)
+                    true
+                }
                 else -> false
             }
         }
@@ -2118,6 +2128,16 @@ class ChatConversationViewModel
             val last = messages.lastOrNull() ?: return null
             if (last.resolvedType != "ai_reply" || aiLinksByMessageId[last.id].orEmpty().none { it.asksIdentity }) return null
             return last.id.takeIf { questionBefore(it) != null }
+        }
+
+        /** An idea's "Change my ask" or "Ask Pantopus": [words], or the question its card answers, wait in the box, not sent. What is being written stays. */
+        fun changeAsk(
+            cardId: String,
+            words: String?,
+        ) {
+            if (_composerText.value.isNotBlank()) return
+            val reply = aiDraftsByMessageId.entries.firstOrNull { (_, cards) -> cards.any { it.id == cardId } }?.key
+            (words ?: reply?.let(::questionBefore))?.let(::setComposerText)
         }
 
         /** What the person asked just before a reply: their words, when they wrote any. */
@@ -4706,6 +4726,9 @@ class ChatConversationViewModel
         /** A server-written message: its quote or money card, or else its own line. */
         private fun systemRowOf(message: ChatMessageDto): ChatTimelineRow {
             quoteCards.cardOf(message)?.let { return ChatTimelineRow.QuoteCard(message.id, it) }
+            ChatCallLine.of(message.resolvedType, message.metadata)?.let {
+                return ChatTimelineRow.VoiceCall(message.id, it, isMine = message.userId == messageIdentityId, time = stampLabel(message))
+            }
             val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, message.resolvedText)
             return ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy))
         }

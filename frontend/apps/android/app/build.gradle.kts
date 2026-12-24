@@ -369,6 +369,10 @@ dependencies {
     // Realtime
     implementation(libs.socketio.client)
 
+    // Voice calls
+    implementation(libs.webrtc)
+    implementation(libs.androidx.core.telecom)
+
     // Payments
     implementation(libs.stripe.android)
 

@@ -275,3 +275,24 @@ extension NavigationDrawerView {
         .accessibilityIdentifier("navDrawer.backToPersonal")
     }
 }
+
+/// The number beside a row's label ("To pay"), as the tab bar's badges draw it; nothing at 0.
+struct NavigationDrawerCountPill: View {
+    let number: Int
+    let slug: String
+    /// "Taken care of": nothing waits on the person there, so the number is plain, in Pantopus's violet.
+    var isQuiet = false
+
+    var body: some View {
+        if number > 0 {
+            Text(number > 99 ? "99+" : "\(number)")
+                .font(.system(size: isQuiet ? 14 : 12, weight: isQuiet ? .semibold : .bold))
+                .monospacedDigit()
+                .foregroundStyle(isQuiet ? Theme.Color.magicInk : Theme.Color.appTextInverse)
+                .padding(.horizontal, isQuiet ? 0 : 7)
+                .frame(minWidth: 22, minHeight: 22)
+                .background(isQuiet ? Color.clear : Theme.Color.errorSolid, in: Capsule())
+                .accessibilityIdentifier("navDrawer.item.\(slug).count")
+        }
+    }
+}

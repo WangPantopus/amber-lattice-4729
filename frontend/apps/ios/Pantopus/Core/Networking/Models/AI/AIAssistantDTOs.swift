@@ -232,6 +232,8 @@ public struct AIRuleChangeRequest: Encodable, Sendable {
 /// `PATCH /api/ai/rules/:id`: the rule as it is now.
 public struct AIRuleResponse: Decodable, Sendable, Hashable {
     public let rule: AIRuleDTO
+    /// It is on, but everything is paused (`taken_care_of`): it starts once the person resumes.
+    public let paused: Bool?
 }
 
 // MARK: - Glance answers (§8.2)

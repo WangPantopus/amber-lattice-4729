@@ -148,7 +148,7 @@ struct ChatBubbleRow: View {
 
     private var hasAIControls: Bool {
         guard case let .aiReply(_, _, drafts) = content.body else { return false }
-        return !content.aiLinks.isEmpty || drafts.contains { $0.action != nil }
+        return !content.aiLinks.isEmpty || drafts.contains { $0.action != nil || $0.idea != nil }
     }
 
     /// Plain text carried by the bubble — the context menu's Copy

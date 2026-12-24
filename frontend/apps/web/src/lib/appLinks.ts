@@ -1,6 +1,6 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, takenCareOfOn } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -42,6 +42,8 @@ const TAKEN_CARE_OF: Record<string, string> = {
 };
 
 function pageFor(path: string, query: URLSearchParams): string | null {
+  // Its item in Needs you is there only while `your_week` is on; the page itself checks both switches.
+  if (path === 'week') return takenCareOfOn() ? WEEK_PATH : null;
   if (TAKEN_CARE_OF[path]) return takenCareOfOn() ? TAKEN_CARE_OF[path] : null;
   // Who asked to connect, or to join a home: the list's own tab.
   const requests = query.get('tab') === 'requests' ? '?tab=requests' : '';

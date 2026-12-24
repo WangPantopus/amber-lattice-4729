@@ -61,9 +61,13 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// assistant names its rows, not the old ones.
     /// `card_sheet`: this app opens "Send a card" and each occasion's own card (`pantopus://cards/birthday`).
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
+    /// Then `ask_bar`, while the simpler Today is on for the person: the assistant describes its Ask bar and "Taken care
+    /// of" in place of the four quick buttons. `idea`: one idea nearby as a card (`finding_things`).
     public static var supportedCards: [String] {
         ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
             + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
+            + (TakenCareOfFlags.isOnAnywhere ? ["ask_bar"] : [])
+            + (FindingThingsFlags.isOnAnywhere ? ["idea"] : [])
             + AIComposerDraft.cardNames
     }
 
@@ -299,6 +303,7 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
         if type == "action" {
             return actionCard(from: draft)
         }
+        if type == "idea" { return ChatAIDraftCard(idea: draft) }
         // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
         if AIComposerDraft.types.contains(type) {
             return AIComposerDraft.read(type: type, draft: draft).map { ChatAIDraftCard(type: type, valid: valid, opens: $0) }
@@ -2963,6 +2968,13 @@ public final class ChatConversationViewModel {
         setComposerTextSilently(words)
     }
 
+    /// An idea's "Change my ask": its own words, else the person's last question, back in the box, not sent.
+    func changeAsk(_ words: String?) {
+        let last = messages.last { $0.userId == currentUserId && $0.messageText?.isEmpty == false }?.messageText
+        guard let words = words ?? last else { return }
+        setComposerTextSilently(words)
+    }
+
     private func setComposerTextSilently(_ text: String) {
         isProgrammaticComposerWrite = true
         composerText = text
@@ -3855,6 +3867,14 @@ public final class ChatConversationViewModel {
                 stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true),
                 isBusy: quotes.busyQuoteId == card.id,
                 problem: quotes.problem(for: card.id)
+            ))
+        }
+        if let line = ChatCallLine(message) {
+            return .voiceCall(ChatCallRow(
+                id: message.id,
+                side: message.userId == sendingIdentityId ? .outgoing : .incoming,
+                line: line,
+                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true)
             ))
         }
         guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {

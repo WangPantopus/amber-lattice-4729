@@ -426,7 +426,7 @@ fun QuietChoice(
         modifier =
             modifier
                 .clip(RoundedCornerShape(14.dp))
-                .clickable(role = Role.Button) { onButton(button) }
+                .clickable(enabled = button.enabled, role = Role.Button) { onButton(button) }
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 8.dp, vertical = 8.dp)
                 .testTag("decision.${button.key}"),
@@ -437,7 +437,7 @@ fun QuietChoice(
             fontSize = 16.sp,
             lineHeight = 21.sp,
             fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.appTextSecondary,
+            color = if (button.enabled) PantopusColors.appTextSecondary else PantopusColors.appTextMuted,
             textAlign = TextAlign.Center,
         )
     }

@@ -712,6 +712,10 @@ internal fun settingsMemoryRoute(): String = ChildRoutes.SETTINGS_MEMORY
 
 internal fun askAboutTodayRoute(): String = ChildRoutes.askPantopus(AIScreenContext.today(null))
 
+/** The same with the keyboard up, and in its box the words an idea handed over, if any. */
+internal fun askInOwnWordsRoute(): String =
+    ChildRoutes.assistantThread(null, null, context = AIScreenContext.today(null), opening = "handed:words")
+
 /** The address of what [to] opens, for a link that opens over the page it was tapped on (null: the router's own way). */
 internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
     when (to) {

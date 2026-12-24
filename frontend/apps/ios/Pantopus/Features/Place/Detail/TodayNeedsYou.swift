@@ -47,6 +47,12 @@ final class TodayNeedsYouModel {
 
     /// The saved list at once, then the server's; what is going on now (the live rows) is read beside it.
     func load() async {
+        guard !TakenCareOfFlags.shared.isOn else {
+            // The simpler Today has a list of its own (`NeedsYouNowModel`). What is going on now is still read here: the
+            // side menu's "Active now" and the Lock Screen's order cards live on it.
+            await ActiveNowStore.shared.reload()
+            return
+        }
         isReading = true
         defer { isReading = false }
         async let live: Void = ActiveNowStore.shared.reload()

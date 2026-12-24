@@ -58,7 +58,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Pantopus uses your location to help find your address and show nearby activity.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Pantopus uses the microphone for voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post.</string>
+	<string>Pantopus uses the microphone for voice calls, voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
 	<string>When you shake hands, Pantopus measures how near the other phone is, so it only counts while you hold the two together.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -115,6 +115,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>voip</string>
+		<string>audio</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

@@ -9,6 +9,7 @@
 import Foundation
 import Logging
 import SocketIO
+import UIKit
 
 @Observable
 @MainActor
@@ -72,6 +73,8 @@ final class SocketClient {
     /// hammer the backend in the background, and suppresses reconnects until
     /// `completeForegroundResume(generation:token:)` runs on `.active`.
     private(set) var isSuspendedForBackground = false
+    /// A voice call rings or goes on (`setHeldForCall`).
+    private var isHeldForCall = false
     /// True while Socket.IO retries (its backoff): after an unexpected drop,
     /// or after a first connection attempt failed (the app opened offline).
     private var isRetrying = false
@@ -232,6 +235,7 @@ final class SocketClient {
     /// loop doesn't hammer the backend while suspended. Coming back starts a
     /// new connection, which gets its own single auth recovery.
     func enterBackground() {
+        guard !isHeldForCall else { return }
         lifecycleGeneration += 1
         isSuspendedForBackground = true
         authRecoveryTask?.cancel()
@@ -239,6 +243,18 @@ final class SocketClient {
         attemptedAuthRecovery = false
         if socket != nil {
             disconnectTransport()
+        }
+    }
+
+    /// A voice call needs the socket with the app in the background too, also in an app its push has just started: held, it
+    /// isn't torn down there and may connect. Let go, it is as if the app went to the background now.
+    func setHeldForCall(_ isHeld: Bool) {
+        guard isHeld != isHeldForCall else { return }
+        isHeldForCall = isHeld
+        if isHeld {
+            isSuspendedForBackground = false
+        } else if UIApplication.shared.applicationState == .background {
+            enterBackground()
         }
     }
 

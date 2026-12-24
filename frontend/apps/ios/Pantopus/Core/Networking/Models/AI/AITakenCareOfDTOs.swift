@@ -1,0 +1,157 @@
+//
+//  AITakenCareOfDTOs.swift
+//  Pantopus
+//
+//  `GET /api/ai/taken-care-of` and what goes with it (`docs/product/autopilot-v2/10-first-part-contract.md`, sections 4
+//  and 5): what Pantopus does for the person, with the page about each thing. The words are the server's.
+//
+
+import Foundation
+
+public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
+    public struct Paused: Decodable, Sendable, Hashable {
+        public let line: String
+    }
+
+    /// Everything is paused: what has stopped, and what goes on.
+    public let paused: Paused?
+    /// The length of `comingUp`.
+    public let count: Int
+    /// Nothing in any section, now or earlier.
+    public let empty: Bool
+    public let comingUp: [AITakenCareRowDTO]
+    public let doneToday: [AITakenCareReceiptDTO]
+    /// What was done couldn't be read.
+    public let doneProblem: String?
+    public let hasEarlier: Bool
+    public let off: [AITakenCareRowDTO]
+
+    fileprivate enum CodingKeys: String, CodingKey {
+        case paused, count, empty, off
+        case comingUp = "coming_up"
+        case doneToday = "done_today"
+        case doneProblem = "done_problem"
+        case hasEarlier = "has_earlier"
+    }
+}
+
+public extension AITakenCareOfResponse {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        paused = try container.decodeIfPresent(Paused.self, forKey: .paused)
+        comingUp = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .comingUp) ?? []
+        count = try container.decodeIfPresent(Int.self, forKey: .count) ?? comingUp.count
+        empty = try container.decodeIfPresent(Bool.self, forKey: .empty) ?? false
+        doneToday = try container.decodeIfPresent([AITakenCareReceiptDTO].self, forKey: .doneToday) ?? []
+        doneProblem = try container.decodeIfPresent(String.self, forKey: .doneProblem)
+        hasEarlier = try container.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
+        off = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .off) ?? []
+    }
+}
+
+/// One thing Pantopus does for the person, and the page about it.
+public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
+    public struct Detail: Decodable, Sendable, Hashable {
+        public let sentence: String
+        /// "Next: Saturday at 10:30 AM".
+        public let next: String?
+        public let note: String?
+    }
+
+    /// Something it did.
+    public struct Time: Decodable, Sendable, Hashable {
+        public let day: String
+        public let line: String
+        public let link: String?
+    }
+
+    /// Asked first, with these words.
+    public struct Confirm: Decodable, Sendable, Hashable {
+        public let title: String
+        public let body: String
+        public let yes: String
+        public let no: String
+    }
+
+    /// A button on its page (section 4.1). One this app doesn't know is left out.
+    public struct Control: Decodable, Sendable, Hashable, Identifiable {
+        public enum Kind: String, Sendable {
+            case pause
+            case turnOn = "turn_on"
+            case extend
+            case deleteRule = "delete_rule"
+            case cancelCheckBack = "cancel_check_back"
+            case deleteAlert = "delete_alert"
+            case open
+        }
+
+        public let kind: String
+        public let label: String
+        /// `plain`, `filled` or `destructive`.
+        public let style: String?
+        /// What it is sent about.
+        public let targetId: String?
+        public let link: String?
+        /// Also on the row itself, in Off.
+        public let onRow: Bool?
+        public let confirm: Confirm?
+
+        public var id: String {
+            kind
+        }
+
+        /// Nil for one this app doesn't know, or that lacks what it is sent with.
+        public var known: Kind? {
+            guard let kind = Kind(rawValue: kind) else { return nil }
+            return (kind == .open ? link : targetId) == nil ? nil : kind
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, label, style, link, confirm
+            case targetId = "id"
+            case onRow = "on_row"
+        }
+    }
+
+    public let id: String
+    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back` or `plan_alert`.
+    public let kind: String
+    public let title: String
+    /// What happens next, or why it is off.
+    public let line: String
+    /// `on`, `paused` or `off`.
+    public let state: String?
+    public let detail: Detail
+    /// At most five, newest first.
+    public let lately: [Time]?
+    public let controls: [Control]?
+
+    /// The buttons this app has, in the server's order.
+    public var buttons: [Control] {
+        (controls ?? []).filter { $0.known != nil }
+    }
+}
+
+/// Something done: today's on the page, the rest under "Earlier".
+public struct AITakenCareReceiptDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// A row's kind, or `card` for something the person approved in Ask Pantopus.
+    public let kind: String
+    public let title: String
+    public let line: String
+    /// "Today", "Yesterday", "Monday, December 21".
+    public let day: String
+    public let link: String?
+}
+
+/// `GET /api/ai/taken-care-of/earlier`: everything done before today, newest first.
+public struct AITakenCareEarlierResponse: Decodable, Sendable, Hashable {
+    public let items: [AITakenCareReceiptDTO]
+    /// Passed back as it is; nil at the end.
+    public let nextBefore: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+        case nextBefore = "next_before"
+    }
+}
