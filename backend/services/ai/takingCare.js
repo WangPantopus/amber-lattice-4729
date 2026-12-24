@@ -249,7 +249,7 @@ function askRow(ask, { now }) {
     line: has ? `${ask.name} has them` : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes.`,
     sentence: has ? `${ask.name} is putting the bins out, just this once.` : `You asked ${ask.name} to put the bins out, just this once.`,
     next: has ? `By ${dayAndTime(due, now)}` : `${ask.name} can answer until ${until}`,
-    note: has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
+    note: ask.gave ? `${ask.gave} gave them to ${ask.name}.` : has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
     controls: [
       ...(has ? [] : [control('take_back_ask', 'Take it back', { id: ask.message_id })]),
       control('open', 'Open the chat', { link: linkFor('chat', ask.room_id) }),

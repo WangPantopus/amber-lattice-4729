@@ -47,10 +47,10 @@ async function keep({ id, userId, homeId, outcome }) {
 
 /**
  * Changes a week from what it is now. `change(outcome)` answers the new one, or null to leave it; it runs again when something
- * else changed the week meanwhile.
+ * else changed the week meanwhile, unless one try is enough (`tries`).
  */
-async function change(userId, id, change_) {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+async function change(userId, id, change_, { tries = 5 } = {}) {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
     const now = await read(userId, id);
     if (!now) return null;
     const outcome = change_(structuredClone(now.outcome));

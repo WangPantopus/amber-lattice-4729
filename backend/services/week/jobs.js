@@ -55,25 +55,25 @@ const UPKEEP = 2;
  * weekend.
  */
 const JOBS = {
-  smoke_alarms: { title: 'Test the smoke alarms', like: /smoke (alarm|detector)/i, did: /\b(test|check)\w*\b.*smoke (alarm|detector)/i, rank: SAFETY, rest: 6, fits: anyHome, anytime: true, why: 'One press of the button on each is enough' },
-  co_alarm: { title: 'Test the carbon monoxide alarm', like: /carbon monoxide|\bco (alarm|detector)/i, did: /\b(test|check)\w*\b.*(carbon monoxide|\bco (alarm|detector))/i, rank: SAFETY, rest: 6, fits: anyHome, why: 'Worth doing before the heating runs all day' },
-  emergency_kit: { title: 'Check the flashlights and batteries', like: /flashlight|emergency (kit|suppl)/i, did: /\b(check|refresh|restock)\w*\b.*(flashlight|emergency (kit|suppl))/i, rank: SAFETY, rest: 10, fits: anyHome, why: 'Good to do before a storm' },
+  smoke_alarms: { title: 'Test the smoke alarms', like: /smoke (alarm|detector)/i, did: /smoke (alarm|detector)/i, rank: SAFETY, rest: 6, fits: anyHome, anytime: true, why: 'One press of the button on each is enough' },
+  co_alarm: { title: 'Test the carbon monoxide alarm', like: /carbon monoxide|\bco (alarm|detector)/i, did: /carbon monoxide|\bco (alarm|detector)/i, rank: SAFETY, rest: 6, fits: anyHome, why: 'Worth doing before the heating runs all day' },
+  emergency_kit: { title: 'Check the flashlights and batteries', like: /flashlight|emergency (kit|suppl)/i, did: /flashlight|emergency (kit|suppl)/i, rank: SAFETY, rest: 10, fits: anyHome, why: 'Good to do before a storm' },
   storm_plan: { title: 'Look up your storm and evacuation plan', rank: SAFETY, rest: 10, fits: anyHome, always: true, why: 'Your county says what to do at your address' },
   storm_shelter: { title: 'Pick the safest room for a tornado', rank: SAFETY, rest: ONCE, fits: anyHome, why: 'Good to know before the season' },
   cooling_plan: { title: 'Pick a cool place to go in a heat wave', rank: SAFETY, rest: ONCE, fits: anyHome, why: 'Good to know before the heat' },
   flood_plan: { title: 'Look up a safe way out in a flash flood', rank: SAFETY, rest: ONCE, fits: anyHome, why: 'Good to know before the rains' },
   clear_dry_debris: { title: 'Clear dry leaves away from the house', rank: SAFETY, rest: 8, fits: aHouse, outdoor: true, long: true, why: 'Helps in wildfire season' },
-  gutter_cleaning: { title: 'Clean the gutters', like: /gutter/i, did: /\b(clean|clear|empt)\w*\b.*gutter|gutters?\b.*\b(clean|clear|empt)/i, rank: SEASON, rest: 4, fits: ownHouse, outdoor: true, long: true, why: 'Good to do each spring and fall' },
-  leaf_removal: { title: 'Rake the leaves', like: /\brak(e|ing)\b|leaves/i, did: /\brak(e|ed|ing)\b/i, rank: SEASON, rest: 8, fits: aHouse, outdoor: true, long: true, why: 'Good to do before they get wet' },
+  gutter_cleaning: { title: 'Clean the gutters', like: /gutter/i, did: /gutter/i, rank: SEASON, rest: 4, fits: ownHouse, outdoor: true, long: true, why: 'Good to do each spring and fall' },
+  leaf_removal: { title: 'Rake the leaves', like: /\brak(e|ing)\b|leaves/i, did: /\brak(e|ed|ing)\b|\b(blow|clear|bag|clean)\w*\b.*\blea(f|ves)\b/i, rank: SEASON, rest: 8, fits: aHouse, outdoor: true, long: true, why: 'Good to do before they get wet' },
   lawn_care: { title: 'Mow and edge for the first time this season', like: /\bmow/i, did: /\bmow/i, rank: SEASON, rest: 8, fits: aHouse, outdoor: true, long: true, why: 'Set the blade high the first time' },
   pipe_insulation: { title: 'Wrap any bare pipes', like: /pipe/i, rank: SEASON, rest: ONCE, fits: ownHouse, why: 'Good to do before a hard freeze' },
   deicing_supplies: { title: 'Get ice melt and a scraper', rank: SEASON, rest: 10, fits: aHouse, always: true, why: 'Good to have when it ices over' },
   secure_outdoors: { title: 'Plan what to bring in before a storm', rank: SEASON, rest: ONCE, fits: aHouse, why: 'Good to know before the season' },
   weatherstripping: { title: 'Check for drafts around the doors', like: /draft|weather ?strip/i, rank: SEASON, rest: 10, fits: houseOrOwned, always: true, why: 'Good to do before it gets cold' },
   seal_windows: { title: 'Seal the gaps around the windows', rank: SEASON, rest: ONCE, fits: ownHouse, why: 'Keeps smoke out in wildfire season' },
-  hvac_filter: { title: 'Swap the furnace filter', warm: 'Swap the AC filter', like: /\bfilter/i, did: /\b(swap|chang|replac|clean|new)\w*\b.*\b(furnace|air|hvac|ac)\b.*\bfilter|\b(furnace|air|hvac|ac)\b.*\bfilters?\b.*\b(swap|chang|replac|clean)/i, rank: UPKEEP, rest: 3, fits: houseOrOwned, anytime: true, why: 'Good to do every three months' },
-  furnace_inspection: { title: 'Book a furnace check', like: /furnace|heating/i, did: /\b(check|servic|inspect|tune)\w*\b.*\b(furnace|heating)\b|\b(furnace|heating)\b.*\b(check|servic|inspect|tune)/i, unlike: /filter/i, rank: SEASON, rest: 10, fits: ownHome, why: 'Good to do before the cold' },
-  ac_service: { title: 'Book an AC check', like: /\b(ac|air condition\w*|cooling)\b/i, did: /\b(check|servic|inspect|tune)\w*\b.*\b(ac|air condition\w*)\b|\b(ac|air condition\w*)\b.*\b(check|servic|inspect|tune)/i, unlike: /filter/i, rank: SEASON, rest: 10, fits: ownHome, why: 'Good to do before the heat' },
+  hvac_filter: { title: 'Swap the furnace filter', warm: 'Swap the AC filter', like: /\bfilter/i, did: /\b(furnace|air|hvac|ac)\b.*\bfilter/i, unlike: /\b(car|truck|cabin|engine|purifier)\b/i, rank: UPKEEP, rest: 3, fits: houseOrOwned, anytime: true, why: 'Good to do every three months' },
+  furnace_inspection: { title: 'Book a furnace check', like: /furnace|heating/i, did: /\b(check|servic|inspect|tune|maint)\w*\b.*\b(furnace|heating)\b|\b(furnace|heating)\b.*\b(check|servic|inspect|tune|maint)/i, unlike: /filter/i, rank: SEASON, rest: 10, fits: ownHome, why: 'Good to do before the cold' },
+  ac_service: { title: 'Book an AC check', like: /\b(ac|air condition\w*|cooling)\b/i, did: /\b(check|servic|inspect|tune|maint)\w*\b.*\b(ac|air condition\w*)\b|\b(ac|air condition\w*)\b.*\b(check|servic|inspect|tune|maint)/i, unlike: /filter/i, rank: SEASON, rest: 10, fits: ownHome, why: 'Good to do before the heat' },
   roof_inspection: { title: 'Look over the roof from the ground', like: /\broof/i, did: /\b(inspect|look|check)\w*\b.*\broof|\broof\b.*\binspect/i, unlike: /moss|drain/i, rank: UPKEEP, rest: 10, fits: ownHouse, outdoor: true, why: 'Look for missing or curled shingles' },
   exterior_paint_check: { title: 'Look for peeling paint outside', like: /paint/i, rank: UPKEEP, rest: 10, fits: ownHouse, outdoor: true, why: 'Good to do before summer' },
   window_cleaning: { title: 'Wash the windows', like: /window/i, did: /\b(wash|clean)\w*\b.*window/i, rank: UPKEEP, rest: 8, fits: aHouse, outdoor: true, long: true, why: 'Good to do before summer' },
@@ -84,7 +84,7 @@ const JOBS = {
 // A check of a system near the end of its usual life. Its record has its age; the seasonal job for the same thing gives way.
 const SYSTEMS = {
   roof: { title: 'Have the roof looked at', noun: 'The roof', like: JOBS.roof_inspection.like, did: JOBS.roof_inspection.did, unlike: JOBS.roof_inspection.unlike, replaces: 'roof_inspection', fits: ownHouse },
-  hvac: { title: 'Have the heating and cooling serviced', noun: 'The heating and cooling', like: /furnace|heating|\bhvac\b/i, did: /\b(servic|tune|inspect)\w*\b.*\b(furnace|heating|hvac)\b|\b(furnace|heating|hvac)\b.*\b(servic|tune|inspect)/i, unlike: /filter/i, replaces: 'furnace_inspection', fits: ownHome },
+  hvac: { title: 'Have the heating and cooling serviced', noun: 'The heating and cooling', like: /furnace|heating|\bhvac\b/i, did: /\b(servic|tune|inspect|maint)\w*\b.*\b(furnace|heating|hvac)\b|\b(furnace|heating|hvac)\b.*\b(servic|tune|inspect|maint)/i, unlike: /filter/i, replaces: 'furnace_inspection', fits: ownHome },
   water_heater: { title: 'Have the water heater checked', noun: 'The water heater', like: /water heater/i, did: /\b(check|servic|inspect|replac)\w*\b.*water heater/i, unlike: /flush/i, fits: ownHome },
   electrical_panel: { title: 'Have an electrician check the panel', noun: 'The electrical panel', like: /electric\w* panel|\bpanel\b/i, did: /\b(check|inspect|replac|upgrad)\w*\b.*\bpanel\b/i, fits: ownHome },
   sewer_septic: { title: 'Have the sewer line or septic checked', noun: 'The sewer line or septic', like: /sewer|septic/i, did: /\b(check|inspect|pump|scope)\w*\b.*(sewer|septic)/i, fits: ownHouse },
@@ -99,11 +99,15 @@ for (const list of Object.values(SEASON_CHECKLISTS)) {
   for (const item of list) LISTED_TITLES.set(item.item_key, [...(LISTED_TITLES.get(item.item_key) || []), item.title]);
 }
 
+// Paying for it or buying the thing isn't the job.
+const NOT_DOING_IT = /\b(buy|bought|order(ed)?|pay|paid|bill|purchase\w*|invoice)\b/i;
+
 /** Whether a task, or a line in the maintenance log, is this job; `loosely`: or so close that offering both would look silly. */
 function isJob(job, { title, details = null }, { loosely = false } = {}) {
   if (details?.origin === ORIGIN && details.job) return details.job === job.key;
   const text = String(title || '');
   if (job.unlike?.test(text)) return false;
+  if (!loosely && NOT_DOING_IT.test(text)) return false;
   if ((loosely ? job.like : job.did)?.test(text)) return true;
   const words = normalizeTitle(text);
   return [job.title, ...job.listed].some((name) => jaccardSimilarity(normalizeTitle(name), words) >= 0.5);
@@ -198,10 +202,10 @@ function sinceWords(months) {
 
 // ─── The day ───────────────────────────────────────────────────────────────
 
-const isWet = (day) => /rain|drizzle|shower|snow|sleet|hail|storm|thunder/.test(day.condition || '') || day.chance >= DRY_BELOW_PCT;
+const isWet = (day) => /rain|drizzle|shower|snow|sleet|hail|storm|thunder|blizzard|flurr|wintry|ice/.test(day.condition || '') || day.chance >= DRY_BELOW_PCT;
 const isFit = (day) => Boolean(day) && day.chance != null && !isWet(day) && day.high >= COLD_BELOW_F && day.high <= HOT_ABOVE_F;
 
-const isSnow = (day) => /snow|sleet/.test(day.condition || '');
+const isSnow = (day) => /snow|sleet|blizzard|flurr|wintry/.test(day.condition || '');
 
 /** "Dry until Thursday's rain", when every day from the job's until then is. */
 function dryWords(date, forecast) {

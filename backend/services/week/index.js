@@ -161,13 +161,17 @@ function rowsNow(kept, { now, tasks, forecast }) {
 /** Notes what the person has now been shown, once: only what they could have added counts as passed over. */
 async function noteShown(kept, rows, questions) {
   if (!kept) return;
-  const open = new Set(rows.filter((row) => row.state === 'open').map((row) => row.id));
-  const jobs = kept.outcome.rows.filter((row) => open.has(row.id)).map((row) => row.job);
+  const jobsIn = (state) => {
+    const ids = new Set(rows.filter((row) => row.state === state).map((row) => row.id));
+    return kept.outcome.rows.filter((row) => ids.has(row.id)).map((row) => row.job);
+  };
+  const [open, listed] = [jobsIn('open'), jobsIn('on_list')];
+  // One that somebody at home has added since wasn't passed over either.
+  const next = (shown) => [...new Set([...(shown || []), ...open])].filter((job) => !listed.includes(job));
   const known = kept.outcome.shown || [];
-  if (jobs.every((job) => known.includes(job)) && (!questions || kept.outcome.asked)) return;
-  await store.change(kept.user_id, kept.id, (outcome) => ({
-    ...outcome, shown: [...new Set([...(outcome.shown || []), ...jobs])], asked: outcome.asked || questions,
-  })).catch((err) => logger.warn('week.shown_unsaved', { userId: kept.user_id, error: err.message }));
+  if (next(known).length === known.length && (!questions || kept.outcome.asked)) return;
+  // One try: a tap at the same moment comes first, and the next look notes it.
+  await store.change(kept.user_id, kept.id, (outcome) => ({ ...outcome, shown: next(outcome.shown), asked: outcome.asked || questions }), { tries: 1 }).catch((err) => logger.warn('week.shown_unsaved', { userId: kept.user_id, error: err.message }));
 }
 
 /** Who else at home sees the jobs: "Sam will see these too." Null when nobody does. */

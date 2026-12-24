@@ -19,7 +19,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **Nobody is asked who couldn't answer in time:** at least two hours outside their quiet hours, and not somebody going to the same plan.
   - **New in the answers:** the row state `left_out`, the page's `problem`, two kinds of action for people who want to join, the codes `CANT_ASK_NOW` and `PAUSED`, and what Needs you and Taken care of say (7.1).
 - **December 24, after a review of the server. No field changed; these did:**
-  - **After Sam's yes** nothing tells Maya about that pickup any more: not her briefings, not her Today.
+  - **After Sam's yes** nothing tells Maya to put the bins out that evening: not her briefings, not her Today.
   - **"The bins are out"** instead of "Sam put the bins out": we don't know who ticked it off.
   - **Sam can give his task to somebody else at home,** who then has the bins.
   - **The weather words** follow today's forecast on every row, and say nothing about the weather without one (5.1).
@@ -174,7 +174,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 
 1. **Only what fits the home:** jobs for the building are an owner's, and jobs outside are a house's.
 2. **Only jobs in season,** or due again after so many months.
-3. **Not one that is on the list,** or was done within its interval, by anyone at home, as far as this person may see. A title typed by hand is recognized by its words: "clean out gutters!!" is the gutters, and "Pay the heating bill" is no furnace check. Tasks made here carry the job's own name, so another household member's copy always matches.
+3. **Not one that is on the list,** or was done within its interval, by anyone at home, as far as this person may see. A title typed by hand is recognized by its words: "clean out gutters!!" is the gutters, and "Order heating oil" is no furnace check. Tasks made here carry the job's own name, so another household member's copy always matches.
 4. **An outdoor job only on a dry day** between 40 and 95°F: the forecast gives under 30% chance of rain. No such day, or no forecast: it is left out this week.
 5. **One job a day,** the long ones on the weekend when they can be.
 6. **The order:** safety, then what the season limits, then the rest. **At most three, and never one alone:** it waits for a second.
@@ -239,7 +239,7 @@ It is there only in a week with jobs, which means two or more, and until they ar
 | `ask_home` | "Ask Sam": `week_ask` | `POST /api/ai/week/ask` with `{ week_id, question_id, user_id }`. `user_id` is the chosen person's. The answer is the whole page. |
 | | "I'll do it": `week_mine` | `POST /api/ai/week/mine` with `{ week_id, question_id }`. Nothing is sent to anyone. The answer is the whole page. |
 
-After each one: "1 more after this", then `set`.
+After each one: "1 more after this", then `set`. (For someone without a home, or who may not add tasks, no week is kept: they end on `thin`.)
 
 ### When the bins are offered
 
@@ -272,13 +272,13 @@ The bins are due at 8 PM on the evening before pickup, and the answer two hours 
 | What happens | Maya sees | Sam sees |
 |---|---|---|
 | **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes." With "Take it back". | The question, "I'll do it", "Not this time" |
-| **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Nothing reminds her of that pickup any more. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
+| **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Nothing tells her to put them out that evening. On the morning of the pickup the usual "Bins out this morning if they aren't yet" still comes, unless the task is ticked off. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
 | **No** | Sam's message. Needs you, for a day: "Sam can't take the bins" · "They're yours on Wednesday". Her reminders go on as before. | "You can't this time" |
 | **No answer by 6 PM** | One notification: "The bins are yours tonight" · "Nobody answered in time. Pickup is tomorrow." In Needs you, "Pickup is tomorrow" says "Sam didn't answer". | "This request has closed. Maya will do it." The buttons are gone. |
 | **Maya takes it back** | "Taken back" | "Taken back" |
 | **Sam: "I can't after all"** | Sam's message, and the same as for a no. | His task is removed. |
 | **Sam deletes his task** | One notification, unless the evening is over: "The bins are yours again". | The card says "You can't after all". |
-| **Sam gives his task to somebody else** | "Dana has them". Given to Maya, they are hers, and she gets the usual notice about a task. | "I can't after all" no longer works. |
+| **Sam gives his task to somebody else** | "Dana has them". Given to Maya, they are hers, and she gets the usual notice about a task. | The button "I can't after all" is gone, and nothing reminds him any more. |
 | **Done** | On Taken care of, under Done: "The bins are out". | His task is ticked. |
 
 - **The yes and the task are one step.** If the task can't be made, the yes isn't recorded and Sam can press again.
@@ -371,7 +371,7 @@ These are estimates; nothing was called. Pantopus also allows 3,000 background c
 | 429 | `RATE_LIMITED` | "Too many tries. Wait a minute." |
 | 503 | `WEEK_UNAVAILABLE` | "Couldn't load your week. Try again." |
 
-Without the forecast there are no new outdoor jobs, without the home's record no checks of its systems, and without the pickup days or a plan's requests no question about them. The page then has `problem`, and never says "A quiet week". A week that came out empty for that reason is tried again ten minutes later. If the household's tasks or the person's own plans can't be read, there is no page (`503`), because it would offer what is already there.
+Without the forecast there are no new outdoor jobs, and without the pickup days or a plan's requests no question about them. The page then has `problem`, and never says "A quiet week". When the home's record can't be read, there are no checks of its systems. A week that came out empty for one of these reasons is tried again ten minutes later. If the household's tasks or the person's own plans can't be read, there is no page (`503`), because it would offer what is already there.
 
 **Offline** the app may show its saved copy until `closes_at`, with how old it is. Nothing can be added, undone or sent.
 

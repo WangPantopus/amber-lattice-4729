@@ -90,6 +90,13 @@ async function accept({ ask, answerer, asker, messageId }) {
   };
 }
 
+/** Whether the one who said yes can still give the job back: not after its evening, nor once it is done or somebody else's. */
+async function mayHandBack({ ask, messageId }) {
+  if (!(Date.parse(ask.due_at) > Date.now())) return false;
+  const task = await taskOf(ask.home_id, messageId);
+  return !task || (task.status !== 'done' && (!task.assigned_to || task.assigned_to === task.created_by));
+}
+
 /** "I can't after all": the job is the asker's again, and the task goes. */
 async function handBack({ ask, messageId }) {
   const task = await taskOf(ask.home_id, messageId);
@@ -254,7 +261,10 @@ async function withState(rows) {
     const holder = task?.assigned_to ? String(task.assigned_to) : null;
     // Deleting the message before an answer takes it back; an answer that was given stays given.
     let state = ask ? stateOf(ask) : outcome.state;
-    if (state === 'open') state = message.deleted ? 'cancelled' : 'asked';
+    if (ask?.state === 'open' && message.deleted) state = 'cancelled';
+    else if (state === 'open') state = 'asked';
+    // A message that is gone altogether can't be answered.
+    else if (state === 'asked') state = 'cancelled';
     if (state === 'accepted' && task?.status === 'done') state = 'done';
     // They can give the task to somebody else, who then has the bins. Given to the asker, or to nobody, it is the asker's again.
     else if (state === 'accepted' && (!holder || task.status === 'canceled' || holder === String(row.user_id))) state = 'returned';
@@ -266,13 +276,18 @@ async function withState(rows) {
   });
 }
 
-/** Everyone's requests at this home for the bins of one day. */
-async function asksFor(homeId, date) {
-  const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('kind', KIND).eq('home_id', homeId)
+/** The rows of everyone's requests at this home for the bins of one day, by the people who live there: that is what is indexed. */
+async function rowsFor(homeId, date) {
+  const household = await householdOf(homeId);
+  if (!household.size) return [];
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).in('user_id', [...household]).eq('kind', KIND).eq('home_id', homeId)
     .gte('created_at', new Date(Date.now() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: true }).limit(50);
   if (error) throw new Error(`Requests read failed: ${error.message}`);
-  return withState((data || []).filter((row) => row.outcome?.date === date));
+  return (data || []).filter((row) => row.outcome?.date === date);
 }
+
+/** Everyone's requests at this home for the bins of one day, as they stand. */
+const asksFor = async (homeId, date) => withState(await rowsFor(homeId, date));
 
 /** What this person asked for and what still matters: until the job's evening is over. */
 async function mine(userId, now = new Date()) {
@@ -281,8 +296,10 @@ async function mine(userId, now = new Date()) {
   if (error) throw new Error(`Requests read failed: ${error.message}`);
   const asks = await withState((data || []).filter((row) => Date.parse(row.outcome?.due_at) > now.getTime()));
   const who = (ask) => (HAS.includes(ask.state) && ask.holder) || ask.asked;
-  const names = asks.length ? await localDisplayNames(asks.map(who)) : new Map();
-  return asks.map((ask) => ({ ...ask, name: firstNameOf({ name: names.get(who(ask)) }) || 'They' }));
+  const names = asks.length ? await localDisplayNames(asks.flatMap((ask) => [who(ask), ask.asked])) : new Map();
+  const nameOf = (id) => firstNameOf({ name: names.get(id) }) || 'They';
+  // `name`: who has the bins, or was asked; `gave`: who passed them on to that person.
+  return asks.map((ask) => ({ ...ask, name: nameOf(who(ask)), gave: who(ask) === ask.asked ? null : nameOf(ask.asked) }));
 }
 
 /**
@@ -297,12 +314,42 @@ async function binsOf(userId, homeId, date) {
   return { taken, ask: { ...ask, name: firstNameOf({ name: (await localDisplayNames([ask.asked])).get(ask.asked) }) || 'They' } };
 }
 
-/** The address calendar without tomorrow's pickups when somebody else at home has this person's bins that evening. */
+/**
+ * The address calendar without the pickups somebody else at home has taken over from this person: tomorrow's, and anybody's once
+ * the bins are ticked off. Until then "Bins out this morning if they aren't yet" stays, in case they were forgotten.
+ */
 async function withoutTaken(calendar, userId) {
   if (!calendar?.homeId || !Array.isArray(calendar.upcoming)) return calendar;
-  const next = calendar.upcoming.find((event) => event?.days_until === 1 && event.scope === 'home');
-  if (!next || !(await asksFor(calendar.homeId, next.date)).some((ask) => ask.user_id === String(userId) && HAS.includes(ask.state))) return calendar;
-  return { ...calendar, upcoming: calendar.upcoming.filter((event) => !(event?.days_until === 1 && event.scope === 'home')) };
+  const me = String(userId);
+  const near = calendar.upcoming.filter((event) => event?.scope === 'home' && [0, 1].includes(event.days_until));
+  const gone = new Set();
+  for (const date of new Set(near.map((event) => event.date))) {
+    // eslint-disable-next-line no-await-in-loop -- one day, two at most
+    const asks = await asksFor(calendar.homeId, date);
+    const tomorrow = near.some((event) => event.date === date && event.days_until === 1);
+    if (asks.some((ask) => ask.state === 'done' || (tomorrow && ask.state === 'accepted' && ask.holder !== me && [ask.user_id, ask.asked].includes(me)))) gone.add(date);
+  }
+  return gone.size ? { ...calendar, upcoming: calendar.upcoming.filter((event) => !(event?.scope === 'home' && gone.has(event.date))) } : calendar;
+}
+
+/**
+ * A request for this pickup is there already: this very one, from the same tap, or somebody else's. One whose message never went
+ * out, because sending failed a while ago, is taken over.
+ */
+async function mineOrFree(id, { userId, to, outcome }) {
+  const { data: first, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('id', id).maybeSingle();
+  if (error) throw new Error(`Request read failed: ${error.message}`);
+  if (!first) return false;
+  if (String(first.user_id) === userId && first.outcome?.asked === to) return true;
+  if (first.outcome?.message_id || Date.now() - Date.parse(first.updated_at) < 60 * 1000) return false;
+  const { data: message, error: messageError } = await supabaseAdmin.from('ChatMessage').select('id').eq('client_message_id', id).maybeSingle();
+  if (messageError) throw new Error(`Request message read failed: ${messageError.message}`);
+  if (message) return false;
+  const { data: taken, error: takeError } = await supabaseAdmin.from('AgentRequest')
+    .update({ user_id: userId, subject: { type: 'person', id: to }, outcome, status: 'waiting', updated_at: new Date().toISOString() })
+    .eq('id', id).eq('updated_at', first.updated_at).is('outcome->>message_id', null).select('id');
+  if (takeError) throw new Error(`Request save failed: ${takeError.message}`);
+  return taken.length > 0;
 }
 
 const CANT_ASK_NOW = () => refuse(409, 'CANT_ASK_NOW', "This can't be asked any more. Your week has been brought up to date.");
@@ -313,8 +360,10 @@ const CANT_ASK_NOW = () => refuse(409, 'CANT_ASK_NOW', "This can't be asked any 
  * Throws { status, code, message } with the sentence to show.
  */
 async function send({ userId, homeId, question, to, io }) {
-  // The ones that ended: asked again after a no from somebody else, or after taking it back.
-  const ended = (await asksFor(homeId, question.date)).filter((ask) => !['asked', ...HAS].includes(ask.state)).length;
+  // The ones that ended: asked again after a no from somebody else, or after taking it back. One that never went out too.
+  const rows = await rowsFor(homeId, question.date);
+  const ended = (await withState(rows)).filter((ask) => !['asked', ...HAS].includes(ask.state)).length
+    + rows.filter((row) => !row.outcome.message_id && row.status !== 'waiting').length;
   const id = idFrom(KIND, homeId, question.job, question.date, ended);
   const at = new Date().toISOString();
   const outcome = {
@@ -326,9 +375,7 @@ async function send({ userId, homeId, question, to, io }) {
     due_at: outcome.answer_by, outcome, created_at: at, updated_at: at,
   });
   if (error?.code === '23505') {
-    const { data: first, error: readError } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('id', id).maybeSingle();
-    if (readError) throw new Error(`Request read failed: ${readError.message}`);
-    if (!first || String(first.user_id) !== userId || first.outcome?.asked !== to) throw CANT_ASK_NOW();
+    if (!(await mineOrFree(id, { userId, to, outcome }))) throw CANT_ASK_NOW();
   } else if (error) throw new Error(`Request save failed: ${error.message}`);
   let message;
   try {
@@ -440,4 +487,4 @@ async function runHomeAsks({ now = Date.now() } = {}) {
   return { open: asks.length, failed };
 }
 
-module.exports = { KIND, JOBS, accept, handBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };
+module.exports = { KIND, JOBS, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };
