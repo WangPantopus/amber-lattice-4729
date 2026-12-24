@@ -78,6 +78,13 @@ export function markTopic(client: QueryClient, topic: string): void {
   }
 }
 
+/** A message that just reached an open group as its own event. Its details, up to 200 people, are read again when a line
+ * says they changed (ChatRoomView), not with every message somebody writes. */
+function isGroupMessage(client: QueryClient, topic: string): boolean {
+  return topic.startsWith('chat:') && isRoomEcho([topic], { newMessagesOnly: true })
+    && client.getQueryData<{ type?: string } | null>(queryKeys.chatRoom(topic.slice(5)))?.type === 'group';
+}
+
 export function useSyncChanged(): void {
   const client = useQueryClient();
   const socket = useSocket();
@@ -87,7 +94,7 @@ export function useSyncChanged(): void {
     let inboxRefresh: ReturnType<typeof setTimeout> | undefined;
     const changed = (payload: { topics?: unknown } | null) => {
       const topics = Array.isArray(payload?.topics) ? payload.topics.filter((t): t is string => typeof t === 'string') : [];
-      topics.filter((topic) => topic !== 'chats').forEach((topic) => markTopic(client, topic));
+      topics.filter((topic) => topic !== 'chats' && !isGroupMessage(client, topic)).forEach((topic) => markTopic(client, topic));
       // A new message has already moved its row in the Messages list (lib/conversationEvents).
       if (topics.includes('chats') && !isRoomEcho(topics, { newMessagesOnly: true }) && !inboxRefresh) inboxRefresh = setTimeout(() => {
         inboxRefresh = undefined;

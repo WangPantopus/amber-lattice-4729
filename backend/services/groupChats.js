@@ -136,6 +136,18 @@ async function people({ user, roomId = null }) {
   };
 }
 
+/**
+ * A group's last line as the Messages list shows it, with who wrote it: "Maria: See you at six", "Maria started the group",
+ * "You: On my way". `text`: the line as any chat's list shows it. Someone whose name can't be read is left out.
+ */
+function listLine({ text, type, writerId, viewerId, people }) {
+  if (!text) return text;
+  const first = same(writerId, viewerId) ? 'You' : people.get(String(writerId))?.displayName?.trim().split(/\s+/)[0];
+  if (!first) return text;
+  // As the chat words a line about the group: it begins where a name should be.
+  return type === 'system' ? (/^[a-z]/.test(text) ? `${first} ${text}` : text) : `${first}: ${text}`;
+}
+
 /** What a group's own page needs, for someone in it: how many people, the most there can be, and what they may do. */
 async function forViewer({ user, room, participants }) {
   const active = participants.filter((person) => person.is_active !== false);
@@ -154,4 +166,4 @@ async function forViewer({ user, room, participants }) {
   };
 }
 
-module.exports = { GROUP_LIMIT, NAME_LIMIT, start, add, remove, rename, close, people, forViewer };
+module.exports = { GROUP_LIMIT, NAME_LIMIT, start, add, remove, rename, close, people, forViewer, listLine };
