@@ -42,6 +42,8 @@ const nudgeEngine = require('../services/ai/nudges/engine');
 const cardState = require('../services/ai/cardState');
 const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
+const { needsYouToday } = require('../services/ai/needsYouToday');
+const { isFeatureEnabled } = require('../services/featureFlagService');
 const followUps = require('../services/ai/followUps');
 const { glance, GlanceError } = require('../services/ai/glance');
 const rules = require('../services/ai/rules');
@@ -719,7 +721,18 @@ router.delete('/memory', verifyToken, memoryRoute(async (req, res) => {
 // Phase 3 contract §6.2: read as the person from the screens' own services, each source
 // within 1.5 seconds (`partial` when one was left out). No model call, nothing written.
 
+//
+// `?view=today` is the simpler Today's (docs/product/autopilot-v2/10-first-part-contract.md, section 3), for people with the
+// switch `taken_care_of`. Without `view`, or with the switch off, the answer is the one installed apps know.
+
+const TAKEN_CARE_OF = 'taken_care_of';
+
 router.get('/needs-you', verifyToken, asyncHandler(async (req, res) => {
+  if (req.query.view === 'today' && await isFeatureEnabled(TAKEN_CARE_OF, req.user)) {
+    return res.json(await needsYouToday({
+      user: req.user, homeId: req.query.home_id, opens: req.query.opens, deviceZone: req.query.device_time_zone,
+    }));
+  }
   res.json(await needsYou({ userId: req.user.id, user: { id: req.user.id, role: req.user.role || null } }));
 }));
 
