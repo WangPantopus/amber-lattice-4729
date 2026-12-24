@@ -27,6 +27,7 @@ const { setGauge } = require('../services/chatMetrics');
 // session-state cache and the `session_revoked` event that kicks sockets.
 const authSessionService = require('../services/authSessionService');
 const { verifyAccessToken } = require('../services/accessTokenVerifier');
+const livePass = require('../services/livePass');
 
 // Store connected users: { userId: Set<socketId> }
 const connectedUsers = new Map();
@@ -325,7 +326,8 @@ async function emitTyping(io, change) {
   }
 }
 
-module.exports = (io) => {
+/** `isWebOrigin(origin)`: whether a browser's Origin is one of our own web addresses (app.js). */
+module.exports = (io, { isWebOrigin = () => false } = {}) => {
   // Initialize badge + notification services with io + connectedUsers references
   badgeService.init(io, connectedUsers);
   notificationService.init(io, connectedUsers);
@@ -349,9 +351,14 @@ module.exports = (io) => {
     try {
       let token = socket.handshake.auth.token;
 
-      // Web clients using httpOnly cookies may not have a real token.
-      // Fall back to the pantopus_access cookie from the handshake headers.
-      if (!token || token === '__session__') {
+      if (socket.handshake.auth.pass !== undefined) {
+        // The web, connected straight to this server. The pass stands for the token it was made with, which is checked
+        // below like any other; it is used up here whatever comes next, and nothing else is tried in its place.
+        token = livePass.redeem(socket.handshake.auth.pass);
+        if (!token || !isWebOrigin(socket.handshake.headers.origin)) return next(new Error('Live pass refused'));
+      } else if (!token || token === '__session__') {
+        // Web clients using httpOnly cookies may not have a real token.
+        // Fall back to the pantopus_access cookie from the handshake headers.
         const cookieHeader = socket.handshake.headers.cookie || '';
         const match = cookieHeader.match(/(?:^|;\s*)pantopus_access=([^;]+)/);
         if (match) token = match[1];
