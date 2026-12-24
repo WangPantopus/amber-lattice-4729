@@ -771,7 +771,8 @@ internal fun LocalProfilePosts(
     isOwnProfile: Boolean,
     loadFailed: Boolean,
     hiddenByBlock: Boolean,
-    onSayHi: () -> Unit,
+    /** "Say hi" on an empty list opens Messages; null for someone the viewer can't message ([mayMessage]). */
+    onSayHi: (() -> Unit)?,
     onRetry: () -> Unit,
     loading: Boolean = false,
     /** False in a preview: the cards show, but nothing on them reacts. */
@@ -786,6 +787,8 @@ internal fun LocalProfilePosts(
         LocalPostsSkeleton()
         return
     }
+    val sayHi = "Say hi".takeIf { onSayHi != null }
+    val hello = if (sayHi != null) " A quick hello goes a long way." else ""
     val empty =
         when {
             loadFailed ->
@@ -815,20 +818,20 @@ internal fun LocalProfilePosts(
                 LocalPostsEmpty(
                     icon = PantopusIcon.Leaf,
                     headline = "$firstName just joined",
-                    body = "No posts yet. A quick hello goes a long way.",
-                    cta = "Say hi",
+                    body = "No posts yet.$hello",
+                    cta = sayHi,
                     tag = "publicProfilePostsEmpty",
                 )
             else ->
                 LocalPostsEmpty(
                     icon = PantopusIcon.Leaf,
                     headline = "No posts yet",
-                    body = "$firstName hasn't posted yet. A quick hello goes a long way.",
-                    cta = "Say hi",
+                    body = "$firstName hasn't posted yet.$hello",
+                    cta = sayHi,
                     tag = "publicProfilePostsEmpty",
                 )
         }
-    LocalPostsEmptyCard(empty = empty, onCta = if (loadFailed) onRetry else onSayHi)
+    LocalPostsEmptyCard(empty = empty, onCta = if (loadFailed) onRetry else onSayHi ?: {})
 }
 
 @Composable
