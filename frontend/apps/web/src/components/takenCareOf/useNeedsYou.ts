@@ -4,7 +4,7 @@
 // what is left out are the server's; this keeps the first item still while someone is looking at it, takes an item off
 // when its time has passed or its task was marked done, and runs the buttons.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
@@ -21,6 +21,7 @@ import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
 import type { Look } from './parts';
+import { useSettling, type Settling } from './useSettling';
 
 /** Section 9's words, for when the server gives none. */
 export const DID_NOT_SAVE = 'That didn’t save. Try again.';
@@ -41,12 +42,6 @@ const lookOf = (item: ai.NeedItem): Look => {
   if (item.type === 'task' && item.line?.startsWith('Was due')) return NEED_LOOK.task_overdue;
   return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
 };
-
-/** After the person acts, the next thing takes the same place, under the same finger. For this long a press was meant for the one before. */
-const SETTLE_MS = 500;
-
-/** Spread on what holds the buttons. */
-export interface Settling { onClickCapture: (event: MouseEvent) => void; onKeyDownCapture: (event: KeyboardEvent) => void }
 
 interface Shown { answer: ai.NeedsYouToday; homeId: string | null; readAt: number }
 
@@ -173,19 +168,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   }, [nextHide, leadHide, takeNext, refetch]);
 
   // ── A second press isn't for the next one ──
-  // Counted from when the list changes on the screen: a plan's answer brings the next one only after the server's.
-  const settledAt = useRef(0);
   const listed = `${undoing?.itemId ?? ''}|${idea?.id ?? ''}|${left.map((item) => item.id).join('|')}`;
-  useLayoutEffect(() => {
-    if (!acted.current) return;
-    acted.current = false;
-    settledAt.current = performance.now() + SETTLE_MS;
-  }, [listed]);
-  const settling = useMemo<Settling>(() => ({
-    onClickCapture: (event) => { if (event.timeStamp < settledAt.current) { event.preventDefault(); event.stopPropagation(); } },
-    // A held Enter keeps pressing whatever has the keyboard, for as long as it is held.
-    onKeyDownCapture: (event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); },
-  }), []);
+  const settling = useSettling(listed, acted);
   const undo = useCallback(() => { acted.current = true; undoIt(); }, [undoIt]);
 
   const zone = answer?.time_zone;
