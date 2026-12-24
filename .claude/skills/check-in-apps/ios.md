@@ -2,8 +2,10 @@
 
 1. Open the simulator with the simulator tool's `attach` before building. A new simulator can need the founder's click; if
    nobody answers, `attach` with no device named to use one that is already approved. See who is signed in before typing.
-2. Point the debug build at your backend in `frontend/apps/ios/Config/Secrets.xcconfig` (ignored by Git):
-   `PANTOPUS_API_BASE_URL = http:/$()/127.0.0.1:<api>`. Then run `xcodegen generate` in `frontend/apps/ios`.
+2. Point the debug build at your backend: put `PANTOPUS_API_BASE_URL=http://127.0.0.1:<api>`,
+   `PANTOPUS_SOCKET_URL=http://127.0.0.1:<api>` and `PANTOPUS_PUBLIC_WEB_URL=http://localhost:<web>` in
+   `frontend/apps/ios/.env` (ignored by Git), then run `make bootstrap` there. Without the socket address, live updates go to
+   port 8000. Don't edit `Config/Secrets.xcconfig` by hand: `make bootstrap`, `build` and `test` write it again from `.env`.
 3. Build with signing on. With `CODE_SIGNING_ALLOWED=NO` it builds, but the app can't keep a sign-in.
 4. Launch-cut features: `SIMCTL_CHILD_PANTOPUS_LAUNCH_FEATURES=all xcrun simctl launch …`.
 

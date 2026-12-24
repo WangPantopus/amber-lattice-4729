@@ -1,13 +1,16 @@
 # Android
 
-From `frontend/apps/android`, with JDK 21 as `JAVA_HOME`, `ANDROID_HOME` set and
-`PANTOPUS_API_BASE_URL=http://10.0.2.2:<api>`: `./gradlew :app:assembleDebug`. Launch-cut features need
-`PANTOPUS_LAUNCH_FEATURES=all` at build time, which recompiles everything.
+1. In `frontend/apps/android/.env` (ignored by Git), set `PANTOPUS_API_BASE_URL=http://10.0.2.2:<api>` and
+   `PANTOPUS_SOCKET_URL=http://10.0.2.2:<api>`. This file wins over the same names in the environment, and without the socket
+   address live updates go to port 8000.
+2. Launch-cut features need `PANTOPUS_LAUNCH_FEATURES=all` there too. They are built in, so a change recompiles everything.
+3. From `frontend/apps/android`, with JDK 21 as `JAVA_HOME` and `ANDROID_HOME` set: `./gradlew :app:assembleDebug`.
 
 - Shut your simulator down while building. Don't build iPhone and Android at once: the Mac swaps and the disk can fill.
 - Gradle daemons are shared between sessions. Check a daemon's working folder (`lsof -a -p <pid> -d cwd`) before stopping it.
 - A daemon that has done several builds can get about three times slower. Restart your own.
-- Quick checks before pushing: `./gradlew :app:compileDebugKotlin :app:ktlintCheck :app:detekt`.
+- Quick checks before pushing: `./gradlew :app:compileDebugKotlin ktlintCheck detekt`. Without `:app:`, the last two
+  cover `:data` too, as CI does.
 - Make your own AVD and name its serial in every `adb -s`: another session's emulator can be first in `adb devices`. Check
   `adb -s <serial> emu avd name` before installing.
 - Leave the animation scales at 1: at 0 the map never settles and shows no businesses.

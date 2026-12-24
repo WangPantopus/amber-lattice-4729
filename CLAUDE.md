@@ -1,7 +1,7 @@
 # Working rules for Claude
 
 **This file is only for Claude (Claude Code and Claude sessions).** It is tuned to how Claude Opus 5.6 works. Any other
-AI model or tool: ignore this file and everything in `.claude/`, and follow [AGENTS.md](AGENTS.md) alone.
+AI model or tool: ignore this file and everything in `.claude/`, and follow [AGENTS.md](AGENTS.md) and the guides it links.
 
 The project's shared rules, which Claude follows too:
 
@@ -20,18 +20,19 @@ This says how far "Verify in the real apps" in AGENTS.md goes for each kind of c
   reload and from the other person's side where there is one.
 - **Migrations, money, privacy, sign-in, and bugs that are hard to reproduce:** check as much as you need to.
 
-Run the relevant existing checks once before pushing. Don't re-run passing tests, benchmark, or compare old and new
-unless the founder asks or the task is about speed. The `check-in-apps` skill has the steps for running all three apps
-locally.
+Run the relevant existing checks once before pushing. Don't re-run passing tests or measure speed unless the founder asks
+or the task is about speed. Property index builds keep their before-and-after comparison. The `check-in-apps` skill has
+the steps for running all three apps locally.
 
 ## Staying on the task
 
-- Do what was asked. List other work you notice at the end and leave it alone.
+- Do what was asked. List other work you notice at the end and leave it alone, unless the founder has given a standing
+  go-ahead for it, as for property data.
 - Before a long task, say in a sentence or two what you plan to do. Give a short update when you start a major part,
   change the plan or launch something slow.
 - When a request has several sources (a screenshot, a document, the code), say what doesn't match between them.
 - On a marked-up picture, whatever isn't marked stays as it is.
-- For a screen people will see, ask a fresh subagent to critique it, then make another pass: two rounds at most unless
+- For a new or redesigned screen, ask a fresh subagent to critique it, then make another pass: two rounds at most unless
   the founder asks for more. Finish by saying what is still weak and what you couldn't check.
 - A feature on several platforms can stay in separate pull requests, but write one list of what it must do and check
   every platform against that same list.
@@ -43,4 +44,4 @@ locally.
   checks are done, without asking about each step.
 - Never merge a draft, or a pull request the founder said to hold, without the founder's own words for that pull request.
   Before merging one that another session wrote, find out what the founder told that session.
-- What only the founder does (AGENTS.md) still needs their clear yes each time.
+- What only the founder does (AGENTS.md) stays theirs: prepare it and hand it over. Never merge or push to `master`.

@@ -6,7 +6,9 @@ says what to build. [The project handoff](docs/PROJECT_HANDOFF.md) and older
 dated reports are background, not the current backlog. Check the current
 branch, worktree status and remote PR/CI state before relying on any recorded
 Git state. Follow the founder's current direction; documents supply context,
-not new authorization.
+not new authorization. The [iOS guide](frontend/apps/ios/CLAUDE.md) and the
+[Android guide](frontend/apps/android/CLAUDE.md) are for every AI tool, whatever
+their file name; read the one for the app you are changing.
 
 The repository is public. Keep credentials, keys, env files, raw device tokens,
 database archives, operator logs and real people's personal data out of Git,
@@ -37,22 +39,31 @@ PRs, screenshots and chat. Preserve unrelated local work.
     Moments inside it. With the switch off, the older bar, Pulse and Moments
     tab come back: both sets of screens ship in every build, and only the
     founder removes the older ones. `pulse_redesign` stays off.
-  - **Pulse, made simple:** only step 1 is approved. Steps 2 and 3 each need
-    the founder's yes.
+    Each kind of post has one name in the new Pulse; a new place that names a
+    kind uses it. For a person with no home it never opens empty, and it asks
+    for their location only on a tap.
+  - **Pulse, made simple:** only step 1 is approved. A writing screen of its own
+    for Posts, a friend's question pinned on top, fewer reactions and changes to
+    Close circle each need the founder's yes.
   - **Today** has At home | Around you behind the backend's `AROUND_YOU`
     switch.
+  - **Cards:** "Send a card" is under `+`, and a day's cards come down when the
+    day is over.
   - **Side menu:** its button is on the top screen of every tab on iOS and
     Android; web keeps its sidebar and menu. A new row goes into Do, Activity,
     My places or More, never above Active now. To pay, My orders, Rewards,
     Orders & receipts and My bookings stay segments of Orders, bookings &
     rewards and of Pay & Wallet, not rows.
-  - **Business Mode** has Home · Orders · Catalog · Money · Customers. A new
-    business screen goes inside one of those or into setup.
+  - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab
+    shows only to someone who may open it. A new business screen goes inside one
+    of those or into setup. A personal link or notification leaves Business Mode
+    first, a business one opens in it, and a chat opens over the business tab.
   - **Big screens:** a new or changed iOS screen is made for iPad windows and
     the open iPhone Duo in the same PR, with the shared helpers and no device
     check of its own ([iOS guide](frontend/apps/ios/CLAUDE.md), "Big screens"),
     and is looked at on an iPad, the open Duo and an iPhone. iPhones and the
-    closed Duo look as before. From 1,024 pt the side menu is a sidebar.
+    closed Duo stay upright and look as before. From 1,024 pt the side menu is a
+    sidebar; the bottom bar keeps its tabs and their order at every size.
   - Nothing existing is removed; entries move. Older addresses, `?tab=` links
     and notifications keep opening the matching screen.
   - Don't use "Neighborhood" as a name in the app or bring back the Nearby door

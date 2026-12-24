@@ -23,8 +23,8 @@ Other sessions share this Mac. Use your own database, ports, simulator and emula
 4. Start it: `scripts/pulse/stream-runtime.sh start <stream> --env backend/.env`. It applies every migration in your
    branch and writes a `backend/.env` that Git ignores. If `backend/.env` already exists, look at whose it is first.
    The backend's port is the stream's base + 100 and the web's is base + 101 (the script's header lists the bases).
-5. Start the backend from `backend/` with `APP_URL=http://localhost:<web> CSRF_SECRET=local-check-only node app.js`. Without a
-   fixed `CSRF_SECRET`, every restart signs web sessions out of writes ("CSRF token missing or invalid").
+5. Start the backend from `backend/` with `APP_URL=http://localhost:<web> CSRF_SECRET=local-check-only node app.js`. Without
+   a fixed `CSRF_SECRET`, every restart signs web sessions out of writes ("CSRF token missing or invalid").
 
 Never print or commit keys, passwords or tokens. Use made-up people at `example.com` addresses with a last name;
 sign-in refuses `@example.invalid`, which `scripts/pulse/accounts.cjs` makes.
@@ -65,5 +65,7 @@ sign-in refuses `@example.invalid`, which `scripts/pulse/accounts.cjs` makes.
 
 - iPhone jobs that end without steps, or say "not acquired by Runner" in the job's annotations, never ran: GitHub had no
   Mac. Once the whole run has ended, `gh run rerun <run> --failed`. A new push goes to the back of the queue.
-- Android "Instrumented tests" sometimes fails on Maven Central's 429. Re-run it.
-- Staging is released only after a fully green run. Check the "Deploy API and worker" step before saying a change is there.
+- An Android job that fails with "Received status code 429" from Maven Central didn't test the code. Re-run it the same way.
+- Any file under `frontend/apps/ios` or `frontend/apps/android`, a guide included, starts that app's full checks.
+- Staging is released after the "Release checks OK" of the push to `dev`, which leaves the iPhone jobs out. Check the
+  "Deploy API and worker" step before saying a change is there.

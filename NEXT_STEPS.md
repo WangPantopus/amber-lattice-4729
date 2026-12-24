@@ -25,7 +25,7 @@ Sessions you start for one job (Instant Screens, Nearby Plans, single fixes) wor
 
 ## Where things stand (December 21)
 
-Checked on December 21 against GitHub, the code and the live servers. The sections below keep their own history, and what is already built or released is ticked there with its date.
+Checked on December 21 against GitHub, the code and the live servers. The sections below keep what is open; what is already built or released is in [decisions and finished work](docs/next-steps/done.md), ticked with its date.
 
 - **Production** runs the December 17 promotion ([#6111](https://github.com/WangPantopus/amber-lattice-4729/pull/6111)). Nothing has been promoted since. The next one is open as [#6886](https://github.com/WangPantopus/amber-lattice-4729/pull/6886), and on December 22 you said not to promote yet.
 - **Store builds 2.3.0** were cut from that promotion and uploaded the same night, to TestFlight and Play's internal track. The last public versions written down here are iPhone 2.2.0 and Android 2.2.1, on December 3.
@@ -49,7 +49,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 ## 0. Decisions
 
-*233 settled decisions, still in force: [decisions and finished work](docs/next-steps/done.md#0-decisions).*
+*233 settled decisions, some replaced by later ones: [decisions and finished work](docs/next-steps/done.md#0-decisions).*
 
 **Made by the founder on October 21 (production scheduled services).**
 
@@ -478,6 +478,7 @@ Decided October 13 (section 0). The [build kit](docs/product/pulse-build/README.
 
 Decided October 20 (section 0) from the [AI expansion proposal](https://claude.ai/artifact/DkyRkpcQ1bLL4ETb3DjqQ5). The contract the backend, iOS and Android sessions build against is [docs/product/ai-assistant-phase1-contract-2026-10-20.md](docs/product/ai-assistant-phase1-contract-2026-10-20.md). The server sends the new cards only to app builds that ask for them, so released apps and the web keep working while the apps catch up.
 
+- [ ] Yours, from two finished items: the privacy draft ([#2472](https://github.com/WangPantopus/skinny-pantopus/pull/2472)) should name post suggestions from photos; and read the `AI chat turn` lines on staging and production for the real answer times, then say if buttons under most answers are too many and if you want lookup answers to stream ([both items](docs/next-steps/done.md#ai-assistant-added-october-20)).
 - [ ] Phase 2, first wave, follow-ups found in the checks: "Fewer like this" goes away once a card is used or expires (iOS and Android); iOS keeps a PDF the server refused queued, and a failed reply loses the words and files (Android: [#2569](https://github.com/WangPantopus/skinny-pantopus/pull/2569)); the app guide offers card tools to 2.0.1 builds; the appliance card can add the same item twice; the web plan page calls its host an invitee; a card's done state lives on one phone until phase 3 keeps it on the server.
 - [ ] Phase 2, chats (after your privacy step): catch-up for chats, plan chats and Support Train chats, reply drafts, chat to task, "what's waiting on me" and warning signs on first messages from strangers.
 - [ ] Phase 3, still yours:
@@ -844,7 +845,7 @@ You asked on December 21 why people weren’t sending cards and, if there was ho
 - [ ] Look at how many people saw `/cards` since November: Vercel, Analytics, Pages. Under about 50 visitors, the old page was never really tested.
 - [ ] Promote `dev` to `master`, by December 23 if you can. `CARD_GUEST_SEND=0` on the server turns it off again.
 - [ ] Text one to 20 people you know, and look at the Funnel page on December 27.
-- [ ] Decide whether members' cards should be free too. A visitor's are; a member pays after seven.
+- [x] Decide whether members' cards should be free too. (Decided December 23, "Yes, links free": a card sent by link is free for members too; a stamp is for a card we deliver and for a voice greeting.)
 
 ## Cards for every occasion (added December 22)
 
@@ -858,6 +859,7 @@ You asked on December 22 for cards for everything people send cards for, not jus
 These are yours:
 
 - [ ] Add `card_table` to `NEXT_PUBLIC_LAUNCH_FEATURES` for staging's website in Vercel, then redeploy. Until then staging shows only the Christmas cards.
+- [ ] Read the sympathy card's words once before you promote ([what it says and why](docs/product/any-day-cards-2026-12-22/README.md)).
 - [ ] Promote when you're ready. All of the above waits for it, and so do the Christmas cards without an account.
 - [ ] After that, make one card on your own phone, open it on another, and print one. No real phone or printer has been tried.
 
@@ -867,9 +869,7 @@ These are yours:
 
 You asked on November 17 what else could be better in sending, drafting, receiving and opening a card, then said "Plan everything" and answered the plan's decisions the same morning: [the plan](docs/product/mail-cards-experience-2026-11-17/README.md), with your answers in its section "Decided by the founder". Three Opus 5.5 sessions built it the same day: the server and web, the iPhone with the Duo, and Android. Each part was checked in the real apps against a local backend and database with made-up people, from both people's side and after a reload or relaunch. Both hand-made moments, opening the envelope by hand and sealing it by hand, are unchanged.
 
-All ten parts are on `dev` for all three apps:
-
-Also checked:
+All ten parts are on `dev` for all three apps.
 
 Yours:
 
