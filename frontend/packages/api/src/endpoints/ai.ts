@@ -3,7 +3,7 @@
 // Chat agent, draft generation, mail summarization, place brief
 // ============================================================
 
-import { get, post, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
+import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
   AIDraftGigResponse,
@@ -327,4 +327,191 @@ export interface NeedsYouItem {
 /** What waits on the person, most urgent first (at most 20). */
 export async function getNeedsYou(): Promise<{ items: NeedsYouItem[]; partial?: boolean }> {
   return get('/api/ai/needs-you');
+}
+
+// ─── What Pantopus remembers ─────────────────────────────────
+
+/** One thing the person asked Pantopus to remember. Theirs alone: nobody in their household sees it. */
+export interface MemoryItem {
+  id: string;
+  fact: string;
+  topic: string;
+  /** Only a "fact" can be edited; a "plan_alert" is forgotten and asked for again. */
+  kind: string;
+  sensitive: boolean;
+  home: { id: string; label: string } | null;
+  /** False once the person has left the home it is about. */
+  in_use: boolean;
+  from: { conversation_id: string; at: string } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryList {
+  items: MemoryItem[];
+  count: number;
+  limit: number;
+  /** A year after the oldest item was saved or confirmed. */
+  review_due_at: string | null;
+}
+
+/** These pages show their own errors. */
+const QUIET = { suppressDevErrorOverlay: true };
+
+export async function getMemory(): Promise<MemoryList> {
+  return get<MemoryList>('/api/ai/memory', undefined, QUIET);
+}
+
+export async function editMemory(id: string, fact: string): Promise<{ item: MemoryItem }> {
+  return patch<{ item: MemoryItem }>(`/api/ai/memory/${encodeURIComponent(id)}`, { fact }, QUIET);
+}
+
+export async function forgetMemory(id: string): Promise<void> {
+  await del(`/api/ai/memory/${encodeURIComponent(id)}`, undefined, QUIET);
+}
+
+export async function forgetAllMemory(): Promise<{ deleted: number }> {
+  return del<{ deleted: number }>('/api/ai/memory', undefined, QUIET);
+}
+
+/** "Looks right": every item counts as confirmed today. */
+export async function confirmMemory(): Promise<{ review_due_at: string | null }> {
+  return post<{ review_due_at: string | null }>('/api/ai/memory/reviewed', {}, QUIET);
+}
+
+// ─── Today, made simpler (`taken_care_of`; docs/product/autopilot-v2/10-first-part-contract.md) ───
+
+export interface NeedAction {
+  /** "open", "task_done", "still_coming" or "pickup_days"; a client leaves out one it doesn't know. */
+  kind: string;
+  label: string;
+  style: string;
+  link?: string | null;
+  home_id?: string;
+  task_id?: string;
+  plan_id?: string;
+  coming?: boolean;
+}
+
+/** One thing that needs the person. Its words and its place in the order are the server's. */
+export interface NeedItem {
+  id: string;
+  type: string;
+  group: string;
+  title: string;
+  subtitle: string | null;
+  line: string | null;
+  deadline: string | null;
+  /** From then on it isn't shown, even from a kept copy. */
+  hide_after: string | null;
+  link: string | null;
+  subject: { type: string; id: string | null; home_id?: string | null } | null;
+  actions: NeedAction[];
+}
+
+export interface NeedsYouToday {
+  /** Missing: the switch is off for this person. */
+  view?: string;
+  as_of: string;
+  time_zone: string;
+  /** "items", "quiet" (the only one that may say "You're all set") or "partial". */
+  state: string;
+  lead: NeedItem | null;
+  more: NeedItem[];
+  more_line: string | null;
+  page_line: string | null;
+  groups: { key: string; title: string }[];
+  quiet: { title: string; line: string | null } | null;
+  problem: { title: string; line: string | null } | null;
+  elsewhere: { count: number; line: string } | null;
+  taking_care: { count: number; paused: boolean; line: string | null } | null;
+}
+
+/** This device's time zone: used only for a person whose home or place Pantopus doesn't know. */
+function deviceZone(): { device_time_zone?: string } {
+  try {
+    return { device_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  } catch {
+    return {};
+  }
+}
+
+/** `opens`: the kinds of links this client can open; the server leaves the rest out. */
+export async function getNeedsYouToday(homeId: string | null, opens: string[]): Promise<NeedsYouToday> {
+  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...deviceZone() }, QUIET);
+}
+
+export interface TakenCareControl {
+  kind: string;
+  label: string;
+  style: string;
+  id: string | null;
+  link: string | null;
+  on_row: boolean;
+  /** Asked first, in these words; null: done at once. */
+  confirm: { title: string; body: string; yes: string; no: string } | null;
+}
+
+export interface TakenCareRow {
+  id: string;
+  kind: string;
+  title: string;
+  line: string;
+  next_at: string | null;
+  /** "on", "paused" (with everything else) or "off". */
+  state: string;
+  why: string | null;
+  detail: { sentence: string; next: string | null; note: string | null };
+  lately: { at: string; day: string; line: string; link: string | null }[];
+  controls: TakenCareControl[];
+}
+
+export interface TakenCareReceipt {
+  id: string;
+  kind: string;
+  title: string;
+  line: string;
+  at: string;
+  day: string;
+  link: string | null;
+}
+
+export interface TakenCareOf {
+  as_of: string;
+  time_zone: string;
+  paused: { since: string; line: string } | null;
+  count: number;
+  empty: boolean;
+  coming_up: TakenCareRow[];
+  done_today: TakenCareReceipt[];
+  done_problem: string | null;
+  has_earlier: boolean;
+  off: TakenCareRow[];
+}
+
+export async function getTakenCareOf(): Promise<TakenCareOf> {
+  return get<TakenCareOf>('/api/ai/taken-care-of', deviceZone(), QUIET);
+}
+
+/** What was done before today, newest first; pass `next_before` back until it is null. */
+export async function getTakenCareOfEarlier(before?: string | null): Promise<{ items: TakenCareReceipt[]; next_before: string | null }> {
+  return get('/api/ai/taken-care-of/earlier', { ...(before ? { before } : {}), ...deviceZone() }, QUIET);
+}
+
+/** Pause all, or resume: both answer with the whole page, already changed. */
+export async function pauseTakenCareOf(paused: boolean): Promise<TakenCareOf> {
+  return post<TakenCareOf>(`/api/ai/taken-care-of/${paused ? 'pause' : 'resume'}`, {}, { ...QUIET, params: deviceZone() });
+}
+
+/** Pause or turn on a rule, or keep a weekly plan going. `paused`: it is on, and waits until everything is resumed. */
+export async function changeRule(id: string, change: { enabled: boolean } | { extend: true }): Promise<{ paused?: boolean }> {
+  return patch<{ paused?: boolean }>(`/api/ai/rules/${encodeURIComponent(id)}`, change, QUIET);
+}
+
+export async function deleteRule(id: string): Promise<void> {
+  await del(`/api/ai/rules/${encodeURIComponent(id)}`, undefined, QUIET);
+}
+
+export async function cancelFollowUp(id: string): Promise<void> {
+  await del(`/api/ai/follow-ups/${encodeURIComponent(id)}`, undefined, QUIET);
 }

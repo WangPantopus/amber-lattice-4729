@@ -1,0 +1,21 @@
+import { CalendarClock, CalendarSync, Check, Flag, PauseCircle, Sparkles, Trash2 } from 'lucide-react';
+import type { Look } from './parts';
+
+const VIOLET = 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300';
+const BLUE = 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300';
+
+// What each thing Pantopus takes care of looks like. A kind this build doesn't know gets the general icon.
+const LOOKS: Record<string, Look> = {
+  weekly_plan: { icon: CalendarSync, tile: BLUE },
+  repeating_plan: { icon: CalendarSync, tile: BLUE },
+  pickup_reminder: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
+  check_back: { icon: CalendarClock, tile: BLUE },
+  plan_alert: { icon: Flag, tile: 'bg-app-home-bg text-app-home' },
+  card: { icon: Check, tile: VIOLET },
+};
+const MUTED = 'bg-app-surface-sunken text-app-text-muted';
+
+export const kindLook = (kind: string): Look => LOOKS[kind] ?? { icon: Sparkles, tile: VIOLET };
+/** Off, or paused with everything else. */
+export const pausedLook: Look = { icon: PauseCircle, tile: MUTED };
+export const restingLook = (kind: string): Look => ({ icon: kindLook(kind).icon, tile: MUTED });

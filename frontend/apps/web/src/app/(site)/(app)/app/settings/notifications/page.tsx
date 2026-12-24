@@ -6,11 +6,12 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import {
   ArrowLeft, Sun, Clock, CloudLightning, Wind, Home, Briefcase, Mail,
-  Moon, Navigation, Smartphone, Check, Megaphone, Monitor, Star,
+  Moon, Navigation, Smartphone, Check, Megaphone, Monitor, Star, Sparkles,
 } from 'lucide-react';
 import type { UserNotificationPreferences } from '@pantopus/types';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import { launchFeatures } from '@/lib/featureFlags';
+import { useTakenCareOf } from '@/lib/takenCareOf';
 import { setNotificationPreferences, useNotificationPreferences } from '@/lib/me';
 
 type Prefs = UserNotificationPreferences;
@@ -32,6 +33,7 @@ const LOCATION_MODES = [
 export default function NotificationPreferencesPage() {
   const router = useRouter();
   const momentsOn = useMomentsAccess().data?.enabled;
+  const takenCareOf = useTakenCareOf().on;
   // The session cookie is readable only in the browser: until mount, the page
   // renders what the cache already has (nothing on a fresh load), like the server.
   const [mounted, setMounted] = useState(false);
@@ -160,6 +162,13 @@ export default function NotificationPreferencesPage() {
             last
           />
         </Section>
+
+        {/* Plan alerts on Taken care of wait for this one, and that page sends the person here to turn it on. */}
+        {takenCareOf && prefs.suggestions_enabled !== undefined && <Section title="Suggestions">
+          <ToggleRow icon={<Sparkles className="w-5 h-5" />}
+            title="Suggestions from Pantopus" subtitle="A morning brief with buttons, and at most two nudges a day, never during quiet hours."
+            value={prefs.suggestions_enabled === true} onChange={(v) => update({ suggestions_enabled: v })} last />
+        </Section>}
 
         {/* 2. Alert Preferences */}
         <Section title="Alert Preferences">

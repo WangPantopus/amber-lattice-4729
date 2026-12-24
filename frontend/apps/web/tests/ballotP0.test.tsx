@@ -591,7 +591,8 @@ describe('Today', () => {
         await waitFor(() => expect(flag).toHaveBeenCalledWith('ballot_p0'));
         expect(briefing).toHaveBeenCalledTimes(1);
         await settle();
-        expect(flag).toHaveBeenCalledTimes(1);
+        // Its own flag once; Today also reads `taken_care_of`.
+        expect(flag.mock.calls.filter(([name]) => name === 'ballot_p0')).toHaveLength(1);
         expect(primaryHome).not.toHaveBeenCalled();
         expect(intel).not.toHaveBeenCalled();
       });

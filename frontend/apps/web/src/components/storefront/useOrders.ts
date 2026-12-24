@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { OrderStatusEvent } from '@pantopus/api/endpoints/storefrontOrders';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { useSocketEvent } from '@/hooks/useSocket';
 
 /** Every read of this person's orders; a change to one reads them all again. */
@@ -11,10 +12,13 @@ export const ORDERS_KEY = ['storefront', 'orders'] as const;
 
 export const CLOSED = new Set(['completed', 'declined', 'cancelled', 'expired', 'no_show']);
 
-/** An order of theirs moved (accepted, ready…): whatever shows orders is read again. */
+/** An order of theirs moved (accepted, ready…): whatever shows orders is read again, Needs you too. */
 export function useOrderStatusEvents(): void {
   const queryClient = useQueryClient();
-  useSocketEvent<OrderStatusEvent>('order:status', useCallback(() => { void queryClient.invalidateQueries({ queryKey: ORDERS_KEY }); }, [queryClient]));
+  useSocketEvent<OrderStatusEvent>('order:status', useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+    needsYouChanged(queryClient);
+  }, [queryClient]));
 }
 
 /**

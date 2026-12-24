@@ -23,6 +23,19 @@ export default function ConfirmDialog() {
     setVisible(false);
   }, [state]);
 
+  // Closed: the keyboard goes back to the button that asked, unless something else has taken it or it is gone.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const opener = openerRef.current;
+      requestAnimationFrame(() => {
+        if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body)) opener.focus();
+      });
+    };
+  }, [state]);
+
   // Focus the confirm button when dialog opens
   useEffect(() => {
     if (state && visible) {
