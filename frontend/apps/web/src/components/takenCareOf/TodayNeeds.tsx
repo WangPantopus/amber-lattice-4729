@@ -3,7 +3,10 @@
 import Link from 'next/link';
 import type { ai } from '@pantopus/api';
 import { NEEDS_YOU_PATH, TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
-import { AllSetCard, CouldNotCheckCard, NeedsYouCard, NeedsYouWaiting, TakingCareLine, UndoLine } from './NeedsYouCard';
+import { RightNow } from '@/components/dayHelp/RightNow';
+import { ideaLook, useIdeaButtons } from '@/components/findingThings/parts';
+import { webPathForAppLink } from '@/lib/appLinks';
+import { AllSetCard, CouldNotCheckCard, NEEDS_YOU_TITLE, NeedsYouCard, NeedsYouWaiting, TakingCareLine, UndoLine } from './NeedsYouCard';
 import NeedsYouPlace from './NeedsYouPlace';
 import { kindLook, restingLook } from './looks';
 import { FOCUS, Row, RowList } from './parts';
@@ -35,15 +38,27 @@ export function TakingCareRows({ page, line, path = TAKEN_CARE_OF_PATH, repeats 
   );
 }
 
+/** Nothing needs them, and something good is on soon (`finding_things`): the same place, titled for what it is. */
+function TodayIdea({ idea, onNotToday }: { idea: ai.Idea; onNotToday: () => void }) {
+  const buttonsOf = useIdeaButtons({});
+  // The card goes: the keyboard goes to what takes its place.
+  const refuse = () => { onNotToday(); requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById(NEEDS_YOU_TITLE)?.focus({ preventScroll: true }); }); };
+  return (
+    <RightNow headingId={NEEDS_YOU_TITLE} look={ideaLook(idea.look)} title={idea.title} lines={[idea.line]} facts={idea.facts} source={idea.source} href={webPathForAppLink(idea.link)}
+      yes={buttonsOf(idea.actions)[0] ?? null} no={{ label: 'Not today', onPress: refuse }} />
+  );
+}
+
 /** Today's Needs you, and the one line under it. `wide`: the second column of a wide window. */
 export default function TodayNeeds({ needs, wide }: { needs: NeedsYou; wide: boolean }) {
   const { lead, quiet, problem, elsewhere, takingCare, undoing } = needs;
   return (
-    <NeedsYouPlace reading={needs.waiting} failed={!!problem}>
+    <NeedsYouPlace reading={needs.waiting} failed={!!problem} settling={needs.settling}>
       {undoing ? <UndoLine title={undoing.title} onUndo={needs.undo} /> : null}
       {needs.waiting ? <NeedsYouWaiting />
         : lead ? <NeedsYouCard lead={lead} others={needs.others} rows={wide ? 2 : 0} moreHref={NEEDS_YOU_PATH} moreLine={needs.moreLine} incomplete={needs.incomplete} trying={needs.trying} onRetry={needs.retry} />
           : problem ? <CouldNotCheckCard heading title={problem.title} body={problem.line} trying={needs.trying} onRetry={needs.retry} />
+            : needs.idea && !undoing ? <TodayIdea idea={needs.idea} onNotToday={needs.notToday} />
             : quiet && !undoing ? <AllSetCard title={quiet.title} body={quiet.line} />
               : elsewhere ? <section className="rounded-2xl border border-app-border bg-app-surface p-4 text-[15px] text-app-text" data-testid="needsYou.elsewhere">{elsewhere}</section>
                 : null}

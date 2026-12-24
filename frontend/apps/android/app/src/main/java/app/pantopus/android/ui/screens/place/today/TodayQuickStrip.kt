@@ -124,6 +124,47 @@ fun TodayQuickStrip(
     }
 }
 
+/**
+ * The Ask bar (`taken_care_of`, founder 2026-12-24), in the strip's place: one way to ask for anything, in words that say
+ * what it is for. It opens Ask Pantopus about today, as the "Ask Pantopus" pill does; Order & Book is the search button
+ * above, Post is the +, and Pay is the side menu's Pay & Wallet.
+ */
+@Composable
+fun TodayAskBar(
+    onAsk: () -> Unit,
+    modifier: Modifier = Modifier,
+    words: String = TODAY_ASK_WORDS,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.magicBorder, shape)
+                .clickable(role = Role.Button, onClick = onAsk)
+                .heightIn(min = 52.dp)
+                .padding(start = 16.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
+                .testTag("today.askBar"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PantopusIconImage(PantopusIcon.Sparkles, null, size = 20.dp, strokeWidth = 2f, tint = PantopusColors.magic)
+        Text(
+            words,
+            color = PantopusColors.appTextSecondary,
+            fontSize = 16.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** What the Ask bar says. */
+const val TODAY_ASK_WORDS = "What would make today better?"
+
 /** The roomiest fit that shows every pill in [width]; none does: the roomy row, which scrolls. */
 @Composable
 private fun quickFit(

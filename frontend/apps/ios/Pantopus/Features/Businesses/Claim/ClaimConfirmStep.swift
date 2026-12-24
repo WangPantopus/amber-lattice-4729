@@ -280,7 +280,8 @@ struct ClaimConfirmStep: View {
     // MARK: - Shown on your page
 
     private var shownOnYourPage: some View {
-        ClaimSection(title: "Shown on your page") {
+        // The public page gets these lines only once a proof links the record: skipped, they wait for it.
+        ClaimSection(title: model.isVerified ? "Shown on your page" : "Shown once you prove it's yours") {
             BusinessTrustLinesList(lines: model.page.official)
         }
     }

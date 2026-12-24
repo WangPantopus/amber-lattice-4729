@@ -16,9 +16,11 @@ struct FeedPostDialogs: ViewModifier {
     /// The card the menu is about: the one whose menu is open, or the card these dialogs hang on.
     let row: PulsePostCardContent?
     let place: DialogPlace
+    @State private var sendingInChat: ChatItemRef?
 
     func body(content: Content) -> some View {
         content
+            .sendsInChat($sendingInChat)
             .confirmationDialog(
                 "Post options",
                 isPresented: place.isPresented(viewModel.overflowPostId) { viewModel.overflowPostId = nil },
@@ -96,6 +98,11 @@ struct FeedPostDialogs: ViewModifier {
                 viewModel.openRepostChooser(postId: row.id)
             }
             .accessibilityIdentifier("pulseFeedOverflowRepost")
+            Button("Send in a chat") {
+                dismissOverflow()
+                sendingInChat = ChatItemRef(kind: "post", id: row.id)
+            }
+            .accessibilityIdentifier("pulseFeedOverflowSendInChat")
             if viewModel.shareURL(postId: row.id) != nil {
                 Button("Share…") {
                     dismissOverflow()

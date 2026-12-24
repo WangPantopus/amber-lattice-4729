@@ -4,7 +4,7 @@
 // what is left out are the server's; this keeps the first item still while someone is looking at it, takes an item off
 // when its time has passed or its task was marked done, and runs the buttons.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
@@ -15,6 +15,8 @@ import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
+import { sayNotToday, saidNotToday } from '@/lib/findingThings';
+import { useFindingThings } from '@/lib/takenCareOf';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
@@ -40,6 +42,12 @@ const lookOf = (item: ai.NeedItem): Look => {
   return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
 };
 
+/** After the person acts, the next thing takes the same place, under the same finger. For this long a press was meant for the one before. */
+const SETTLE_MS = 500;
+
+/** Spread on what holds the buttons. */
+export interface Settling { onClickCapture: (event: MouseEvent) => void; onKeyDownCapture: (event: KeyboardEvent) => void }
+
 interface Shown { answer: ai.NeedsYouToday; homeId: string | null; readAt: number }
 
 export interface NeedsYou {
@@ -51,6 +59,9 @@ export interface NeedsYou {
   pageLine: string | null;
   groups: { key: string; title: string; needs: Need[] }[];
   quiet: { title: string; line: string | null } | null;
+  /** While nothing needs them: one plan or event soon (`finding_things`), until "Not today". */
+  idea: ai.Idea | null;
+  notToday: () => void;
   /** Nothing found, and not everything could be checked. */
   problem: { title: string; line: string | null } | null;
   /** Something was found, but not everything could be checked. */
@@ -60,6 +71,8 @@ export interface NeedsYou {
   /** The task that can still be undone. */
   undoing: { title: string } | null;
   undo: () => void;
+  /** Keeps a double click, or a held Enter, from pressing what has just moved into its place. */
+  settling: Settling;
   retry: () => void;
   trying: boolean;
   /** When what is shown was read (ms), and whether it is being read again. */
@@ -70,7 +83,7 @@ export interface NeedsYou {
 }
 
 /** `homeId`: the home Today shows. `onPickupDays`: shows the pickup days; without it, Today opens on them. */
-export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void }): NeedsYou {
+export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void; /** Whose Today this is: "Not today" is kept for them. Without one, no idea is shown. */ account?: string | null }): NeedsYou {
   const router = useRouter();
   const client = useQueryClient();
   const query = useQuery({
@@ -91,12 +104,22 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   // From when a new answer may bring another first item: since the page appeared, or since a refresh or an act.
   const takeFrom = useRef<number | null>(openedAt);
   const takeNext = useCallback(() => { takeFrom.current = Date.now(); }, []);
-  const { undo: undoing, gone, done, undoIt } = useDoneTask(takeNext);
+  const acted = useRef(false);
+  const act = useCallback(() => { acted.current = true; takeNext(); }, [takeNext]);
+  const { undo: undoing, gone, done, undoIt } = useDoneTask(act);
   const [now, setNow] = useState(openedAt);
   const stillThere = (from: Shown) => [...(from.answer.lead ? [from.answer.lead] : []), ...from.answer.more].filter((item) => {
     const told = gone.get(item.id);
     return !(told === null || (told !== undefined && from.readAt <= told)) && !(item.hide_after && Date.parse(item.hide_after) <= now);
   });
+
+  // ── Today's idea ──
+  const finding = useFindingThings(enabled).on;
+  const [refused, setRefused] = useState(0);
+  const ideaOf = (from: ai.NeedsYouToday | undefined): ai.Idea | null => {
+    const idea = finding && from?.state === 'quiet' ? from.idea ?? null : null;
+    return idea && account && !(idea.hide_after && Date.parse(idea.hide_after) <= now) && !saidNotToday(account, from?.time_zone) && refused === 0 ? idea : null;
+  };
 
   // ── The first item stays still ──
   // A new answer with another first item waits until Today next appears, a refresh, or the person acts.
@@ -104,6 +127,10 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   useEffect(() => {
     if (!latest) return;
     const leads = shown?.homeId === homeId ? stillThere(shown)[0]?.id : undefined;
+    // Neither is an idea swapped while it is read, nor "You're all set" for one.
+    const reading = finding && !!shown && shown.homeId === homeId && shown.answer.state === 'quiet' && (!!ideaOf(shown.answer) || latest.state === 'quiet')
+      && (ideaOf(shown.answer)?.id ?? null) !== (ideaOf(latest)?.id ?? null);
+    if (reading && takeFrom.current === null) return;
     if (!leads || takeFrom.current !== null || leads === latest.lead?.id) setShown({ answer: latest, homeId, readAt: dataUpdatedAt });
     if (takeFrom.current !== null && dataUpdatedAt >= takeFrom.current) takeFrom.current = null;
     // Only a new answer (or another home) is weighed, against what is on the screen then.
@@ -131,8 +158,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
   const left = from ? stillThere(from) : [];
   // Wakes up when the next one's time has passed, and reads the list again.
-  const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)));
-  const leadHide = left[0]?.hide_after ? Date.parse(left[0].hide_after) : Infinity;
+  const idea = ideaOf(answer);
+  const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)), idea?.hide_after ? Date.parse(idea.hide_after) : Infinity);
+  const leadHide = left[0]?.hide_after ? Date.parse(left[0].hide_after) : idea ? nextHide : Infinity;
   useEffect(() => {
     if (!Number.isFinite(nextHide)) return;
     const timer = setTimeout(() => {
@@ -143,6 +171,29 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     }, Math.min(Math.max(nextHide - Date.now(), 0) + 50, 2 ** 31 - 1));
     return () => clearTimeout(timer);
   }, [nextHide, leadHide, takeNext, refetch]);
+
+  // ── A second press isn't for the next one ──
+  // Counted from when the list changes on the screen: a plan's answer brings the next one only after the server's.
+  const settledAt = useRef(0);
+  const listed = `${undoing?.itemId ?? ''}|${idea?.id ?? ''}|${left.map((item) => item.id).join('|')}`;
+  useLayoutEffect(() => {
+    if (!acted.current) return;
+    acted.current = false;
+    settledAt.current = performance.now() + SETTLE_MS;
+  }, [listed]);
+  const settling = useMemo<Settling>(() => ({
+    onClickCapture: (event) => { if (event.timeStamp < settledAt.current) { event.preventDefault(); event.stopPropagation(); } },
+    // A held Enter keeps pressing whatever has the keyboard, for as long as it is held.
+    onKeyDownCapture: (event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); },
+  }), []);
+  const undo = useCallback(() => { acted.current = true; undoIt(); }, [undoIt]);
+
+  const zone = answer?.time_zone;
+  const notToday = useCallback(() => {
+    sayNotToday(account, zone);
+    acted.current = true;
+    setRefused((n) => n + 1);
+  }, [account, zone]);
 
   // ── Buttons ──
   const [busy, setBusy] = useState<string | null>(null);
@@ -158,7 +209,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     try {
       await plans.stillComing(action.plan_id as string, action.coming === true);
       void client.invalidateQueries({ queryKey: ['plans'] });
-      takeNext();
+      act();
       await refetch();
     } catch {
       toast.error(DID_NOT_SAVE);
@@ -204,12 +255,15 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     pageLine: same && same === answer ? answer.page_line : null,
     groups: (answer?.groups ?? []).map((group) => ({ ...group, needs: needs.filter((need) => need.group === group.key) })).filter((group) => group.needs.length > 0),
     quiet: state === 'quiet' ? answer?.quiet ?? null : null,
+    idea,
+    notToday,
     problem,
     incomplete: state === 'partial' && !!lead,
     elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
     takingCare: latest?.taking_care ?? null,
     undoing: undoing ? { title: undoing.title } : null,
-    undo: undoIt,
+    undo,
+    settling,
     retry: refresh,
     trying: query.isFetching,
     readAt: dataUpdatedAt,

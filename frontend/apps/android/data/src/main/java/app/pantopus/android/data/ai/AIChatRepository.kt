@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.AIApi
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailIntent
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAIDraftCard
@@ -55,7 +56,13 @@ private val AI_CARDS =
  * [AI_CARDS] with the drafts this build opens in the app's own composers: a Moment, a letter and a Christmas card
  * (Pantopus AI everywhere contract, section 3). The chat and the history requests send the same list.
  */
-private fun aiCards(): List<String> = AI_CARDS + AIComposerDraft.cardNames()
+private fun aiCards(askBar: Boolean): List<String> = AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar }
+
+/**
+ * Added to `cards` while `taken_care_of` is on: Today has the one Ask bar and the Taken care of page, so the assistant
+ * says where those are instead of naming the four buttons.
+ */
+private const val ASK_BAR_CARD = "ask_bar"
 
 /** The drafts the app's own composers open: a card of one of these that can't be opened isn't shown. */
 private val COMPOSER_TYPES = setOf("moment", "letter", "christmas_card")
@@ -212,7 +219,11 @@ class AIChatRepository
         private val tokenStorage: TokenStorage,
         private val api: AIApi,
         private val appLock: AppLockManager,
+        // Nullable so tests can construct without it; Hilt always supplies the singleton.
+        private val takenCare: TakenCareFeature? = null,
     ) {
+        private fun aiCards(): List<String> = aiCards(askBar = takenCare?.on?.value == true)
+
         // HttpLoggingInterceptor at Level.BODY (debug builds) buffers the
         // whole response before returning it to the caller, which turns the
         // SSE stream into a single blob delivered only after generation

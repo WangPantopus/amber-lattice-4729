@@ -191,10 +191,25 @@ extension MomentsTextCardEditor {
             .accessibilityIdentifier("moments.textCard.field")
     }
 
+    /// How much is written, under what the card has to say (a photo shared in waits for this Moment).
     var counter: some View {
-        Text("\(model.text.count) / \(MomentsComposerModel.textLimit)")
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Color.white.opacity(0.78))
-            .accessibilityIdentifier("moments.textCard.count")
+        VStack(spacing: Spacing.s2) {
+            if let error = model.error {
+                Text(error)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.vertical, Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Color.black.opacity(0.55)))
+                    .padding(.horizontal, Spacing.s4)
+                    .accessibilityIdentifier("moments.textCard.message")
+            }
+            Text("\(model.text.count) / \(MomentsComposerModel.textLimit)")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.78))
+                .accessibilityIdentifier("moments.textCard.count")
+        }
     }
 }

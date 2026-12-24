@@ -68,9 +68,9 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 // a rest, never while the sheet moves.
                 .safeAreaPadding(.bottom, restTop(fitted ?? rest) - fullTop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // A row that scrolls sideways ends with the sheet. In one half of the open Duo, where the tab bar stands beside
-                // it, such a row ran on into the bar's room, over the map (the closed Duo stays as it was, for now).
-                .clipShape(ReinventedSheetSides(cuts: WideLayout.isBigScreen))
+                // A row that scrolls sideways ends with the sheet. On a Duo, where the tab bar stands beside it, such a row
+                // ran on into the bar's room, over the map.
+                .clipShape(ReinventedSheetSides(cuts: WideLayout.mayBeBigScreen))
                 // Keep list rows hidden at peek so nothing bleeds visibly behind the translucent tab bar.
                 .opacity(visibility)
                 .allowsHitTesting(visibility > 0.05)

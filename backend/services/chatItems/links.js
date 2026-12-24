@@ -15,9 +15,16 @@ function isOurs(host) {
   try { return new URL(process.env.APP_URL || '').host.toLowerCase() === host.toLowerCase(); } catch { return false; }
 }
 
+/** A link without the punctuation a sentence ends it with. Counted from the end: a pattern takes far longer on a run of ")". */
+function withoutEnding(link) {
+  let end = link.length;
+  while (end > 0 && '.,!?;:)]}'.includes(link[end - 1])) end -= 1;
+  return link.slice(0, end);
+}
+
 /** The first link in `text`, without the punctuation a sentence ends it with. Null when there is none. */
 function firstLink(text) {
-  const found = URL_IN_TEXT.exec(String(text || ''))?.[0]?.replace(/[.,!?;:)\]}]+$/, '');
+  const found = withoutEnding(URL_IN_TEXT.exec(String(text || ''))?.[0] || '');
   if (!found) return null;
   try { return new URL(found); } catch { return null; }
 }

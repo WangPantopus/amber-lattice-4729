@@ -148,13 +148,20 @@ final class ShareInCoordinator {
     /// The Moments composer (or the Studio from Pulse) with the first photo or video as its draft.
     private func openComposer(_ payload: ShareInPayload, tabs: RootTabModel) -> Bool {
         let studio = ReinventedStudioPresenter.shared
-        if Self.studioIsPulse, studio.composing != nil, !studio.isHere || waiting.contains(payload.id) {
+        // One half made in this window keeps its place too: it says so, and what was shared opens once it is out or closed.
+        let making = studio.isHere ? studio.composing?.model : nil
+        let holdsWork = making.map { $0.draft != nil || !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        if Self.studioIsPulse, studio.composing != nil, !studio.isHere || holdsWork || waiting.contains(payload.id) {
             // It isn't put in the place of the Moment being made there: it stays in the App Group, and opens once that
             // Studio has closed, also when the person has gone to its window by then.
             if AppScenes.shared.takesLinks(in: tabs.sceneID), waiting.insert(payload.id).inserted {
                 waits += 1
                 tabs.selected = RootTab.pulseHome
-                sayWhereStudioIs()
+                if holdsWork {
+                    making?.error = "Share this Moment or close it first. Then what you shared opens."
+                } else {
+                    sayWhereStudioIs()
+                }
             }
             return false
         }

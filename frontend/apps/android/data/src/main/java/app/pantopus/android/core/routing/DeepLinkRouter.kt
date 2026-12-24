@@ -859,6 +859,12 @@ object DeepLinkRouter {
         return !Paths.isOAuthCallback(normalized) && resolveString(normalized) !is Destination.Unknown
     }
 
+    /** [canRoute], and every feature its screen belongs to is in this build. */
+    fun opensInApp(path: String): Boolean {
+        val normalized = Paths.normalizeIncoming(path)
+        return canRoute(path) && isLaunchAvailable(resolveString(normalized))
+    }
+
     // ---- Launch cut (2026-09-27) --------------------------------------------
     // Features hidden for the first launch (core/LaunchFeatures.kt). The
     // resolver stays pure; consumers ask these before they route.

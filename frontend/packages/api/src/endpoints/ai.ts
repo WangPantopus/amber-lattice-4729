@@ -22,6 +22,10 @@ import type {
   AIConversationMessages,
   AIActionCardState,
   AIChatRequest,
+  Idea,
+  IdeaAnswer,
+  IdeaPlace,
+  IdeaWant,
 } from '@pantopus/types';
 
 // ─── Streaming Chat ──────────────────────────────────────────
@@ -425,6 +429,8 @@ export interface NeedsYouToday {
   problem: { title: string; line: string | null } | null;
   elsewhere: { count: number; line: string } | null;
   taking_care: { count: number; paused: boolean; line: string | null } | null;
+  /** With `finding_things` on, when nothing needs the person: one plan or event soon. */
+  idea?: Idea | null;
 }
 
 /** This device's time zone: used only for a person whose home or place Pantopus doesn't know. */
@@ -439,6 +445,15 @@ function deviceZone(): { device_time_zone?: string } {
 /** `opens`: the kinds of links this client can open; the server leaves the rest out. */
 export async function getNeedsYouToday(homeId: string | null, opens: string[]): Promise<NeedsYouToday> {
   return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...deviceZone() }, QUIET);
+}
+
+// ─── Finding things (`finding_things`; docs/product/autopilot-v2/11-finding-things-contract.md) ───
+
+export type { Idea, IdeaAction, IdeaAnswer, IdeaPlace, IdeaWant } from '@pantopus/types';
+
+/** One idea. A POST, so a place is never in an address; `signal` is "Stop". */
+export async function findIdea(ask: { want: IdeaWant; where?: IdeaPlace; shown: string[] }, opens: string[], signal?: AbortSignal): Promise<IdeaAnswer> {
+  return post<IdeaAnswer>('/api/ideas', { ...ask, opens, ...deviceZone() }, { ...QUIET, signal, timeout: 15_000 });
 }
 
 export interface TakenCareControl {

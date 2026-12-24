@@ -398,9 +398,10 @@ const pointMemo = new Map(); // "lat,lng" rounded to 3 decimals -> geo or null; 
 
 /**
  * The point's county, metro and state from the bundled Census files, or null when no US county holds it.
- * Synchronous, no outside call; the point is rounded to three decimals for the memo and never logged.
+ * Synchronous, no outside call; the point is rounded to three decimals for the memo and never logged. `keep` false: not
+ * even the memo has it (a place someone gave for one answer, services/ideas).
  */
-function resolveGeo({ latitude, longitude } = {}) {
+function resolveGeo({ latitude, longitude, keep = true } = {}) {
   const point = usablePoint(latitude, longitude);
   if (!point) return null;
   const key = `${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
@@ -423,6 +424,7 @@ function resolveGeo({ latitude, longitude } = {}) {
       keys: [`county:${county.fips}`, ...(metro ? [`metro:${metro.code}`] : []), ...(state ? [`state:${state.code}`] : [])],
     };
   }
+  if (!keep) return geo;
   pointMemo.set(key, geo);
   if (pointMemo.size > POINT_MEMO_MAX) pointMemo.delete(pointMemo.keys().next().value);
   return geo;
@@ -547,10 +549,10 @@ function tagged(row, tier, matchedBy) {
 /**
  * The regions Around you reads for a point, in order: place, county, metro, state. See the file's comment.
  */
-async function resolveAround({ latitude, longitude } = {}) {
+async function resolveAround({ latitude, longitude, keep = true } = {}) {
   const point = usablePoint(latitude, longitude);
   if (!point) return { geo: null, regions: [] };
-  const geo = resolveGeo({ latitude: point.lat, longitude: point.lng });
+  const geo = resolveGeo({ latitude: point.lat, longitude: point.lng, keep });
   const index = await regionIndex();
   const { lat, lng } = point;
   if (!geo) {
