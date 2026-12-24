@@ -590,6 +590,8 @@ public final class ChatConversationViewModel {
     }
 
     public private(set) var topics: [ChatConversationTopic] = []
+    /// The topics' names are being read beside the thread's first messages (`load()`).
+    private var isReadingTopicNames = false
     private var topicsConfirmed = false
     public private(set) var selectedTopicId: String? {
         didSet {
@@ -1153,9 +1155,15 @@ public final class ChatConversationViewModel {
         if recalled { ChatPerformance.mark("ThreadCached", rows: messages.count) }
         if initialTopic == nil {
             // The topics' names don't decide which messages to read: the newest ones don't wait for them.
+            let knownTopics = topics
+            isReadingTopicNames = true
             async let topicNames: Void = loadTopicsIfNeeded()
             await fetch(recalled ? .merge : .reload)
             await topicNames
+            isReadingTopicNames = false
+            // Names that came after the messages: the headings they give go in now.
+            if topics != knownTopics, !messages.isEmpty { rebuild() }
+            refreshTopicsIfUnknown(in: messages)
         } else {
             await loadTopicsIfNeeded()
             await fetch(recalled ? .merge : .reload)
@@ -1650,6 +1658,8 @@ public final class ChatConversationViewModel {
     /// started while it wasn't looking): its topics are read again, as for a
     /// live message from one (`handleIncoming`).
     private func refreshTopicsIfUnknown(in messages: [ChatMessageDTO]) {
+        // Opening the thread reads them beside its messages, and asks again after.
+        guard !isReadingTopicNames else { return }
         let known = Set(topics.map(\.id))
         guard messages.contains(where: { $0.topicId.map { !known.contains($0) } == true }) else { return }
         scheduleTopicsRefresh()
