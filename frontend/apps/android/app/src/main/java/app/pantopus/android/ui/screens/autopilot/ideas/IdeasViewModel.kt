@@ -125,9 +125,15 @@ class IdeasViewModel
         private var over: Job? = null
         private var settledAt = 0L
 
+        /** The server said to wait until then: the answer is the same for a tap, so it isn't asked. */
+        private var waitsUntil = 0L
+
         init {
             viewModelScope.launch {
-                auth.state.map { (it as? AuthRepository.State.SignedIn)?.user?.id }.distinctUntilChanged().drop(1).collect { close() }
+                auth.state.map { (it as? AuthRepository.State.SignedIn)?.user?.id }.distinctUntilChanged().drop(1).collect {
+                    waitsUntil = 0L
+                    close()
+                }
             }
         }
 
@@ -166,8 +172,7 @@ class IdeasViewModel
         fun appearedAround() {
             card = true
             val now = _state.value
-            val waits = (now.trouble as? IdeaTrouble.Limited)?.until ?: 0L
-            if (now.busy || System.currentTimeMillis() - now.readAt < CARD_FRESH_MS || System.currentTimeMillis() < waits) return
+            if (now.busy || System.currentTimeMillis() - now.readAt < CARD_FRESH_MS || System.currentTimeMillis() < waitsUntil) return
             asked = Ask(null, emptyList())
             _state.update { it.copy(want = AROUND) }
             send(asked)
@@ -244,6 +249,10 @@ class IdeasViewModel
             val want = _state.value.want ?: return
             running?.cancel()
             last = ask
+            if (System.currentTimeMillis() < waitsUntil) {
+                _state.update { it.copy(busy = false, slow = false, locating = false, trouble = IdeaTrouble.Limited(waitsUntil)) }
+                return
+            }
             // It may have replaced a slow reading of the location: "Finding you…" goes with it.
             _state.update { it.copy(busy = true, slow = false, locating = false) }
             running =
@@ -260,7 +269,10 @@ class IdeasViewModel
                         is IdeaResult.Answer -> take(result.answer, ask)
                         // The screens that follow the switch go back by themselves.
                         IdeaResult.Off -> close()
-                        is IdeaResult.Limited -> refused(IdeaTrouble.Limited(result.until))
+                        is IdeaResult.Limited -> {
+                            waitsUntil = result.until
+                            refused(IdeaTrouble.Limited(result.until))
+                        }
                         IdeaResult.Offline -> _state.update { it.copy(trouble = IdeaTrouble.Offline) }
                         IdeaResult.Unavailable -> refused(IdeaTrouble.Unavailable)
                     }

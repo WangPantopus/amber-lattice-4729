@@ -80,7 +80,8 @@ fun IdeaInChat(
         Column(modifier = Modifier.fillMaxWidth().testTag("ideaCard.idea"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             answer.near?.let { Text(it.label, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
             IdeaSection(
-                ways.card(idea, second = another),
+                // A reply is narrower than a page: side by side, both labels would break in two.
+                ways.card(idea, second = another).copy(stacked = true),
                 onButton = { button -> if (button.key == "another") ideas.another() else ways.press(idea, button) },
                 heading = null,
                 status = state.status(ideas::stop),
