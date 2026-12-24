@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import GuestAnswer from '@/app/(site)/plans/[id]/GuestAnswer';
-import AskForTable from '@/components/tableRequests/AskForTable';
+import { AskAt } from '@/components/tableRequests/AskForTable';
 import CafeTables from '@/components/tableRequests/CafeTables';
 import TablePage from '@/components/tableRequests/TablePage';
 import TellGroup, { type Tell } from '@/components/planMessages/TellGroup';
@@ -83,7 +83,7 @@ function Tables({ mode }: { mode: string }) {
   return (
     <With server={server}>
       {mode.startsWith('table') ? <TablePage id={TABLE} /> : mode.startsWith('cafe') ? <CafeTables businessId={CAFE} requestId={mode.startsWith('cafe-one') ? TABLE : null} />
-        : <PageFrame title="Alder Cup" back="/dev/day" testId="connected"><AskForTable businessId={CAFE} name="Alder Cup" className={FILLED_BUTTON} places={[{ id: CAFE, name: 'Alder Cup', time_zone: 'America/Los_Angeles' }]} /></PageFrame>}
+        : <PageFrame title="Alder Cup" back="/dev/day" testId="connected"><AskAt businessId={CAFE} name="Alder Cup" className={FILLED_BUTTON} places={[{ id: CAFE, name: 'Alder Cup', time_zone: 'America/Los_Angeles' }]} /></PageFrame>}
     </With>
   );
 }

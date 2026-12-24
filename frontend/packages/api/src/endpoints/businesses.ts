@@ -1420,9 +1420,6 @@ export async function getMyEndorsements(businessId: string): Promise<{
  * Get the full public business profile (SEO-friendly route).
  */
 export async function getPublicBusinessPage(username: string, options?: PublicReadOptions): Promise<{
-  /** This viewer may ask it for a table (`table_requests`), and at which of its places. */
-  can_ask_table?: boolean;
-  table_locations?: { id: string; name: string; time_zone: string }[];
   business: BusinessUser & { bio?: string; tagline?: string };
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
