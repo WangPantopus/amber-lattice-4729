@@ -9,6 +9,8 @@ import SwiftUI
 
 struct AttachmentStripView: View {
     let attachments: [ChatQueuedAttachment]
+    /// Another is still being made ready (`ChatMediaPreparation`), which takes a moment for a video.
+    var isPreparing = false
     let onRemove: @MainActor (String) -> Void
 
     var body: some View {
@@ -16,6 +18,14 @@ struct AttachmentStripView: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(attachments) { attachment in
                     AttachmentTile(attachment: attachment, onRemove: onRemove)
+                }
+                if isPreparing {
+                    ProgressView()
+                        .frame(width: 64, height: 64)
+                        .background(Theme.Color.appSurfaceSunken)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .accessibilityLabel("Getting your file ready")
+                        .accessibilityIdentifier("chatAttachmentPreparing")
                 }
             }
             .padding(.horizontal, Spacing.s3)
