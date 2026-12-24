@@ -1761,6 +1761,7 @@ public struct HubTabRoot: View {
         case .orderBookShop: return .orderBookShop
         case .activityHub: return .activityHub(segment: nil)
         case .activeNow: return .activityHub(segment: .active)
+        case .takenCareOf: return .assistantRules
         case .settings: return .menu
         case .helpSupport: return .helpCenter
         // The switcher's "Add a business".
@@ -4783,7 +4784,7 @@ public struct HubTabRoot: View {
         case .assistantMemory:
             AssistantMemoryView { Task { @MainActor in pop() } }
         case .assistantRules:
-            AssistantRulesView { Task { @MainActor in pop() } }
+            AssistantRulesScreen { Task { @MainActor in pop() } }
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:

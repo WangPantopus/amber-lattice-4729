@@ -1,0 +1,195 @@
+//
+//  NeedsYouLeadCard.swift
+//  Pantopus
+//
+//  The one thing that needs the person, large, with its buttons (`docs/product/autopilot-v2/07-ui-design-spec.md`,
+//  section 4), and the rows the others are. On Today the card holds the rest too: one line ("2 more, next by 7:40") on a
+//  phone, a few rows of them where Today has two columns. The page of all of them shows an opened one with the same
+//  card. At the accessibility text sizes the words take the picture's room and the buttons go one under the other.
+//
+
+import SwiftUI
+
+/// A thing's picture, words and buttons, without a surface of its own.
+struct NeedsYouLead: View {
+    let thing: NeedsYouThing
+    /// An act of this thing on its way to the server.
+    var busyAct: String?
+    /// Offline: the words stay, the buttons that send something rest.
+    var canSend = true
+    let onOpen: () -> Void
+    let onAct: (NeedsYouAct) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button(action: onOpen) {
+                HStack(alignment: .top, spacing: 14) {
+                    if !typeSize.isAccessibilitySize {
+                        NeedsYouPicture(kind: thing.kind, size: 46)
+                    }
+                    NeedsYouWords(thing: thing, large: true)
+                        // One line of words stands level with the middle of the picture.
+                        .frame(minHeight: typeSize.isAccessibilitySize ? nil : 46, alignment: .center)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .pointerTextRowHover()
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("needsYou.lead")
+            if !thing.acts.isEmpty { acts }
+        }
+        .padding(.vertical, Spacing.s4)
+    }
+
+    private var acts: some View {
+        NeedsYouActs(acts: thing.acts.map { act in
+            let busy = busyAct == act.id
+            return NeedsYouActLabel(
+                title: act.label,
+                isMain: act.isMain,
+                isBusy: busy,
+                rests: !busy && (busyAct != nil || (act.sends && !canSend)),
+                identifier: "needsYou.act.\(act.identifier)"
+            ) { onAct(act) }
+        })
+    }
+}
+
+/// A button on a card.
+struct NeedsYouActLabel: Identifiable {
+    let title: String
+    let isMain: Bool
+    /// It is on its way.
+    var isBusy = false
+    /// It can't be tapped now.
+    var rests = false
+    var identifier = "card.act"
+    let action: () -> Void
+
+    var id: String {
+        title
+    }
+}
+
+/// A card's buttons: side by side where both fit on their line, else one under the other.
+struct NeedsYouActs: View {
+    let acts: [NeedsYouActLabel]
+    /// The filled button's color: a business's own Home has its violet.
+    var fill = Theme.Color.primarySolid
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { ForEach(acts) { button($0, oneLine: true) } }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(spacing: 10) { ForEach(acts) { button($0, oneLine: false) } }
+    }
+
+    private func button(_ act: NeedsYouActLabel, oneLine: Bool) -> some View {
+        Button(action: act.action) {
+            Text(act.title)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(act.isMain ? Theme.Color.appTextInverse : Theme.Color.appText)
+                .multilineTextAlignment(.center)
+                .lineLimit(oneLine ? 1 : nil)
+                .fixedSize(horizontal: oneLine, vertical: true)
+                .opacity(act.isBusy ? 0 : 1)
+                .overlay { if act.isBusy { ProgressView().controlSize(.small) } }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s3)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    act.isMain ? fill : Theme.Color.appSurfaceSunken,
+                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                )
+                .pointerLift(cornerRadius: Radii.lg)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(act.rests ? 0.45 : 1)
+        .disabled(act.rests || act.isBusy)
+        .accessibilityIdentifier(act.identifier)
+    }
+}
+
+/// One of the others: a row that opens it.
+struct NeedsYouRow: View {
+    let thing: NeedsYouThing
+    var isOpen = false
+    let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(alignment: .center, spacing: Spacing.s3) {
+                if !typeSize.isAccessibilitySize {
+                    NeedsYouPicture(kind: thing.kind, size: 38)
+                }
+                NeedsYouWords(thing: thing, large: false)
+                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, Spacing.s3)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+            .pointerTextRowHover()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("needsYou.row.\(thing.kind)")
+    }
+}
+
+/// Its words. Large, its title, subtitle and when; on a row the title, and when it matters or else its subtitle.
+struct NeedsYouWords: View {
+    let thing: NeedsYouThing
+    let large: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: large ? 4 : 2) {
+            Text(thing.title)
+                .scaledFont(large ? 19 : 16, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            if let subtitle = large ? thing.subtitle : thing.line ?? thing.subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .scaledFont(large ? 15 : 14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if large, let line = thing.line, !line.isEmpty {
+                Text(line)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.warningStrong)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct NeedsYouPicture: View {
+    let kind: String
+    let size: CGFloat
+
+    var body: some View {
+        let look = NeedsYouLook.of(kind)
+        RoundedRectangle(cornerRadius: size > 40 ? 13 : 11, style: .continuous)
+            .fill(look.background)
+            .frame(width: size, height: size)
+            .overlay(Icon(look.icon, size: size * 0.48, strokeWidth: 2.1, color: look.tint))
+            .accessibilityHidden(true)
+    }
+}

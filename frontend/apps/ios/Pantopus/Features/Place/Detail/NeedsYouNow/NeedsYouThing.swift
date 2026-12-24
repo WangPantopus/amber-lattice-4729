@@ -1,0 +1,230 @@
+//
+//  NeedsYouThing.swift
+//  Pantopus
+//
+//  What Today's "Needs you" shows while `taken_care_of` is on (founder, 2026-12-24): one thing that leads, with at most
+//  two buttons, and the rest in the server's order. The app neither sorts nor hides: which one leads, the words and the
+//  buttons are all the server's (`docs/product/autopilot-v2/10-first-part-contract.md`, section 3).
+//
+
+import SwiftUI
+
+/// One thing waiting on the person.
+struct NeedsYouThing: Identifiable, Equatable {
+    let id: String
+    /// The server's type (`task`, `bill`, …): only for its picture. One this build doesn't know gets a plain one.
+    let kind: String
+    let title: String
+    var subtitle: String?
+    /// "By 7:40": when it matters.
+    var line: String?
+    /// From then on it isn't shown, even from a saved copy.
+    var hideAfter: Date?
+    /// The heading it stands under on the page of all of them ("Before 8:00").
+    var group: String?
+    /// One or two.
+    var acts: [NeedsYouAct] = []
+    /// What a tap on it opens.
+    var link: String?
+    var task: TaskRef?
+
+    /// A household task: it opens over Today, and "Coming up at home" leaves it out.
+    struct TaskRef: Hashable {
+        let homeId: String
+        let taskId: String
+    }
+}
+
+/// A button on a thing. The server names one of these; the app runs the request it already has.
+struct NeedsYouAct: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case open(link: String)
+        case markDone(NeedsYouThing.TaskRef)
+        case stillComing(planId: String, coming: Bool)
+        case showPickupDays
+    }
+
+    let kind: Kind
+    let label: String
+    /// "Yes, do it": the filled button.
+    var isMain = false
+
+    var id: String {
+        label
+    }
+
+    /// It tells the server something, so it waits for a connection.
+    var sends: Bool {
+        switch kind {
+        case .markDone, .stillComing: true
+        case .open, .showPickupDays: false
+        }
+    }
+
+    /// For its accessibility identifier, the same on every platform.
+    var identifier: String {
+        switch kind {
+        case .open: "open"
+        case .markDone: "done"
+        case let .stillComing(_, coming): coming ? "coming" : "notComing"
+        case .showPickupDays: "pickupDays"
+        }
+    }
+}
+
+/// What the server says about the person's day.
+struct NeedsYouAnswer: Equatable {
+    enum Standing: Equatable {
+        /// Something waits.
+        case items
+        /// Every source has answered and nothing waits: only this may say "You're all set".
+        case quiet
+        /// A source couldn't be read.
+        case partial
+    }
+
+    struct Words: Equatable {
+        let title: String
+        let line: String?
+    }
+
+    var standing: Standing
+    /// The one that leads, then the others in the server's order.
+    var things: [NeedsYouThing]
+    /// "2 more, next by 7:40".
+    var moreLine: String?
+    /// "3 before 8:00. The rest can wait."
+    var pageLine: String?
+    var quiet: Words?
+    var problem: Words?
+    /// Something waits that only another app opens.
+    var elsewhere: String?
+    /// "Pantopus is taking care of 3 things".
+    var takingCare: String?
+    var takingCareCount = 0
+    var isPaused = false
+}
+
+// MARK: - From the server
+
+extension NeedsYouThing {
+    init(_ item: AINeedsYouTodayItemDTO, groups: [String: String]) {
+        id = item.id
+        kind = item.type
+        title = item.title
+        subtitle = item.subtitle
+        line = item.line
+        hideAfter = AssistantMemoryViewModel.parse(item.hideAfter)
+        group = item.group.flatMap { groups[$0] }
+        acts = (item.actions ?? []).prefix(2).compactMap(NeedsYouAct.init)
+        link = item.link
+        if item.subject?.type == "task", let taskId = item.subject?.id, let homeId = item.subject?.homeId {
+            task = TaskRef(homeId: homeId, taskId: taskId)
+        }
+    }
+}
+
+extension NeedsYouAct {
+    /// Nil for a button this app doesn't know, or that lacks what it is sent with: it is left out.
+    init?(_ action: AINeedsYouTodayItemDTO.Action) {
+        switch action.kind {
+        case "open":
+            guard let link = action.link else { return nil }
+            kind = .open(link: link)
+        case "task_done":
+            guard let homeId = action.homeId, let taskId = action.taskId else { return nil }
+            kind = .markDone(NeedsYouThing.TaskRef(homeId: homeId, taskId: taskId))
+        case "still_coming":
+            guard let planId = action.planId, let coming = action.coming else { return nil }
+            kind = .stillComing(planId: planId, coming: coming)
+        case "pickup_days":
+            kind = .showPickupDays
+        default:
+            return nil
+        }
+        label = action.label
+        isMain = action.style == "filled"
+    }
+}
+
+extension NeedsYouAnswer {
+    /// Nil when the switch is off for this person: the server then gives the old answer.
+    init?(_ response: AINeedsYouTodayResponse) {
+        guard response.view == "today" else { return nil }
+        let groups = Dictionary(response.groups.map { ($0.key, $0.title) }) { first, _ in first }
+        things = ((response.lead.map { [$0] } ?? []) + response.more).map { NeedsYouThing($0, groups: groups) }
+        // A state from a newer server: what it sent shows, and nothing claims the day is clear.
+        standing = switch response.state {
+        case "quiet": .quiet
+        case "partial": .partial
+        default: .items
+        }
+        moreLine = response.moreLine
+        pageLine = response.pageLine
+        quiet = response.quiet.map { Words(title: $0.title, line: $0.line) }
+        problem = response.problem.map { Words(title: $0.title, line: $0.line) }
+        elsewhere = response.elsewhere?.line
+        takingCare = response.takingCare?.line
+        takingCareCount = response.takingCare?.count ?? 0
+        isPaused = response.takingCare?.paused ?? false
+    }
+}
+
+// MARK: - Pictures
+
+/// The picture beside a thing.
+struct NeedsYouLook: Equatable {
+    let icon: PantopusIcon
+    let tint: Color
+    let background: Color
+
+    init(_ icon: PantopusIcon, _ tint: Color, _ background: Color) {
+        self.icon = icon
+        self.tint = tint
+        self.background = background
+    }
+
+    private static func sky(_ icon: PantopusIcon) -> NeedsYouLook {
+        NeedsYouLook(icon, Theme.Color.primaryInk, Theme.Color.primary50)
+    }
+
+    private static func home(_ icon: PantopusIcon) -> NeedsYouLook {
+        NeedsYouLook(icon, Theme.Color.home, Theme.Color.homeBg)
+    }
+
+    private static func business(_ icon: PantopusIcon) -> NeedsYouLook {
+        NeedsYouLook(icon, Theme.Color.business, Theme.Color.businessBg)
+    }
+
+    private static func amber(_ icon: PantopusIcon) -> NeedsYouLook {
+        NeedsYouLook(icon, Theme.Color.warning, Theme.Color.warningBg)
+    }
+
+    /// As the list before it drew the same things (`TodayNeedsYouCard`).
+    static func of(_ kind: String) -> NeedsYouLook {
+        switch kind {
+        case "business_orders": business(.store)
+        case "order_ready": NeedsYouLook(.shoppingBag, Theme.Color.success, Theme.Color.successBg)
+        case "bill", "money_request": amber(.receiptText)
+        case "quote", "dispatch_quotes": sky(.fileText)
+        case "appointment", "booking_new_time", "dispatch_job": business(.calendarCheck)
+        case "task": home(.listChecks)
+        case "pickup_tomorrow", "pickup_reminder": home(.trash)
+        case "mail": NeedsYouLook(.mail, Theme.Color.error, Theme.Color.errorBg)
+        case "still_coming": sky(.calendarCheck)
+        case "plan_requests", "weekly_plan", "repeating_plan": sky(.users)
+        case "home_invite", "household_request": home(.home)
+        case "connection_request": sky(.userPlus)
+        case "question_answered": sky(.messageSquare)
+        case "check_back": sky(.clock)
+        case "plan_alert": home(.flag)
+        case "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg)
+        case "dispatch_changed": amber(.alertCircle)
+        case "dispatch_invite": business(.wrench)
+        case _ where kind.hasPrefix("dispatch_"): business(.calendarCheck)
+        default: NeedsYouLook(.sparkles, Theme.Color.magic, Theme.Color.magicBg)
+        }
+    }
+
+    static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appSurfaceSunken)
+}

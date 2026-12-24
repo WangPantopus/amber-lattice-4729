@@ -1,0 +1,44 @@
+//
+//  TakenCareSentences.swift
+//  Pantopus
+//
+//  The words of "Taken care of" that the app itself holds, word for word from
+//  `docs/product/autopilot-v2/10-first-part-contract.md`, section 9: the same on iPhone, iPad, Android and the web.
+//
+
+import Foundation
+
+enum TakenCareSentences {
+    static let title = "Taken care of"
+    static let comingUp = "Coming up"
+    static let doneToday = "Done today"
+    static let nothingToday = "Nothing yet today"
+    static let earlier = "Earlier"
+    static let off = "Off"
+    static let lately = "Lately"
+    static let remembers = "What Pantopus remembers"
+
+    static let emptyTitle = "Nothing yet"
+    static let emptyLine = "When you ask Pantopus for something, you can follow it here."
+    static let ask = "Ask for something"
+
+    static let unreadTitle = "Couldn\u{2019}t load this page"
+    static let unreadLine = "It may be your connection, or it may be us. Things you\u{2019}ve set up may still go ahead."
+    static let tryAgain = "Try again"
+
+    static let pauseAll = "Pause all"
+    static let pauseTitle = "Pause everything?"
+    static let pauseBody = "Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop. "
+        + "Your briefings stay on. What is already posted stays up."
+    static let resume = "Resume"
+    static let resumed = "Everything is back on. Nothing is sent late."
+    static let pausedTitle = "Everything is paused"
+    static let pausedBody = "This is on, but it won\u{2019}t start until you resume."
+    static let resumeAll = "Resume everything"
+    static let notNow = "Not now"
+
+    static let pausing = "Pausing\u{2026}"
+    static let resuming = "Resuming\u{2026}"
+    static let saving = "Saving\u{2026}"
+    static let notSaved = "That didn\u{2019}t save. Try again."
+}

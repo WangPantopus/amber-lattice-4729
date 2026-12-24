@@ -1,0 +1,203 @@
+//
+//  TakenCareParts.swift
+//  Pantopus
+//
+//  The pieces "Taken care of" is drawn with: a heading with its quiet link, a row, the page's shape while it loads, and
+//  the note that everything is paused.
+//
+
+import SwiftUI
+
+/// "Coming up", "Done today" with "Earlier" at its end.
+struct TakenCareHeading: View {
+    let title: String
+    var action: Action?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    struct Action {
+        let title: String
+        let identifier: String
+        let run: @MainActor () -> Void
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Text(title)
+                .scaledFont(18, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // At the largest sizes it is a button of its own under the rows.
+            if let action, !typeSize.isAccessibilitySize {
+                Button(action: action.run) {
+                    Text(action.title)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -12)
+                .accessibilityIdentifier(action.identifier)
+            }
+        }
+        .padding(.horizontal, 2)
+        .padding(.top, Spacing.s5)
+        .padding(.bottom, 10)
+    }
+}
+
+/// One thing: its picture, its name, and what happens next. "Turn on" stands at the end of one that is off.
+struct TakenCareRow: View {
+    let look: NeedsYouLook
+    let title: String
+    var line: String?
+    var isOpen = false
+    /// Opens nothing: words alone.
+    var opens = true
+    /// A button at its end, in place of the chevron.
+    var button: RowButton?
+    /// It rests while everything is paused.
+    var isMuted = false
+    let identifier: String
+    let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    struct RowButton {
+        let title: String
+        var isBusy = false
+        var isEnabled = true
+        let action: () -> Void
+    }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s2))
+        layout {
+            Button(action: onOpen) {
+                HStack(alignment: .center, spacing: Spacing.s3) {
+                    if !typeSize.isAccessibilitySize { picture }
+                    words
+                    if opens, button == nil {
+                        Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.vertical, Spacing.s3)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+                .pointerTextRowHover()
+            }
+            .buttonStyle(.plain)
+            .disabled(!opens)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            .accessibilityIdentifier(identifier)
+            if let button {
+                Button(action: button.action) {
+                    Text(button.title)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .fixedSize()
+                        .opacity(button.isBusy ? 0 : 1)
+                        .overlay { if button.isBusy { ProgressView().controlSize(.small) } }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
+                .disabled(button.isBusy || !button.isEnabled)
+                .opacity(button.isEnabled ? 1 : 0.45)
+                .accessibilityLabel("\(button.title), \(title)")
+                .accessibilityIdentifier("\(identifier).button")
+            }
+        }
+    }
+
+    private var picture: some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(look.background)
+            .frame(width: 38, height: 38)
+            .overlay(Icon(look.icon, size: 18, strokeWidth: 2.1, color: look.tint))
+            .opacity(isMuted ? 0.5 : 1)
+            .accessibilityHidden(true)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(isMuted ? Theme.Color.appTextSecondary : Theme.Color.appText)
+            if let line, !line.isEmpty {
+                Text(line)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The divider between rows starts at their words, as the design draws it.
+struct TakenCareDivider: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        PlaceRowDivider()
+            .padding(.leading, typeSize.isAccessibilitySize ? 0 : 50)
+    }
+}
+
+/// The page's shape before its first answer.
+struct TakenCareSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            group(title: TakenCareSentences.comingUp, rows: [130, 150, 110, 170])
+            group(title: TakenCareSentences.doneToday, rows: [120, 140])
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading what Pantopus is taking care of")
+        .accessibilityIdentifier("takenCare.loading")
+    }
+
+    private func group(title: String, rows: [CGFloat]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TakenCareHeading(title: title)
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                ForEach(rows, id: \.self) { width in
+                    if width != rows.first { TakenCareDivider() }
+                    HStack(spacing: Spacing.s3) {
+                        Shimmer(width: 38, height: 38, cornerRadius: 11)
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: width, height: 15, cornerRadius: Radii.sm)
+                            Shimmer(width: width + 40, height: 12, cornerRadius: Radii.sm)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, Spacing.s3)
+                }
+            }
+        }
+    }
+}
+
+/// Everything is paused: what has stopped, and what goes on.
+struct TakenCarePausedNote: View {
+    let words: String
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            Text(words)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, Spacing.s4)
+        }
+        .padding(.top, Spacing.s3)
+        .accessibilityIdentifier("takenCare.paused")
+    }
+}

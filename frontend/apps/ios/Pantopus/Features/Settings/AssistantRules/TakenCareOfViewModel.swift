@@ -1,0 +1,198 @@
+//
+//  TakenCareOfViewModel.swift
+//  Pantopus
+//
+//  "Taken care of" (`docs/product/autopilot-v2/10-first-part-contract.md`, sections 4 and 5): what Pantopus does for the
+//  person, what it did, what is off, and Pause all. One answer holds the page and the page about each thing. The changes
+//  are the requests "What Pantopus does for you" and "What Pantopus remembers" send already; after each the page is read
+//  again.
+//
+
+import Observation
+import SwiftUI
+
+@Observable
+@MainActor
+final class TakenCareOfViewModel {
+    /// A button waiting for its question to be answered.
+    struct Asking: Equatable {
+        let control: AITakenCareRowDTO.Control
+        let words: AITakenCareRowDTO.Confirm
+    }
+
+    private(set) var page: AITakenCareOfResponse?
+    /// Nothing to show, and it couldn't be read.
+    private(set) var couldNotRead = false
+    private(set) var isReading = false
+    /// Pause all or Resume is on its way.
+    private(set) var isTurning = false
+    /// The button on its way, by what it is about.
+    private(set) var busy: String?
+    var asking: Asking?
+    var asksToPause = false
+    /// Something was turned on while everything is paused.
+    var asksToResume = false
+    var toast: ToastMessage?
+
+    private(set) var earlier: [AITakenCareReceiptDTO] = []
+    private(set) var earlierState = Earlier.unread
+    private var earlierNext: String?
+
+    enum Earlier: Equatable {
+        case unread, reading, more, all, failed
+    }
+
+    private let api: APIClient
+    @ObservationIgnored private var readNumber = 0
+
+    init(api: APIClient = .shared) {
+        self.api = api
+    }
+
+    #if DEBUG
+    /// A page for a preview or the gallery: nothing is read for it.
+    init(showing page: AITakenCareOfResponse?, couldNotRead: Bool = false) {
+        api = .shared
+        self.page = page
+        self.couldNotRead = couldNotRead
+        isShown = true
+    }
+    #endif
+    @ObservationIgnored private var isShown = false
+
+    func row(_ id: String) -> AITakenCareRowDTO? {
+        page.flatMap { page in (page.comingUp + page.off).first { $0.id == id } }
+    }
+
+    var isPaused: Bool {
+        page?.paused != nil
+    }
+
+    /// Pause all, or Resume in its place; neither with nothing to pause.
+    var canTurn: Bool {
+        guard let page else { return false }
+        return isPaused || page.count > 0
+    }
+
+    // MARK: Reading
+
+    /// The saved page at once, then the server's.
+    func load() async {
+        guard !isShown else { return }
+        let store = ScreenStore.store(for: api)
+        let endpoint = AIEndpoints.takenCareOf()
+        if page == nil, let saved = store.peek(endpoint, as: AITakenCareOfResponse.self) { page = saved.value }
+        readNumber += 1
+        let read = readNumber
+        isReading = true
+        defer { if read == readNumber { isReading = false } }
+        do {
+            let fresh = try await store.load(endpoint, as: AITakenCareOfResponse.self, kind: .notifications, force: true)
+            guard read == readNumber else { return }
+            take(fresh.value)
+        } catch is CancellationError {
+            return
+        } catch APIError.notFound {
+            // The switch went off for this person: "What Pantopus does for you" shows in its place.
+            TakenCareOfFlags.shared.wentOff()
+        } catch {
+            guard read == readNumber, !Task.isCancelled else { return }
+            couldNotRead = page == nil
+        }
+    }
+
+    private func take(_ fresh: AITakenCareOfResponse) {
+        page = fresh
+        couldNotRead = false
+        TakenCareOfCount.shared.keep(fresh.count, isPaused: fresh.paused != nil)
+    }
+
+    /// The next stretch of what was done before today.
+    func loadEarlier(fromStart: Bool = false) async {
+        guard !isShown, earlierState != .reading else { return }
+        if fromStart { earlierNext = nil } else if earlierState == .all { return }
+        earlierState = .reading
+        do {
+            let answer: AITakenCareEarlierResponse = try await api.request(AIEndpoints.takenCareOfEarlier(before: earlierNext))
+            let known = Set(fromStart || earlierNext == nil ? [] : earlier.map(\.id))
+            earlier = (known.isEmpty ? [] : earlier) + answer.items.filter { !known.contains($0.id) }
+            earlierNext = answer.nextBefore
+            earlierState = answer.nextBefore == nil ? .all : .more
+        } catch let APIError.clientError(400, _) where earlierNext != nil {
+            // The place it read from is no longer one the server knows: from the start.
+            earlierNext = nil
+            earlierState = .unread
+            await loadEarlier(fromStart: true)
+        } catch {
+            earlierState = .failed
+        }
+    }
+
+    // MARK: Changing
+
+    /// Pause all, once asked, or Resume. The answer is the whole page.
+    func turn(paused: Bool) async {
+        guard !isTurning else { return }
+        isTurning = true
+        defer { isTurning = false }
+        do {
+            let answer: AITakenCareOfResponse = try await api.request(AIEndpoints.takenCareOf(paused: paused))
+            readNumber += 1
+            isReading = false
+            take(answer)
+            if !paused { toast = ToastMessage(text: TakenCareSentences.resumed, kind: .success) }
+            UIAccessibility.post(notification: .announcement, argument: answer.paused?.line ?? TakenCareSentences.resumed)
+        } catch APIError.notFound {
+            TakenCareOfFlags.shared.wentOff()
+        } catch {
+            toast = ToastMessage(text: TakenCareSentences.notSaved, kind: .error)
+        }
+    }
+
+    /// A button tapped: asked first where the server says so.
+    func tap(_ control: AITakenCareRowDTO.Control) {
+        if let words = control.confirm {
+            asking = Asking(control: control, words: words)
+        } else {
+            Task { await run(control) }
+        }
+    }
+
+    func run(_ control: AITakenCareRowDTO.Control) async {
+        guard busy == nil, let kind = control.known, kind != .open, let id = control.targetId else { return }
+        busy = Self.key(control)
+        defer { busy = nil }
+        do {
+            switch kind {
+            case .pause: _ = try await change(id, AIRuleChangeRequest(enabled: false, extend: nil))
+            case .turnOn: asksToResume = try await change(id, AIRuleChangeRequest(enabled: true, extend: nil)).paused == true
+            case .extend: _ = try await change(id, AIRuleChangeRequest(enabled: nil, extend: true))
+            case .deleteRule: try await api.request(AIEndpoints.deleteRule(id: id))
+            case .cancelCheckBack: try await api.request(AIEndpoints.deleteFollowUp(id: id))
+            case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
+            case .open: break
+            }
+        } catch APIError.notFound {
+            // Gone already, on another device: the page says so.
+        } catch {
+            // A refusal in the server's own words ("It can't run: …"), else that it didn't save.
+            var words = TakenCareSentences.notSaved
+            if case let APIError.clientError(_, body) = error, let refusal = APIError.friendlyClientMessage(body) { words = refusal }
+            toast = ToastMessage(text: words, kind: .error)
+            return
+        }
+        await load()
+    }
+
+    func isBusy(_ control: AITakenCareRowDTO.Control) -> Bool {
+        busy == Self.key(control)
+    }
+
+    private static func key(_ control: AITakenCareRowDTO.Control) -> String {
+        "\(control.kind)|\(control.targetId ?? "")"
+    }
+
+    private func change(_ id: String, _ body: AIRuleChangeRequest) async throws -> AIRuleResponse {
+        try await api.request(AIEndpoints.changeRule(id: id, body))
+    }
+}

@@ -543,6 +543,8 @@ public struct RootTabView: View {
             .task(id: signedInUserID) { await BusinessMapFlags.shared.refresh(account: signedInUserID) }
             // Wave E: `business_mail_campaigns` shows a business's "Mail & Offers" and "Scan coupon".
             .task(id: signedInUserID) { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
+            // The simpler Today and "Taken care of" (founder, 2026-12-24): `taken_care_of`.
+            .task(id: signedInUserID) { await TakenCareOfFlags.shared.refresh(account: signedInUserID) }
             // "What do you need?" (Track A dispatch): `real_world_dispatch`, per person; nothing of it is drawn while off.
             .task(id: signedInUserID) { await DispatchFlags.shared.refresh(account: signedInUserID) }
             // The server's `public_scheduling`: whether bookings that take money are open.
@@ -574,6 +576,7 @@ public struct RootTabView: View {
                 Task { await BusinessClaimFlags.shared.refresh(account: signedInUserID) }
                 Task { await BusinessMapFlags.shared.refresh(account: signedInUserID) }
                 Task { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
+                Task { await TakenCareOfFlags.shared.refresh(account: signedInUserID) }
                 Task { await DispatchFlags.shared.refresh(account: signedInUserID) }
                 Task { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }
                 Task { await cardDoors.refresh(account: signedInUserID) }
