@@ -7,6 +7,7 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24: the link to the screens' rules** in section 3.5 pointed at the wrong repository. Nothing else changed with it.
 - **December 24: `device_time_zone` added** to the requests in sections 3 and 4. A new account with no home or place would otherwise read its times in the server's default zone.
 - **December 24: people who wait for an answer are always under "Today"** (or higher), even when the plan is on Saturday. Only the page's order changed.
 - **December 24: web addresses for the links on Taken care of** (section 7), and what to do with one an app can't open (section 4).
@@ -140,7 +141,7 @@ Send a name only when the app really opens it. A name the server doesn't know is
 
 ### 3.5 Every type
 
-The order of urgency, from [07, section 4](https://github.com/WangPantopus/pantopus/blob/docs/autopilot-first-use-and-retention/docs/product/autopilot-v2/07-ui-design-spec.md): **1** a closing window, **2** a commitment, **3** someone waiting, **4** timely, **5** optional. Anything in 3 that closes within three hours moves up to 1.
+The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber-lattice-4729/blob/docs/autopilot-first-use-and-retention/docs/product/autopilot-v2/07-ui-design-spec.md): **1** a closing window, **2** a commitment, **3** someone waiting, **4** timely, **5** optional. Anything in 3 that closes within three hours moves up to 1.
 
 | `type` | Step | `title` | `subtitle` | `line` | Buttons |
 |---|---|---|---|---|---|
