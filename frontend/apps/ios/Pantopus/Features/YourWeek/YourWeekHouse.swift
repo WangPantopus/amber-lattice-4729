@@ -139,15 +139,14 @@ struct YourWeekAdd: View {
     }
 
     private var button: some View {
-        let count = model.ticked.count
         let isAdding = model.busy == "add"
         return DecisionButton(act: Decision.Act(
             id: "add",
-            title: YourWeekSentences.add(count),
+            title: YourWeekSentences.add(model.ticked.count),
             isBusy: isAdding,
-            isEnabled: count > 0 && (isAdding || model.canSend)
+            isEnabled: !model.ticked.isEmpty && (isAdding || model.canSend)
         )) { model.add() }
-            .disabled(count == 0 || !model.canSend)
+            .disabled(model.ticked.isEmpty || !model.canSend)
     }
 }
 

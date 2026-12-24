@@ -292,6 +292,11 @@ final class OneIdeaModel {
         show(fresh)
     }
 
+}
+
+// MARK: - What shows, and until when
+
+extension OneIdeaModel {
     private func show(_ fresh: IdeaAnswerDTO) {
         put(fresh)
         watchTime()

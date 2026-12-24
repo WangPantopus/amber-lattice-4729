@@ -244,8 +244,15 @@ enum DesignedDays {
         }
         func job(_ id: String, _ number: Int, _ name: String, _ high: Int, _ title: String, _ reason: String) -> WeekDTO.Row {
             WeekDTO.Row(
-                id: id, title: title, reason: reason, date: "2027-03-0\(number)", label: name, high: high,
-                ticked: true, state: added ? "added" : "open", note: nil
+                id: id,
+                title: title,
+                reason: reason,
+                date: "2027-03-0\(number)",
+                label: name,
+                high: high,
+                ticked: true,
+                state: added ? "added" : "open",
+                note: nil
             )
         }
         return WeekDTO(
