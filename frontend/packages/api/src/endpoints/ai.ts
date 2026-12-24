@@ -463,9 +463,9 @@ function deviceZone(): { device_time_zone?: string } {
   }
 }
 
-/** `opens`: the kinds of links this client can open; the server leaves the rest out. */
-export async function getNeedsYouToday(homeId: string | null, opens: string[]): Promise<NeedsYouToday> {
-  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...deviceZone() }, QUIET);
+/** `opens`: the kinds of links this client can open; the server leaves the rest out. `kept`: the item first on the screen now, which `more_line_kept` leaves out. */
+export async function getNeedsYouToday(homeId: string | null, opens: string[], kept: string | null = null): Promise<NeedsYouToday> {
+  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...(kept ? { kept } : {}), ...deviceZone() }, QUIET);
 }
 
 // ─── Finding things (`finding_things`; docs/product/autopilot-v2/11-finding-things-contract.md) ───
