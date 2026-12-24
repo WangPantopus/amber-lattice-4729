@@ -568,7 +568,7 @@ const RETURNED_DISPUTE = {
  * @param {{ id: string, cents: number }[]} [params.extra]  What was refunded at Stripe beyond what was owed.
  * @param {'open'|'lost'|null} [params.dispute]  A dispute over the same payment.
  * @param {boolean} [params.stuck]     Something at Stripe can't be recorded.
- * @param {('stuck'|'over')[]} [params.cleared]  What they were told of before, and has come right since.
+ * @param {('stuck'|'over'|'dispute')[]} [params.cleared]  What they were told of before, and has come right since.
  * @param {boolean} [params.first]     Whether they hear of this one for the first time.
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
@@ -588,6 +588,7 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   const words = [
     ...(cleared.includes('stuck') ? ["What couldn't be recorded before adds up again. Nothing is left to do about that."] : []),
     ...(cleared.includes('over') ? [`The refund at Stripe didn't go through after all, so nothing was paid twice. ${stand.settled > 0 ? `${usd(stand.settled)} still counts as settled another way: make sure that the customer really gets it.` : ''}`.trim()] : []),
+    ...(cleared.includes('dispute') ? ['The bank decided the dispute for the customer and took this money back for them. Nothing is left to repay.'] : []),
     ...(dispute ? [RETURNED_DISPUTE[dispute]] : []),
     ...(since.length ? [`After this refund, the same payment was refunded again: ${total(since)}. That counts as a refund of its own, which whoever was paid gives back. If it was meant to make this one good, don't repay: say on the page below that this one was settled another way, and put it right with whoever was paid.`] : []),
     ...(stand.over > 0 ? [`This refund was settled another way, and refunded at Stripe as well: ${usd(stand.over)} may have been paid twice. Look at both.`] : []),

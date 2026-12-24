@@ -7,6 +7,7 @@
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
@@ -50,7 +51,7 @@ function canPayNow(booking, payment, viewerId) {
 }
 
 /** One booking's money, for its customer or its business (pure). Null when there is none to speak of. */
-function describe(booking, payment, invoice, viewer, viewerId = null) {
+function describe(booking, payment, invoice, viewer, viewerId = null, returned = new Map()) {
   const price = priceOf(booking);
   // A visit made from a quote: the quote has its money. A session from a package is already paid for.
   if (booking.owner_type !== 'business' || booking.policy_snapshot?.quote_id || booking.package_credit_id) return null;
@@ -73,7 +74,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null) {
   const billBack = billPaid ? invoice.payment?.refunded_amount || 0 : 0;
   const refunded = (payment?.refunded_amount || 0) + billBack;
   // What its reader is told they paid: a customer, not what someone else paid for them.
-  const own = mine || isTheirs(booking, invoice) ? { paid: paid + billPaid, refunded } : { paid, refunded: refunded - billBack };
+  const theirs = mine || isTheirs(booking, invoice);
 
   const parts = [];
   if (paid && left >= MIN_CARD_CENTS && !billPaid) parts.push(`${money(paid)} deposit paid`);
@@ -82,10 +83,19 @@ function describe(booking, payment, invoice, viewer, viewerId = null) {
     if (HELD.has(payment.payment_status)) parts.push(mine ? `${money(charged)} held until you approve` : `${money(charged)} held on your card until they approve`);
     else parts.push(mine ? `Waiting for ${money(charged)}` : `${money(charged)} to pay now`);
   }
-  if (refunded > 0) parts.push(`${money(refunded)} refunded`);
+  // What reached the customer, when their bank sent a refund back; the business gave it back all the same.
+  const back = returnedRefunds.payerReads(payment?.refunded_amount, returned.get(payment?.id));
+  const billReached = returnedRefunds.payerReads(billBack, billBack ? returned.get(invoice.payment.id) : null);
+  const notes = [back.note, billReached.note].filter(Boolean);
+  const reached = back.cents + billReached.cents;
+  const owed = (returned.get(payment?.id)?.owed || 0) + (billBack ? returned.get(invoice.payment.id)?.owed || 0 : 0);
+  if (mine && refunded > 0) parts.push(`${money(refunded)} refunded${owed > 0 ? ` (${owed < refunded ? `${money(owed)} of it ` : ''}sent back by the bank)` : ''}`);
+  if (!mine && reached > 0) parts.push(`${money(reached)} refunded`);
+  if (!mine) parts.push(...notes);
   if (balanceState === 'not_billed') parts.push(mine ? `${money(balance)} to collect` : `${money(balance)} to pay after`);
   if (balanceState === 'billed') parts.push(mine ? `${money(balance)} bill sent` : `${money(balance)} to pay`);
   if (!parts.length) return null;
+  const own = { paid: theirs ? paid + billPaid : paid, refunded: mine ? refunded : theirs ? reached : back.cents };
 
   return {
     price_cents: price,
@@ -94,6 +104,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null) {
     paid_text: money(own.paid),
     refunded_cents: own.refunded,
     refunded_text: own.refunded > 0 ? money(own.refunded) : null,
+    refund_note: mine || !notes.length ? null : `${(theirs ? notes : [back.note]).filter(Boolean).join('. ')}.`.replace(/^\.$/, '') || null,
     balance_cents: balance,
     balance_text: money(balance),
     balance_state: balanceState,
@@ -118,13 +129,14 @@ async function moneyFor(bookings, viewer, viewerId = null) {
   const [payments, invoices] = await Promise.all([
     readByIds(rows.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, payment_status').in('id', ids)),
     readByIds(rows.map((b) => b.balance_invoice_id), (ids) => supabaseAdmin.from('BusinessInvoice')
-      .select('id, status, total_cents, pay_link_token, recipient_user_id, payment:payment_id(payment_status, amount_total, refunded_amount)').in('id', ids)),
+      .select('id, status, total_cents, pay_link_token, recipient_user_id, payment:payment_id(id, payment_status, amount_total, refunded_amount)').in('id', ids)),
   ]);
+  const returned = await returnedRefunds.shownFor([...payments, ...invoices.map((i) => i.payment)].filter((p) => p?.refunded_amount > 0).map((p) => p.id));
   const paymentOf = new Map(payments.map((p) => [p.id, p]));
   const invoiceOf = new Map(invoices.map((i) => [i.id, i]));
   const out = new Map();
   for (const b of rows) {
-    const found = describe(b, paymentOf.get(b.payment_id) || null, invoiceOf.get(b.balance_invoice_id) || null, viewer, viewerId);
+    const found = describe(b, paymentOf.get(b.payment_id) || null, invoiceOf.get(b.balance_invoice_id) || null, viewer, viewerId, returned);
     if (found) out.set(b.id, found);
   }
   return out;
@@ -432,9 +444,28 @@ async function billAfterCancel(booking) {
  *   for a notice, "$220.00 comes back to your card."
  */
 async function cancelOutcome(booking, { retry = false } = {}) {
-  const { answer, back } = await outcomeOfCancel(booking, retry);
+  const { answer: said, back } = await outcomeOfCancel(booking, retry);
+  const answer = said && await withReturned(booking, said);
   // A sentence that says "Contact Pantopus support" comes with what that opens.
   return { answer: answer && { ...answer, support_url: supportUrl('booking', booking.id, answer.message) }, back };
+}
+
+/** The same answer once their bank sent the refund back: it was sent, and it isn't with them. Unread, it says what it said. */
+async function withReturned(booking, answer) {
+  if (answer.operation === 'release') return answer;
+  try {
+    const { data: bill } = booking.balance_invoice_id
+      ? await supabaseAdmin.from('BusinessInvoice').select('payment_id, recipient_user_id, pay_link_token').eq('id', booking.balance_invoice_id).maybeSingle() : { data: null };
+    const found = await returnedRefunds.shownFor([booking.payment_id, bill && isTheirs(booking, bill) ? bill.payment_id : null]);
+    const notes = [...found.values()].map((one) => returnedRefunds.payerReads(one.cents, one).note).filter(Boolean);
+    if (!notes.length) return answer;
+    const ended = booking.status === 'declined' ? 'Your booking was declined' : 'Your booking is cancelled';
+    const note = `${notes.join('. ')}.`;
+    return { ...answer, message: answer.operation === 'refund' && answer.status === 'succeeded' ? `${ended}. ${note}` : `${answer.message} ${note}`, refund_note: note };
+  } catch (err) {
+    logger.warn('[bookingMoney] a refund that came back is unread', { bookingId: booking.id, error: err.message });
+    return answer;
+  }
 }
 
 async function outcomeOfCancel(booking, retry) {
