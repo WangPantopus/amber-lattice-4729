@@ -396,7 +396,7 @@ public struct ChatConversationView: View {
         }
         .sheet(isPresented: $sendItemPresented) { ChatSendItemSheet(viewModel: viewModel) }
         .sheet(isPresented: $askPresented) { ChatAskSheet(viewModel: viewModel) }
-        .environment(\.chatItems, itemHandlers)
+        .modifier(ChatOpenings(handlers: itemHandlers, opensLinks: mode != .aiAssistant))
         .sheet(isPresented: $chatMediaPickerPresented) {
             PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { results in
                 // Closes at once: a long video is read while its tile waits in the composer.
@@ -524,7 +524,8 @@ public struct ChatConversationView: View {
             open: { path in
                 leaveWithoutKeyboard()
                 closesChatSheet?()
-                DeepLinkRouter.shared.handle(path: path)
+                guard let rootTabs else { return DeepLinkRouter.shared.handle(path: path) }
+                rootTabs.openFromChat(path, sheetRoomId: closesChatSheet == nil ? nil : viewModel.itemRoomId)
             },
             place: { [weak viewModel] in await viewModel?.currentPlace() },
             sendQuote: viewModel.actingBusinessId.flatMap { businessId in

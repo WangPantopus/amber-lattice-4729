@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.root
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
@@ -3636,12 +3637,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
     val aroundLinkChecking by aroundYouLinks.checking.collectAsStateWithLifecycle()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
+    // A Moment a link named that ended meanwhile: the map says so; from a chat, a line over the chat does.
+    val momentUnavailable: () -> Unit = {
+        if (DeepLinkRouter.pendingFromChat) {
+            Toast.makeText(appContext, MomentsGateViewModel.ENDED, Toast.LENGTH_SHORT).show()
+        } else {
+            momentsGate.ended()
+        }
+    }
     val reinventedLink =
         if (pulseReinvented) {
             app.pantopus.android.ui.screens.feed.reinvented.reinventedMomentLink(
                 reinventedGate,
                 onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
-                onUnavailable = momentsGate::ended,
+                onUnavailable = momentUnavailable,
                 onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
             )
         } else {
@@ -3662,13 +3671,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             return@LaunchedEffect
         }
 
+        // A plan or a Moment tapped in a chat opens over the chat, so Back returns to it where the person was
+        // (founder, 2026-12-24). From anywhere else it opens over its own tab.
+        val fromChat = DeepLinkRouter.pendingFromChat
+
         // A Plans page from a link or push: the Plans tab with [route] on top, so Back lands on Plans; while the `plans`
         // flag is off, Pulse (Nearby with the Pulse redesign off) instead. Right after a first sign-in the flag isn't
         // known yet, so this waits for it rather than dropping the plan someone was sent.
         suspend fun openPlansLink(route: String) {
             if (DeepLinkRouter.plansAnswer()) {
-                navController.navigateToRootTab(PantopusRoute.Plans)
-                navController.navigate(route)
+                if (!fromChat) navController.navigateToRootTab(PantopusRoute.Plans)
+                navController.navigate(route) { launchSingleTop = fromChat }
             } else {
                 navController.navigateToRootTab(PantopusRoute.plansOffTab)
             }
@@ -4335,13 +4348,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.Moment -> {
                 if (DeepLinkRouter.momentsAnswer()) {
                     // "Pulse, reinvented": every Moment is in Pulse while its switch is on, so the link plays it over Pulse.
-                    navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
+                    if (!fromChat) {
+                        navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
+                    }
                     if (reinventedLink != null) {
                         reinventedLink(pending.id)
                     } else if (momentsGate.queue(pending.id)) {
                         navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true }
                     } else {
-                        momentsGate.ended()
+                        momentUnavailable()
                     }
                 }
                 DeepLinkRouter.consume()

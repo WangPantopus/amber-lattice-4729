@@ -55,7 +55,7 @@ internal fun rememberChatItemsHost(
     return remember(chat, model) {
         ChatItemsHost(
             viewModel = model,
-            onOpen = { DeepLinkRouter.handle(it) },
+            onOpen = { DeepLinkRouter.handleFromChat(it) },
             currentPlace = chat::currentPlace,
             onSendQuote = { sendQuote?.invoke() },
             roomId = chat::itemRoomId,

@@ -214,12 +214,18 @@ public final class RootTabModel {
             if selected == .messages, oldValue != .messages { messagesReturnTab = oldValue }
             // Another tab opened from there: Back is that tab's own.
             if selected != .place, selected != .messages { placeReturn = nil }
+            if selected != .plans { chatReturn = nil }
         }
     }
 
     /// The tab a screen in the Place stack was opened from (🔍, Pay, a menu row, a "Needs you" row), while it shows:
     /// Back from it returns there (`PlaceReturn.swift`).
     var placeReturn: PlaceReturn?
+
+    /// The chat the open plan came from: Back from the plan returns there (`ChatReturn.swift`).
+    var chatReturn: ChatReturn?
+    /// The plan about to open goes on top of the chat it was tapped in, on the Plans tab's own stack.
+    var planOpensOverChat = false
 
     /// The tab Messages was opened from: it stays lit on the bar while
     /// Messages shows, and Messages' Back returns to it.
@@ -406,9 +412,11 @@ public final class RootTabModel {
         selected = messagesReturnTab == .messages ? .place : messagesReturnTab
     }
 
-    /// The tab the bar lights: while Messages shows, the one it was opened from.
+    /// The tab the bar lights: while Messages shows, the one it was opened from; in Business Mode a plan opened from a
+    /// chat keeps the tab that was lit under the chat.
     var barSelection: RootTab {
-        selected == .messages ? messagesReturnTab : selected
+        if businessMode != nil, let chatReturn { return chatReturn.underneath }
+        return selected == .messages ? messagesReturnTab : selected
     }
 
     /// The signed-in account's tabs, in the order its last reads on this phone decide (`RootTabOrder`).
@@ -1491,9 +1499,10 @@ extension RootTabView {
                 openingIsOver = true
                 businessesAreKnown()
             }
-            // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab.
+            // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab. A plan from a
+            // chat only shows over the business's tabs, as the chat does.
             .onChange(of: model.selected) { _, tab in
-                guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages else { return }
+                guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages, model.chatReturn == nil else { return }
                 model.businessMode = nil
                 model.businessRequest = nil
                 drawerModel.pick(.personal)
@@ -1616,6 +1625,7 @@ extension RootTabView {
         // The person chose where to go: Back from a new account's first plan is the Plans tab's own again.
         PlanFirstOpen.shared.forget()
         model.forgetPlaceReturn()
+        model.chatReturn = nil
         guard tab == model.selected else {
             model.selected = tab
             return
