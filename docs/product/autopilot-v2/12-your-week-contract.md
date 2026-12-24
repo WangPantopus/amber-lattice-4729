@@ -32,6 +32,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **The closed card** says "This request has closed. It's back with Maya."
   - **When nobody answered,** Needs you says so for a day, and somebody else can be asked until the evening itself. The notice "The bins are yours tonight" still comes on that evening, and not when somebody else has them by then.
   - **The question's `id` changes every day,** as its words do: `bins:2027-03-04:2027-02-28`. Send back the `id` that is on the screen, as before.
+- **December 24, after a fresh check of the website. No field changed:** a question about somebody who wants to join names the plan, and says before "Say yes" that they get a message.
 - **December 24, from the website's session. No field changed; these did:**
   - **Two people who add at the same moment make one task.** Before, each job was made twice (5.2).
   - **Someone who may not add tasks** reads why there are no jobs, not "Nothing to add for the house."
@@ -241,8 +242,8 @@ It is there only in a week with jobs, which means two or more, and until they ar
 | Field | Type | What it is |
 |---|---|---|
 | `id`, `type` | string | `plan_request` or `ask_home` |
-| `title` | string | "Lee and Marcus want to join Saturday", "Ask Sam to take the bins?" |
-| `line` | string or `null` | "That makes 7 of you.", "You have a plan on Wednesday evening". **Only the person sees it.** |
+| `title` | string | "Lee and Marcus want to join “Saturday walk” on Saturday", "Ask Sam to take the bins?" |
+| `line` | string or `null` | "That makes 7 of you. They get a message.", "There is more to look at before you say yes.", "You have a plan on Wednesday evening". **Only the person sees it.** |
 | `message` | `{ "label": "Sam gets:", "text" }` or `null` | The exact words, for `ask_home`. |
 | `people` | `{ user_id, name, picture_url }[]` | For `ask_home`: whom to ask. The first is chosen, and another can be. For `plan_request`: who asks, up to five, only for their pictures. |
 | `actions` | Action[] | Two buttons. |
@@ -458,8 +459,8 @@ A question about people who want to join, when the person knows them all:
 {
   "id": "plan:ac038a64-db2e-45ad-862f-4b915a5fe421",
   "type": "plan_request",
-  "title": "Priya wants to join Wednesday",
-  "line": "That makes 2 of you.",
+  "title": "Priya wants to join “Trivia night” on Wednesday",
+  "line": "That makes 2 of you. Priya gets a message.",
   "message": null,
   "people": [{"user_id": "2f9d8c1e-6b1a-4f0e-9a53-7c1d2b3e4f50", "name": "Priya", "picture_url": null}],
   "actions": [

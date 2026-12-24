@@ -23,13 +23,14 @@ const moneyCards = require('../moneyCards');
 const customerTransactions = require('../customerTransactions');
 const { schedulingOn } = require('../scheduling/schedulingShared');
 const { unopenedMail } = require('../mailUnread');
-const { isUuid, clip, homesOf, zoneOr } = require('./assistantKit');
+const { isUuid, clip, homesOf, firstNameOf, zoneOr } = require('./assistantKit');
 const { sources: old, withinTime } = require('./needsYou');
 const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
 const takingCare = require('./takingCare');
 const { todaysIdea, ideasOn } = require('../ideas');
 const week = require('../week');
 const homeAsks = require('../homeAsks');
+const chatItems = require('../chatItems');
 const orderHelp = require('../businessCommerce/orderHelp');
 const newTime = require('../scheduling/newTime');
 const planTell = require('../plans/planTell');
@@ -60,7 +61,7 @@ const LINKS = [
   ['assistant', /^pantopus:\/\/assistant/], ['post', /^pantopus:\/\/posts\//], ['dispatch', /^pantopus:\/\/dispatch\//],
   ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/]+\/orders|\/[^/]+\/orders\/[^/]+)$/],
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
-  ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
+  ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
@@ -120,6 +121,36 @@ const stillComing = (item, read) => {
 };
 
 const carried = (run) => async (read) => (await run(read)).map((item) => (item.type === 'still_coming' ? stillComing(item, read) : fromOld(item, read)));
+
+/** What somebody asked them in a chat and still waits for: the question itself, and the chat it is answered in. */
+async function chatAskItems(read) {
+  return (await chatItems.waitingFor(read.userId, read.now.toMillis())).map(({ id, room_id: room, type, name, turned, card, ends_at: ends }) => {
+    const at = ends ? inZone(ends, read.timeZone) : null;
+    // One of the household's jobs is a question of its own; the others say what they are, with the words under it.
+    const job = type === 'home_job';
+    const link = `pantopus://chat/${room}`;
+    return {
+      id: `chat_ask:${id}`, type: 'chat_ask', step: STEP.waiting, closes: true, title: job ? `${name} asks: ${clip(card.title, 80)}` : turned ? `${name} suggests another time` : card.label,
+      subtitle: job ? clip(card.detail, 160) : joined(clip(card.title, 80), type === 'time' && at ? capital(dayAndTime(at, read.now)) : null),
+      line: job && at ? `Answer by ${byWords(at, read.now)}` : null, deadline: at, hideAfter: at, link, subject: { type: 'chat', id: room }, actions: [open('See the question', link)],
+    };
+  });
+}
+
+/** Plans somebody invited them to that they haven't answered: not "Maybe", which is an answer. */
+async function planInviteItems(read) {
+  return ((await read.plans()).invited || []).filter((card) => card.my_invite?.status === 'pending').map((card) => {
+    const picking = card.dates?.state === 'picking';
+    const starts = card.starts_at && !picking ? inZone(card.starts_at, read.timeZone) : null;
+    const closes = !picking && card.asking_closes_at ? inZone(card.asking_closes_at, read.timeZone) : starts;
+    const link = `pantopus://plans/${card.id}`;
+    return {
+      id: `plan_invite:${card.my_invite.id}`, type: 'plan_invite', step: STEP.waiting, closes: true,
+      title: `${clip(card.business ? card.host.display_name : firstNameOf(card.host), 40) || 'Someone'} invited you to “${clip(card.title, 50)}”`, subtitle: picking ? 'Picking a date' : starts && capital(dayAndTime(starts, read.now)),
+      line: closes ? `Answer by ${byWords(closes, read.now)}` : null, deadline: closes, hideAfter: closes, link, subject: { type: 'plan', id: card.id }, actions: [open('See the invitation', link)],
+    };
+  });
+}
 
 /** The person's own tasks, and overdue ones that are nobody's: another member's are theirs to do. */
 async function taskItems(read) {
@@ -218,7 +249,7 @@ async function businessOrderItems(read) {
       id: `business_orders:${seat.id}`, type: 'business_orders', step: STEP.closing,
       title: `${orders.length} new ${orders.length === 1 ? 'order' : 'orders'} at ${seat.name}`,
       subtitle: first ? `${orders.length === 1 ? 'It' : 'The first'} came in ${daysFrom(first, read.now) === 0 ? `at ${clock(first, read.now)}` : dayAndTime(first, read.now)}` : null,
-      line: next ? `Answer by ${byWords(next, read.now)}` : null, deadline: next,
+      line: next ? `Answer by ${byWords(next, read.now)}, or ${orders.length === 1 ? "it's" : 'the first is'} canceled` : null, deadline: next,
       hideAfter: closing.length === orders.length ? closing[closing.length - 1] : null,
       link, subject: { type: 'business', id: seat.id }, actions: [open('See the orders', link)],
     };
@@ -338,8 +369,8 @@ async function billItems(read) {
     const what = clip(moneyCards.whatFor(invoice), 60);
     return {
       id: `${asked ? 'money_request' : 'bill'}:${invoice.id}`, type: asked ? 'money_request' : 'bill', step: asked ? STEP.waiting : STEP.commitment,
-      title: asked ? `${name} asked you for ${money(invoice.total_cents)}` : `Bill from ${name}`,
-      subtitle: asked ? what : joined(money(invoice.total_cents), what),
+      title: asked ? `${name} asked you for ${money(invoice.total_cents)}` : `Bill from ${name}, ${money(invoice.total_cents)}`,
+      subtitle: what || null,
       line: due ? `${daysFrom(due, read.now) < 0 ? 'Was due' : 'Due'} ${dayWords(due, read.now)}` : null,
       deadline: due, hideAfter: null, link, subject: { type: 'invoice', id: invoice.id },
       actions: [open(asked ? 'See the request' : 'See the bill', link)],
@@ -496,24 +527,28 @@ function soonWords(items, now) {
   return +hour === +now.endOf('day') + 1 ? 'midnight' : clock(hour, now);
 }
 
-function moreLine(more, now) {
-  if (!more.length) return null;
+function moreLine(more, now, count = more.length) {
+  if (count < 1) return null;
   const next = Math.min(...more.map(timeOf).filter((ms) => ms > now.toMillis()));
   const at = Number.isFinite(next) ? DateTime.fromMillis(next, { zone: now.zone }) : null;
   // The end of the day is "due today", not a time to be ready by.
   const timed = at && (at.hasSame(now, 'day') || isNear(at, now)) && +at !== +at.endOf('day');
-  return `${more.length} more${timed ? `, next by ${clock(at, now)}` : ''}`;
+  return `${count} more${timed ? `, next by ${clock(at, now)}` : ''}`;
 }
 
-function pageLine(soon, count, words) {
+/** `late`: something is overdue, and then nothing can wait. */
+function pageLine(soon, count, words, late) {
   if (!soon) return null;
   const first = words ? `${soon} before ${words}.` : `${soon} ${soon === 1 ? 'needs' : 'need'} you now.`;
-  return count > soon ? `${first} The rest can wait.` : first;
+  return count > soon && !late ? `${first} The rest can wait.` : first;
 }
 
 const view = ({ id, type, group, title, subtitle, line, deadline, hideAfter, link, subject, actions }) => ({
   id, type, group, title, subtitle, line, deadline: deadline ? iso(deadline.toMillis()) : null, hide_after: hideAfter ? iso(hideAfter.toMillis()) : null, link, subject, actions,
 });
+
+/** The same line for an app that keeps another item first: all but that one. Without its id it is taken to be one that still waits. */
+const moreLineKept = (items, kept, now) => (kept ? moreLine(items.filter((item) => item.id !== kept), now) : moreLine(items, now, items.length - 1));
 
 const quietWords = (now) => ({
   title: "You're all set.",
@@ -530,10 +565,10 @@ const canOpen = (item, names) => !names || (item.link ? names.has(linkKind(item.
 
 /**
  * GET /api/ai/needs-you?view=today.
- * @param {{ user: object, homeId?: string|null, opens?: string|null, deviceZone?: string|null, now?: Date }} ctx
- *   user: the signed-in person (req.user).
+ * @param {{ user: object, homeId?: string|null, opens?: string|null, kept?: string|null, deviceZone?: string|null, now?: Date }} ctx
+ *   user: the signed-in person (req.user). kept: the id of the item the app keeps first on its screen.
  */
-async function needsYouToday({ user, homeId = null, opens = null, deviceZone = null, now: at = new Date() }) {
+async function needsYouToday({ user, homeId = null, opens = null, kept = null, deviceZone = null, now: at = new Date() }) {
   // Only apps with the simpler Today ask for this, and they draw every kind of plan: the four things the Plans routes hear
   // from them (`biz=1`, `more=1`, `guests=1`, `extras=1`). Without these, whole plans don't exist for the reader.
   const viewer = { id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true };
@@ -547,10 +582,12 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
   ]);
   let homes = null;
+  let listed_ = null;
   const names = openNames(opens);
   const read = {
     userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true, names,
     homeId: isUuid(homeId) ? homeId.toLowerCase() : null, homes: () => (homes ||= homesOf(user.id, { orThrow: true })),
+    plans: () => (listed_ ||= old.myPlans(viewer)),
   };
   const mail = isLaunchFeatureEnabled('mailbox');
   const sources = [
@@ -561,6 +598,8 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['tables', tableItems],
     ['table_requests', tableRequestItems],
     ['plans', plans ? carried(old.planItems) : null],
+    ['plan_invites', plans ? planInviteItems : null],
+    ['chat_asks', chatAskItems],
     ['tasks', taskItems],
     ['bills', billItems],
     ['appointment', schedulingOn() ? appointmentItems : null],
@@ -611,7 +650,9 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     lead: lead ? view(lead) : null,
     more: more.map(view),
     more_line: moreLine(more, read.now),
-    page_line: pageLine(soon.length, items.length, before),
+    // For an app that keeps another item first until the person has looked away (10-first-part-contract.md, 3.7).
+    more_line_kept: moreLineKept(items, kept, read.now),
+    page_line: pageLine(soon.length, items.length, before, items.some((item) => item.deadline && item.deadline < read.now)),
     groups: GROUPS.filter((key) => items.some((item) => item.group === key)).map((key) => ({ key, title: titles[key] })),
     quiet: state === 'quiet' ? quietWords(read.now) : null,
     problem: !partial ? null : lead

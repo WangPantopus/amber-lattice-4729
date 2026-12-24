@@ -7,6 +7,11 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after a fresh check of the website. One field and one name for `opens` are new:**
+  - **`more_line_kept`,** and `kept` in the request: the line under an item the app keeps first although the newest answer has another lead (3.7). Before, that line could leave out the very thing that closes first.
+  - **Two sources more:** `chat_ask`, a request in a chat that waits for this person's answer, for two weeks at most and never past its own time, and `plan_invite`, an invitation to a plan they haven't answered. Before, "You're all set" showed while somebody waited. **Send `chat` in `opens`** when the app opens a chat.
+  - **Words:** a bill has its amount in the title, a new order says what happens without an answer, "The rest can wait" is gone while something is overdue, and the button for a weekly plan names its new end: "Keep it going until June 3".
+
 - **December 24, with [Your week](./12-your-week-contract.md), only for people with its switch:** two types in Needs you (`your_week`, `home_ask_back`), one action (`week_not_now`), one name for `opens` (`week`), and in Taken care of one kind (`home_ask`) and one control (`take_back_ask`). What each does is in section 7.1 of that page. An app that doesn't know them needs no change.
 - **December 24, two sentences, noticed on a phone. No field changed:**
   - **A pickup that needs its date** is said by its evening: "Wednesday evening, December 30", not "The evening before Thursday, December 31's pickup". Within a week it is still "The evening before Saturday's pickup".
@@ -59,6 +64,7 @@ The switch can go off while the app is open. The server then answers `view=today
 | `view=today` | yes | Without it the answer is the old one, unchanged. |
 | `home_id` | when Today shows a home | The id of the home Today is showing. The server leaves out that home's tasks due tomorrow or later ("Coming up at home" has them) and adds tomorrow's bins. Leave it out for a saved address or a person with no home. An id that isn't one of theirs is ignored. |
 | `opens` | yes | What this app can open, separated by commas, from the table in 3.4. Anything else is left out by the server, so it can never lead. Without `opens` nothing is left out. |
+| `kept` | when an item is on the screen | The `id` of the item the app shows first now. `more_line_kept` then leaves out exactly that one, also when it no longer waits. Without it the server takes it to be one that still does. |
 | `device_time_zone` | yes | The device's time zone, such as `America/New_York`. Used when Pantopus doesn't know the person's home or place, or can't read it just now. |
 
 Example for a phone:
@@ -78,7 +84,8 @@ GET /api/ai/needs-you?view=today&home_id=5d0c0b0e-6c1f-4a55-9f0e-3a7a2f1f0b11&op
 | `lead` | Item or `null` | The one item Today shows. |
 | `more` | Item[] | The others, in the server's order. Never sort or filter them. |
 | `more_line` | string or `null` | The line under the lead: "2 more, next by 7:40". |
-| `page_line` | string or `null` | The line under the title of the page that lists everything: "3 before 8:00. The rest can wait." |
+| `more_line_kept` | string or `null` | The same line for an app that keeps another item first (3.7): it counts and names the soonest of all the others, "15 more, next by 10:25". Use it whenever the newest answer's `lead` isn't the item on the screen. |
+| `page_line` | string or `null` | The line under the title of the page that lists everything: "3 before 8:00. The rest can wait." The second sentence is never there while something is overdue. |
 | `groups` | `{ key, title }[]` | The headings of that page, in order, only the ones in use. Each item names its group. |
 | `quiet` | `{ title, line }` or `null` | Only with `state: "quiet"`. |
 | `problem` | `{ title, line }` or `null` | Only with `state: "partial"`. |
@@ -147,6 +154,7 @@ When the request itself fails, keep what was there (minus items past `hide_after
 | `invoice` | `pantopus://invoice/{id}` | `/app/invoice/{id}` |
 | `activity` | `pantopus://activity?tab=active` or `?tab=bookings` | `/app/activity?tab=…` |
 | `mailbox` | `pantopus://mailbox` | `/app/mailbox/personal` |
+| `chat` | `pantopus://chat/{room}` | `/app/chat/{room}` |
 | `pickup_days` | no link: the action above | the same |
 
 Send a name only when the app really opens it. A name the server doesn't know is ignored.
@@ -157,17 +165,19 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber
 
 | `type` | Step | `title` | `subtitle` | `line` | Buttons |
 |---|---|---|---|---|---|
-| `business_orders` | 1 | 2 new orders at Chen Ceramics | The first came in at 7:01 | Answer by 7:12 | See the orders |
+| `business_orders` | 1 | 2 new orders at Chen Ceramics | The first came in at 7:01 | Answer by 7:12, or the first is canceled (one order: "or it's canceled") | See the orders |
 | `order_ready` | 1 | Order PX-1042 is ready | Pier Kitchen | | Show code |
 | `order_ready` (three or more, as one) | 1 | 3 orders are ready | Pier Kitchen, Mill Café | | Show codes |
 | `task` | 2 | Put out the sports bag | For you | By 7:40 · Due today · Was due Monday | **Done**, See the task |
-| `bill` | 2 | Bill from Ridge Plumbing | $450.00 · Water heater repair | Due today · Due Friday · Was due Monday | See the bill |
+| `bill` | 2 | Bill from Ridge Plumbing, $450.00 | Water heater repair | Due today · Due Friday · Was due Monday | See the bill |
 | `appointment` | 2 | Appointment today at 2:30 PM | Haircut · Main Street Barbers | | See the booking |
 | `pickup_tomorrow` | 2 | Pickup is tomorrow | Garbage and recycling | | See pickup days |
 | `dispatch_job` | 2 | Gutter cleaning · Tue 9:00 AM | Camas · for Ridge Gutters | | See the job |
 | `plan_weather` | 2 | the notice's own title | the day it came | It starts at 6:30 PM | Take a look |
 | `still_coming` | 3 | Still coming? | Saturday walk · now Sat 10:30 AM | It starts Saturday at 10:30 AM | **I'm coming**, Can't make it |
 | `plan_requests` | 3 | 2 people want to join | Saturday walk · Sat 9:00 AM (or: Game night · Picking a date) | Answer by Saturday | See who asked |
+| `plan_invite` | 3 | Maya invited you to “Game night” | Friday at 7:00 PM (or: Picking a date) | Answer by Friday | See the invitation |
+| `chat_ask` | 3 | Maya needs help · Maya suggests a time · Sam suggests another time · Maya asks: Can you put the bins out on Wednesday by 8:00 PM? | what they ask, and when | Answer by 6:00, for a job at home | See the question |
 | `home_invite` | 3 | Join Alder Lane | From Priya · Until Fri, Jan 1 | | See the invitation |
 | `household_request` | 3 | Lee asked to join your home | Camas | | See the request |
 | `connection_request` | 3 | Lee wants to connect | | | See the request |
@@ -208,7 +218,7 @@ A task that belongs to someone else at home is in the old list when it is overdu
 ### 3.7 When to read it, and what never moves
 
 - Read it when Today appears, when the app comes back, on pull to refresh, after an action, and whenever an order, a bill, a booking, a letter or a task changes in the app.
-- **Never swap the lead while the person is looking at it.** If a new answer has another lead, take the new list when Today next appears, on pull to refresh, or after the person acts. Until then only update `more_line`. The exception is an item whose `hide_after` has passed: it goes.
+- **Never swap the lead while the person is looking at it.** If a new answer has another lead, take the new list when Today next appears, on pull to refresh, or after the person acts. Until then only update the line under it, from `more_line_kept`, and send the kept item's `id` as `kept`. The exception is an item whose `hide_after` has passed: it goes.
 - After the app hides an item itself (Done, or `hide_after`), write "1 more" or "2 more" without "next by", from the number of items left, until the next answer.
 - The note on the house's door opens the lead: its `link`, or its first action when there is none. No lead, no note.
 
@@ -394,7 +404,7 @@ Which rows have which:
 
 | `kind` | On or paused | Off |
 |---|---|---|
-| `weekly_plan` | Pause, Keep it going 12 more weeks (`extend`), Delete | Turn on, Delete |
+| `weekly_plan` | Pause, Keep it going until June 3 (`extend`), Delete | Turn on, Delete |
 | `pickup_reminder` | Pause, Delete | Turn on, Delete |
 | `repeating_plan` | Open the plan | never in Off |
 | `check_back` | Cancel it | never in Off |
@@ -492,7 +502,7 @@ Cards that only set something up are left out (a rule, a check-back, something t
         },
         {
           "kind": "extend",
-          "label": "Keep it going 12 more weeks",
+          "label": "Keep it going until March 18",
           "style": "plain",
           "id": "3e4f5a6b-4444-4c55-8d66-777788889999",
           "link": null,
