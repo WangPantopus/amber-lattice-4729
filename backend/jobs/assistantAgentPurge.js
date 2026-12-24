@@ -10,7 +10,9 @@
 // requests sent to someone at home (docs/product/autopilot-v2/12-your-week-
 // contract.md, section 9) are kept 90 days. A refund asked for on an order
 // (14-ordering-contract.md, section 11) is kept a year, and a table asked for
-// (15-friends-and-plans-contract.md, section 8) 90 days after its day. Runs daily.
+// (15-friends-and-plans-contract.md, section 8) 90 days after its day. What was
+// done on "Home while you're away" goes 30 days after the trip (services/away,
+// its own hourly job, since the travel dates say when that is). Runs daily.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');

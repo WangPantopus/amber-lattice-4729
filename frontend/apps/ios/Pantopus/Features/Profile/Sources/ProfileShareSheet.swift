@@ -427,7 +427,7 @@ struct ProfileShareSheet: View {
                 PartRow(key: "shelf", title: "Shelf", detail: nil),
                 PartRow(key: "city", title: "City", detail: cityDetail(share))
             ])
-            section("About you", always: "Portrait, name and rings", rows: about, share: share)
+            section("About you", always: "Portrait, name, rings and picture at the top", rows: about, share: share)
             let done = shown([
                 PartRow(key: "work", title: "Work", detail: workDetail(share)),
                 PartRow(key: "known_for", title: "Known for", detail: "Writers show by name only if they allow it."),

@@ -772,6 +772,8 @@ async function changeRule(user, id, { enabled, extend } = {}) {
   const { data, error } = await supabaseAdmin.from('AgentRule').update({ ...fields, updated_at: new Date(now).toISOString() })
     .eq('id', row.id).eq('user_id', user.id).select(RULE_FIELDS).single();
   if (error) throw new Error(`Rule change failed: ${error.message}`);
+  // On again: "Home while you're away" doesn't ask about it any more (services/away).
+  if (fields.enabled) await require('../away/store').forget(user.id, row.id).catch((err) => logger.warn('rules.away_unforgotten', { ruleId: row.id, error: err.message }));
   return { rule: (await viewsOf([data]))[0] };
 }
 
