@@ -163,10 +163,13 @@ For every change, the iOS counterpart must:
   `.accessibilityIdentifier(…)`),
 - hit the same backend endpoint with the same query params.
 
-When in doubt, write the test first against the projection, mirror to iOS,
-then mirror the screen.
+Don't write new unit tests for a change ([AGENTS.md](../../../AGENTS.md)). If an
+intended change breaks an existing test, update or remove it in the same PR, and
+mirror the change to iOS.
 
 ## Testing
+
+For updating the tests that exist:
 
 - VM unit tests run on the JVM (no Robolectric needed) under
   `app/src/test/java/.../<feature>/`. Use mockk + Turbine when you need to
