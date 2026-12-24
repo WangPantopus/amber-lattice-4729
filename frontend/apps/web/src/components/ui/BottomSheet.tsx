@@ -134,7 +134,8 @@ export default function BottomSheet({
       {/* Backdrop – fade in */}
       <div
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px] animate-[fadeIn_0.2s_ease-out]"
-        // The second click of a double click was meant for the button that opened this.
+        // The second click of a double click was meant for the button that opened this: it neither closes it nor takes the focus out.
+        onMouseDown={(event) => { if (event.detail > 1) event.preventDefault(); }}
         onClick={(event) => { if (event.detail < 2) onClose(); }}
       />
 

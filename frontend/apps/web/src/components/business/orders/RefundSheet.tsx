@@ -23,7 +23,8 @@ export default function RefundSheet({ businessId, order, askId, onClose, onDone,
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
 
-  const send = async (answers = askId) => {
+  /** `answers`: the request it answers; null once the shop refunds by itself. */
+  const send = async (answers: string | null = askId ?? null) => {
     const body = { amount_cents: part ? cents : null, note: note.trim() || null };
     const draft = JSON.stringify(body);
     if (pending.current?.draft !== draft) pending.current = { draft, id: requestId() };
@@ -54,7 +55,7 @@ export default function RefundSheet({ businessId, order, askId, onClose, onDone,
         footer={(
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={onClose} className="min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{gone.no}</button>
-            <button type="button" disabled={busy} onClick={() => void send(undefined)} data-testid="refund-anyway" className="min-h-[44px] flex-1 basis-32 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Refunding…' : gone.yes}</button>
+            <button type="button" disabled={busy} onClick={() => void send(null)} data-testid="refund-anyway" className="min-h-[44px] flex-1 basis-32 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Refunding…' : gone.yes}</button>
           </div>
         )}>
         <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-ask-gone">{gone.title}{gone.line ? <span className="mt-1 block font-normal">{gone.line}</span> : null}</p>
