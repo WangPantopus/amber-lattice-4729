@@ -37,6 +37,8 @@ const MOST_ITEMS = 500;
 const PRICED = 3;
 const HOLDS_MS = 15 * MINUTE_MS;
 const SPARE_MS = 10 * MINUTE_MS;
+// Wanted this much later than it would be ready, a pickup time close to theirs is better, where the shop offers them.
+const MUCH_LATER_MS = 45 * MINUTE_MS;
 const KINDS = ['menu_item', 'product'];
 const FOOD_GROUPS = new Set(['food_drink', 'coffee']);
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
@@ -93,7 +95,7 @@ async function shopsTakingOrders({ user, where, now }) {
       return stretch && { ...place, until: stretch.until };
     }));
     const group = groupOf(row.categories);
-    return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), coffee: group === 'coffee', places: open.filter(Boolean) };
+    return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), places: open.filter(Boolean) };
   }));
   return shops.filter((shop) => shop.places.length && shop.username);
 }
@@ -166,10 +168,9 @@ function placeFor({ item, shop }, { now, by }) {
   const listed = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
   const prep = item.prep_minutes || shop.settings.default_prep_minutes;
   const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled ? 0 : shop.settings.accept_timeout_minutes) });
-  const inTime = !by || ready.toMillis() + SPARE_MS <= by.toMillis();
+  if (by && ready.toMillis() + SPARE_MS > by.toMillis()) return null;
   const place = shop.places.find((one) => (!listed.length || listed.includes(one.id)) && (!one.until || one.until >= ready));
-  // Not in time for now, but the shop may offer a pickup time that is.
-  return place && (inTime || shop.settings.scheduled_pickup_enabled) ? { place, prep, later: !inTime } : null;
+  return place ? { place, prep, later: Boolean(by) && shop.settings.scheduled_pickup_enabled && by.toMillis() - ready.toMillis() > MUCH_LATER_MS } : null;
 }
 
 /**
@@ -200,7 +201,6 @@ async function slotBefore({ shop, place, prep }, { now, by }) {
 async function priced(one, { user, now, by, mostCents }) {
   const { item, shop, place, choice } = one;
   const slot = one.later ? await slotBefore(one, { now, by }) : null;
-  if (one.later && !slot) return null;
   const preview = async (mode) => {
     try {
       return await require('../businessCommerce/orders').preview(shop.id, {
@@ -248,7 +248,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
     ? { kind: 'choose', label: 'Choose and check out', style: 'filled', link: `${page}&item=${item.id}&${at}${pickup}&source=${WAY_IN}` }
     : { kind: 'checkout', label: `Check out · ${answer.total_text}`, style: 'filled', link: `${page}&bag=1&prefill=${prefill}&${at}${pickup}&seen=${answer.total_cents}&source=${WAY_IN}` };
   return {
-    id: `order:${item.id}`, kind: 'order', look: shop.coffee ? 'coffee' : food ? 'food' : 'shop', title: item.name, line: `${shop.name}${whereWords(place, where)}`,
+    id: `order:${item.id}`, kind: 'order', look: food ? 'food' : 'shop', title: item.name, line: `${shop.name}${whereWords(place, where)}`,
     facts: [`${total}${withTax}`, ready], source: { line: `Price and hours from ${shop.name}`, credit: null, url: null },
     starts_at: slot ? new Date(slot.start_at).toISOString() : null, hide_after: earliest(now.plus({ milliseconds: HOLDS_MS }), place.until), link: action.link,
     order: {

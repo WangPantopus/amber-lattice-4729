@@ -25,6 +25,13 @@ Anything that changes after this page is agreed is listed here with its date and
   - **A request the shop can't answer any more**, because the customer's bank has the payment, or it was paid out after all, goes to `support`.
   - **Only the person who ordered, signed in, gets these fields.** A receipt link from before the order was saved to an account doesn't.
   - **With the switch off**, nothing is left on an order once its request was taken back.
+- **December 24, while building sections 4 and 5:**
+  - **`by` is an hour and minutes** where the person is, "12:30" (4.1).
+  - **Wanted for much later** (4.3): when it would be ready long before `by`, a pickup time close to `by` is suggested, where the shop offers them. The link then carries `pickup_at`, which the shop's page reads already.
+  - **`by_line`** in `order`: "We can't tell how long the way takes.", or `null`.
+  - **`avoid` knows families:** "shellfish" leaves out what mentions shrimp or crab, "dairy" what mentions milk or cheese. It only ever leaves out more.
+  - **A shop about to close** isn't suggested: it must still be able to accept and make it.
+  - **`look`** is `food`, or `shop` for something that isn't food. `care_line` is `null` then.
 
 ---
 
@@ -111,7 +118,7 @@ Three rows in `FeatureFlag`, all off everywhere, so that each can come on withou
 |---|---|---|
 | `want` | yes | `order` |
 | `words` | no | What to look for, up to 80 letters: "soup". Without it: something to eat. |
-| `by` | no | A time today by which they want to have it |
+| `by` | no | A time today by which they want to have it, where they are: "12:30" |
 | `most_cents` | no | The most it may cost, with tax |
 | `avoid` | no | Up to five words to leave out: "shellfish" |
 
@@ -131,10 +138,11 @@ The answer of Finding things, with two additions.
 | `location` | `{ "id", "name", "address" }`. The shop's place this order is for. Its name and address are shown when the business has more than one. **Some shops are somebody's home and hide their address.** So this and the distance are made only from what the business shows to everyone (`toPublicBusinessLocation`), and `address` is `null` where it is hidden. |
 | `items` | `[{ "name": "Ginger bowl", "quantity": 1 }]` |
 | `total_cents`, `total_text` | `1240`, "$12.40" |
-| `total_note` | "With tax. You can add a tip." |
+| `total_note` | "With tax. You can add a tip." Without the first part when the shop adds no tax, without the second when it is paid at pickup. |
 | `ready_line` | "About 15 minutes once they accept" · "Pickup 12:15 to 12:30 PM" |
 | `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. |
 | `nothing_line` | "If you do nothing, nothing is ordered." |
+| `by_line` | "We can't tell how long the way takes." when there was a `by`, else `null` |
 
 and three lines that depend on how it is paid:
 
@@ -157,12 +165,14 @@ The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), the
 
 ### 4.3 What may be suggested
 
-1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
+1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now, and long enough to accept and make it. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
 2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. Distance, hours, time zone and checkout are all that place's.
 3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`.
 4. **Priced for this person** by the checkout's own rules. If the checkout would refuse it for any reason, it isn't suggested.
 5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. At most three are priced before the answer.
-6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. Or a pickup time the shop offers that ends before `by`. The answer adds: "We can't tell how long the way takes."
+6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. When it would be ready more than 45 minutes before `by`, the last pickup time that ends before `by`, where the shop offers them. The answer adds: "We can't tell how long the way takes."
+
+**`by` has passed already:** "That time has passed today" · "Try a later one."
 
 **Nothing fits:** "Nothing we can order for you nearby" · "No shop near you takes orders on Pantopus for that right now." with "Change my ask", and a place to eat from Finding things as `nearest`. In most towns this will be the usual answer at first, so it has to be good.
 

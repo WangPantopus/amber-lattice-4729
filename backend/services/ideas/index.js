@@ -142,7 +142,11 @@ const CHOICES = {
     const { of, failed } = await readAll({ order: [PLACES_MS, () => toOrder(ask)] }, ask.until);
     if (failed.length) return { failed };
     const { ideas, more, seen, late } = of.order;
-    if (ideas.length) return { ideas, more, failed: [], heading: ideas[0].look === 'shop' ? 'Something to pick up nearby' : null };
+    if (ideas.length) {
+      // For a pickup time later today, the meal is that one's.
+      const at = ideas[0].starts_at ? DateTime.fromISO(ideas[0].starts_at, { zone: ask.now.zoneName }) : ask.now;
+      return { ideas, more, failed: [], heading: ideas[0].look === 'shop' ? 'Something to pick up nearby' : mealHeading(at) };
+    }
     const place = seen ? null : await eat;
     return {
       ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: [button('change', 'Change my ask')],
