@@ -39,6 +39,7 @@
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
 //   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
 // ============================================================
@@ -167,6 +168,7 @@ const verifyFlaggedListings = require('./verifyFlaggedListings');
 const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
 const businessOrderSweeper = require('./businessOrderSweeper');
+const posSyncSweep = require('./posSyncSweep');
 const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
 // Real-World Dispatch (Stage 2): what the clock does for a dispatch
 const { runDispatchSweep } = require('./dispatchSweep');
@@ -1009,6 +1011,14 @@ function startJobs(options = {}) {
   // Every minute: a card checkout nobody finished in 15 minutes ends; an order nobody answered in two minutes is
   // brought up again; an order nobody accepted by its deadline ends, its card hold let go and its stock returned.
   scheduleCron('* * * * *', wrapJob('businessOrderSweeper', businessOrderSweeper), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Registers (Wave D) ───
+  // Hourly at :40: a Square or Shopify register nobody has read whole for 20 hours is read again, so a missed notice of a
+  // sale or a price is put right within a day. Nothing to do while neither is set up.
+  scheduleCron('40 * * * *', wrapJob('posSyncSweep', posSyncSweep), {
     scheduled: true,
     timezone: 'UTC',
   });

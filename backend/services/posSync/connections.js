@@ -18,7 +18,10 @@ const { LABELS, PosError, needsReauth, notConnected, notConfigured } = require('
 
 const TABLE = 'BusinessCommerceConnection';
 const SYNC_STALE_MS = 5 * 60 * 1000;
-const REFRESH_EARLY_MS = 24 * 60 * 60 * 1000;
+// Square's tokens last 30 days, Shopify's one hour: a day early would refresh Shopify's on every call.
+const REFRESH_EARLY_MS = { square: 24 * 60 * 60 * 1000, shopify: 10 * 60 * 1000 };
+// One refresh of a connection at a time: a refresh token may work only once.
+const refreshing = new Map();
 
 const bound = (row, field) => `${row.business_user_id}:${row.provider}:${field}`;
 
@@ -91,6 +94,25 @@ function sealed(row, { accessToken, refreshToken = null, expiresAt = null }) {
   };
 }
 
+/** A fresh access token, sealed on the row. When the provider refuses ours because another server just renewed it: that one. */
+async function renewed(row, refresh, refreshToken) {
+  let fresh;
+  try {
+    fresh = await refresh(refreshToken);
+  } catch (err) {
+    if (!(err instanceof PosError && err.code === 'POS_NEEDS_REAUTH')) throw err;
+    const now = await read(row.business_user_id, row.provider).catch(() => null);
+    if (now?.status === 'active' && now.access_token_enc && now.access_token_enc !== row.access_token_enc
+      && Date.parse(now.token_expires_at) > Date.now()) {
+      return tokenCrypto.open(now.access_token_enc, bound(now, 'access')).value;
+    }
+    await markNeedsReauth(row);
+    throw err;
+  }
+  await patch(row, sealed(row, { accessToken: fresh.accessToken, refreshToken: fresh.refreshToken || refreshToken, expiresAt: fresh.expiresAt }));
+  return fresh.accessToken;
+}
+
 /**
  * The access token for a call, in memory only. Refreshes one that is about to run out (`refresh(refreshToken)` is the
  * provider's own), and seals again a token still held under the old key. Throws POS_NEEDS_REAUTH when the provider no
@@ -118,18 +140,17 @@ async function accessToken(row, refresh = null) {
     throw needsReauth(row.provider);
   }
   const expires = row.token_expires_at ? Date.parse(row.token_expires_at) : null;
-  if (refresh && refreshToken && expires && expires - Date.now() < REFRESH_EARLY_MS) {
-    let fresh;
+  if (refresh && refreshToken && expires && expires - Date.now() < (REFRESH_EARLY_MS[row.provider] || 0)) {
+    if (!refreshing.has(row.id)) {
+      refreshing.set(row.id, renewed(row, refresh, refreshToken).finally(() => refreshing.delete(row.id)));
+    }
     try {
-      fresh = await refresh(refreshToken);
+      return await refreshing.get(row.id);
     } catch (err) {
-      if (err instanceof PosError && err.code === 'POS_NEEDS_REAUTH') await markNeedsReauth(row);
       // The provider is down but the token still has time: use it.
       if (err instanceof PosError && err.code === 'POS_UPSTREAM_UNAVAILABLE' && expires > Date.now() + 60000) return access;
       throw err;
     }
-    await patch(row, sealed(row, { accessToken: fresh.accessToken, refreshToken: fresh.refreshToken || refreshToken, expiresAt: fresh.expiresAt }));
-    return fresh.accessToken;
   }
   if (rotate) {
     await patch(row, sealed(row, { accessToken: access, refreshToken, expiresAt: row.token_expires_at })).catch((err) => {
