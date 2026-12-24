@@ -248,9 +248,10 @@ enum StorefrontOpening {
         want(.link(link), businessId: business)
     }
 
-    /// `names` are the page's own: its id and its username.
-    static func take(for names: [String?]) -> Wanted? {
-        guard let asked = wanted, names.contains(where: { $0?.lowercased() == asked.business }) else { return nil }
+    /// `names` are the page's own: its id and its username. `opened`: only a page opened for this takes it. The same
+    /// business's page under it wakes up as well, and would open the bag where nobody sees it.
+    static func take(for names: [String?], opened: Date) -> Wanted? {
+        guard let asked = wanted, asked.at <= opened, names.contains(where: { $0?.lowercased() == asked.business }) else { return nil }
         wanted = nil
         return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
     }

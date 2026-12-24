@@ -353,6 +353,8 @@ extension StorefrontCheckoutSheet {
                     .foregroundStyle(Theme.Color.appText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    // It stays in place under the bag: at the largest sizes it would leave the bag no room.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .accessibilityIdentifier("checkout.cancelLine")
             }
             Button {
