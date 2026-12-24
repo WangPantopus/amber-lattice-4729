@@ -23,17 +23,19 @@ struct NeedsYouPage: View {
     @State private var pickedItself = false
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: NeedsYouSentences.title, subtitle: model.answer?.pageLine, onBack: onBack)
-            ListBesideDetail(
-                opened: Binding(get: { openedId }, set: { pick($0) }),
-                hasRows: !model.things.isEmpty,
-                isNew: model.things.isEmpty,
-                list: { beside in list(beside: beside) },
-                detail: { id in pane(id) },
-                placeholder: { Color.clear }
-            )
-        }
+        ListBesideDetail(
+            opened: Binding(get: { openedId }, set: { pick($0) }),
+            hasRows: !model.things.isEmpty,
+            isNew: model.things.isEmpty,
+            list: { beside in
+                VStack(spacing: Spacing.s0) {
+                    TakenCareTopBar(title: NeedsYouSentences.title, subtitle: model.answer?.pageLine, onBack: onBack)
+                    list(beside: beside)
+                }
+            },
+            detail: { id in pane(id) },
+            placeholder: { Color.clear }
+        )
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .needsYouToasts(model, isOnTop: isOnTop)

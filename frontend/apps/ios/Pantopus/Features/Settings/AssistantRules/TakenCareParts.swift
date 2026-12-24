@@ -79,6 +79,7 @@ struct TakenCareRow: View {
             if opens {
                 Button(action: onOpen) {
                     content
+                        .openedBesideMark(isOpen)
                         .contentShape(Rectangle())
                         .pointerTextRowHover()
                 }
@@ -208,5 +209,20 @@ struct TakenCarePausedNote: View {
         }
         .padding(.top, Spacing.s3)
         .accessibilityIdentifier("takenCare.paused")
+    }
+}
+
+extension View {
+    /// The row whose page stands beside the list: a soft tint a little past its words.
+    func openedBesideMark(_ isOpen: Bool) -> some View {
+        background {
+            if isOpen {
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .fill(Theme.Color.primary50)
+                    .padding(.horizontal, -Spacing.s2)
+                    .padding(.vertical, Spacing.s1)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

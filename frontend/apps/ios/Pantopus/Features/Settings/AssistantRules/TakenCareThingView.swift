@@ -109,7 +109,8 @@ private struct AsksOverList: ViewModifier {
     }
 }
 
-/// A thing's buttons, in the server's order: two side by side where they fit, more one under the other.
+/// A thing's buttons, in the server's order: two side by side where they fit, more one under the other or, on a wide
+/// page, in a row.
 struct TakenCareButtons: View {
     let viewModel: TakenCareOfViewModel
     let controls: [AITakenCareRowDTO.Control]
@@ -123,7 +124,8 @@ struct TakenCareButtons: View {
                 VStack(spacing: 10) { buttons }
             }
         } else {
-            VStack(spacing: 10) { buttons }
+            // One under the other on a phone; on a wider page as many share a line as fit.
+            FittingColumns(minimum: 200, most: 3, spacing: 10) { buttons }
         }
     }
 

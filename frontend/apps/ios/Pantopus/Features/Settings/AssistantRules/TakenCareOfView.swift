@@ -180,7 +180,9 @@ struct TakenCareOfView: View {
         guard let page = viewModel.page else { return }
         if !isBeside {
             if openedItself { open(nil) }
-        } else if openPage == nil, let first = opens.flatMap(viewModel.row) ?? page.comingUp.first ?? page.off.first {
+        } else if openPage == nil, let asked = opens.flatMap(viewModel.row) {
+            open(.thing(asked.id))
+        } else if openPage == nil, let first = page.comingUp.first ?? page.off.first {
             beside = .thing(first.id)
             openedItself = true
         }

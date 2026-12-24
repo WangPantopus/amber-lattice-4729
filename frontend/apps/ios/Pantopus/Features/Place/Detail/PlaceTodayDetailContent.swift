@@ -386,7 +386,8 @@ extension PlaceTodayDetailContent {
             streetLights: SkyStreet.lights(vm.section(.blockDensity, in: intel)?.blockDensity?.bucket.rawValue),
             calendar: skyCalendar,
             onBins: { scrollTo("todayAddressCalendar", proxy: proxy) },
-            house: skyHouse
+            house: skyHouse,
+            growsWithWidth: tab?.now != nil
         )
     }
 

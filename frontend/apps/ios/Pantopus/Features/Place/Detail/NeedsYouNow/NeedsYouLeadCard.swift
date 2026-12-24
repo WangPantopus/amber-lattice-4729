@@ -143,6 +143,7 @@ struct NeedsYouRow: View {
             }
             .padding(.vertical, Spacing.s3)
             .frame(minHeight: 48)
+            .openedBesideMark(isOpen)
             .contentShape(Rectangle())
             .pointerTextRowHover()
         }
