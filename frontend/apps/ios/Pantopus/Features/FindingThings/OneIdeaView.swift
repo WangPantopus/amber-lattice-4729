@@ -38,8 +38,7 @@ struct OneIdeaView: View {
                 }
                 .wideColumnsScreen()
             } else {
-                // Nothing for a second column: one, off the Duo's fold. Two with an empty one, under this page's side
-                // panel, laid an iPad's screen out again without end (2026-12-24).
+                // Nothing for a second column: one, off the Duo's fold.
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
                         if let age { TodayAgeLine(words: age, isUpdating: false) }
@@ -66,9 +65,7 @@ struct OneIdeaView: View {
 
     private var main: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let question = model.question, WideLayout.mayBeBigScreen {
-                IdeaQuestionCard(model: model, question: question)
-            } else if let answer = model.answer {
+            if let answer = model.answer {
                 if let idea = answer.idea { card(idea) } else { other(answer) }
             } else if model.hasPassed {
                 IdeaMessageCard(message: IdeaSentences.passed) {

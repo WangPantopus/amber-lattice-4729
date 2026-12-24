@@ -92,7 +92,7 @@ struct TakenCareOfView: View {
                     over = nil
                 }
         }
-        .navigationDestination(isPresented: $showsMemory) {
+        .opensPage(isPresented: $showsMemory) {
             AssistantMemoryView { showsMemory = false }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)

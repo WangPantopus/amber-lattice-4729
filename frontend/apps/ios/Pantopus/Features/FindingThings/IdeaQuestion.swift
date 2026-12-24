@@ -122,26 +122,6 @@ struct IdeaQuestion: View {
     }
 }
 
-/// The question in the place of an answer: in Ask Pantopus, and on the answer's page on an iPad and the Duo.
-struct IdeaQuestionCard: View {
-    let model: OneIdeaModel
-    let question: IdeaAnswerDTO
-    var isInChat = false
-
-    var body: some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                IdeaQuestion(model: model, question: question, isInChat: isInChat)
-                // Asked from an answer: the way back to it.
-                if model.answer != nil || model.hasPassed {
-                    DecisionButton(act: Decision.Act(id: "back", title: "Back", style: .quiet)) { model.closeQuestion() }
-                }
-            }
-            .padding(.vertical, Spacing.s4)
-        }
-    }
-}
-
 /// Over a page, or beside it: the question, or that it is still looking.
 struct IdeaQuestionScreen: View {
     let model: OneIdeaModel

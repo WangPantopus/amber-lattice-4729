@@ -41,8 +41,6 @@ struct FindsThings: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Stored values, never bindings made here, and a page given the model alone: with new ones at every pass, Today
-            // and the page over it drew each other again without end, and the app stood still (iPad and Duo, 2026-12-24).
             .panelBesideOrSheet(
                 isPresented: $asksHere,
                 idealWidth: 420,
@@ -51,7 +49,7 @@ struct FindsThings: ViewModifier {
                     IdeaQuestionScreen(model: model, title: model.title, inPanel: inPanel) { model.close() }
                 }
             )
-            .navigationDestination(isPresented: $showsPage) { IdeaPage(model: model) }
+            .opensPage(isPresented: $showsPage) { IdeaPage(model: model) }
             .onChange(of: wantsPanel) { _, wants in asksHere = wants }
             // Swiped away: nothing is asked any more.
             .onChange(of: asksHere) { _, asks in if !asks, wantsPanel { model.close() } }
@@ -77,10 +75,8 @@ struct FindsThings: ViewModifier {
     }
 }
 
-/// The answer's page. It is given the model and nothing else, so it is drawn again only when the model changes, not each
-/// time Today is. "Use another place" asks in a sheet over it on an iPhone, and on the page itself on an iPad and the Duo:
-/// with a side panel on this page, the first opening after a cold start laid the screen out for seconds on end in one of
-/// two starts (2026-12-24).
+/// The answer's page with its own question beside or over it. It is given the model and nothing else, so it is drawn again
+/// only when the model changes, not each time Today is.
 struct IdeaPage: View {
     let model: OneIdeaModel
     @State private var asks = false
@@ -89,13 +85,11 @@ struct IdeaPage: View {
 
     var body: some View {
         OneIdeaView(model: model, title: model.title, onBack: { model.close() }, onRun: run)
-            .sheet(isPresented: $asks) {
-                IdeaQuestionScreen(model: model, title: model.title, inPanel: false) { model.closeQuestion() }
+            .panelBesideOrSheet(isPresented: $asks, idealWidth: 420) { inPanel in
+                IdeaQuestionScreen(model: model, title: model.title, inPanel: inPanel) { model.closeQuestion() }
             }
-            .onChange(of: model.question != nil, initial: true) { _, open in asks = open && !WideLayout.mayBeBigScreen }
-            .onChange(of: asks) { _, asks in
-                if !asks, !WideLayout.mayBeBigScreen, model.question != nil { model.closeQuestion() }
-            }
+            .onChange(of: model.question != nil, initial: true) { _, open in asks = open }
+            .onChange(of: asks) { _, asks in if !asks, model.question != nil { model.closeQuestion() } }
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
     }

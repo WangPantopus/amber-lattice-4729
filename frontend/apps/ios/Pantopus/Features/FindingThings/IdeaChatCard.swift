@@ -41,7 +41,16 @@ struct IdeaChatCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let question = model.question {
-                IdeaQuestionCard(model: model, question: question, isInChat: true)
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        IdeaQuestion(model: model, question: question, isInChat: true)
+                        // Asked from an answer: the way back to it.
+                        if model.answer != nil || model.hasPassed {
+                            DecisionButton(act: Decision.Act(id: "back", title: "Back", style: .quiet)) { model.closeQuestion() }
+                        }
+                    }
+                    .padding(.vertical, Spacing.s4)
+                }
             } else {
                 if let near = model.answer?.near {
                     Text(near.label)
