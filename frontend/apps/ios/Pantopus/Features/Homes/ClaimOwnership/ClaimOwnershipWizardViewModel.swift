@@ -104,8 +104,13 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
 
     /// The success step's note after an upload. A bill the server couldn't read at all: the sheet offers another
     /// photo (the web's words); one it wasn't sure of goes to a person (SPEC 6).
-    static func outcomeNote(isBillCheck: Bool, billResult: String?) -> String {
-        switch (isBillCheck, billResult) {
+    /// A claim on a Home that already has an owner says who reviews it and what the owner sees (the web's words).
+    static func outcomeNote(isBillCheck: Bool, billResult: String?, homeHasOwner: Bool = false) -> String {
+        if homeHasOwner {
+            return "Someone already owns this home on Pantopus, so Pantopus reviews your claim. "
+                + "The current owner knows a claim was made, but can’t see your documents."
+        }
+        return switch (isBillCheck, billResult) {
         case (true, "unreadable"?): "We couldn't read this photo. Take another one, or verify another way."
         case (true, .some(_)): "We couldn't read this clearly, so a person will review it. You can also verify another way."
         default: "Your private document is saved as pending evidence. "
@@ -571,11 +576,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                 routingClassification = result.claim.routingClassification
             }
             guard let claimId = pendingClaimId else { throw APIError.invalidResponse }
-            if routingClassification == SubmitClaimResponse.RoutingClassification.challengeClaim {
-                submitError = "This address needs the dedicated dispute review flow. Document upload cannot open a challenge here."
-                return
-            }
-            // As on Android: say another person's claim is pending before the document goes up;
+            // As on Android: say who else has a claim here, or owns it, before the document goes up;
             // Continue resumes this same claim (`acknowledgeRoutingWarning`).
             if verificationType != .residency, !acknowledgedRoutingWarning,
                let warning = Self.routingWarning(for: routingClassification) {
@@ -607,7 +608,11 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
             try client.requireCurrent()
             billResult = isBillCheck ? client.lastFastCheck : nil
             if billResult == "verified" { HomeVerifyOptionsStore.shared.forget(homeId: homeId) }
-            submissionOutcomeNote = Self.outcomeNote(isBillCheck: isBillCheck, billResult: billResult)
+            submissionOutcomeNote = Self.outcomeNote(
+                isBillCheck: isBillCheck,
+                billResult: billResult,
+                homeHasOwner: claimsOwnedHome
+            )
             currentStep = .success
             Analytics.track(.ctaClaimOwnershipSubmit(result: .success))
         } catch {
@@ -647,13 +652,14 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
 
     // MARK: - Routing classification (parity contract — mirrored in Android)
 
-    /// Evidence types strong enough to challenge a verified household.
-    /// Copied from RN's `STRONG_CHALLENGE_DOCS`
-    /// (`src/app/homes/[id]/claim-owner/evidence.tsx:40`).
-    static let strongChallengeDocs: Set<String> = []
+    /// An ownership claim on a Home that already has an owner. The server says so when it files the claim; a claim
+    /// picked up again carries no classification, so the Home's own preview answers.
+    private var claimsOwnedHome: Bool {
+        guard verificationType == .owner else { return false }
+        return routingClassification.map { $0 == SubmitClaimResponse.RoutingClassification.challengeClaim } ?? hasVerifiedOwner
+    }
 
-    /// Pre-upload warning copy per `routing_classification`. Verbatim
-    /// from RN (`claim-owner/evidence.tsx:223-241`).
+    /// Pre-upload copy per `routing_classification` (the web's `claim-owner/evidence` page).
     static func routingWarning(for classification: String?) -> ClaimRoutingWarning? {
         switch classification {
         case SubmitClaimResponse.RoutingClassification.parallelClaim:
@@ -665,26 +671,12 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
             )
         case SubmitClaimResponse.RoutingClassification.challengeClaim:
             ClaimRoutingWarning(
-                title: "Verified household exists",
-                message: "This address needs the dedicated dispute review flow. Uploading a document does not open a challenge."
+                title: "Someone already owns this home",
+                message: "Pantopus reviews your claim, and the current owner can’t see your documents."
             )
         default:
             nil
         }
-    }
-
-    /// Success-step note describing what the submission actually did.
-    static func outcomeNote(
-        routingClassification: String?,
-        challengeOpened: Bool
-    ) -> String? {
-        if challengeOpened {
-            return "A dispute requires its dedicated review flow. No challenge was opened by this upload."
-        }
-        if routingClassification == SubmitClaimResponse.RoutingClassification.parallelClaim {
-            return "Another person also has a pending claim on this address. Both claims will be reviewed."
-        }
-        return nil
     }
 }
 

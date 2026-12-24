@@ -57,6 +57,11 @@ data class HomeResidencyCurrentReview(
         occupancy?.get("verification_source") == "probation" && occupancy["is_active"] == true &&
             occupancy["verification_status"] == "provisional"
 
+    /** They proved the address by mail and are waiting out the review window: a rejection sends that proof to Pantopus. */
+    val provedByMail: Boolean get() =
+        occupancy?.get("verification_source") == "address" && occupancy["is_active"] == true &&
+            occupancy["verification_status"] == "provisional"
+
     fun canDecide(actor: String): Boolean = status == "pending" && applicantId != actor
 }
 

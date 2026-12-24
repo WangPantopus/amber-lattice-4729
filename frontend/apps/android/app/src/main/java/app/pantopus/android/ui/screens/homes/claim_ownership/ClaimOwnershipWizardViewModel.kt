@@ -116,8 +116,8 @@ data class ClaimOwnershipUiState(
      */
     val routingWarning: ClaimRoutingWarning? = null,
     /**
-     * Extra line on the success step describing what the submission
-     * actually did — a parallel claim, or a challenge that opened.
+     * Extra line on the success step: what happens next, and who reviews
+     * the document when the Home already has an owner.
      */
     val submissionOutcomeNote: String? = null,
     /**
@@ -676,10 +676,10 @@ open class ClaimOwnershipWizardViewModel
                 it.copy(
                     isSubmitting = false,
                     submissionOutcomeNote =
-                        if (it.billMode) {
-                            BILL_NOT_SURE
-                        } else {
-                            "Documents saved pending review. Uploading does not verify identity or grant Home access."
+                        when {
+                            claimsOwnedHome(it) -> OWNED_HOME_NOTE
+                            it.billMode -> BILL_NOT_SURE
+                            else -> "Documents saved pending review. Uploading does not verify identity or grant Home access."
                         },
                 )
             }
@@ -731,16 +731,15 @@ open class ClaimOwnershipWizardViewModel
             startSubmit()
         }
 
+        /**
+         * An ownership claim on a Home that already has an owner. The server says so when it files the claim; a claim
+         * picked up again carries no classification, so the Home's own preview answers.
+         */
+        private fun claimsOwnedHome(state: ClaimOwnershipUiState): Boolean =
+            state.verificationType == ClaimVerificationType.Owner &&
+                (routingClassification?.let { it == ClaimRoutingClassification.CHALLENGE_CLAIM } ?: state.hasVerifiedOwner)
+
         private fun pauseForRouting(): Boolean {
-            if (routingClassification == ClaimRoutingClassification.CHALLENGE_CLAIM) {
-                _state.update {
-                    it.copy(
-                        isSubmitting = false,
-                        submitError = "This claim needs the dedicated dispute flow. No documents were uploaded. Contact Support.",
-                    )
-                }
-                return true
-            }
             if (verificationType != ClaimVerificationType.Residency && !acknowledgedRoutingWarning) {
                 val warning = routingWarningFor(routingClassification)
                 if (warning != null) {
@@ -926,9 +925,13 @@ open class ClaimOwnershipWizardViewModel
             /** The Bill check's words when a person reviews the photo instead (SPEC section 6). */
             const val BILL_NOT_SURE = "We couldn't read this clearly, so a person will review it. You can also verify another way."
 
+            /** After a claim on a Home that already has an owner: who reviews it, and what the owner sees (the web's words). */
+            const val OWNED_HOME_NOTE =
+                "Someone already owns this home on Pantopus, so Pantopus reviews your claim. The current owner knows a claim " +
+                    "was made, but can’t see your documents."
+
             /**
-             * Pre-upload warning copy per `routing_classification`.
-             * Verbatim from RN (`claim-owner/evidence.tsx:223-241`).
+             * Pre-upload copy per `routing_classification` (the web's `claim-owner/evidence` page).
              *
              * Parity contract — mirrored in iOS
              * `ClaimOwnershipWizardViewModel.routingWarning(for:)`.
@@ -945,10 +948,8 @@ open class ClaimOwnershipWizardViewModel
                         )
                     ClaimRoutingClassification.CHALLENGE_CLAIM ->
                         ClaimRoutingWarning(
-                            title = "Verified household exists",
-                            message =
-                                "This address already has a verified household. Automatic document challenges are unavailable. " +
-                                    "Contact Support for the dedicated dispute flow.",
+                            title = "Someone already owns this home",
+                            message = "Pantopus reviews your claim, and the current owner can’t see your documents.",
                         )
                     else -> null
                 }
