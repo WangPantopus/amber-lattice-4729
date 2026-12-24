@@ -26,6 +26,7 @@ import type {
   IdeaAnswer,
   IdeaPlace,
   IdeaWant,
+  OrderAsk,
 } from '@pantopus/types';
 
 // ─── Streaming Chat ──────────────────────────────────────────
@@ -406,6 +407,9 @@ export interface NeedAction {
   /** With "plan_change": the time to fill in, or the list of places to open at. */
   starts_at?: string | null;
   place?: boolean;
+  /** With "booking_new_time_yes" and "booking_new_time_no": the time that was on the screen. */
+  booking_id?: string;
+  start_at?: string;
 }
 
 /** One thing that needs the person. Its words and its place in the order are the server's. */
@@ -462,10 +466,10 @@ export async function getNeedsYouToday(homeId: string | null, opens: string[]): 
 
 // ─── Finding things (`finding_things`; docs/product/autopilot-v2/11-finding-things-contract.md) ───
 
-export type { Idea, IdeaAction, IdeaAnswer, IdeaPlace, IdeaWant } from '@pantopus/types';
+export type { Idea, IdeaAction, IdeaAnswer, IdeaOrder, IdeaPlace, IdeaWant, OrderAsk } from '@pantopus/types';
 
 /** One idea. A POST, so a place is never in an address; `signal` is "Stop". */
-export async function findIdea(ask: { want: IdeaWant; where?: IdeaPlace; shown: string[] }, opens: string[], signal?: AbortSignal): Promise<IdeaAnswer> {
+export async function findIdea(ask: { want: IdeaWant; where?: IdeaPlace; shown: string[] } & OrderAsk, opens: string[], signal?: AbortSignal): Promise<IdeaAnswer> {
   return post<IdeaAnswer>('/api/ideas', { ...ask, opens, ...deviceZone() }, { ...QUIET, signal, timeout: 15_000 });
 }
 

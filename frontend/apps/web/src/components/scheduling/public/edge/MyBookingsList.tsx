@@ -31,6 +31,7 @@ import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPay
 import { safeHttpUrl } from "@/lib/safeHttpUrl";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
+import NewTime from "@/components/scheduling/NewTime";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -351,6 +352,8 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
   const quietly = useRef(false);
   // Whose list was last read: a quiet read is only ever of the same one.
   const lastRead = useRef("");
+  // Who waits for the next read: an answered new time stays locked until the list says how it stands.
+  const waiting = useRef<(() => void)[]>([]);
   useBookingNews(() => {
     quietly.current = bookings !== null;
     setReloadKey((k) => k + 1);
@@ -376,6 +379,9 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
       .catch((err) => {
         if (cancelled || quiet) return;
         setError(decodeError(err).message);
+      })
+      .finally(() => {
+        if (!cancelled) waiting.current.splice(0).forEach((go) => go());
       });
     return () => {
       cancelled = true;
@@ -398,6 +404,20 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
   }, [bookings]);
 
   const active = tab === "upcoming" ? upcoming : past;
+  const newTimes = (bookings ?? []).filter((b) => b.new_time);
+  const tabs = useRef<HTMLDivElement>(null);
+  const afterAnswer = async () => {
+    await new Promise<void>((resolve) => {
+      waiting.current.push(resolve);
+      quietly.current = true;
+      setReloadKey((k) => k + 1);
+    });
+    // The card goes with its answer: the keyboard goes on at the next one, or at the list.
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (document.querySelector<HTMLElement>('[data-testid="booking.newTime"]') ?? tabs.current?.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+    }, 60);
+  };
 
   return (
     <div>
@@ -412,8 +432,24 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
         </div>
       )}
 
+      {/* A business suggested another time: answered here, before anything else is looked at. */}
+      {!error && newTimes.length > 0 && (
+        <div className="mb-5">
+          <AttentionOverline>New time</AttentionOverline>
+          <div className="space-y-2.5">
+            {newTimes.map((b) => (
+              <NewTime
+                key={b.id}
+                booking={b}
+                onAnswered={afterAnswer}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Segmented control */}
-      <div className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
+      <div ref={tabs} className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
         {(["upcoming", "past"] as Tab[]).map((t) => (
           <button
             key={t}

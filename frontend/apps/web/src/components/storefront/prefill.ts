@@ -26,6 +26,13 @@ function decode(value: string): unknown {
   }
 }
 
+/** The ids of the things a `prefill` value asks for; none when it can't be read. */
+export function idsInPrefill(value: string | null | undefined): string[] {
+  const entries = value ? decode(value) : null;
+  if (!Array.isArray(entries) || entries.length > MAX_ENTRIES) return [];
+  return entries.flatMap((entry: { id?: unknown } | null) => (typeof entry?.id === 'string' ? [entry.id.toLowerCase()] : []));
+}
+
 /** The lines a `prefill` value asks for that can be ordered as they are; none when it can't be read. */
 export function linesFromPrefill(value: string | null | undefined, catalog: PublicCatalogItem[]): NewLine[] {
   const entries = value ? decode(value) : null;

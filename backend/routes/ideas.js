@@ -4,6 +4,7 @@
  * Finding things: one good idea at a time (docs/product/autopilot-v2/11-finding-things-contract.md, section 4).
  *
  *   POST /api/ideas { want, where?, shown?, opens?, device_time_zone? }
+ *   want "order" also { words?, by?, most_cents?, avoid? }: one order to look at (14-ordering-contract.md, section 4)
  *
  * A POST, so that a place somebody gives is never in a web address. It reads, and changes nothing. Signed in or not:
  * someone signed out may look for places and events, with limits of their own. Nothing here logs a request's body, and
@@ -17,6 +18,7 @@ const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { oneIdea, ideasOn, WANTS } = require('../services/ideas');
+const { ordersOn } = require('../services/ideas/orders');
 
 const router = express.Router();
 const HOUR_MS = 60 * 60 * 1000;
@@ -73,6 +75,11 @@ const schema = Joi.object({
   shown: Joi.array().items(Joi.string().max(120)).max(20).allow(null).default([]),
   opens: Joi.array().items(Joi.string().max(40)).max(20).allow(null).default(null),
   device_time_zone: Joi.string().max(60).allow(null).default(null),
+  // For `order`: what to look for, the time today they want it by where they are, the most it may cost with tax, and what to leave out.
+  words: Joi.string().trim().min(2).max(80).allow(null).default(null),
+  by: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/).allow(null).default(null),
+  most_cents: Joi.number().integer().min(1).max(1000000).allow(null).default(null),
+  avoid: Joi.array().items(Joi.string().trim().min(2).max(40)).max(5).allow(null).default(null),
 }).unknown(true);
 
 router.post(
@@ -90,11 +97,12 @@ router.post(
     // What was wrong is not repeated: it may be the place.
     const { value, error } = schema.validate(req.body || {});
     if (error) return res.status(400).json({ error: 'This request could not be read.', code: 'INVALID_REQUEST' });
+    if (value.want === 'order' && !(await ordersOn(req.user))) return res.status(404).json({ error: 'Not found', code: 'ORDERS_OFF' });
     if (!req.user && !signedOutAnswers.take()) return tooMany(res, signedOutAnswers.secondsLeft());
     try {
       return res.json(await oneIdea({
         user: req.user, want: value.want, where: value.where, shown: value.shown || [], opens: value.opens, deviceZone: value.device_time_zone,
-        takeNew: req.user ? undefined : signedOutSquares.take,
+        takeNew: req.user ? undefined : signedOutSquares.take, order: { words: value.words, by: value.by, most_cents: value.most_cents, avoid: value.avoid },
       }));
     } catch (err) {
       logger.error('ideas.failed', { want: value.want, error: err.message });

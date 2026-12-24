@@ -11,12 +11,14 @@ import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
 import StarPicker from '@/components/reviews/StarPicker';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketConnected } from '@/hooks/useSocket';
 import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import OrderHelp from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import { emptyBag, reorder } from './bag';
 import { forgetCheckout, unfinishedCheckout } from './lastCheckout';
@@ -221,6 +223,7 @@ export default function OrderTracker({ id }: { id: string }) {
             </div>
           </div>
           <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>
+          {order.receipt_line && <p className="mt-3 text-sm text-app-text" data-testid="order-receipt-line">{order.receipt_line}</p>}
           {order.scheduled_pickup_text && !over && order.status !== 'completed' && (
             <p className="mt-3 flex items-start gap-2 text-sm text-app-text" data-testid="order-scheduled">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-app-business" aria-hidden />
@@ -268,6 +271,11 @@ export default function OrderTracker({ id }: { id: string }) {
         </div>
       )}
 
+      {order.help && !guest && (
+        <OrderHelp key={order.id} order={order} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+          onAgain={async () => { const { data, isError } = await read.refetch(); return isError ? undefined : data?.order; }} />
+      )}
+
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
         {shop.pickup_instructions && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
@@ -292,6 +300,7 @@ export default function OrderTracker({ id }: { id: string }) {
         {order.customer_note && <p className="mt-2 text-sm text-app-text-secondary">Your note: “{order.customer_note}”</p>}
         <PriceLines priced={order} reward={order.loyalty_reward_applied} giftCard={order.gift_card ? { last4: order.gift_card.last4, appliedText: order.gift_card.applied_text, dueLabel: 'On your card', dueText: order.amount_due_text ?? order.total_text } : null}
           refundedText={order.refunded_cents ? order.refunded_text : null} className="mt-3 border-t border-app-border-subtle pt-2" />
+        {order.paid_with && <p className="mt-2 text-sm text-app-text-secondary" data-testid="order-paid-with">{order.paid_with}</p>}
       </section>
 
       {/* A receipt, and an order to save, once the card was charged. */}

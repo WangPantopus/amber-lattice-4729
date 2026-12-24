@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
-import { ai, chatItems } from '@pantopus/api';
+import { ai, chatItems, storefrontOrders } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { isOnline } from '@/lib/connectivity';
@@ -97,6 +97,8 @@ function useControls(onGone: () => void, forecasts = false) {
         else if (kind === 'cancel_check_back') { await ai.cancelFollowUp(id).catch(gone); said = 'Cancelled'; }
         else if (kind === 'delete_alert') await ai.forgetMemory(id).catch(gone);
         // The request is a card in their chat: taken back there, for both of them.
+        // Until the shop has answered; the order says what is so after that.
+        else if (kind === 'take_back_refund') { await storefrontOrders.takeBackOrderHelp(id); said = 'Taken back'; }
         else if (kind === 'take_back_ask') { await chatItems.act(id, 'cancel').catch(gone); said = 'Yours again'; }
         onGone();
       }
@@ -121,7 +123,7 @@ function useControls(onGone: () => void, forecasts = false) {
 type Held = ReturnType<typeof useControls>;
 export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
 
-const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask', 'table_withdraw', 'table_let_go', 'table_take']);
+const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask', 'take_back_refund', 'table_withdraw', 'table_let_go', 'table_take']);
 
 /** `row`: on a row of the list, where the row's own name says what the button is about. */
 function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {

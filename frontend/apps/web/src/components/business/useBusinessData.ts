@@ -50,6 +50,7 @@ export interface UseBusinessDataReturn {
   commerceSettings: CommerceSettings | null;
   pendingOrders: number | null;
   tableRequests: BusinessDashboardResponse['table_requests'];
+  refundAsks: BusinessDashboardResponse['refund_asks'];
   /** The registers it is kept in step with (catalog.edit); null from a server that connects none. */
   posConnections: PosConnectionSummary[] | null;
   loading: boolean;
@@ -77,6 +78,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [commerceSettings, setCommerceSettings] = useState<CommerceSettings | null>(null);
   const [pendingOrders, setPendingOrders] = useState<number | null>(null);
   const [tableRequests, setTableRequests] = useState<BusinessDashboardResponse['table_requests']>(null);
+  const [refundAsks, setRefundAsks] = useState<BusinessDashboardResponse['refund_asks']>(null);
   const [posConnections, setPosConnections] = useState<PosConnectionSummary[] | null>(null);
   const reads = useRef({ generation: 0 }).current;
   // The business already on screen. Reading it again after a change stays in the background: the page used to give way to
@@ -116,6 +118,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       setCommerceSettings(res.commerce_settings || null);
       setPendingOrders(res.pending_orders_count ?? null);
       setTableRequests(res.table_requests ?? null);
+      setRefundAsks(res.refund_asks ?? null);
       setPosConnections(res.pos_connections_summary || null);
       // This owner-only banner must not hold up the dashboard or any of its tabs.
       // A reply from before another refresh, business or account cannot restore it.
@@ -160,6 +163,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     commerceSettings,
     pendingOrders,
     tableRequests,
+    refundAsks,
     posConnections,
     loading,
     error,
