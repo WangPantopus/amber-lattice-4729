@@ -11,7 +11,7 @@ import com.squareup.moshi.JsonClass
 /** `POST /api/ideas`: never in an address, since [where] may say where the person is. */
 @JsonClass(generateAdapter = true)
 data class IdeaRequest(
-    /** `eat`, `do`, `done`, `friends`, or `around` for the card on Around you. */
+    /** `eat`, `do`, `done`, `friends`, `order`, or `around` for the card on Around you. */
     val want: String,
     /** Left out while the person hasn't said: the server then uses the place Today shows, or asks. */
     val where: IdeaWhereDto? = null,
@@ -20,6 +20,11 @@ data class IdeaRequest(
     /** What this app can open (section 4). */
     val opens: List<String>,
     @Json(name = "device_time_zone") val deviceTimeZone: String,
+    /** With `order` (contract 14, section 4.1): what was asked for, sent back as the last answer said it. */
+    val words: String? = null,
+    val by: String? = null,
+    @Json(name = "most_cents") val mostCents: Int? = null,
+    val avoid: List<String>? = null,
 ) {
     /** Without the place: this may end up in a crash report's words. */
     override fun toString(): String = "IdeaRequest(want=$want)"
@@ -57,8 +62,22 @@ data class IdeaAnswerDto(
     /** With `which`: the towns of that name. */
     val places: List<IdeaPlaceDto> = emptyList(),
     val actions: List<IdeaActionDto> = emptyList(),
+    /** With `order`: what it looked for. It goes back unchanged, so the next one leaves out what they avoid too. */
+    val asked: IdeaAskedDto? = null,
 ) {
     override fun toString(): String = "IdeaAnswerDto(want=$want, state=$state)"
+}
+
+@JsonClass(generateAdapter = true)
+data class IdeaAskedDto(
+    val words: String? = null,
+    /** "12:30", where they are. */
+    val by: String? = null,
+    @Json(name = "most_cents") val mostCents: Int? = null,
+    val avoid: List<String>? = null,
+) {
+    /** What a person avoids is nobody else's business, a crash report's least of all. */
+    override fun toString(): String = "IdeaAskedDto(hidden)"
 }
 
 @JsonClass(generateAdapter = true)
@@ -102,6 +121,51 @@ data class IdeaDto(
     @Json(name = "hide_after") val hideAfter: String? = null,
     val link: String? = null,
     val actions: List<IdeaActionDto> = emptyList(),
+    /** With `order`: what there is to know before "Check out". */
+    val order: IdeaOrderDto? = null,
+)
+
+/** One order to look at (contract 14, section 4.2). It places nothing; every word and price is the server's. */
+@JsonClass(generateAdapter = true)
+data class IdeaOrderDto(
+    val business: IdeaShopDto? = null,
+    /** The shop's place it is for; its address is null where the shop hides it. */
+    val location: IdeaShopPlaceDto? = null,
+    val items: List<IdeaOrderItemDto> = emptyList(),
+    /** "$12.40", or "From $6.25" where a choice comes first. */
+    @Json(name = "total_text") val totalText: String? = null,
+    /** "With tax. You can add a tip." */
+    @Json(name = "total_note") val totalNote: String? = null,
+    /** "About 15 minutes once they accept". */
+    @Json(name = "ready_line") val readyLine: String? = null,
+    /** "We can't tell how long the way takes." */
+    @Json(name = "by_line") val byLine: String? = null,
+    /** "You pay at pickup". */
+    @Json(name = "pay_line") val payLine: String? = null,
+    @Json(name = "answer_line") val answerLine: String? = null,
+    @Json(name = "cancel_line") val cancelLine: String? = null,
+    /** "We can't check ingredients. Ask Pier Kitchen about allergies." */
+    @Json(name = "care_line") val careLine: String? = null,
+    @Json(name = "nothing_line") val nothingLine: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class IdeaShopDto(
+    val id: String? = null,
+    val name: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class IdeaShopPlaceDto(
+    val id: String? = null,
+    val name: String? = null,
+    val address: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class IdeaOrderItemDto(
+    val name: String = "",
+    val quantity: Int = 1,
 )
 
 @JsonClass(generateAdapter = true)

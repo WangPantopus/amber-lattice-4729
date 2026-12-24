@@ -179,6 +179,18 @@ private fun DecisionBottomSheet(
     }
 }
 
+/** [ui] in a card of its own, among other things: in a conversation. */
+@Composable
+fun DecisionCard(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+    modifier: Modifier = Modifier,
+) = CareCard(modifier.testTag("decision.card")) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        DecisionContent(ui, onButton, picture = null)
+    }
+}
+
 @Composable
 private fun ColumnScope.DecisionContent(
     ui: DecisionUi,
@@ -186,7 +198,7 @@ private fun ColumnScope.DecisionContent(
     picture: (@Composable () -> Unit)?,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        CareTile(ui.icon, ui.tone, size = 52.dp)
+        if (!largestText) CareTile(ui.icon, ui.tone, size = 52.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             DecisionTitle(ui)
             ui.subtitle?.let { Text(it, fontSize = 16.sp, lineHeight = 21.sp, color = PantopusColors.appTextSecondary) }

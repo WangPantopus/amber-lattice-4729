@@ -72,8 +72,15 @@ const val BUSINESS_PROFILE_OFFER_KEY = "offer"
 const val BUSINESS_PROFILE_PREFILL_KEY = "prefill"
 const val BUSINESS_PROFILE_PICKUP_KEY = "pickupAt"
 
+/** Contract 14: the shop's place Pantopus suggested an order for, and the price it said. */
+const val BUSINESS_PROFILE_PLACE_KEY = "place"
+const val BUSINESS_PROFILE_SEEN_KEY = "seen"
+
 /** A page opened from anywhere else (a link, a notification, a list) counts as a direct open (§4.1 allowlist). */
 private const val DIRECT_LINK_SOURCE = "direct_link"
+
+/** A public page carries this many of its things; the rest are read by id. */
+private const val CATALOG_PAGE = 300
 
 /**
  * C4 — state of the named custom page the deep link asked for. [None] when
@@ -541,6 +548,19 @@ class BusinessProfileViewModel
             BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
 
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
+        /** Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone. */
+        suspend fun findFurther(ids: List<String>) {
+            val now = page ?: return
+            val shown = now.publicResponse ?: return
+            val missing = ids.filter { id -> shown.catalog.none { it.id.equals(id, ignoreCase = true) } }
+            val username = now.detail.business.username
+            if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return
+            val more = (businessPages.publicCatalogItems(username, missing) as? NetworkResult.Success)?.data?.items.orEmpty()
+            if (more.isEmpty()) return
+            page = BusinessProfilePage(now.detail, shown.copy(catalog = (shown.catalog + more).distinctBy { it.id }))
+            publish()
+        }
+
         private fun publish() {
             val current = page ?: return
             val content = BusinessProfileMapper.build(current.detail, current.publicResponse, reviews, booksHere = ::booksHere)

@@ -133,7 +133,10 @@ fun ideaAnswerOver(
     val locate = rememberLocate(ideas)
     CheckTheClock(ideas)
     BackHandler(onBack = ideas::close)
-    if (shown) AnswerPage(ideas, state, online, routes, locate)
+    if (shown) {
+        AnswerPage(ideas, state, online, routes, locate)
+        OrderInsteadSheet(ideas, routes)
+    }
     if (state.question != null) {
         PlaceQuestionSheet(ideas, state, locate, onClose = if (shown) ideas::closeQuestion else ideas::close)
     } else if (!shown && state.slow) {
@@ -185,6 +188,7 @@ private fun AnswerPage(
                 TroubleCard(state.trouble, state.busy, ideas::again)
             else -> MessageCard(state, ways, elsewhere, ideas)
         }
+        if (!state.over) OrderInstead(ideas, answer, online)
     }
 }
 

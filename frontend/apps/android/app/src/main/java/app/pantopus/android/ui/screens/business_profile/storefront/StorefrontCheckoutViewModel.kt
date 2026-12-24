@@ -297,7 +297,7 @@ class StorefrontCheckoutViewModel
         fun pickUpAt(place: StorefrontPlace) {
             if (place.id == _ui.value.place?.id) return
             _ui.update { it.copy(notice = null) }
-            change { it.copy(locationId = place.id) }
+            change { it.copy(locationId = place.id, seenCents = null) }
         }
 
         /** Another location has its own hours, so its windows are read and one is chosen again. */
@@ -520,6 +520,8 @@ class StorefrontCheckoutViewModel
             applyLoyaltyReward = true.takeIf { ui.bag.useReward },
             giftCardId = ui.bag.giftCardId,
             giftCardCode = ui.giftCode.takeIf { ui.bag.giftCardId == null },
+            // Never with only a part of it: the price was for all of it.
+            seenTotalCents = ui.bag.seenCents?.takeIf { ui.bag.wayIn == StorefrontBag.SUGGESTED && ui.notHere.isEmpty() },
         )
 
         private fun linesOf(lines: List<BagLine>): List<OrderLineRequest> =

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
+import app.pantopus.android.data.ideas.IdeasRepository
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
@@ -62,6 +63,10 @@ fun IdeaInChat(
                 )
             }
         }
+        return
+    }
+    if (state.want == IdeasRepository.ORDER) {
+        OrderInChat(ideas, state, online, ways)
         return
     }
     if (state.over) {

@@ -59,6 +59,8 @@ data class StorefrontBag(
     val wayIn: String? = null,
     /** The location chosen to pick it up at; null until someone chooses. */
     val locationId: String? = null,
+    /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
+    val seenCents: Int? = null,
     val at: Long = 0,
 ) {
     val count: Int get() = lines.sumOf { it.quantity }
@@ -66,9 +68,9 @@ data class StorefrontBag(
     val isEmpty: Boolean get() = lines.isEmpty()
 
     fun adding(line: BagLine): StorefrontBag {
-        val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line)
+        val same = lines.firstOrNull { it.key == line.key } ?: return copy(lines = lines + line, seenCents = null)
         val merged = line.copy(quantity = (same.quantity + line.quantity).coerceAtMost(MAX_QUANTITY))
-        return copy(lines = lines.map { if (it.key == line.key) merged else it })
+        return copy(lines = lines.map { if (it.key == line.key) merged else it }, seenCents = null)
     }
 
     /** [delta] more or fewer of one line; none left takes it out. */
@@ -77,6 +79,7 @@ data class StorefrontBag(
         delta: Int,
     ): StorefrontBag =
         copy(
+            seenCents = null,
             lines =
                 lines.mapNotNull { line ->
                     if (line.key != key) return@mapNotNull line
@@ -97,6 +100,24 @@ data class StorefrontBag(
         )
     }
 
+    /** Whether it holds just these things. */
+    fun holdsJust(other: List<BagLine>): Boolean =
+        lines.size == other.size && lines.map { it.key to it.quantity }.toSet() == other.map { it.key to it.quantity }.toSet()
+
+    /**
+     * What Pantopus suggested goes in, in place of what was there; a coupon they brought here stays theirs. Nothing moves
+     * when it holds just that already.
+     */
+    fun suggested(
+        with: List<BagLine>,
+        placeId: String?,
+        seenCents: Int?,
+    ): StorefrontBag {
+        val theirs = StorefrontBag(offerDeliveryId = offerDeliveryId, couponCode = couponCode)
+        val bag = if (holdsJust(with)) this else with.fold(theirs, StorefrontBag::adding)
+        return bag.copy(wayIn = SUGGESTED, locationId = placeId ?: bag.locationId, seenCents = seenCents)
+    }
+
     /** The same things, as many of each: nothing to price again. */
     fun asksTheSame(other: StorefrontBag): Boolean =
         offerDeliveryId == other.offerDeliveryId && couponCode == other.couponCode &&
@@ -106,6 +127,9 @@ data class StorefrontBag(
     companion object {
         /** The server takes 1 to 99 of an item. */
         const val MAX_QUANTITY = 99
+
+        /** `way_in` of a bag Pantopus suggested. */
+        const val SUGGESTED = "assistant"
     }
 }
 

@@ -53,6 +53,7 @@ import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.SoldOutLine
+import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.capWords
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
@@ -140,6 +141,10 @@ internal fun StorefrontCheckoutSheet(
             )
             GiftCardRow(ui, viewModel)
             Totals(ui)
+            // "Your ginger bowl is $13.90 now": the price moved since Pantopus suggested it.
+            ui.preview?.changed?.takeIf { ui.bag.seenCents != null }?.let {
+                CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMoved"))
+            }
             ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
             ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
             ui.failed?.let {
@@ -660,6 +665,18 @@ private fun PlaceButton(
 ) {
     val total = ui.dueText
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        // Before the button it is about: until when they can cancel.
+        ui.preview?.cancelLine?.takeIf { ui.bag.wayIn == StorefrontBag.SUGGESTED }?.let {
+            Text(
+                it,
+                color = commercePalette.text,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().testTag("checkout.cancelLine"),
+            )
+        }
         CommerceButton(
             title =
                 when {

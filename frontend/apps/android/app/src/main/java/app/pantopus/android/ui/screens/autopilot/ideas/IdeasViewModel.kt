@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.ideas.IdeaActionDto
 import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
+import app.pantopus.android.data.api.models.ideas.IdeaAskedDto
 import app.pantopus.android.data.api.models.ideas.IdeaDto
 import app.pantopus.android.data.api.models.ideas.IdeaMessageDto
 import app.pantopus.android.data.api.models.ideas.IdeaWhereDto
@@ -63,6 +64,8 @@ data class IdeasState(
     /** The phone said no, or couldn't. */
     val denied: Boolean = false,
     val canAnother: Boolean = false,
+    /** For an order: the answer it was asked from. */
+    val under: IdeaAnswerDto? = null,
 ) {
     /** Without the words typed: a place is never in a log. */
     override fun toString(): String = "IdeasState(want=$want, answer=$answer, busy=$busy)"
@@ -112,6 +115,8 @@ class IdeasViewModel
         private class Ask(
             val where: IdeaWhereDto?,
             val shown: List<String>,
+            /** With `order`: what it looks for, as the last answer said it. */
+            val order: IdeaAskedDto? = null,
         ) {
             override fun toString(): String = "Ask"
         }
@@ -142,7 +147,7 @@ class IdeasViewModel
             val asks = first.asks
             // From an old conversation: the café has closed since.
             val passed = !asks && first.isOver()
-            asked = Ask(null, listOfNotNull(first.idea?.id))
+            asked = Ask(null, listOfNotNull(first.idea?.id), first.asked)
             last = asked
             _state.value =
                 IdeasState(
@@ -161,6 +166,14 @@ class IdeasViewModel
             if (_state.value.want == want && _state.value.busy) return
             asked = Ask(null, emptyList())
             _state.value = IdeasState(want = want)
+            send(asked)
+        }
+
+        /** "Order something to pick up", under an answer of [from]: looked for at the same place. */
+        fun orderInstead(from: IdeasViewModel) {
+            if (_state.value.busy) return
+            asked = Ask(from.asked.where, emptyList())
+            _state.value = IdeasState(want = IdeasRepository.ORDER, under = from._state.value.answer)
             send(asked)
         }
 
@@ -218,7 +231,7 @@ class IdeasViewModel
         fun picked(id: String) = lookIn(IdeasRepository.picked(id))
 
         /** Another place starts its own list of ideas; until its answer is here, the one on the screen keeps its own. */
-        private fun lookIn(where: IdeaWhereDto) = send(Ask(where, emptyList()))
+        private fun lookIn(where: IdeaWhereDto) = send(Ask(where, emptyList(), last.order))
 
         /** "Use another place": the server's own question, for when the first answer didn't need to ask it. */
         fun askWhere() {
@@ -264,7 +277,7 @@ class IdeasViewModel
                             delay(SLOW_MS)
                             _state.update { it.copy(slow = true) }
                         }
-                    val result = repo.find(want, ask.where, ask.shown)
+                    val result = repo.find(want, ask.where, ask.shown, ask.order)
                     slow.cancel()
                     _state.update { it.copy(busy = false, slow = false) }
                     when (result) {
@@ -298,7 +311,7 @@ class IdeasViewModel
                 _state.update { it.copy(question = got, trouble = null) }
                 return
             }
-            asked = Ask(ask.where, ask.shown + listOfNotNull(got.idea?.id))
+            asked = Ask(ask.where, ask.shown + listOfNotNull(got.idea?.id), got.asked ?: ask.order)
             settledAt = SystemClock.uptimeMillis()
             _state.update {
                 it.copy(

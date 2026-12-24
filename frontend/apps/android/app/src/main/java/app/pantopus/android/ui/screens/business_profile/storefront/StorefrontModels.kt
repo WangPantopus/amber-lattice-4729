@@ -118,6 +118,8 @@ data class StorefrontOpening(
     /** The bag an assistant's link carries ([StorefrontPrefill]), and the pickup window it asked for. */
     val prefill: String? = null,
     val pickupAt: String? = null,
+    /** Pantopus suggested ordering here ([SuggestedOrder]). */
+    val suggested: SuggestedOrder? = null,
 )
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */

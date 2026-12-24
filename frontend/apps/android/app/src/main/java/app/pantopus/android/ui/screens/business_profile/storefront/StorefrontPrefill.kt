@@ -22,11 +22,18 @@ object StorefrontPrefill {
         raw: String?,
         items: List<StorefrontItem>,
     ): List<BagLine> {
+        return entries(raw).mapNotNull { line(it, items) }
+    }
+
+    /** The ids of the things it asks for; none when it can't be read. */
+    fun ids(raw: String?): List<String> = entries(raw).mapNotNull { (it.opt("id") as? String)?.lowercase() }
+
+    private fun entries(raw: String?): List<JSONObject> {
         if (raw.isNullOrEmpty() || raw.length > MAX_LENGTH) return emptyList()
         val entries =
             runCatching { JSONArray(String(Base64.getUrlDecoder().decode(raw), Charsets.UTF_8)) }.getOrNull() ?: return emptyList()
         if (entries.length() > MAX_ENTRIES) return emptyList()
-        return (0 until entries.length()).mapNotNull { index -> (entries.opt(index) as? JSONObject)?.let { line(it, items) } }
+        return (0 until entries.length()).mapNotNull { index -> entries.opt(index) as? JSONObject }
     }
 
     private fun line(

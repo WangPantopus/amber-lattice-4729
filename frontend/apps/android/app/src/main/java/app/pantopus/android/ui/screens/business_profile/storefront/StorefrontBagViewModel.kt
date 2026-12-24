@@ -47,6 +47,21 @@ class StorefrontBagViewModel
             wayIn: String?,
         ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
 
+        /** What Pantopus suggested goes in ([StorefrontBag.suggested]). */
+        suspend fun takeSuggested(
+            businessId: String,
+            step: SuggestedStep.Bag,
+            placeId: String?,
+        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents) }
+
+        /** The place something was found at, for a bag not begun yet. */
+        suspend fun startAt(
+            businessId: String,
+            placeId: String?,
+        ) = store.update(businessId) { if (it.isEmpty && placeId != null) it.copy(locationId = placeId) else it }
+
+        suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
+
         /** [wayIn]: where the person found the business, kept with the bag's first item. */
         fun add(
             line: BagLine,

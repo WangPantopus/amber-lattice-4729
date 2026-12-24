@@ -79,6 +79,10 @@ object DeepLinkRouter {
     /** An assistant's bag (base64url, at most 1,200 characters), and the name of where a link was found. */
     private val PREFILL = Regex("^[A-Za-z0-9_-]{1,1200}$")
     private val SOURCE = Regex("^[a-z_]{1,40}$")
+    private val CENTS = Regex("^[0-9]{1,7}$")
+
+    /** `source=assistant`: a link of Pantopus's own suggestion to order something. */
+    const val SUGGESTED = "assistant"
 
     /** A payment link's token, as the server makes them. */
     private val PAY_LINK_TOKEN = Regex("^[A-Za-z0-9_-]{32,128}$")
@@ -410,7 +414,12 @@ object DeepLinkRouter {
             val pickupAt: String? = null,
             /** `?source=`: where the link was found, for the business's own counts and the order's way in. */
             val source: String? = null,
-        ) : Destination
+            /** Pantopus suggested ordering here (`source=assistant`): the shop's place it was for, and the price it said. */
+            val placeId: String? = null,
+            val seenCents: Int? = null,
+        ) : Destination {
+            val isSuggested: Boolean get() = source == SUGGESTED
+        }
 
         /**
          * `/app/discover?view=map&place=<id>&at=<lat>,<lng>` — a listing's card on the business map
@@ -1615,7 +1624,10 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
-                    else ->
+                    else -> {
+                        val source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches)
+                        // Only Pantopus's own suggestion says where and for how much.
+                        val suggested = queryPart.takeIf { source == SUGGESTED }.orEmpty()
                         Destination.BusinessProfile(
                             id,
                             review = Paths.queryParam(queryPart, "review") == "1",
@@ -1625,8 +1637,11 @@ object DeepLinkRouter {
                                 Paths.queryParam(queryPart, "offer_delivery_id")?.takeIf(MAIL_UUID::matches)?.lowercase(),
                             prefill = Paths.queryParam(queryPart, "prefill")?.takeIf(PREFILL::matches),
                             pickupAt = Paths.queryParam(queryPart, "pickup_at")?.let(::instantText),
-                            source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches),
+                            source = source,
+                            placeId = Paths.queryParam(suggested, "location")?.takeIf(MAIL_UUID::matches)?.lowercase(),
+                            seenCents = Paths.queryParam(suggested, "seen")?.takeIf(CENTS::matches)?.toInt(),
                         )
+                    }
                 }
             }
             "persona" -> {
