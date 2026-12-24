@@ -204,29 +204,38 @@ struct NeedsYouLook: Equatable {
 
     /// By what it is about: blue for the household's tasks and people, green for pickup days and plans near you.
     static func of(_ kind: String) -> NeedsYouLook {
-        switch kind {
-        case "business_orders": business(.store)
-        case "order_ready": NeedsYouLook(.shoppingBag, Theme.Color.success, Theme.Color.successBg)
-        case "bill", "money_request": amber(.receiptText)
-        case "quote", "dispatch_quotes": sky(.fileText)
-        case "appointment", "booking_new_time", "dispatch_job": business(.calendarCheck)
-        case "task": sky(.listChecks)
-        case "pickup_tomorrow", "pickup_reminder": home(.trash)
-        case "mail": NeedsYouLook(.mail, Theme.Color.error, Theme.Color.errorBg)
-        case "still_coming": sky(.calendarCheck)
-        case "plan_requests", "weekly_plan", "repeating_plan": sky(.users)
-        case "home_invite", "household_request": home(.home)
-        case "connection_request": sky(.userPlus)
-        case "question_answered": sky(.messageSquare)
-        case "check_back": sky(.clock)
-        case "plan_alert": home(.flag)
-        case "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg)
-        case "dispatch_changed": amber(.alertCircle)
-        case "dispatch_invite": business(.wrench)
-        case _ where kind.hasPrefix("dispatch_"): business(.calendarCheck)
-        default: NeedsYouLook(.sparkles, Theme.Color.magicInk, Theme.Color.magicBg)
-        }
+        if let look = looks[kind] { return look }
+        return kind.hasPrefix("dispatch_") ? business(.calendarCheck) : NeedsYouLook(.sparkles, Theme.Color.magicInk, Theme.Color.magicBg)
     }
+
+    private static let looks: [String: NeedsYouLook] = [
+        "business_orders": business(.store),
+        "order_ready": NeedsYouLook(.shoppingBag, Theme.Color.success, Theme.Color.successBg),
+        "bill": amber(.receiptText),
+        "money_request": amber(.receiptText),
+        "quote": sky(.fileText),
+        "dispatch_quotes": sky(.fileText),
+        "appointment": business(.calendarCheck),
+        "booking_new_time": business(.calendarCheck),
+        "dispatch_job": business(.calendarCheck),
+        "task": sky(.listChecks),
+        "pickup_tomorrow": home(.trash),
+        "pickup_reminder": home(.trash),
+        "mail": NeedsYouLook(.mail, Theme.Color.error, Theme.Color.errorBg),
+        "still_coming": sky(.calendarCheck),
+        "plan_requests": sky(.users),
+        "weekly_plan": sky(.users),
+        "repeating_plan": sky(.users),
+        "home_invite": home(.home),
+        "household_request": home(.home),
+        "connection_request": sky(.userPlus),
+        "question_answered": sky(.messageSquare),
+        "check_back": sky(.clock),
+        "plan_alert": home(.flag),
+        "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
+        "dispatch_changed": amber(.alertCircle),
+        "dispatch_invite": business(.wrench)
+    ]
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
 }
