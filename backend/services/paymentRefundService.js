@@ -336,12 +336,14 @@ async function noteReturned(payment, one, row, again) {
   const latest = again && { id: again.id, status: again.status };
   let note = row.metadata?.returned || null;
   if (!note || (latest && (note.again?.id !== latest.id || note.again?.status !== latest.status))) {
-    const next = { ...note, at: note?.at || new Date().toISOString(), status: one.status, ...(latest ? { again: latest } : {}) };
+    const { telling_at: _before, ...kept } = note || {};
+    const next = { ...kept, at: note?.at || new Date().toISOString(), status: one.status, ...(latest ? { again: latest } : {}) };
     if (!(await saveReturned(row, note, next))) return;
     note = next;
   }
-  // Told once that it is owed, and once more if what was made in its place didn't go through either. An email that
-  // couldn't be sent is tried again: by the next event, and by the recovery job (jobs/reconcilePaymentRefunds).
+  // Told once that it is owed, and once more if what was made in its place, and noted, didn't go through either. An email
+  // that couldn't be sent leaves `telling_at`, and is tried again: by the next event, and by the recovery job
+  // (jobs/reconcilePaymentRefunds).
   const about = latest?.id || one.id;
   if ((latest && !unpaid(latest.status)) || note.told === about || Date.parse(note.telling_at) > Date.now() - TELLING_MS) return;
   const telling = { ...note, telling_at: new Date().toISOString() };
@@ -350,15 +352,19 @@ async function noteReturned(payment, one, row, again) {
   // eslint-disable-next-line global-require
   const told = await require('./adminAlerts').notifyRefundSentBack({ paymentId: payment.id, refundId: one.id, againId: latest?.id || null, amountCents: one.amountCents })
     .catch(() => false);
-  if (!told) logger.error('The admins were not told of a returned refund', { paymentId: payment.id, refundId: one.id });
+  if (!told) {
+    logger.error('The admins were not told of a returned refund', { paymentId: payment.id, refundId: one.id });
+    return;
+  }
   const { telling_at: _over, ...rest } = telling;
-  await saveReturned(row, telling, told ? { ...rest, told: about } : rest);
+  await saveReturned(row, telling, { ...rest, told: about });
 }
-// For the recovery job: the payments with a returned refund the admins haven't been told of.
+// For the recovery job: the payments with a returned refund whose email didn't go out, for a week.
 async function returnedUntold(limit = 20) {
-  const { data, error } = await db.from('Refund').select('payment_id').not('metadata->>returned', 'is', null).is('metadata->returned->>told', null)
-    .is('metadata->returned->>again', null)
-    .gte('created_at', new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()).order('created_at', { ascending: false }).limit(limit);
+  const { data, error } = await db.from('Refund').select('payment_id').not('metadata->>returned', 'is', null)
+    .gte('metadata->returned->>at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+    .or('metadata->returned->>telling_at.not.is.null,and(metadata->returned->>told.is.null,metadata->returned->>again.is.null)')
+    .order('created_at', { ascending: false }).limit(limit);
   if (error) throw new Error(`Returned refunds read failed: ${error.message}`);
   return [...new Set((data || []).map(row => row.payment_id))];
 }
