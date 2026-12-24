@@ -1800,4 +1800,6 @@ module.exports = {
   card,
   action,
   line,
+  // For tasks made elsewhere (services/homeAsks.js).
+  newTaskVisibility,
 };
