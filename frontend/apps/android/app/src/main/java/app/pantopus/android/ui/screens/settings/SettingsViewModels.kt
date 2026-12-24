@@ -986,7 +986,7 @@ class PrivacySettingsViewModel
                         GroupedListRow(
                             id = "appLockToggle",
                             label = "Lock Pantopus when I leave the app",
-                            subtext = "Confirm it's you every time you come back. Wallet, Mail and access codes always ask.",
+                            subtext = "Confirm it's you every time you come back. Wallet, Mail, access codes and documents always ask.",
                             control = RowControl.Toggle(appLock.preferenceEnabled.value),
                             testTag = "appLockToggle",
                             toggleEnabled = !isChangingAppLock,

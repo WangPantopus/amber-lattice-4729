@@ -3026,6 +3026,7 @@ private fun NavHostController.popToTabRoot(tab: PantopusRoute) {
 
 private const val MAIL_GUARD_REASON = "Verify to open Mail"
 private const val ACCESS_CODES_GUARD_REASON = "Verify to see access codes"
+private const val DOCUMENTS_GUARD_REASON = "Verify to see documents"
 
 /**
  * A screen of personal mail: it asks who's holding the phone before anything on it is made (founder, 2026-11-06), and
@@ -6699,31 +6700,35 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     arguments = listOf(navArgument(DOCUMENTS_HOME_ID_KEY) { type = NavType.StringType }),
                 ) {
                     val docsHomeId = it.arguments?.getString(DOCUMENTS_HOME_ID_KEY).orEmpty()
-                    DocumentsScreen(
-                        onOpenDocument = { dto ->
-                            navController.navigate(ChildRoutes.documentDetail(dto.homeId, dto.id))
-                        },
-                        onUpload = {
-                            navController.navigate(ChildRoutes.uploadDocument(docsHomeId))
-                        },
-                        onSearch = { navController.navigate(ChildRoutes.documentSearch(docsHomeId)) },
-                        onExport = { navController.navigate(ChildRoutes.placeholder("Export documents")) },
-                        onDocumentAction = { dto, _ ->
-                            navController.navigate(ChildRoutes.documentDetail(dto.homeId, dto.id))
-                        },
-                        onBack = { navController.popBackStack() },
-                    )
+                    SensitiveScreenGuard(reason = DOCUMENTS_GUARD_REASON, onRejected = { navController.popBackStack() }) {
+                        DocumentsScreen(
+                            onOpenDocument = { dto ->
+                                navController.navigate(ChildRoutes.documentDetail(dto.homeId, dto.id))
+                            },
+                            onUpload = {
+                                navController.navigate(ChildRoutes.uploadDocument(docsHomeId))
+                            },
+                            onSearch = { navController.navigate(ChildRoutes.documentSearch(docsHomeId)) },
+                            onExport = { navController.navigate(ChildRoutes.placeholder("Export documents")) },
+                            onDocumentAction = { dto, _ ->
+                                navController.navigate(ChildRoutes.documentDetail(dto.homeId, dto.id))
+                            },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.DOCUMENT_SEARCH,
                     arguments = listOf(navArgument(DOCUMENTS_HOME_ID_KEY) { type = NavType.StringType }),
                 ) {
-                    DocumentSearchScreen(
-                        onOpenDocument = { dto ->
-                            navController.navigate(ChildRoutes.documentDetail(dto.homeId, dto.id))
-                        },
-                        onCancel = { navController.popBackStack() },
-                    )
+                    SensitiveScreenGuard(reason = DOCUMENTS_GUARD_REASON, onRejected = { navController.popBackStack() }) {
+                        DocumentSearchScreen(
+                            onOpenDocument = { dto ->
+                                navController.navigate(ChildRoutes.documentDetail(dto.homeId, dto.id))
+                            },
+                            onCancel = { navController.popBackStack() },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.UPLOAD_DOCUMENT,
@@ -6742,9 +6747,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navArgument(DOCUMENT_DETAIL_DOC_ID_KEY) { type = NavType.StringType },
                         ),
                 ) {
-                    DocumentDetailScreen(
-                        onBack = { navController.popBackStack() },
-                    )
+                    SensitiveScreenGuard(reason = DOCUMENTS_GUARD_REASON, onRejected = { navController.popBackStack() }) {
+                        DocumentDetailScreen(
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.POLL_DETAIL,
