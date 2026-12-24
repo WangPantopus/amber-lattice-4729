@@ -34,7 +34,7 @@ The app is large. Someone using it should never have to know that. A first-time 
 | Delegation, mandate, rule | "Every weekday?" and then a plain sentence |
 | `terms_digest`, `mandate`, `attempt`, `offer_model` | Never shown |
 
-"Taken care of" is the working name. It must not overclaim: something still being searched for says so ("Under $60. We'll ask first.").
+The founder chose the name "Taken care of" on December 24. The page must not overclaim: something still being searched for says so ("Under $60. We'll ask first.").
 
 "What Pantopus remembers" and "What Pantopus does for you" already exist under Settings. Extend those pages. Don't build a second assistant area beside them.
 
