@@ -15,7 +15,9 @@ const { sunMinutes, clock } = require('../plans/placeHours');
 const { square } = require('./where');
 const { HOUR_MS, MINUTE_MS } = require('./words');
 
-const LOOK_AHEAD_MS = 2 * HOUR_MS;
+// "Dry for the next 2 hours" is read an hour further: Open-Meteo gives the chance of rain in the hour before each time,
+// Apple in the hour after it.
+const LOOK_AHEAD_MS = 3 * HOUR_MS;
 const LIGHT_LEFT_MS = HOUR_MS;
 const WET_FROM_PCT = 40;
 const COLD_BELOW_F = 35;
@@ -27,7 +29,8 @@ const NAMES = { WEATHERKIT: 'Apple Weather', OPEN_METEO: 'Open-Meteo' };
 
 const forecastOf = async (point, options) => {
   const [weather, alerts] = await Promise.all([fetchWeather(point.latitude, point.longitude, options), fetchAlerts(point.latitude, point.longitude, options)]);
-  if (weather.source === 'error' || !weather.hourly?.length || alerts.source === 'error') throw new Error('The weather could not be read');
+  // An old copy, served while the forecast can't be reached, says nothing about the next hours.
+  if (['error', 'cache_stale'].includes(weather.source) || !weather.hourly?.length || alerts.source === 'error') throw new Error('The weather could not be read');
   return { weather, alerts };
 };
 
@@ -57,9 +60,12 @@ function forSquare(point, takeNew) {
 async function outdoors(where, { now, takeNew = () => true }) {
   const midnight = now.startOf('day');
   const sun = sunMinutes(midnight, where.point.latitude, where.point.longitude);
-  const minutes = now.hour * 60 + now.minute;
   // Where the sun doesn't rise or set there is no "daylight" to go by.
-  if (sun.sunrise == null || sun.sunset == null || minutes < sun.sunrise || minutes > sun.sunset - LIGHT_LEFT_MS / MINUTE_MS) return { fits: false, why: 'dark' };
+  if (sun.sunrise == null || sun.sunset == null) return { fits: false, why: 'dark' };
+  // Minutes gone by since midnight, so right on the days the clocks change too.
+  const sunset = midnight.plus({ minutes: sun.sunset });
+  const until = sunset.minus({ milliseconds: LIGHT_LEFT_MS });
+  if (now < midnight.plus({ minutes: sun.sunrise }) || now >= until) return { fits: false, why: 'dark' };
   const { weather, alerts } = await (where.kept ? forecastOf(where.point) : forSquare(where.point, takeNew));
   if (alerts.alerts.some((alert) => ['severe', 'extreme'].includes(alert.severity) && !(Date.parse(alert.expires) <= now.toMillis()))) return { fits: false, why: 'alert' };
   const from = now.toMillis();
@@ -67,15 +73,15 @@ async function outdoors(where, { now, takeNew = () => true }) {
     const at = Date.parse(hour.datetime_utc);
     return at > from - HOUR_MS && at < from + LOOK_AHEAD_MS;
   });
-  if (ahead.length < 2 || ahead.some((hour) => hour.precip_chance_pct == null || hour.temp_f == null)) throw new Error('The forecast does not cover the next hours');
+  if (ahead.length < 3 || ahead.some((hour) => hour.precip_chance_pct == null || hour.temp_f == null)) throw new Error('The forecast does not cover the next hours');
   if (WET_SKY.test(weather.current?.condition_code || '') || ahead.some((hour) => hour.precip_chance_pct >= WET_FROM_PCT)) return { fits: false, why: 'wet' };
   if (ahead.some((hour) => hour.temp_f < COLD_BELOW_F)) return { fits: false, why: 'cold' };
   if (ahead.some((hour) => hour.temp_f > HOT_ABOVE_F)) return { fits: false, why: 'hot' };
   const readAt = DateTime.fromISO(weather.fetchedAt, { zone: where.timeZone });
   return {
     fits: true,
-    until: midnight.set({ hour: Math.floor(sun.sunset / 60), minute: sun.sunset % 60 }).minus({ milliseconds: LIGHT_LEFT_MS }),
-    lightText: `Light until ${clock(sun.sunset)}`,
+    until,
+    lightText: `Light until ${clock(sunset.hour * 60 + sunset.minute)}`,
     dryText: 'Dry for the next 2 hours',
     readAt: (readAt.isValid ? readAt : now).toFormat('h:mm a'),
     credit: NAMES[weather.provider] || 'the forecast',

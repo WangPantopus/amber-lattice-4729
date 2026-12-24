@@ -577,6 +577,8 @@ function briefItemsOf(sections, rowsById, regions, storyOfItem = new Map()) {
         time_zone: region?.timezone || null,
         // How near its source is: 'place', 'county', 'metro' or 'state'.
         tier: region?.tier || null,
+        // The town, county, metro or state its source is for: not always the one the page is named after.
+        area: region?.display_name || region?.county_name || null,
         // The story it belongs to: "Top local briefs around you" leaves out a story the brief already lists.
         story_id: storyOfItem.get(item.id) || null,
       };
@@ -916,13 +918,14 @@ function briefItemsFor(page, filters) {
 }
 
 // The place's page and the viewer's filters for a point, read once: null when Around you is off or has no region there.
-// `strict`: what the person hid couldn't be read is an error, not "nothing hidden".
-async function pageFor({ latitude, longitude, userId, strict = false }) {
+// `strict`: what the person hid couldn't be read is an error, not "nothing hidden". `keep` false: the point isn't
+// remembered, not even in this process.
+async function pageFor({ latitude, longitude, userId, strict = false, keep = true }) {
   if (!aroundYouEnabled()) return null;
   const lat = Number(latitude);
   const lng = Number(longitude);
   if (!hasUsableCoordinates(lat, lng)) return null;
-  const around = await resolveAround({ latitude: lat, longitude: lng }).catch(async () => ({
+  const around = await resolveAround({ latitude: lat, longitude: lng, keep }).catch(async () => ({
     geo: null, regions: coveringRegions(await activeRegions(), lat, lng),
   }));
   if (!around.regions.length) return null;
@@ -934,11 +937,11 @@ async function pageFor({ latitude, longitude, userId, strict = false }) {
 
 /**
  * Today's brief's facts from Around you for a point (services/context/dayBrief.js): { area, items }. null when Around
- * you is off, has no region for the point or can't be read; with `orThrow`, what can't be read throws.
+ * you is off, has no region for the point or can't be read; with `orThrow`, what can't be read throws. `keep` as pageFor's.
  */
-async function dayItems({ latitude, longitude, userId = null, orThrow = false }) {
+async function dayItems({ latitude, longitude, userId = null, orThrow = false, keep = true }) {
   try {
-    const read = await pageFor({ latitude, longitude, userId, strict: orThrow });
+    const read = await pageFor({ latitude, longitude, userId, strict: orThrow, keep });
     return read ? { area: read.page.area, items: briefItemsFor(read.page, read.filters) } : null;
   } catch (err) {
     if (orThrow) throw err;

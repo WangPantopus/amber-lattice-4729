@@ -67,7 +67,7 @@ const schema = Joi.object({
   want: Joi.string().valid(...WANTS).required(),
   where: Joi.alternatives().try(
     Joi.object({ kind: Joi.string().valid('point').required(), latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }),
-    Joi.object({ kind: Joi.string().valid('typed').required(), text: Joi.string().trim().min(2).max(80).required() }),
+    Joi.object({ kind: Joi.string().valid('typed').required(), text: Joi.string().trim().min(1).max(80).required() }),
     Joi.object({ kind: Joi.string().valid('picked').required(), id: Joi.string().max(40).pattern(/^(town|zip):\d{5,7}$/).required() }),
   ).allow(null).default(null),
   shown: Joi.array().items(Joi.string().max(120)).max(20).allow(null).default([]),

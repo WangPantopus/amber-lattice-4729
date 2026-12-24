@@ -49,7 +49,7 @@ async function runIdeaReadTool(name, args, ctx) {
     });
     const told = {
       state: answer.state, near: answer.near?.label || null, idea: forModel(answer.idea), nearest: forModel(answer.nearest),
-      says: answer.message ? [answer.message.title, answer.message.line].filter(Boolean).join('. ') : null, rules: RULES,
+      says: answer.message ? [answer.message.title, answer.message.line].filter(Boolean).map((text) => (/[.?!]$/.test(text) ? text : `${text}.`)).join(' ') : null, rules: RULES,
     };
     if (answer.state === 'unavailable') return { ...told, next: "It couldn't be checked just now. Say so; never say there is nothing." };
     if (answer.state === 'where') {
@@ -57,7 +57,10 @@ async function runIdeaReadTool(name, args, ctx) {
         ? { ...told, next: 'The card asks where they are and shows the answer. Write one short sentence and nothing about a place.', draftType: 'idea', draft: answer, valid: true }
         : { ...told, next: "They have no home or saved place in Pantopus, so there is nowhere to look near. Say so, and that adding their home on Place, or saving a place, fixes it. Don't ask for their address." };
     }
-    if (!ctx.ideaCard) return { ...told, next: 'Give the one idea in two or three short sentences, with its source line. No list.' };
+    if (!ctx.ideaCard) {
+      return { ...told, next: answer.state === 'idea' ? 'Give the one idea in two or three short sentences, with its source line. No list.'
+        : 'Say what `says` says, plainly, and the nearest one if there is one. Offer nothing that is not here.' };
+    }
     return { ...told, next: 'They see it as a card. Write one short sentence, without repeating the card.', draftType: 'idea', draft: answer, valid: true };
   } catch (err) {
     logger.warn('assistant read tool failed', { tool: name, userId: ctx.userId, error: err?.message });

@@ -87,6 +87,8 @@ function listedHours(spec, { at, timezone, latitude, longitude, closesOnFederalH
   const now = DateTime.fromJSDate(new Date(at), { zone: timezone });
   if (!now.isValid) return null;
   const midnight = now.startOf('day');
+  // Sunrise and sunset come as minutes gone by since midnight, which on the two days the clocks change aren't the clock's.
+  if (/sunrise|sunset|dawn|dusk/.test(spec) && midnight.offset !== now.endOf('day').offset) return null;
   const spans = openSpans(spec, midnight, { latitude: Number(latitude), longitude: Number(longitude) });
   if (!spans) return null;
   const counts = (date) => { const holiday = holidayOn(date); return holiday && (holiday.everyone || closesOnFederalHolidays) ? holiday : null; };
@@ -101,6 +103,9 @@ function listedHours(spec, { at, timezone, latitude, longitude, closesOnFederalH
   if (spans.some((span) => span.to == null && span.from <= m && span.from > m - DAY_MINUTES / 2)) return nothing;
   const covering = spans.find((span) => span.to != null && span.from <= m && span.to > m);
   if (covering) {
+    // Still open from last night: if that was a holiday, those are the holiday's hours.
+    const lastNight = covering.from < 0 ? counts(midnight.minus({ days: 1 })) : null;
+    if (lastNight) return { ...nothing, holiday: lastNight };
     if (covering.to >= m + DAY_MINUTES) return { ...nothing, open: true, untilText: 'Open 24 hours' };
     return { ...nothing, open: true, until: onTheClock(covering.to), untilText: `Open until ${clock(covering.to)}` };
   }

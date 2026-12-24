@@ -28,7 +28,8 @@ const plansOn = (user) => isFeatureEnabledOrThrow('plans', { id: user.id, role: 
  */
 async function plansToJoin({ user, where, now, from, to }) {
   if (!user || !(await plansOn(user))) return [];
-  const here = where.basis === 'here' ? { ...where.point, timestamp: now.toUTC().toISO() } : null;
+  // A location they just gave counts as Plans' own fresh fix: it lets them ask to join what is near it.
+  const here = where.basis === 'here' ? { ...where.point, timestamp: new Date().toISOString() } : null;
   const [viewer, graph] = await Promise.all([
     // The four things the Plans routes hear from apps that draw every kind of plan, as in needsYouToday.js.
     loadViewer({ id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true }, { gps: here, point: where.point }),

@@ -17,6 +17,13 @@ Anything that changes after this page is agreed is listed here with its date and
   - **An event whose place we can't find on the map** has a fact that says it: "In Clark County, WA. We can't tell how far it is."
 - **December 24: `friends` with a typed town** answers `where` with "Use my location" only (section 5). It would otherwise always say "nothing".
 - **December 24: an expired web session** gets `401`, as everywhere, not the answer for someone signed out (section 4.4).
+- **December 24, after a review of the server. No field changed; what is suggested did:**
+  - **A business on Pantopus speaks for itself.** Its public listing never does: not when it closed early today, and not when the person blocked it.
+  - **At night** `do` and `friends` have no idea, only what comes next in `nearest`.
+  - **An event** has "Take me there" only when its calendar gives the same house number or town as our map. Every county has a Memorial Park.
+  - **Near a time zone line** closing times are told by the clock of whoever asks.
+  - **"No plans near you just yet"** when the next plan is later today.
+  - The US Virgin Islands are not covered (section 14).
 
 ---
 
@@ -73,11 +80,11 @@ No screen may promise these. The last column is what it shows instead.
 2. **One idea, never a list.** "Another idea" asks for the next one.
 3. **Nothing without its source and date.** Hours, weather and events always carry `source`, and the app always shows it.
 4. **Only what fits the hour:**
-   - **To eat:** open now, and for at least 45 more minutes. Within 0.75 miles first, then 3, then 10.
+   - **To eat:** open now, and for at least 45 more minutes. Within 0.75 miles first, then 3. Ten only where three miles have too little.
    - **Outdoors:** from sunrise until an hour before sunset, 35 to 95 °F, less than a 40% chance of rain or snow in the next 2 hours, and no severe weather alert. If the weather can't be read, nothing outdoors.
-   - **An event or a plan:** starts in 30 minutes to 6 hours. Not public meetings, not neighbors' playdates, not online plans, and not events for children unless the person chose kids for their brief.
-   - **From 10 PM to 5 AM:** only food that is open.
-5. **Listed hours don't know about holidays.** Our reader says "Open until 9 PM" on Christmas Day, even for a place whose listing says it closes on holidays. So on January 1, Easter, Memorial Day, July 4, Labor Day, Thanksgiving, December 24, 25 and 31, a place is suggested to eat at only if it set hours for that day on Pantopus. Libraries are left out on every federal holiday.
+   - **An event or a plan:** starts in 30 minutes to 6 hours, and an event is from the town's or the county's own calendars. Not public meetings, not neighbors' playdates, not online plans, and not events for children unless the person chose kids for their brief.
+   - **From 10 PM to 5 AM:** only food that is open. `do` and `friends` say what comes next.
+5. **Listed hours don't know about holidays.** Our reader says "Open until 9 PM" on Christmas Day, even for a place whose listing says it closes on holidays. So on January 1, Easter, Memorial Day, July 4, Labor Day, Thanksgiving, December 24, 25 and 31, a place is suggested to eat at only if it set hours for that day on Pantopus. Libraries are left out on every federal holiday. The hours after midnight belong to the day before.
 6. **Hours that are too old don't count.** The list may be at most 90 days old. Once the list carries it (section 11), a place's hours count only if someone edited it in the last two years.
 7. **Money never changes the order.** Nearest group first. Within a group, hours from the business itself, then the ones with more known about them; the rest change places each day, so it isn't always the same café.
 8. **"Nothing" is an answer.** It is said only when every source for that choice answered. If one couldn't be read and nothing was found, the state is `unavailable`.
@@ -225,7 +232,7 @@ To make that sentence true:
 
 - A place: "Open until 3 PM", with "Listed hours, as of November 5. They may have changed."
 - A business on Pantopus: "Open until 3 PM", with "Hours from Mill Café".
-- An event: "Listed by Vancouver Library, read at 11:40 AM". It must say when it starts and where it is, and it is used only if its calendar still had it within the last 3 hours, so a canceled event goes. "Take me there" only when its place matches one place on our map by its exact name; otherwise "See the details".
+- An event: "Listed by Vancouver Library, read at 11:40 AM". It must say when it starts and where it is, and it is used only if its calendar still had it within the last 3 hours, so a canceled event goes. "Take me there" only when its place has the exact name of one place on our map and the same house number or town; otherwise "See the details".
 - A plan: how far, as closely as Plans says it: "less than a mile", "about 2 miles". Never the exact place.
 - **Never:** "open now", "best", "popular", "free", "quiet", a rating, a number of minutes, or a price we didn't read.
 
@@ -303,7 +310,7 @@ Everything else comes from the server.
 | `do` | Events, parks, libraries. **No plans.** | Plans too |
 | `friends`, `done` | `sign_in` | Yes |
 | Own words | `sign_in` | Yes |
-| Limit | 20 an hour and 60 a day per network. 600 an hour for everyone signed out together. | 60 an hour per person |
+| Limit | 20 an hour and 60 a day per network. 600 an hour for everyone signed out together. | 60 an hour per person, and the 60 requests a minute every person has for everything that isn't a read |
 | Weather lookups | At most 100 new squares an hour, all signed out together. After that, nothing outdoors. | Today's |
 
 - **Why no plans when signed out:** each public plan has a page for whoever has its link, but no list of plans nearby is open to strangers. This must not become one.
@@ -318,12 +325,12 @@ Everything else comes from the server.
 
 **On the web, no map picture on the answer:** each map opened there counts toward Mapbox's paid allowance. Use the picture for its kind. The iPhone and Android can show their own small map with one pin.
 
-**Two changes to the monthly list,** free, but they work only after a promotion and one run from `master`:
+**Two facts the monthly list keeps from its next run on,** free. They work after a promotion and one run from `master`; until then nothing changes:
 
-1. Keep the date each place was last edited, so hours older than two years can be left out. The tool that reads the maps should be able to write it; this hasn't been tried.
-2. Keep `access`, so a private park is never suggested. In the same five places none of 385 named parks was marked private, so this is a precaution.
+1. The month each place was last edited, so hours nobody has touched for two years are left out.
+2. Whether a park is private, so that one is never suggested. In the same five places none of 385 named parks was marked private, so this is a precaution.
 
-The same run brings hours for museums, cinemas and shops. "Something to do" uses them as soon as they are there. Until then the words "They may have changed" carry the weight.
+The same run brings hours for museums, cinemas and shops. Suggesting those is a small change for later, once the hours are there to look at.
 
 ## 12. Examples
 
@@ -450,6 +457,7 @@ Each has a default, so building can start.
 - **We will sometimes send someone to a closed door.** There is no button yet to say "It's closed": keeping that needs a place to store it.
 - **In a small town most answers will be a park or "nothing".**
 - **What Pantopus remembers** ("No shellfish") is not used by the four choices. Only Ask Pantopus reads it.
-- **Only the US,** Puerto Rico and the US Virgin Islands. Elsewhere the state is `nothing`: "Pantopus doesn't know places here yet."
+- **Only the 50 states, DC and Puerto Rico.** Elsewhere the state is `nothing`: "Pantopus doesn't know places here yet."
 - **Straight-line distance** can mislead across a river.
-- **The first look at a new area** takes longer, since the list is read over the network.
+- **The first look at a new area** reads the list over the network. On a developer's computer it took 0.15 seconds for most of 15 towns and 0.4 at worst, about as long as the second look. The very first request after the server starts took 1.7 seconds. The hosted server wasn't measured.
+- **Events for children** are told apart by their words ("Lapsit", "ages 5-11"), so one can still slip through.

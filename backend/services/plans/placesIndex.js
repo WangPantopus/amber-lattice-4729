@@ -274,14 +274,14 @@ function createIndexReader({
    * when the index can't answer there: not published or unreadable just now,
    * or the box's middle is in no area it holds (outside the US, or a stretch
    * with no places at all), so the caller asks Overpass. Empty for a box over
-   * more areas than are kept. Throws when an area it holds couldn't be read.
+   * more areas than are kept. Throws when an area it holds couldn't be read. `anywhere`: as the reader's own, for one call.
    */
-  async function elementsIn(box, { reachDegrees = REACH_DEGREES } = {}) {
+  async function elementsIn(box, { reachDegrees = REACH_DEGREES, anywhere: takesAnywhere = anywhere } = {}) {
     const source = await currentManifest();
     if (!source) return null;
     const current = source.manifest;
     const middle = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
-    if (!anywhere && !current.regions[encodeGeohash(middle.latitude, middle.longitude, precision)]) return null;
+    if (!takesAnywhere && !current.regions[encodeGeohash(middle.latitude, middle.longitude, precision)]) return null;
     // A park whose middle is just past the box (in the next area) can still reach into it.
     const reach = Number.isFinite(reachDegrees) && reachDegrees >= 0 ? reachDegrees : REACH_DEGREES;
     const s = box.south - reach;

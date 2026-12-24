@@ -99,10 +99,10 @@ function thingsOn({ user, where, now, opens }) {
   };
 }
 
-/** What starts within the next hours, and the first thing after that. */
+/** What starts within the next hours, and the first thing after that. At night that is all there is to say. */
 function onNow({ plans, events }, now) {
   const all = [...(plans || []), ...(events || [])].sort((a, b) => a.at - b.at);
-  const to = now.plus(STARTS_TO);
+  const to = isNight(now) ? now : now.plus(STARTS_TO);
   return { plans: timed(plans, now, to), events: timed(events, now, to), next: all.find(({ at }) => at > to) || null };
 }
 
@@ -122,10 +122,10 @@ const CHOICES = {
   async eat(ask) {
     const { of, failed } = await readAll({ eat: [PLACES_MS, () => toEat(ask)] }, ask.until);
     if (failed.length) return { failed };
-    const { ideas, nearest, known } = of.eat;
+    const { ideas, nearest, known, unread } = of.eat;
     const sure = isNight(ask.now) ? "Nothing we're sure is open right now" : "Nothing we're sure is open nearby";
     return {
-      ideas, nearest: nearest?.idea || null,
+      ideas, failed: unread ? ['eat'] : [], nearest: nearest?.idea || null,
       nothing: () => say(sure, nearest?.why || (known ? null : "We don't know a place to eat within 10 miles.")), actions: [TRY_ELSE],
     };
   },
@@ -137,7 +137,7 @@ const CHOICES = {
       // Weather first: without it nobody is sent outdoors.
       walk: [WEATHER_MS + PLACES_MS, async () => {
         const weather = await within(WEATHER_MS, outdoors(ask.where, { now: ask.now, takeNew: ask.takeNew }));
-        return weather.fits ? { ideas: await toWalk({ where: ask.where, now: ask.now, weather }) } : { ideas: [], why: weather.why };
+        return weather.fits ? { ideas: await toWalk({ where: ask.where, now: ask.now, weather, shown: ask.shown }) } : { ideas: [], why: weather.why };
       }],
       ...(night ? {} : { read: [PLACES_MS, () => toRead(ask)] }),
     }, ask.until);
@@ -166,7 +166,8 @@ const CHOICES = {
     const start = of.on && (!ask.opens || ask.opens.has('start_plan')) ? [button('start_plan', 'Start a plan', 'filled')] : [];
     return {
       ideas, failed, nearest: next?.idea || null, actions: [...start, TRY_ELSE],
-      nothing: () => say(ask.now.hour >= 17 || ask.now.hour < NIGHT_TO ? 'No plans near you tonight' : 'No plans near you today',
+      nothing: () => say(next?.at.hasSame(ask.now, 'day') ? 'No plans near you just yet'
+        : ask.now.hour >= 17 || ask.now.hour < NIGHT_TO ? 'No plans near you tonight' : 'No plans near you today',
         next ? nextLine(next, ask.now).replace('The next thing nearby', 'The next one') : start.length ? 'You could start one. Nobody is asked until you post it.' : null),
     };
   },
@@ -185,10 +186,11 @@ const CHOICES = {
       ...(isMealtime(ask.now) ? { eat: [PLACES_MS, () => toEat(ask)] } : {}),
       walk: [WEATHER_MS + PLACES_MS, async () => {
         const weather = await within(WEATHER_MS, outdoors(ask.where, { now: ask.now, takeNew: ask.takeNew }));
-        return weather.fits ? toWalk({ where: ask.where, now: ask.now, weather }) : [];
+        return weather.fits ? toWalk({ where: ask.where, now: ask.now, weather, shown: ask.shown }) : [];
       }],
     }, ask.until);
     const { plans, events } = onNow(of, ask.now);
+    if (of.eat?.unread) failed.push('eat');
     return {
       ideas: [...[...plans, ...events].sort((a, b) => a.at - b.at).map(({ idea }) => idea), ...(of.eat?.ideas || []), ...(of.walk || [])],
       failed, nothing: () => say('Nothing fits right now'), actions: [],
@@ -265,14 +267,15 @@ async function oneIdea({ user, want, where = null, shown = [], opens = null, dev
 
   const now = DateTime.fromJSDate(at, { zone });
   const names = opens ? new Set(opens) : null;
-  const found = await CHOICES[want]({ user, where: place, now, opens: names, takeNew, until });
+  const found = await CHOICES[want]({ user, where: place, now, opens: names, takeNew, until, shown });
   const already = new Set(shown);
-  const left = (found.ideas || []).filter((idea) => !already.has(idea.id) && Date.parse(idea.hide_after) > at.getTime());
+  const fitting = (found.ideas || []).filter((idea) => Date.parse(idea.hide_after) > at.getTime());
+  const left = fitting.filter((idea) => !already.has(idea.id));
   if (left.length) return answer({ state: 'idea', idea: left[0], another: left.length > 1 });
   // Nothing found while something couldn't be read is not "nothing".
   if (found.failed?.length) return answer(couldntLook());
   if (found.ask) return answer({ state: 'ask', message: found.ask, actions: [button('ask', 'Ask Pantopus', 'filled', { text: null })] });
-  if (found.ideas?.length) return answer({ state: 'nothing', message: say("That's all we have for now", 'You have seen everything that fits right now.'), actions: found.actions });
+  if (fitting.length) return answer({ state: 'nothing', message: say("That's all we have for now", 'You have seen everything that fits right now.'), actions: found.actions });
   return answer({ state: 'nothing', message: found.nothing(), nearest: found.nearest || null, actions: found.actions });
 }
 

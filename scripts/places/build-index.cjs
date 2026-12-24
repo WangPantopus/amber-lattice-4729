@@ -151,11 +151,17 @@ function filterExpressions() {
     ? `${types}/${key}` : `${types}/${key}=${values.join(',')}`)));
 }
 
+/** The month an element was last edited ("2025-03"), or null for an extract that doesn't say. */
+function editedMonth(timestamp) {
+  const at = new Date(/^\d+$/.test(String(timestamp)) ? Number(timestamp) * 1000 : timestamp);
+  return timestamp && !Number.isNaN(at.getTime()) ? at.toISOString().slice(0, 7) : null;
+}
+
 /** Adds one extract's selected elements to each set's `areas` (geohash → elements); its `seen` keeps each once. */
 async function readExtract(pbf, work) {
   const filtered = path.join(work, 'filtered.osm.pbf');
   run('osmium', ['tags-filter', pbf, ...filterExpressions(), '-o', filtered, '--overwrite', '--no-progress']);
-  const exporter = spawn('osmium', ['export', filtered, '-f', 'geojsonseq', '-a', 'type,id',
+  const exporter = spawn('osmium', ['export', filtered, '-f', 'geojsonseq', '-a', 'type,id,timestamp',
     '-x', 'print_record_separator=false', '-o', '-', '--no-progress'], { stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = new Promise((resolve, reject) => {
     exporter.on('error', reject);
@@ -166,6 +172,8 @@ async function readExtract(pbf, work) {
     if (!line.trim()) continue;
     const feature = JSON.parse(line);
     const props = feature.properties || {};
+    const edited = editedMonth(props['@timestamp']);
+    if (edited) props['@edited'] = edited;
     const type = OSM_TYPES[props['@type']];
     if (!type) continue;
     const key = `${type}${props['@id']}`;
