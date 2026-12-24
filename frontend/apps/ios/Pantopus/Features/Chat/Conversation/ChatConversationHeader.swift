@@ -33,6 +33,9 @@ struct ChatConversationHeader: View {
     var onOpenProfile: (@MainActor () -> Void)?
     /// The other person of a person DM: their avatar wears the Moments ring while they have Moments to watch.
     var momentsUserId: String?
+    /// The other person of a person DM, for the phone button; it shows only where the server lets the two call each other.
+    var callUserId: String?
+    @State private var callable: CallPersonDTO?
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -72,6 +75,10 @@ struct ChatConversationHeader: View {
         // On an iPad the bar runs the window's width: Back in its top-left corner, the actions in its top-right.
         .topBarSpansWindow()
         .accessibilityIdentifier("chatConversationHeader")
+        .task(id: callUserId) {
+            callable = nil
+            if let callUserId { callable = await CallAvailability.person(userId: callUserId) }
+        }
     }
 
     private var showsBack: Bool {
@@ -198,9 +205,8 @@ struct ChatConversationHeader: View {
         } else {
             switch counterparty {
             case .person:
-                // A15 / A15.2 header action: info. The design's phone button
-                // stays out until calling exists, so the header offers no
-                // control that does nothing.
+                // A15 / A15.2 header actions: phone, then info.
+                if let callable { ChatCallButton(person: callable) }
                 Button(action: onOpenDetails) {
                     Icon(.info, size: 20, color: Theme.Color.appTextStrong)
                         .frame(width: 34, height: 34)

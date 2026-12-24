@@ -13,7 +13,7 @@ Android. Voice only, two people only. The founder's steps are in [NEXT_STEPS.md]
    connection, so nothing about a caller's network reaches someone who hasn't picked up.
 4. **Talk.** The sound goes between the two devices through a relay, encrypted end to end by WebRTC. The server isn't in it, so
    a restart of the server isn't heard.
-5. **End.** The message says how it went: "Voice call, 4 min", "Missed voice call". A tap calls back.
+5. **End.** The message says how it went: "Voice call, 4 min", "Missed voice call". "Call back" on it calls them.
 
 ## Rules
 
@@ -73,4 +73,5 @@ docker run -d --name my-turn -p 59110:59110/udp -p 59110:59110/tcp coturn/coturn
 
 Start the backend with `CALL_TURN_URLS=turn:<your Mac's LAN address>:59110?transport=udp` and
 `CALL_TURN_SECRET=local-check-only`. The simulator, the emulator and a browser all reach that address. The simulator has no
-CallKit screens or PushKit token, so there the app rings by itself.
+CallKit screens or PushKit token, so there the app rings by itself. On a Mac without a microphone it
+also has no sound: calls connect and count, but the simulator can't start its audio.

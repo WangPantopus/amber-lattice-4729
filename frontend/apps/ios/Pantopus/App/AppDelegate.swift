@@ -64,7 +64,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         registerReminderCategories()
         UNUserNotificationCenter.current().delegate = self
-        MainActor.assumeIsolated { AuthManager.shared.registerForPushIfAllowed() }
+        MainActor.assumeIsolated {
+            AuthManager.shared.registerForPushIfAllowed()
+            // Before this returns: a call push that started the app is waiting for somebody to take it.
+            CallCenter.shared.start()
+        }
         return true
     }
 

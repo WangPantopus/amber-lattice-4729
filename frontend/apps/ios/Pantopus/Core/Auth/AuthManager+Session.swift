@@ -86,9 +86,12 @@ extension AuthManager {
     /// it as it was: the account is still on this phone, one gesture away.
     func publishPushAccount(_ state: State) {
         switch state {
-        case let .signedIn(user): PushAccountMarker.write(userId: user.id)
+        case let .signedIn(user):
+            PushAccountMarker.write(userId: user.id)
+            CallCenter.shared.accountChanged(to: user.id)
         case .signedOut:
             PushAccountMarker.write(userId: nil)
+            CallCenter.shared.accountChanged(to: nil)
             // Nor does the share extension offer anyone's name, or keep what was shared.
             ShareInbox.write(account: nil)
             ShareInbox.clear()
