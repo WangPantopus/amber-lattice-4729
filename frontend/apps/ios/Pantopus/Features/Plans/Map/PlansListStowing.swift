@@ -40,25 +40,28 @@ enum PlansListStow {
 
 extension View {
     /// A swipe to the left on this column puts the list away: `onChange` follows it (the distance moved left, 0 or
-    /// more), `onEnd` says whether it went far enough.
+    /// more), `onEnd` says whether it went far enough. Only where the list may stand beside the map (an iPad, an iPhone
+    /// Duo); `onPhones` is for the side menu, which every iPhone swipes away too.
     func plansListSwipesAway(
         enabled: Bool,
+        onPhones: Bool = false,
         onChange: @escaping @MainActor (CGFloat) -> Void,
         onEnd: @escaping @MainActor (Bool) -> Void
     ) -> some View {
-        modifier(PlansListSwipeAway(enabled: enabled, onChange: onChange, onEnd: onEnd))
+        modifier(PlansListSwipeAway(enabled: enabled, onPhones: onPhones, onChange: onChange, onEnd: onEnd))
     }
 }
 
 private struct PlansListSwipeAway: ViewModifier {
     let enabled: Bool
+    let onPhones: Bool
     let onChange: @MainActor (CGFloat) -> Void
     let onEnd: @MainActor (Bool) -> Void
 
     /// Picked by the device, which never changes: a fold, a turn or putting the list away switches the swipe on and off
     /// and builds no screen again, so an open sheet and what is typed stay.
     func body(content: Content) -> some View {
-        if !WideLayout.mayBeBigScreen {
+        if !onPhones, !WideLayout.mayBeBigScreen {
             content
         } else if #available(iOS 18, *) {
             content.gesture(PlansListLeftSwipe(isOn: enabled, onChange: onChange, onEnd: onEnd))
