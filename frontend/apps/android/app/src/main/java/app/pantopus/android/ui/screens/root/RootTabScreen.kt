@@ -543,8 +543,6 @@ import app.pantopus.android.ui.screens.place.privacy.PRIVACY_MIRROR_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
-import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
-import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
 import app.pantopus.android.ui.screens.place.today.TodayQuickActions
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
@@ -667,12 +665,6 @@ import app.pantopus.android.ui.screens.settings.legal.LegalIndexScreen
 import app.pantopus.android.ui.screens.settings.memory.MemorySettingsScreen
 import app.pantopus.android.ui.screens.settings.password.PasswordChangeScreen
 import app.pantopus.android.ui.screens.settings.payments.PaymentsScreen
-import app.pantopus.android.ui.screens.settings.rules.CareEarlierScreen
-import app.pantopus.android.ui.screens.settings.rules.CareThingScreen
-import app.pantopus.android.ui.screens.settings.rules.RulesSettingsScreen
-import app.pantopus.android.ui.screens.settings.rules.TakenCareRoutes
-import app.pantopus.android.ui.screens.settings.rules.TakenCareScreen
-import app.pantopus.android.ui.screens.settings.rules.TakenCareViewModel
 import app.pantopus.android.ui.screens.settings.security.DevicesScreen
 import app.pantopus.android.ui.screens.settings.storage.StorageDataScreen
 import app.pantopus.android.ui.screens.settings.verification.VerificationCenterScreen
@@ -712,6 +704,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
 import app.pantopus.android.ui.screens.scheduling.packages.PackagesListScreen as SchedulingPackagesListScreen
+
+/** For [TakenCarePages]: What Pantopus remembers, and Ask Pantopus about today, at the addresses below. */
+internal fun settingsMemoryRoute(): String = ChildRoutes.SETTINGS_MEMORY
+
+internal fun askAboutTodayRoute(): String = ChildRoutes.askPantopus(AIScreenContext.today(null))
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
@@ -2379,18 +2376,7 @@ private object ChildRoutes {
     const val SETTINGS_MEMORY = "settings/memory"
 
     /** Settings → Privacy → What Pantopus does for you (AI assistant phase 3 contract §18.5). */
-    const val SETTINGS_RULES = "settings/rules"
-
-    /** One thing on Taken care of (`taken_care_of`), by its id there. */
-    const val TAKEN_CARE_THING = "settings/rules/thing/{${TakenCareViewModel.THING_KEY}}"
-
-    fun takenCareThing(id: String): String = "settings/rules/thing/${Uri.encode(id)}"
-
-    /** What Pantopus did before today. */
-    const val TAKEN_CARE_EARLIER = "settings/rules/earlier"
-
-    /** Everything that needs the person, behind Today's "2 more" (`taken_care_of`). */
-    const val NEEDS_YOU = "today/needs-you"
+    const val SETTINGS_RULES = TakenCarePages.LIST
 
     /** "Ways I can help" (Track A 2B): the person's own private helping settings. */
     const val SETTINGS_WAYS_I_CAN_HELP = "settings/ways-i-can-help"
@@ -4367,23 +4353,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val onCounts = topRoute == PantopusRoute.Today.path || topRoute == ChildRoutes.BIZ_HOME
     LaunchedEffect(onCounts) { if (onCounts) navSimple.returned(currentBusinessIds) }
     // The simpler Today (`taken_care_of`, founder 2026-12-24): off, everything below is as it was.
-    val takenCareGate: TakenCareGateViewModel = hiltViewModel()
-    val takenCareOn by takenCareGate.on.collectAsStateWithLifecycle()
-    val takenCareNow by takenCareGate.takingCare.collectAsStateWithLifecycle()
-    LaunchedEffect(navDrawerState.targetValue, takenCareOn) {
-        if (takenCareOn && navDrawerState.targetValue == DrawerValue.Open) takenCareGate.menuOpened()
-    }
-    val takenCareRoutes =
-        remember(navController) {
-            TakenCareRoutes(
-                onBack = { navController.popBackStack() },
-                onOpenThing = { id -> navController.navigate(ChildRoutes.takenCareThing(id)) { launchSingleTop = true } },
-                onEarlier = { navController.navigate(ChildRoutes.TAKEN_CARE_EARLIER) { launchSingleTop = true } },
-                onMemory = { navController.navigate(ChildRoutes.SETTINGS_MEMORY) { launchSingleTop = true } },
-                onAsk = { navController.navigate(ChildRoutes.askPantopus(AIScreenContext.today(null))) },
-            )
-        }
-    if (takenCareOn) EverythingPausedQuestion(takenCareGate)
+    val takenCare = rememberTakenCareHost(navController, menuOpen = navDrawerState.targetValue == DrawerValue.Open)
     var createOpen by rememberSaveable { mutableStateOf(false) }
     val openShop: () -> Unit = { navController.navigate(ChildRoutes.ORDER_BOOK_SHOP) { launchSingleTop = true } }
     val createAskEntry = remember(navController) { CreateAskEntry(openShop = openShop, openCreate = { createOpen = true }) }
@@ -4676,7 +4646,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         businesses = switcherState.businesses.size.takeIf { switcherState.businessesLoaded },
                         supportTrainActive = supportTrainActive,
                         // Its row shows while the switch is on; the number only above zero, and not while paused.
-                        takenCare = if (takenCareOn) takenCareNow?.takeUnless { it.paused }?.count ?: 0 else null,
+                        takenCare = takenCare.menuCount,
                     ),
                 ownerChip = ownerChip,
                 activeNow = activeNow,
@@ -4709,8 +4679,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             topBar = {
                 val route = backStackEntry?.destination?.route
                 // The simpler Today says it itself, with the time its page is from.
-                val saysItself = takenCareOn && route == PantopusRoute.Today.path
-                if (!online && route in SAVED_PAGE_OFFLINE_STRIP_ROUTES && !saysItself) {
+                if (!online && route in SAVED_PAGE_OFFLINE_STRIP_ROUTES && !takenCare.saysOffline(route)) {
                     OfflineBannerHost(isOffline = true, modifier = Modifier.statusBarsPadding()) { }
                 }
             },
@@ -4884,15 +4853,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 liveRows = liveRows,
                                 liveRowsKnown = liveRowsKnown,
                             ),
-                        simpler =
-                            if (takenCareOn) {
-                                SimplerTodayRoutes(
-                                    onOpenNeeds = { navController.navigate(ChildRoutes.NEEDS_YOU) { launchSingleTop = true } },
-                                    onOpenTakenCare = { navController.navigate(ChildRoutes.SETTINGS_RULES) { launchSingleTop = true } },
-                                )
-                            } else {
-                                null
-                            },
+                        simpler = takenCare.today,
                         onOpenMenu = openMenu,
                         skyShare = skyShare,
                         // The Christmas countdown's button: the card flow on the Mail tab.
@@ -8856,31 +8817,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.SETTINGS_MEMORY) {
                     MemorySettingsScreen(onBack = { navController.popBackStack() })
                 }
-                // While `taken_care_of` is on, the same address opens the page that grew from it (founder, 2026-12-24).
-                composable(ChildRoutes.SETTINGS_RULES) {
-                    if (takenCareOn) {
-                        TakenCareScreen(takenCareRoutes)
-                    } else {
-                        RulesSettingsScreen(onBack = { navController.popBackStack() })
-                    }
-                }
-                composable(
-                    route = ChildRoutes.TAKEN_CARE_THING,
-                    arguments = listOf(navArgument(TakenCareViewModel.THING_KEY) { type = NavType.StringType }),
-                ) {
-                    WhileTakenCareIsOn(takenCareOn, onOff = { navController.popBackStack() }) { CareThingScreen(takenCareRoutes) }
-                }
-                composable(ChildRoutes.TAKEN_CARE_EARLIER) {
-                    WhileTakenCareIsOn(takenCareOn, onOff = { navController.popBackStack() }) { CareEarlierScreen(takenCareRoutes) }
-                }
-                composable(ChildRoutes.NEEDS_YOU) {
-                    WhileTakenCareIsOn(takenCareOn, onOff = { navController.popBackStack() }) {
-                        NeedsYouScreen(
-                            onBack = { navController.popBackStack() },
-                            onPickupDays = { navController.popBackStack() },
-                        )
-                    }
-                }
+                takenCarePages(navController, takenCare)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
                     arguments = listOf(optionalStringNavArg(SellItemViewModel.HOME_ID_KEY)),

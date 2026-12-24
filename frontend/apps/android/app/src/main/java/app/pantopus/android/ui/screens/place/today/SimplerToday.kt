@@ -421,3 +421,43 @@ private fun clockWords(at: Long): String {
     val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
     return time.format(if (time.toLocalDate() == LocalDate.now()) CLOCK else DAY_CLOCK)
 }
+
+/** "Updating. This is from 6:58 AM." over the day, while there is something to say about its age. */
+@Composable
+fun TodayAgeLine(
+    refreshing: Boolean,
+    fetchedAt: Long,
+    online: Boolean,
+) {
+    pageAgeWords(refreshing, fetchedAt, online)?.let { UpdatingLine(it, Modifier.padding(bottom = 10.dp), turning = online) }
+}
+
+/** The first opening: the page's shape, with an Ask bar that works at once. */
+@Composable
+fun SimplerTodayLoading(
+    today: SimplerToday,
+    askBar: (@Composable (Modifier) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SkyShape()
+        askBar?.invoke(Modifier)
+        today.Card(Modifier)
+    }
+}
+
+/** Today couldn't load: the Ask bar still works, and what needs the person still shows when that much answered. */
+@Composable
+fun SimplerTodayFailed(
+    today: SimplerToday,
+    askBar: (@Composable (Modifier) -> Unit)?,
+    onRetry: () -> Unit,
+    retrying: Boolean,
+) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SkyShape(failed = true)
+        askBar?.invoke(Modifier)
+        TodayCouldntLoadCard(onRetry = onRetry, retrying = retrying)
+        if (today.hasLead) today.Card(Modifier)
+    }
+}

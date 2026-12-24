@@ -463,15 +463,7 @@ fun TodayTabScreen(
                     when (val current = state) {
                         TodayTabUiState.Loading ->
                             if (simplerToday != null) {
-                                // The page's shape, with an Ask bar that works at once.
-                                Column(
-                                    modifier = Modifier.padding(top = top).padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    SkyShape()
-                                    quickStrip?.invoke(Modifier)
-                                    simplerToday.Card(Modifier)
-                                }
+                                SimplerTodayLoading(simplerToday, quickStrip, Modifier.padding(top = top))
                             } else {
                                 TodayPlaceholders(Modifier.padding(top = top))
                             }
@@ -499,16 +491,7 @@ fun TodayTabScreen(
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
                                 if (simplerToday != null) {
-                                    // The Ask bar still works, and what needs the person still shows when it answered.
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
-                                        SkyShape(failed = true)
-                                        quickStrip?.invoke(Modifier)
-                                        TodayCouldntLoadCard(onRetry = pullAll, retrying = refreshing)
-                                        if (simplerToday.hasLead) simplerToday.Card(Modifier)
-                                    }
+                                    SimplerTodayFailed(simplerToday, quickStrip, onRetry = pullAll, retrying = refreshing)
                                 } else {
                                     withoutSky()
                                     ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.padding(vertical = 48.dp))
@@ -522,11 +505,7 @@ fun TodayTabScreen(
                             ) {
                                 val age = nowMs - current.fetchedAt
                                 // A slow refresh keeps the page and says how old it is.
-                                simplerToday?.let { simple ->
-                                    pageAgeWords(refreshing, current.fetchedAt, simple.online)?.let {
-                                        UpdatingLine(it, Modifier.padding(bottom = 10.dp), turning = simple.online)
-                                    }
-                                }
+                                if (simplerToday != null) TodayAgeLine(refreshing, current.fetchedAt, simplerToday.online)
                                 if (current.showsRefreshFailure(pullFailed, age)) {
                                     RefreshFailedLine(RefreshNotice(current.fetchedAt, viewModel::pull), Modifier.padding(bottom = 10.dp))
                                 }

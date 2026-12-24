@@ -90,14 +90,3 @@ internal fun EverythingPausedQuestion(gate: TakenCareGateViewModel) {
         onNo = gate::notNow,
     )
 }
-
-/** A page of the simpler Today closes when the switch goes off under it. */
-@Composable
-internal fun WhileTakenCareIsOn(
-    on: Boolean,
-    onOff: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    LaunchedEffect(on) { if (!on) onOff() }
-    if (on) content()
-}
