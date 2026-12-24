@@ -13,9 +13,6 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
-import java.time.Instant
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +25,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** "That didn't save. Try again." (contract section 9). */
 internal const val NEEDS_NOT_SAVED = "That didn't save. Try again."
