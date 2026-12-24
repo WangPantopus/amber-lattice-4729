@@ -228,9 +228,9 @@ internal fun AroundYouMagazine(
                 storyRows("rows", rows, nowMs, counts, selectedStoryId, open, actions.menu)
             }
             // It came while someone was reading: under the first stories, so nothing moves.
-            rightNow?.takeIf { it.below }?.content?.let { card ->
-                item(key = "rightNowBelow") { card(Modifier.padding(horizontal = 16.dp).padding(top = Spacing.s6)) }
-            }
+            val late = rightNow?.takeIf { it.below }?.content
+            val storiesFirst = lead != null || rows.isNotEmpty()
+            if (storiesFirst) lateRightNow(late)
             if (magazine.upcoming.isNotEmpty()) {
                 item(key = "upcoming") {
                     Column(modifier = Modifier.padding(top = Spacing.s6), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -251,6 +251,8 @@ internal fun AroundYouMagazine(
                     }
                 }
             }
+            // No stories yet: what comes up is what they are reading.
+            if (!storiesFirst) lateRightNow(late)
             if (stateStories.isNotEmpty()) {
                 item(key = "acrossState") {
                     Column(modifier = Modifier.padding(top = Spacing.s6), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -333,6 +335,12 @@ internal fun AroundYouMagazine(
         }
         if (canAsk) magazineFoot(selected, chips, state, listed, onRetry = { lists?.onMore?.invoke() })
     }
+}
+
+/** "Right now", come while someone was reading. */
+private fun LazyListScope.lateRightNow(card: (@Composable (Modifier) -> Unit)?) {
+    if (card == null) return
+    item(key = "rightNowBelow") { card(Modifier.padding(horizontal = 16.dp).padding(top = Spacing.s6)) }
 }
 
 /** A day's (or a section's) rows in one rounded card, a hairline between rows. */
