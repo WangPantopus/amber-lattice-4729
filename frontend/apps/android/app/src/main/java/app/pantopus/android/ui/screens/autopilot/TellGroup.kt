@@ -94,7 +94,12 @@ class TellGroupViewModel
         init {
             repo.draft(name)?.let { kept ->
                 _ui.update {
-                    it.copy(words = kept.words, editing = kept.words != null, unsure = kept.unsure, problem = MAYBE_SENT.takeIf { kept.unsure != null })
+                    it.copy(
+                        words = kept.words,
+                        editing = kept.words != null,
+                        unsure = kept.unsure,
+                        problem = MAYBE_SENT.takeIf { kept.unsure != null },
+                    )
                 }
             }
             read()
@@ -230,7 +235,13 @@ private fun tellUi(
     val tone = if (isTable) CareTone.Amber else CareTone.Sky
     return when {
         sent != null ->
-            DecisionUi(PantopusIcon.Check, CareTone.Home, sent.first, sent.second.ifEmpty { null }, outlined = DecisionButton("Close", CLOSE))
+            DecisionUi(
+                PantopusIcon.Check,
+                CareTone.Home,
+                sent.first,
+                sent.second.ifEmpty { null },
+                outlined = DecisionButton("Close", CLOSE),
+            )
         page != null -> pageUi(ui, page, online, tone)
         ui.isOver ->
             DecisionUi(PantopusIcon.Users, tone, "There is no one to tell now", ui.overWords, outlined = DecisionButton("Close", CLOSE))

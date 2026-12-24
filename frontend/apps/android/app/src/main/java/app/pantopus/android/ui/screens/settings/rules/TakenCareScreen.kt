@@ -456,6 +456,8 @@ private fun careIcon(kind: String): PantopusIcon =
         "refund_ask" -> PantopusIcon.CreditCard
         "plan_alert" -> PantopusIcon.Flag
         "card" -> PantopusIcon.Check
+        "plan_weather" -> PantopusIcon.Sun
+        "table" -> PantopusIcon.Store
         else -> PantopusIcon.Sparkles
     }
 
