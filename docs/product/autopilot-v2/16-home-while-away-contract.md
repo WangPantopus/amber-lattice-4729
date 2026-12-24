@@ -1,7 +1,7 @@
 # Home while you're away
 
 **For:** the sessions that build part 5 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** a proposal, written on December 24, 2026. **Nothing is built.** It waits to be read. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 14. Not built yet; it comes after contract 15, behind a switch that is off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** the lower half of "trip", and "away", in the drawings (08), under section 9 of 07. **The trip itself, with its flight, hotel and dinners, is not in this part.** It needs a table of its own, and so the founder's yes.
 
 ## Changes
@@ -226,7 +226,7 @@ Everything else comes from the server.
 ## 12. Checked before it counts as done
 
 - With the switch off, Mail, Needs you, Today and Taken care of are as before.
-- **Nothing anyone else can read tells of the dates.** Every answer of the server is compared before and after they are given, for someone at home, someone who writes to them, a connection and a stranger: tasks, home, chat, notifications, plans, mail as its reader and as its sender, activity. Whatever differs is repaired before this part comes on for anyone.
+- **Nothing anyone else can read tells of the dates.** Every answer of the server is compared before and after they are given, for someone at home, a connection, a business and a stranger: tasks, home, chat, notifications, plans, mail, activity. Whatever differs is repaired before this part comes on for anyone.
 - A request from here and one from Your week are the same, field by field, in the message, its data, the closed card and the notices.
 - Nothing of this page shows on a widget, the Lock Screen, in Siri's answer, or in what the assistant is given.
 - "Everything on the list has someone" never shows when a part couldn't be read, when a yes was taken back a second ago, or when a day of a task that comes back is nobody's.

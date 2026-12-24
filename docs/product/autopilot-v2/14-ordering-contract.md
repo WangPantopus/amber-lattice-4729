@@ -1,12 +1,20 @@
 # Ordering with a yes each time: one order to look at, and asking for your money back
 
 **For:** the sessions that build part 3 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** a proposal, written on December 24, 2026. **Nothing is built.** It waits to be read. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 16. The server is being built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** buy, ask, sending, refused, price, declined, offline-order, receipt, wrong, refund, refund-requested, refund-confirmed and book in the drawings (08), under sections 5, 7 and 14 of 07.
 
 ## Changes
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
+
+- **December 24, before building it, with the sessions that build the website:**
+  - **A way in from Finding things** (4.4). Outside Ask Pantopus nothing led to an order.
+  - **`asked`** (4.2): what was looked for goes back with the answer, so "Show me something else" doesn't forget what the person avoids.
+  - **"Choose and check out" has a link of its own** (4.2): a dish that needs a choice can't be in a filled bag.
+  - **`cancel_line` stays** for the whole checkout, also when the bag is changed (section 5).
+  - **Only places the checkout itself offers** are suggested (4.3).
+  - **A dish that was taken off the menu** has no name any more: "That isn't available any more" (section 5).
 
 ---
 
@@ -101,7 +109,11 @@ Three rows in `FeatureFlag`, all off everywhere, so that each can come on withou
 
 ### 4.2 The answer
 
-The answer of Finding things, whose `idea` has `kind: "order"` and one more field, `order`:
+The answer of Finding things, with two additions.
+
+**`asked`,** in every answer to `want: "order"`: `{ "words", "by", "most_cents", "avoid" }`, exactly as they were used, or `null` when there were none. The app sends them back unchanged with "Show me something else".
+
+**`idea`** has `kind: "order"` and one more field, `order`:
 
 | Field | Example |
 |---|---|
@@ -129,20 +141,31 @@ The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), the
 
 | `kind` | Label | What the app does |
 |---|---|---|
-| `checkout` | "Check out · $12.40" (filled) | Opens `link` with its own router: the shop's page with the bag filled (section 5) |
-| `choose` | "Choose and check out" (filled) | The same, for a dish that needs a choice first. `total_text` then says "From $6.25". |
+| `checkout` | "Check out · $12.40" (filled) | Opens `link` with its own router: the shop's page with the bag filled (section 5). `/b/x?order=1&bag=1&prefill=…&location=…&seen=1240&source=assistant` |
+| `choose` | "Choose and check out" (filled) | For a dish that needs a choice first. `total_text` then says "From $6.25", and the link opens that dish: `/b/x?order=1&item=<its id>&location=…&source=assistant`. No `bag`, no `prefill`, and no `seen`: a "From" price would always look changed. |
 | | "Show me something else" | The same request with one more id in `shown`. As `another` in Finding things. |
 
 ### 4.3 What may be suggested
 
 1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
-2. **One place of the shop:** the nearest one that sells it. Distance, hours, time zone and checkout are all that place's.
+2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. Distance, hours, time zone and checkout are all that place's.
 3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`.
 4. **Priced for this person** by the checkout's own rules. If the checkout would refuse it for any reason, it isn't suggested.
 5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. At most three are priced before the answer.
 6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. Or a pickup time the shop offers that ends before `by`. The answer adds: "We can't tell how long the way takes."
 
 **Nothing fits:** "Nothing we can order for you nearby" · "No shop near you takes orders on Pantopus for that right now." with "Change my ask", and a place to eat from Finding things as `nearest`. In most towns this will be the usual answer at first, so it has to be good.
+
+### 4.4 The way in from Finding things
+
+An answer to `want: "eat"` gets one more action in its own `actions`, beside those for the message, also when `state` is `idea`:
+
+`{ "kind": "order_instead", "label": "Order something to pick up", "style": "plain" }`
+
+- **Only with `suggest_orders` on, for someone signed in, and when a shop close by could really be suggested right now** by 4.3, points 1 and 2.
+- **It never slows the answer.** The look for a shop has its own short limit. When it is late or fails, the action isn't there.
+- **The app** shows it as one quiet line under the card, and sends `want: "order"` for the same place. Today's apps leave out an action they don't know, and don't look at `actions` beside an idea at all.
+- Not on Today, not on Around you, and not among the first visit's four choices.
 
 ---
 
@@ -153,16 +176,16 @@ It stays as it is. Five additions, on the web, iPhone and Android, **only for a 
 | When | What the person sees | How |
 |---|---|---|
 | **The bag already has something in it** | "Replace your bag?" · "You have 2 things from Pier Kitchen in it." · "Replace" · "Keep mine" | The app asks. Today a link replaces the bag without a word. |
-| **Something in the link can't be ordered now** | "The ginger bowl isn't available any more." with the menu | On all three. Today the iPhone says nothing. |
+| **Something in the link can't be ordered now** | "The ginger bowl isn't available any more." when it is sold out · "That isn't available any more." when it is no longer on the menu, so its name can't be read. With the menu. | On all three. Today the iPhone says nothing. |
 | **The shop has several places** | The one the suggestion was for | The link carries `location`. The app sends it as `location_id`, which the server knows already. |
 | **The price changed since we showed it** | "Your ginger bowl is $13.90 now" · "It was $12.40 when we found it." | The link carries `seen=1240`. The app sends it as `seen_total_cents` with `POST …/orders/preview`, until the person changes the bag. The server compares the things and their tax, without tip, coupon or reward. The answer gets `changed: { title, line }` or `null`. |
-| **The shop accepts by itself** | "Pier Kitchen accepts card orders right away, so you can't cancel after you pay." | With `seen_total_cents`, the preview's answer gets `cancel_line`. It changes with the way of paying. |
+| **The shop accepts by itself** | "Pier Kitchen accepts card orders right away, so you can't cancel after you pay." | The app sends `way_in: "assistant"` with the preview and with the order, for as long as the bag came from here. The preview's answer then always gets `cancel_line`. It changes with the way of paying. |
 
 Everything else is there: a closed shop, something sold out, a card that was declined, a total that changed while paying (refused, never charged), a lost connection (the same order again, never a second one).
 
 **Offline:** the sheet stays, its button is gray: "You're offline, so you can't order right now." Nothing waits to be sent later.
 
-**`source=assistant` is a new mark.** The server keeps it with the order, and **counts the person as the shop's own customer, the lower fee,** until question 1 is answered. Don't reuse the link that `build_order_handoff` makes for outside assistants: its mark, `mcp_agent`, charges the shop the higher one. Only `encodePrefill` is shared.
+**`source=assistant` is a new mark.** The app sends it as `way_in: "assistant"`. The visit to the shop's page is still counted as a direct link. The server keeps the mark with the order, and **counts the person as the shop's own customer, the lower fee,** until question 1 is answered. Don't reuse the link that `build_order_handoff` makes for outside assistants: its mark, `mcp_agent`, charges the shop the higher one. Only `encodePrefill` is shared.
 
 ---
 
@@ -354,8 +377,8 @@ Everything else comes from the server.
 
 ## 14. Checked before it counts as done
 
-- With the three switches off, `/api/ideas`, an order, the preview, my bookings, Needs you and Taken care of answer byte for byte as before.
-- No request here can create an order or a payment: count both before and after every one of them.
+- With the three switches off, `/api/ideas` (`want: "eat"` too), an order, the preview, my bookings, Needs you and Taken care of answer byte for byte as before.
+- No request here can create an order, a payment or a refund: count all three before and after every one of them.
 - A suggestion's price equals the checkout's: tax, a chosen pickup time, a shop with two places, and one that takes payment at pickup only.
 - A price that changes between the card and the checkout shows both numbers. A tip or a coupon doesn't. One that changes while paying is refused.
 - Two taps on "Ask for a refund", from two phones, make one request.
@@ -374,6 +397,7 @@ Everything else comes from the server.
 ```json
 {
   "want": "order", "state": "idea", "heading": "Lunch nearby", "another": true,
+  "asked": { "words": "bowl", "by": null, "most_cents": 1500, "avoid": ["shellfish"] },
   "idea": {
     "id": "order:7b0c…", "kind": "order", "look": "food",
     "title": "Ginger bowl", "line": "Pier Kitchen, about 0.4 miles from home",

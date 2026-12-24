@@ -1,12 +1,16 @@
 # Friends, plans and a table: telling the group, a friend's page, and asking a café on Pantopus
 
 **For:** the sessions that build part 4 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** a proposal, written on December 24, 2026. **Nothing is built.** It waits to be read. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 13. Not built yet; it comes after contract 14, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** tell, link-friend, ask-cafe, cafe, cafe-table and table-lost in the drawings (08), under sections 5 and 10 of 07.
 
 ## Changes
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
+
+- **December 24, before building it, with the session that builds the website:**
+  - **`plan_tell` in `opens`** (4.2). Today's item for the weather opens the assistant, which the website can't.
+  - **Shapes that were open:** the actions `plan_tell_open` and `plan_change`, a plan nobody has joined, the message's id (section 4), the person's own routes (6.3) and the café's list (6.4).
 
 ---
 
@@ -90,15 +94,21 @@ A friend's page also needs `plans_guest_answers`. The part belongs to the simple
 |---|---|
 | **"Send to 6 people"** (`plan_tell`, with `room_id` and `client_message_id`) | Sends the host's text as an ordinary chat message, `POST /api/chat/messages`, with that id. A second tap sends nothing twice. |
 | **"Edit the message"** | Makes the text a field, up to 2,000 letters |
-| **"Change the plan"** (`plan_change`, with `plan_id` and the better time) | Opens the plan's own change screen, filled with the better time if there is one. Saving tells everyone and asks "Still coming?", as today. It also emails friends without an account who left an address, once for each plan, as today. |
+| **"Change the plan"** (`plan_change`, with `plan_id` and `starts_at`, the better time or `null`) | Opens the plan's own change screen, filled with that time if there is one. With `place: true` in its place, it opens at the list of places (6.5). Saving tells everyone and asks "Still coming?", as today. It also emails friends without an account who left an address, once for each plan, as today. |
 
 - `goes_to` is counted from the chat, without the host. Today's card in Ask Pantopus counts the host and friends without an account too, so its number is too high. It gets the same count.
-- **No chat yet, or nobody in it:** the sheet has no "Send". It says "Nobody is in yet, so there is no one to tell."
+- **No chat yet, or nobody in it:** `goes_to` is `{ "count": 0, "line": "Nobody is in yet, so there is no one to tell.", "names": null }`, and there is no `plan_tell`.
+- **`client_message_id`** is a UUID, new each time the sheet is read. Trying again from the same sheet sends the same id.
 - **`409 CHAT_CLOSED`:** the plan is over or canceled.
 
 ### 4.2 From Needs you
 
-`plan_weather` is there already. It gets a second kind of action, `plan_tell_open`, with `plan_id`, label "Tell the group". An app that doesn't know it keeps "Take a look".
+`plan_weather` is there already, and opens the assistant. **For an app that sends `plan_tell` in `opens`,** with the switch on, its link is `pantopus://plans/{id}` and its actions are
+
+- `{ "kind": "plan_tell_open", "label": "Tell the group", "style": "filled", "plan_id", "about": "weather" }`, which opens the sheet of 4.1
+- `open`, "Open the plan"
+
+For every other app the item stays exactly as it is.
 
 ### 4.3 The row on Taken care of
 
@@ -109,7 +119,7 @@ One more `kind`, `plan_weather`, for each plan the check really runs for:
 | `title` | "Saturday walk" |
 | `line` | Earlier than two days before: "We start checking the forecast Thursday at 9:00 AM". From then on, what it says now, the worst first: "Wind up to 28 mph on Saturday at 9:00 AM" · "Up to 97°F on Saturday" · "The air is unhealthy right now" · "70% chance of rain on Saturday at 9:00 AM", with the number from 30% up · below that: "It looks dry for Saturday at 9:00 AM" |
 | `detail.sentence` | "Pantopus watches the forecast during the last two days before your walk. If rain, wind or heat looks likely, it suggests what you could do." |
-| `controls` | "Open the plan", and "Tell the group" (4.1) when something looks likely |
+| `controls` | "Open the plan", and "Tell the group" when something looks likely: `plan_tell_open` with `plan_id` and `about`; its `id` is the plan's |
 
 The page reads the forecast itself when it is opened, from the copy the check keeps. So what it says is true also when no suggestion went out. When the forecast can't be read: "We couldn't check the forecast just now."
 
@@ -198,11 +208,13 @@ All of these:
 - **It isn't a contract, and no money moves.** The person's page says so: "This is a promise between you and Alder Cup. Nothing is charged."
 - When the plan is moved or canceled while a table waits, is held or is taken, the host is asked: "Let the table go too?" Pantopus doesn't do it by itself.
 
+**The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body. `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
+
 ### 6.4 The café's side
 
 In Business Mode. For people on the team with `orders.manage` or `bookings.manage`.
 
-**Business Home** gets one more line: "A table for 7 on Saturday?", or "3 table requests". It comes after waiting orders. It opens the request, or the list: `GET /api/businesses/{id}/table-requests`.
+**Business Home** gets one more line: "A table for 7 on Saturday?", or "3 table requests". It comes after waiting orders. It opens the request, or the list: `GET /api/businesses/{id}/table-requests`, which answers `{ "requests": [ … ], "as_of" }`, each as in section 12 with the fields below.
 
 | Field | Example |
 |---|---|
@@ -211,7 +223,8 @@ In Business Mode. For people on the team with `orders.manage` or `bookings.manag
 | `from` | "Maya, group of 7" |
 | `answer_line` | "Please answer by Thursday at 5:00 PM" |
 | `nothing_line` | "If you do nothing, the request ends Thursday at 5:00 PM." |
-| `hold_until` | The proposed end of the hold, "Friday at noon", which the café can change: a day before the table, or when that is too soon, halfway between now and the table. Never less than an hour from now, never later than the table itself. |
+| `at`, `time_zone` | The time of the table and the clock of that place: for "Offer another time", which stays on that day |
+| `hold_until`, `hold_until_line` | The proposed end of the hold, a time and "Friday at noon", which the café can change: a day before the table, or when that is too soon, halfway between now and the table. Never less than an hour from now, never later than the table itself. |
 
 | Button | What it sends to `POST /api/businesses/{id}/table-requests/{request}/answer` |
 |---|---|
@@ -225,8 +238,8 @@ In Business Mode. For people on the team with `orders.manage` or `bookings.manag
 
 The host gets one notice and an item in Needs you: "Alder Cup can't hold your table" · "Your 6 friends think you're meeting there on Saturday at 9:00." The second line is there only when the plan's place is that café.
 
-- **"Tell them"** opens the sheet of 4.1 with `about=table`: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
-- **"Find another place first"** opens the plan's change screen at its list of places.
+- **"Tell them"** is `plan_tell_open` with `about: "table"`. It opens the sheet of 4.1: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
+- **"Find another place first"** is `plan_change` with `plan_id` and `place: true`. It opens the plan's change screen at its list of places.
 - "No one is told until you see the message."
 
 ### 6.6 When it can't be done
