@@ -191,6 +191,16 @@ function ready() {
   return false;
 }
 
+/** Is this server meant to have a search file and has none open (still downloading, or it doesn't open)? Not the same as finding nothing. */
+function missing() {
+  return !live && Boolean((process.env.BUSINESS_CATALOG_PATH || '').trim() || (process.env.BUSINESS_CATALOG_BUCKET || '').trim());
+}
+
+/** Throws while the search file is missing(): the answer is "couldn't look", never "none". */
+function assertLoaded() {
+  if (missing()) throw new Error('the business catalog is not loaded');
+}
+
 function status() {
   if (!live) {
     return {
@@ -1670,7 +1680,7 @@ function warmupHandle(handle) {
 }
 
 module.exports = {
-  status, search, byPhone, byNumber, byDomain, byId,
+  status, missing, assertLoaded, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
   foldedNames, rowsInCells, everyPlaceIn, textByRid, homeLikeIn, isChain, onMap, storefrontsAt,
