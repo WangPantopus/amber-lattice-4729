@@ -1,6 +1,6 @@
 # Pantopus Autopilot — v2.1.4 Master Behavior, Quietness & Green-Light Spec
 
-> **Status:** **v2.1.4** · PR-1 foundation specification (incorporating all P0/P1/P2 trust walkthrough and interactive review refinements; DDL frozen in [`20261224000000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224000000_autopilot_v2_foundation.sql))  
+> **Status:** **v2.1.4** · PR-1 foundation specification (incorporating all P0/P1/P2 trust walkthrough and interactive review refinements; DDL frozen in [`20261224040000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql))  
 > **Companion Documents:**  
 > - Frozen DDL & API Wire Contract: [02-technical-contract.md](./02-technical-contract.md)  
 > - Unit Economics & Pricing Model: [03-unit-economics-and-pricing.md](./03-unit-economics-and-pricing.md)  

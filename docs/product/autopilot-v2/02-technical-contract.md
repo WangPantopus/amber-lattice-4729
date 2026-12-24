@@ -30,7 +30,7 @@ Inserted via standard `public."FeatureFlag"` rows (matching [`20261127073000_pul
 
 ---
 
-## 2. Frozen Postgres SQL DDL ([`supabase/migrations/20261224000000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224000000_autopilot_v2_foundation.sql))
+## 2. Frozen Postgres SQL DDL ([`supabase/migrations/20261224040000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql))
 
 > **Schema precision note:** Splitting ongoing wishes (`AgentWatch`) from individual attempts (`AgentAttempt`) and per-recipient delivery receipts (`DeliveryOutcome`) directly implements v2.1's **7 Independent Truth Answers** and **3-Way Payment Verification (`user_reported` ≠ `merchant_ack` ≠ `processor_verified`)**. Every new table has explicit literal RLS enabled and zero client grants (`service_role` only), and the two spending functions use `SECURITY DEFINER SET search_path = public, pg_temp` with `REVOKE ALL FROM PUBLIC, anon, authenticated`. `ReverseDemandOffer` stays deferred to Phase 4.
 
