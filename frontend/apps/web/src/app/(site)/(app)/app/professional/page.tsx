@@ -485,6 +485,7 @@ function ProfileForm({
             onSelectNormalized={(n) => { if (n.state) setServiceState(n.state); }}
             fillPicked={(n) => n.city || n.address}
             near={homeCenter}
+            quietUntilTyped
             hintText={null}
             ariaLabel="City"
             placeholder="City"

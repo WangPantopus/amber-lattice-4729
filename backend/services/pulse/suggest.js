@@ -13,6 +13,7 @@ const businessMapSuggest = require('../businessMap/suggest');
 const { businessMapOn } = require('../businessMap/on');
 const searchWords = require('../businessMap/searchWords');
 const businessCatalog = require('../businessCatalog');
+const { fold } = require('../businessCatalog/format');
 const { findPersonCandidates, checkedSearchPeople } = require('../personSearch');
 const pulseMap = require('./map');
 const pulseSearch = require('./search');
@@ -127,7 +128,12 @@ async function businessesFor(user, { q, center, box, intent, topicWords, limit, 
     });
     return suggestions.filter((s) => s.kind === 'business' || s.kind === 'listing').slice(0, limit);
   };
-  const found = await ask(asked);
+  // "best buy" and "good feet" begin like a question and are names: a business called what was typed comes first.
+  const whole = q.trim().toLowerCase();
+  const [named, words] = await Promise.all([
+    asked.toLowerCase() !== whole && !/\?$/.test(whole) && whole.split(/\s+/).length <= 4 ? ask(whole) : [], ask(asked)]);
+  const called = named.filter((s) => ` ${fold(s.title)} `.includes(` ${fold(whole)} `));
+  const found = [...called, ...words.filter((s) => !called.some((one) => one.id === s.id))].slice(0, limit);
   const kind = found.length ? null : searchWords.kindIn(asked);
   return kind && until - Date.now() > 100 ? ask(kind) : found;
 }

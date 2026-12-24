@@ -25,7 +25,7 @@ export interface AddressAutocompleteProps {
   onSelect: (place: SelectedAddress) => void;
   /** Editing invalidates a selected suggestion or a submitted typed address. */
   onClear?: () => void;
-  /** A typed address can still be previewed when suggestions are unavailable. */
+  /** The text typed so far, which can be looked up as it is; null when there is too little of it, or a suggestion was picked. */
   onFallbackChange?: (address: string | null) => void;
   onSubmit?: () => void;
   placeholder?: string;
@@ -58,6 +58,8 @@ export default function AddressAutocomplete({
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [selected, setSelected] = useState(Boolean(initialValue));
+  // The text the suggestions answer. The last ones stay on screen until the next answer.
+  const [answered, setAnswered] = useState<string | null>(null);
   // A failed suggestions read must not look like "no matches".
   const [lookupFailed, setLookupFailed] = useState(false);
   // Out of today's suggestions, or suggestions are busy: the server's sentence, no Try again.
@@ -67,6 +69,7 @@ export default function AddressAutocomplete({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const left = useRef(false);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const runSearch = useCallback((q: string) => {
@@ -81,24 +84,26 @@ export default function AddressAutocomplete({
       .then((res) => {
         if (controller.signal.aborted) return;
         setSuggestions(res.suggestions ?? []);
-        setOpen(true);
+        setAnswered(q);
+        // Typed and left: the list doesn't open over what the person went on to.
+        if (!left.current) setOpen(true);
         setActiveIndex(-1);
       })
       .catch((err) => {
         // Aborted: a newer search replaced this one. Failed: keep the field usable and say so.
         if (controller.signal.aborted) return;
         setSuggestions([]);
+        setAnswered(null);
         setOpen(false);
         setActiveIndex(-1);
         const limit = lookupLimitMessage(err);
         if (limit) setLimitMessage(limit);
         else setLookupFailed(true);
-        onFallbackChange?.(q);
       })
       .finally(() => {
         if (abortRef.current === controller) setLoading(false);
       });
-  }, [onFallbackChange]);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -110,28 +115,23 @@ export default function AddressAutocomplete({
 
   const onChange = (value: string) => {
     setQuery(value);
-    // Invalidate results as soon as the text changes, including during debounce.
+    // An answer to the text before this one never lands; what it had listed stays until the next answer.
     abortRef.current?.abort();
-    setSuggestions([]);
-    setOpen(false);
     setActiveIndex(-1);
     setLoading(false);
     setLookupFailed(false);
     setLimitMessage(null);
-    onFallbackChange?.(null);
+    const trimmed = value.trim();
+    onFallbackChange?.(trimmed.length >= MIN_CHARS ? trimmed : null);
     if (selected) {
       setSelected(false);
     }
     onClear?.();
     if (timerRef.current) clearTimeout(timerRef.current);
-    const trimmed = value.trim();
     if (trimmed.length < MIN_CHARS) {
       setSuggestions([]);
+      setAnswered(null);
       setOpen(false);
-      setLoading(false);
-      setLookupFailed(false);
-      setLimitMessage(null);
-      if (abortRef.current) abortRef.current.abort();
       return;
     }
     timerRef.current = setTimeout(() => runSearch(trimmed), DEBOUNCE_MS);
@@ -145,16 +145,24 @@ export default function AddressAutocomplete({
     setSelected(true);
     setOpen(false);
     setSuggestions([]);
+    setAnswered(null);
     onSelect({ label: s.label, latitude: s.center.lat, longitude: s.center.lng });
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
-      if (open && activeIndex >= 0 && suggestions[activeIndex]) {
+      // The highlighted suggestion, else the first of those for this very text, else the text as it was typed.
+      const first = answered === query.trim() ? suggestions[0] : undefined;
+      const meant = open ? suggestions[activeIndex] ?? first : undefined;
+      if (meant) {
         e.preventDefault();
-        choose(suggestions[activeIndex]);
-      } else if (selected || (onFallbackChange && (limitMessage || lookupFailed) && query.trim().length >= MIN_CHARS)) {
+        choose(meant);
+      } else if (selected || (onFallbackChange && query.trim().length >= MIN_CHARS)) {
         e.preventDefault();
+        if (timerRef.current) clearTimeout(timerRef.current);
+        abortRef.current?.abort();
+        setLoading(false);
+        setOpen(false);
         onSubmit?.();
       }
       return;
@@ -172,6 +180,7 @@ export default function AddressAutocomplete({
   };
 
   const active = open || loading;
+  const noMatch = answered !== null && answered === query.trim() && !loading && suggestions.length === 0;
 
   return (
     <div className="relative">
@@ -191,8 +200,13 @@ export default function AddressAutocomplete({
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => suggestions.length > 0 && setOpen(true)}
+          onFocus={() => {
+            left.current = false;
+            if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+            if (suggestions.length > 0) setOpen(true);
+          }}
           onBlur={() => {
+            left.current = true;
             blurTimerRef.current = setTimeout(() => setOpen(false), 120);
           }}
           role="combobox"
@@ -256,8 +270,10 @@ export default function AddressAutocomplete({
             Try again
           </button>
         </p>
+      ) : noMatch ? (
+        <p role="status" className="mt-2 text-[13.5px] text-app-text-secondary">No match yet.</p>
       ) : null}
-      {onFallbackChange && (limitMessage || lookupFailed) ? (
+      {onFallbackChange && (limitMessage || lookupFailed || noMatch) ? (
         <p className="mt-1 text-[13.5px] text-app-text-secondary">
           Type the full address, including city and state, then choose {submitLabel}.
         </p>

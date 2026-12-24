@@ -274,6 +274,8 @@ export interface StripData {
   live_here: { band: string | null; moment: ListMoment }[];
   plans_soon: MapTicket[];
   people: Ring[];
+  /** The reader's own Moments that share later. */
+  scheduled?: ListMoment[];
 }
 
 export function readStrip(point: Point | null, signal?: AbortSignal): Promise<StripData> {

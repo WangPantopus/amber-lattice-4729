@@ -8,8 +8,10 @@
 import Link from 'next/link';
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getConnections, type RelationshipUser } from '@pantopus/api/endpoints/relationships';
+import type { Relationship, RelationshipUser } from '@pantopus/api/endpoints/relationships';
 import { buildUserProfilePath } from '@pantopus/utils';
+import { connectionsQuery } from '@/lib/connections';
+import { matchesTyped } from '@/lib/searchText';
 import './mentions.css';
 
 export const MAX_MENTIONS = 5;
@@ -32,7 +34,7 @@ const nameOf = (u: RelationshipUser) =>
 /** The "@query" being typed just before the caret, if any (letters, spaces, dots, apostrophes and dashes, up to 30). */
 export function typingMention(text: string, caret: number): { start: number; query: string } | null {
   const before = text.slice(0, caret);
-  const m = /(^|\s)@([\p{L}\p{M}' .-]{0,30})$/u.exec(before);
+  const m = /(^|\s)@([\p{L}\p{M}'’‘ʼ .-]{0,30})$/u.exec(before);
   if (!m) return null;
   return { start: before.length - m[2].length - 1, query: m[2] };
 }
@@ -44,22 +46,19 @@ export function mentionIds(text: string, picked: readonly Mentioned[]): string[]
   return out;
 }
 
+/** The people of the connections, each once, by the name they show. */
+function peopleOf(relationships: Relationship[]) {
+  const seen = new Set<string>();
+  return relationships
+    .map((r) => r.other_user)
+    .filter((u): u is RelationshipUser => !!u && !seen.has(u.id) && !!seen.add(u.id))
+    .map((u) => ({ id: u.id, name: nameOf(u), avatar: u.profile_picture_url || null }))
+    .filter((u) => u.name);
+}
+
 /** The author's connections, read once while composing. */
 export function useConnectionsForMentions(enabled: boolean) {
-  return useQuery({
-    queryKey: ['reinvented', 'mention-connections'],
-    queryFn: async () => {
-      const { relationships } = await getConnections({ limit: 200 });
-      const seen = new Set<string>();
-      return relationships
-        .map((r) => r.other_user)
-        .filter((u): u is RelationshipUser => !!u && !seen.has(u.id) && !!seen.add(u.id))
-        .map((u) => ({ id: u.id, name: nameOf(u), avatar: u.profile_picture_url || null }))
-        .filter((u) => u.name);
-    },
-    enabled,
-    staleTime: 5 * 60_000,
-  });
+  return useQuery({ ...connectionsQuery(), select: peopleOf, enabled, staleTime: 5 * 60_000 });
 }
 
 /**
@@ -81,14 +80,12 @@ export function MentionPicker({
 }) {
   const typing = enabled ? typingMention(text, caret) : null;
   const people = useConnectionsForMentions(enabled);
-  const q = typing?.query.trim().toLowerCase() ?? '';
-  const matches = useMemo(
-    () =>
-      (people.data || [])
-        .filter((p) => !q || p.name.toLowerCase().split(' ').some((w) => w.startsWith(q)) || p.name.toLowerCase().startsWith(q))
-        .slice(0, 6),
-    [people.data, q],
-  );
+  const q = typing?.query.trim() ?? '';
+  const matches = useMemo(() => {
+    const begins = (name: string) => Number(` ${name}`.toLowerCase().includes(` ${q.toLowerCase()}`));
+    // A name that begins with the words before one that only holds them.
+    return (people.data || []).filter((p) => matchesTyped(q, p.name)).sort((a, b) => begins(b.name) - begins(a.name)).slice(0, 6);
+  }, [people.data, q]);
   if (!typing) return null;
   const full = mentionIds(text, picked).length >= MAX_MENTIONS;
   return (

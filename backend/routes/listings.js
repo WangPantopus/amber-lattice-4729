@@ -18,6 +18,7 @@ const savedSearchService = require('../services/marketplace/savedSearchService')
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
 const listingOfferService = require('../services/marketplace/listingOfferService');
 const { LISTING_LIST } = require('../utils/columns');
+const { typedWords, holdingWords } = require('../utils/typedWords');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { haversineMiles } = require('../utils/geo');
 const { isIsoTime } = require('../utils/pagingValues');
@@ -1128,11 +1129,10 @@ router.get('/search', optionalAuth, async (req, res) => {
     }
 
     // Fallback: no location OR location RPC failed/timed out
-    let query = supabaseAdmin
+    let query = holdingWords(supabaseAdmin
       .from('Listing')
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT})`)
-      .eq('status', 'active')
-      .textSearch('search_vector', q.trim(), { type: 'websearch' })
+      .eq('status', 'active'), typedWords(q), ['title', 'description'])
       .order('created_at', { ascending: false })
       .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
 

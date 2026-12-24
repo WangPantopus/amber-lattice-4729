@@ -52,6 +52,16 @@
   color: var(--rp-muted, rgb(var(--app-text-muted)));
   font-size: 12px;
 }
+.am-again {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
 /* The places the lens found (a town, a place), over the words' own action. */
 .am-places {
   display: grid;

@@ -10,7 +10,6 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
-const { escapeIlike } = require('../utils/escapeIlike');
 // A letter sent as a business names the business to everyone it reaches, never the person who sent it.
 const { presentMailSender, presentMailSenders, nameMailSender, nameMailSenders } = require('../utils/mailSenderView');
 
@@ -136,6 +135,7 @@ async function logMailEvent(userId, eventType, mailId, metadata = {}) {
 
 // The Vault's folders: Me and Biz folders are each person's, Home folders belong to the Home (services/mailVault).
 const mailVault = require('../services/mailVault');
+const mailSearch = require('../services/mailSearch');
 const { ensureSystemFolders } = mailVault;
 const mailPrivateMedia = require('../services/mailPrivateMedia');
 
@@ -1255,9 +1255,9 @@ router.get('/vault/search', async (req, res, next) => {
     }
     // General text search
     else {
-      // Quote the complete pattern so commas, parentheses and quotes remain search text.
-      const pattern = JSON.stringify(`%${escapeIlike(q)}%`);
-      query = query.or(`subject.ilike.${pattern},content.ilike.${pattern},sender_display.ilike.${pattern}`);
+      const words = mailSearch.typedWords(q);
+      if (!words.length) return res.status(400).json({ error: 'Search with letters or numbers.', code: 'MAIL_SEARCH_INVALID' });
+      query = mailSearch.holding(query, words);
     }
 
     query = query.order('created_at', { ascending: false })
@@ -1277,7 +1277,7 @@ router.get('/vault/search', async (req, res, next) => {
     const textSearch = !amountMatch && month === -1;
     const lq = q.toLowerCase();
     const results = textSearch
-      ? named.filter((item) => [item.sender_display, item.subject, item.content].some((text) => text?.toLowerCase().includes(lq)))
+      ? named.filter((item) => mailSearch.stillHolds(item, mailSearch.typedWords(q)))
       : named;
 
     // Add highlight info

@@ -219,6 +219,7 @@ data class ReinventedStripActions(
     val onOpenMoment: (MomentDto) -> Unit,
     val onOpenPlan: (String) -> Unit,
     val onOpenRing: (MomentRingDto) -> Unit,
+    val onDeleteScheduled: (String, (Boolean) -> Unit) -> Unit,
 )
 
 /** My Atlas in the new Pulse: whether it shows, the person's kept Moments in view as pins, and what its taps do. */

@@ -297,6 +297,26 @@ async function placesToTag({ q, center, withinM, limit = 8, waitMs = 1000, now =
   return { places, complete };
 }
 
+/** How much of what was typed a place's two lines hold. */
+const heldOf = (terms, ...lines) => terms.filter((forms) => searchWords.has(searchWords.hayOf(...lines), forms)).length;
+
+/** Places holding the most of what was typed first, a town before a street unless a street was typed, then the nearest. */
+const placeOrder = (streets) => (a, b) => b._held - a._held
+  || (streets ? 0 : Number(a.kind === 'address') - Number(b.kind === 'address'))
+  || (a.distance_m ?? 0) - (b.distance_m ?? 0);
+
+/**
+ * A typed street address's rows from the map service, the one around the person first: "2000 SE 8th Ave" typed in Camas
+ * is answered with two in Portland before the one down the road. Other words keep the service's order, which knows that
+ * "paris" is seldom the nearest one. (GET /api/geo/autocomplete's suggestions and GET /api/geo/places/search's rows.)
+ */
+function nearestFirst(rows, { q, near }) {
+  if (!near || !/^\d+\s/.test(q)) return rows;
+  const terms = searchWords.termsOf(q, { typing: true });
+  return rows.map((s) => ({ s, kind: s.kind, _held: heldOf(terms, s.primary_text ?? s.name, s.secondary_text ?? s.address),
+    distance_m: s.center ? metres(near.lat, near.lng, s.center.lat, s.center.lng) : null })).sort(placeOrder(true)).map(({ s }) => s);
+}
+
 /**
  * Cached street address / city / ZIP suggestions via `geoProvider.autocomplete`: the ones that hold the most of what was
  * typed first, then the nearest. `streets`: what was typed reads as an address. Pulse's places are these too.
@@ -327,7 +347,8 @@ async function searchAddressSuggestions({ q, center, streets = false, limit = 4 
         country: 'us',
         ...(near ? { proximity: near } : {}),
       });
-      suggestions = result?.suggestions || [];
+      // In the order GET /api/geo/autocomplete answers from the same cache.
+      suggestions = nearestFirst(result?.suggestions || [], { q: trimmed, near });
       const legacySuggestions = suggestions.map((s) => ({
         place_id: s.suggestion_id,
         label: s.label,
@@ -378,13 +399,11 @@ async function searchAddressSuggestions({ q, center, streets = false, limit = 4 
         listing_id: null,
         place_id: s.suggestion_id || null,
         _score: baseScore,
-        _held: terms.filter((forms) => searchWords.has(searchWords.hayOf(title, s.secondary_text), forms)).length,
+        _held: heldOf(terms, title, s.secondary_text),
         _town: !isAddress && exactTitle && (dist == null || dist <= TOWN_FAR_M),
       });
     }
-    out.sort((a, b) => b._held - a._held
-      || (streets ? 0 : Number(a.kind === 'address') - Number(b.kind === 'address'))
-      || (a.distance_m ?? 0) - (b.distance_m ?? 0));
+    out.sort(placeOrder(streets));
     // The street they mean is around here: the ones like it across the country are not.
     const here = streets && out[0]?.distance_m != null && out[0].distance_m <= STREET_FAR_M && out[0]._held === terms.length;
     return (here ? out.filter((row) => row.distance_m <= TOWN_FAR_M) : out).slice(0, limit);
@@ -507,4 +526,4 @@ async function suggest({
   };
 }
 
-module.exports = { suggest, listingsFor, placesToTag, searchAddressSuggestions };
+module.exports = { suggest, listingsFor, placesToTag, searchAddressSuggestions, nearestFirst };

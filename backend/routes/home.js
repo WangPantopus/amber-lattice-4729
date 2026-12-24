@@ -13,6 +13,7 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
 const { ilikeContains } = require('../utils/escapeIlike');
+const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { computeAddressHash, expandAbbreviations } = require('../utils/normalizeAddress');
 const homeAuthorityService = require('../services/homeAuthorityService');
 const homeListService = require('../services/homeListService');
@@ -4283,31 +4284,19 @@ router.get('/:id/businesses/search', verifyToken, requireSharedHomeContent, asyn
 
     if (!q || q.length < 2) return res.json({ results: [] });
 
-    const { data: businesses } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(`name.ilike.${ilikeContains(q)},username.ilike.${ilikeContains(q)}`)
-      .limit(10);
-
-    // Also get profile info for results
-    const ids = (businesses || []).map(b => b.id);
-    let profileMap = {};
-    if (ids.length > 0) {
-      const { data: profiles } = await supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, categories, business_type, is_published')
-        .in('business_user_id', ids)
-        .eq('is_published', true);
-      for (const p of (profiles || [])) profileMap[p.business_user_id] = p;
-    }
-
-    const results = (businesses || [])
-      .filter(b => profileMap[b.id]) // Only show published businesses
-      .map(b => ({
-        ...b,
-        profile: profileMap[b.id],
-      }));
+    // Published businesses, found as every other business search finds them, the ones near this home first.
+    const { resolveHomeLocation } = require('./businessDiscovery').helpers;
+    const at = await resolveHomeLocation(homeId);
+    const businesses = await businessesByText({ q, center: at?.lat != null ? { lat: at.lat, lng: at.lon } : null, typing: true, limit: 10 });
+    const results = businesses.map((b) => ({
+      id: b.business_user_id,
+      username: b.username,
+      name: b.name,
+      profile_picture_url: b.profile_picture_url,
+      average_rating: b.average_rating,
+      review_count: b.review_count,
+      profile: { business_user_id: b.business_user_id, categories: b.categories, business_type: b.business_type, is_published: true },
+    }));
 
     res.json({ results });
   } catch (err) {
