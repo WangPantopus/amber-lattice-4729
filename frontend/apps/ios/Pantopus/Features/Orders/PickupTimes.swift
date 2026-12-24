@@ -26,6 +26,8 @@ final class PickupTimes {
     /// The times an order was just refused for, by when they start. The server keeps its list for 30 seconds, so until
     /// that has surely passed these are full, or gone, whatever the list says.
     private var lost: [Date: (full: Bool, until: Date)] = [:]
+    /// The location the days are of.
+    private var place: String?
     /// The days as the server last sent them.
     private var days: [PickupDayDTO]?
     private static let lostFor: TimeInterval = 35
@@ -41,6 +43,11 @@ final class PickupTimes {
     }
 
     func read(at locationId: String?) async {
+        if locationId != place {
+            // Another location's times, and what was refused there, are its own.
+            place = locationId
+            lost = [:]
+        }
         do {
             let answer: PickupSlotsResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.pickupSlots(businessId: businessId, locationId: locationId), api: api

@@ -27,6 +27,8 @@ data class StorefrontItem(
     val choices: List<CatalogModifierGroupDto>,
     val booking: BusinessServiceBooking?,
     val quotable: Boolean,
+    /** "Only at Downtown, Camas", for what isn't sold at every location. */
+    val onlyAt: String? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -83,6 +85,7 @@ data class StorefrontItem(
             priceLabel: String,
             booking: BusinessServiceBooking?,
             quotable: Boolean,
+            onlyAt: String? = null,
         ) = StorefrontItem(
             id = dto.id,
             name = dto.name,
@@ -100,6 +103,7 @@ data class StorefrontItem(
             choices = dto.modifiers.orEmpty(),
             booking = booking,
             quotable = quotable,
+            onlyAt = onlyAt,
         )
     }
 }
@@ -120,6 +124,7 @@ data class StorefrontOpening(
 data class StorefrontContent(
     val commerce: StorefrontCommerceDto,
     val items: List<StorefrontItem>,
+    val places: StorefrontPlaces = StorefrontPlaces(),
 ) {
     /** Its categories in the order its items name them. */
     val categories: List<String> get() = items.mapNotNull { it.category }.distinct()

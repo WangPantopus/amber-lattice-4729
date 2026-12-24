@@ -42,6 +42,8 @@ public final class BusinessCatalogViewModel {
 
     /// What was archived, once someone asks for it.
     var archived: BusinessCatalogArchive = .unread
+    /// Where the business sells, its main location first; empty until they are read, or for someone who may not see them.
+    private(set) var places: [Storefront.Place] = []
     /// A photo is being uploaded for the item in the editor.
     var isUploadingPhoto = false
 
@@ -65,8 +67,12 @@ public final class BusinessCatalogViewModel {
         async let templates: CatalogTemplatesResponse? = try? StorefrontAPI.send(
             CatalogImportEndpoints.templates(businessId: businessId), api: client
         )
+        async let locations: BusinessLocationsResponse? = try? client.request(BusinessesEndpoints.locations(businessId: businessId))
         await fetch()
         importTemplates = await templates ?? importTemplates
+        if let read = await locations?.locations.filter({ $0.locationType != "mailing_only" }) {
+            places = (read.filter { $0.isPrimary == true } + read.filter { $0.isPrimary != true }).map(Storefront.Place.init)
+        }
     }
 
     /// Sold out, or back in stock, in one tap (Wave D).
@@ -346,7 +352,8 @@ public final class BusinessCatalogViewModel {
             modifiers: dto.modifiers ?? [],
             externalProvider: dto.externalProvider,
             imageUrl: dto.imageUrl,
-            imageFileId: dto.imageFileId
+            imageFileId: dto.imageFileId,
+            soldAt: dto.soldAt ?? []
         )
     }
 }

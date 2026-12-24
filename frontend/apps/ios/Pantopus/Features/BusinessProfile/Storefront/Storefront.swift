@@ -19,6 +19,10 @@ struct StorefrontItem: Hashable, Identifiable {
     let inStock: Bool
     let lowStock: Bool
     let options: [StorefrontModifierGroupDTO]
+    /// The locations it is sold at; nil is every one.
+    var soldAt: [String]?
+    /// "Only at Downtown, Camas".
+    var onlyAt: String?
 
     var id: String {
         service.id
@@ -86,6 +90,7 @@ struct Storefront: Hashable {
         guard let commerce = page.commerce, commerce.orderingEnabled,
               page.storefrontItems.values.contains(where: \.isOrderable) else { return nil }
         self.commerce = commerce
+        let everywhere = page.locations.map(Place.init)
         let rows = Dictionary(services.map { ($0.id, $0) }) { first, _ in first }
         items = page.catalog.compactMap { item in
             guard let service = rows[item.id] else { return nil }
@@ -98,13 +103,15 @@ struct Storefront: Hashable {
                 canOrder: fields?.isOrderable == true && item.priceCents != nil,
                 inStock: fields?.inStock ?? true,
                 lowStock: fields?.lowStock ?? false,
-                options: fields?.modifiers.filter { !$0.options.isEmpty } ?? []
+                options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
+                soldAt: fields?.soldAt,
+                onlyAt: SoldAt.words(fields?.soldAt, of: everywhere)
             )
         }
         var seen: Set<String> = []
         categories = items.compactMap(\.category).filter { seen.insert($0).inserted }
-        places = page.locations.filter { !$0.isApproximateHome && $0.streetLine != nil }.map {
-            Place(id: $0.id, name: $0.label ?? $0.streetLine ?? "Pickup", address: $0.streetLine)
-        }
+        let visited = page.locations.filter { !$0.isApproximateHome && $0.streetLine != nil }
+        // The main one first: an order goes there unless another is chosen.
+        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map(Place.init)
     }
 }

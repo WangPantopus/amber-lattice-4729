@@ -143,9 +143,12 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let lowStock: Bool
     public let prepMinutes: Int?
     public let modifiers: [StorefrontModifierGroupDTO]
+    /// The locations it is sold at; nil is every one.
+    public let soldAt: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case modifiers
+        case soldAt = "sold_at_location_ids"
         case categoryId = "category_id"
         case categoryName = "category_name"
         case isOrderable = "is_orderable"
@@ -163,6 +166,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         lowStock = c.lenient(Bool.self, forKey: .lowStock) ?? false
         prepMinutes = c.lenient(Int.self, forKey: .prepMinutes)
         modifiers = c.lossyList(StorefrontModifierGroupDTO.self, forKey: .modifiers)
+        soldAt = c.lenient([String].self, forKey: .soldAt)
     }
 
     init(
@@ -172,8 +176,10 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         inStock: Bool = true,
         lowStock: Bool = false,
         prepMinutes: Int? = nil,
-        modifiers: [StorefrontModifierGroupDTO] = []
+        modifiers: [StorefrontModifierGroupDTO] = [],
+        soldAt: [String]? = nil
     ) {
+        self.soldAt = soldAt
         self.categoryId = categoryId
         self.categoryName = categoryName
         self.isOrderable = isOrderable

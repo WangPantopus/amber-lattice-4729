@@ -107,6 +107,7 @@ public struct BusinessCatalogView: View {
             BusinessCatalogItemEditorView(
                 target: target,
                 categories: viewModel.state.categories,
+                places: viewModel.places,
                 isSaving: viewModel.isMutating,
                 errorMessage: viewModel.mutationError,
                 businessId: viewModel.businessId,
@@ -269,6 +270,7 @@ public struct BusinessCatalogView: View {
                 rights: rights,
                 canReorder: filter.isWhole,
                 isChangingStock: viewModel.changingStock.contains(row.id),
+                places: viewModel.places,
                 onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,

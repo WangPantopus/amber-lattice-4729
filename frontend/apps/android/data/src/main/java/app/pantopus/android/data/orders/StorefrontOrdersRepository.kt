@@ -71,7 +71,8 @@ open class StorefrontOrdersRepository
         open suspend fun pickupSlots(
             businessId: String,
             fresh: Boolean = false,
-        ): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null) }
+            locationId: String? = null,
+        ): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null, locationId) }
 
         open suspend fun create(
             businessId: String,

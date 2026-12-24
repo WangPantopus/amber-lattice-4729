@@ -90,6 +90,19 @@ struct BusinessOrderTicket: View {
                 StatusChip("Pickup \(pickup)", variant: .business, icon: .calendarClock)
                     .accessibilityIdentifier("businessOrders.pickupTime")
             }
+            if let place = order.pickupPlace {
+                HStack(alignment: .top, spacing: Spacing.s1) {
+                    Icon(.mapPin, size: 15, color: Theme.Color.business)
+                        .accessibilityHidden(true)
+                    Text(place)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Pickup at \(place)")
+                .accessibilityIdentifier("businessOrders.pickupPlace")
+            }
             Text(customer)
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)

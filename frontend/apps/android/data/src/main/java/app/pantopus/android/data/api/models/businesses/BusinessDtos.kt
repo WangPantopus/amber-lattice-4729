@@ -365,6 +365,8 @@ data class BusinessCatalogItemDto(
     @Json(name = "low_stock") val lowStock: Boolean? = null,
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     val modifiers: List<CatalogModifierGroupDto>? = null,
+    /** The locations it is sold at; null is every one. */
+    @Json(name = "sold_at_location_ids") val soldAt: List<String>? = null,
 )
 
 /** Where a service's times are, and what booking one costs then. */

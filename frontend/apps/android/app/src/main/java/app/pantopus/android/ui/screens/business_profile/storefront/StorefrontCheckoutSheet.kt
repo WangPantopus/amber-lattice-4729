@@ -5,9 +5,11 @@ package app.pantopus.android.ui.screens.business_profile.storefront
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
@@ -36,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,18 +74,12 @@ import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
-/** Where the customer picks it up, as the page knows it. */
-data class PickupPlace(
-    val address: String?,
-)
-
 /** The bag and its checkout in one sheet: what, where, a coupon, how it is paid, the server's total, and one button. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StorefrontCheckoutSheet(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
-    place: PickupPlace,
     onDismiss: () -> Unit,
     /** Opens where the person verifies their home, for pay at pickup. */
     onVerify: () -> Unit,
@@ -115,7 +114,7 @@ internal fun StorefrontCheckoutSheet(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
-            PickupCard(ui, place)
+            PickupCard(ui, onPlace = viewModel::pickUpAt)
             if (ui.unheard) {
                 Unheard(viewModel)
                 return@Column
@@ -155,14 +154,25 @@ internal fun StorefrontCheckoutSheet(
 @Composable
 private fun PickupCard(
     ui: StorefrontCheckoutUi,
-    place: PickupPlace,
+    onPlace: (StorefrontPlace) -> Unit,
 ) {
     val palette = commercePalette
     val preview = ui.preview
     CommerceCard {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(ui.businessName, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            place.address?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
+            val place = ui.place
+            val several = ui.places.places.size > 1
+            if (several && place != null) {
+                Text(
+                    place.name,
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("checkout.place.name"),
+                )
+            }
+            (place?.address ?: ui.places.address)?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
             preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later }?.let {
                 Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -173,6 +183,45 @@ private fun PickupCard(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     modifier = Modifier.testTag("checkout.instructions"),
+                )
+            }
+            if (several && ui.bag.lines.isNotEmpty()) ChangePlace(ui, onPlace)
+        }
+    }
+}
+
+/** "Change where": the business's other locations, the one it is picked up at marked. */
+@Composable
+private fun ChangePlace(
+    ui: StorefrontCheckoutUi,
+    onPlace: (StorefrontPlace) -> Unit,
+) {
+    val palette = commercePalette
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { open = true },
+            enabled = !ui.placing,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.testTag("checkout.place.change"),
+        ) {
+            Text("Change where", color = palette.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ui.places.places.forEach { place ->
+                val chosen = place.id == ui.place?.id
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(place.name, color = palette.text, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+                            place.address?.let { Text(it, color = palette.textSecondary, fontSize = 12.sp) }
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        onPlace(place)
+                    },
+                    modifier = Modifier.semantics { selected = chosen }.testTag("checkout.place.${place.id}"),
                 )
             }
         }
@@ -213,7 +262,14 @@ private fun BagLines(
     CommerceCard {
         ui.bag.lines.forEachIndexed { index, line ->
             if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
-            BagLineRow(line, gone = ui.soldOut.firstOrNull { it.itemId == line.itemId }, enabled = !ui.placing) {
+            val here = ui.places.isSold(line.itemId, ui.place)
+            val elsewhere = onlyAtWords(ui.places.soldAt[line.itemId], ui.places.places) ?: "Another location has it"
+            BagLineRow(
+                line = line,
+                gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
+                notHere = "Not sold here. $elsewhere.".takeUnless { here },
+                enabled = !ui.placing,
+            ) {
                 viewModel.step(line.key, it)
             }
         }
@@ -224,6 +280,8 @@ private fun BagLines(
 private fun BagLineRow(
     line: BagLine,
     gone: SoldOutLine?,
+    /** Why it can't be picked up where the bag is; null when it can. */
+    notHere: String?,
     enabled: Boolean,
     onStep: (Int) -> Unit,
 ) {
@@ -234,7 +292,7 @@ private fun BagLineRow(
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (gone != null) {
+                    if (gone != null || notHere != null) {
                         Modifier.border(1.dp, palette.down, RoundedCornerShape(Radii.md)).padding(Spacing.s2)
                     } else {
                         Modifier
@@ -249,12 +307,21 @@ private fun BagLineRow(
                 Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
             }
             Text(MoneyText.money(line.totalCents), color = palette.textSecondary, fontSize = 13.sp)
-            gone?.let {
+            notHere?.let {
+                Text(
+                    it,
+                    color = palette.down,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("checkout.line.notHere"),
+                )
+            }
+            gone?.takeIf { notHere == null }?.let {
                 val left = it.available ?: 0
                 CommercePill(if (left > 0) "Only $left left" else "Sold out", tone)
             }
         }
-        if (gone != null && (gone.available ?: 0) <= 0) {
+        if (notHere != null || (gone != null && (gone.available ?: 0) <= 0)) {
             CommerceButton(
                 title = "Take out",
                 onClick = { onStep(-line.quantity) },
@@ -596,6 +663,7 @@ private fun PlaceButton(
         CommerceButton(
             title =
                 when {
+                    ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
                     ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"
                     ui.isPrepaid -> "Place order · $total"

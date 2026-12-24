@@ -23,6 +23,8 @@ import SwiftUI
 struct BusinessCatalogItemEditorView: View {
     let target: BusinessCatalogEditorTarget
     let categories: [BusinessCatalogCategoryRow]
+    /// Where the business sells; with more than one, the item says which have it.
+    let places: [Storefront.Place]
     let isSaving: Bool
     let errorMessage: String?
     /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
@@ -39,6 +41,7 @@ struct BusinessCatalogItemEditorView: View {
     init(
         target: BusinessCatalogEditorTarget,
         categories: [BusinessCatalogCategoryRow],
+        places: [Storefront.Place] = [],
         isSaving: Bool,
         errorMessage: String? = nil,
         businessId: String? = nil,
@@ -50,6 +53,7 @@ struct BusinessCatalogItemEditorView: View {
     ) {
         self.target = target
         self.categories = categories
+        self.places = places
         self.isSaving = isSaving
         self.errorMessage = errorMessage
         self.businessId = businessId
@@ -63,8 +67,10 @@ struct BusinessCatalogItemEditorView: View {
         case let .edit(row): BusinessCatalogItemDraft(row: row)
         }
         seed.offersOrdering = offersOrdering
-        _draft = State(initialValue: seed)
         original = seed
+        // A location removed since is a change to save, or to put right when it was the only one.
+        seed.keepSoldAt(among: places)
+        _draft = State(initialValue: seed)
     }
 
     /// A copy can be saved as it is.
@@ -101,6 +107,9 @@ struct BusinessCatalogItemEditorView: View {
                 itemGroup
                 if draft.kind != .donation { pricingGroup }
                 if draft.canBeOrdered { orderingGroup }
+                if !places.isEmpty, places.count > 1 || draft.soldAt != nil {
+                    CatalogItemPlacesField(places: places, isBought: [.product, .menuItem].contains(draft.kind), soldAt: $draft.soldAt)
+                }
                 placementGroup
                 if bookableId != nil { bookingGroup }
             }

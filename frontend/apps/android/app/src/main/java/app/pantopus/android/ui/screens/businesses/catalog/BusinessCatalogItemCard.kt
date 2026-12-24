@@ -35,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.onlyAtWords
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -76,6 +78,8 @@ internal fun BusinessCatalogItemCard(
     onStatus: ((BusinessCatalogStatus) -> Unit)?,
     onDelete: (() -> Unit)?,
     storefront: CatalogStorefrontActions? = null,
+    /** Where the business sells: says which of them have the item. */
+    places: List<StorefrontPlace> = emptyList(),
 ) {
     CatalogCard(testTag = "businessCatalog.item.${row.id}") {
         Row(
@@ -107,7 +111,7 @@ internal fun BusinessCatalogItemCard(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 row.imageUrl?.let { CatalogItemPicture(it, 44.dp) }
-                ItemWords(row, Modifier.weight(1f))
+                ItemWords(row, places, Modifier.weight(1f))
                 row.priceLabel?.let {
                     val isDonation = row.kind == BusinessCatalogKind.Donation
                     Text(
@@ -181,6 +185,7 @@ private fun CatalogCard(
 @Composable
 private fun ItemWords(
     row: BusinessCatalogItemRow,
+    places: List<StorefrontPlace>,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -210,6 +215,18 @@ private fun ItemWords(
         Text(text = row.metaLabel, color = PantopusColors.appTextSecondary, fontSize = 11.sp)
         row.categoryName?.takeIf { it.isNotEmpty() }?.let {
             Text(text = it, color = PantopusColors.appTextMuted, fontSize = 10.5.sp)
+        }
+        if (places.isNotEmpty() && row.soldAt.isNotEmpty()) {
+            if (places.none { it.id in row.soldAt }) {
+                Text(
+                    text = "Its location was removed. Open it to choose where it's sold.",
+                    color = PantopusColors.warning,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                onlyAtWords(row.soldAt, places)?.let { Text(text = it, color = PantopusColors.appTextSecondary, fontSize = 11.sp) }
+            }
         }
     }
 }

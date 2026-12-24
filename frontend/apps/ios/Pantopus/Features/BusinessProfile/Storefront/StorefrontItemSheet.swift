@@ -92,6 +92,12 @@ struct StorefrontItemSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let onlyAt = item.onlyAt {
+                    Text(onlyAt)
+                        .scaledFont(13, weight: .medium)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: Spacing.s0)
         }

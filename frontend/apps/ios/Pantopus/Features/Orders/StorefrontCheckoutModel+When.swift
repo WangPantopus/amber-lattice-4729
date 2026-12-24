@@ -37,7 +37,7 @@ extension StorefrontCheckoutModel {
     }
 
     func readTimes() async {
-        await times.read(at: bag?.locationId)
+        await times.read(at: pickupPlaceId)
     }
 
     func schedule(_ on: Bool) {
