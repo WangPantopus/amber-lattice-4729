@@ -60,6 +60,9 @@ Apple groups by category → type. Enter each, then pick **purposes**,
 | Emails or Text Messages | Yes | App Functionality | Yes | No |
 | Other User Content (posts, listings, gigs, reviews, documents) | Yes | App Functionality | Yes | No |
 
+> **Voice calls (2026-12-24) change no answer.** Live sound that is passed on and never kept isn't "collected" in Apple's
+> sense. The line a call leaves (who, when, how long) is part of the chat: Emails or Text Messages, already Yes.
+
 > The October 23 App Store Connect form has a separate **Emails or Text
 > Messages** checkbox under User Content. Select it as well as Other User
 > Content, matching the manifest's existing `EmailsOrTextMessages` and

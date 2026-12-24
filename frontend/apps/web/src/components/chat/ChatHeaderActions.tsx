@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import CallButton from '@/components/calls/CallButton';
 import PersonMoney from './PersonMoney';
 
 /** The conversation a header button acts on: one between two people, each as themselves. */
@@ -15,6 +16,8 @@ export interface ChatHeaderActionProps {
 const HEADER_ACTIONS: { key: string; Component: ComponentType<ChatHeaderActionProps> }[] = [
   // Pay a person (money loop): the server says whether this pair may.
   { key: 'money', Component: ({ openMoney, ...conversation }) => <PersonMoney {...conversation} openWith={openMoney} /> },
+  // A voice call: the server says whether this pair may.
+  { key: 'call', Component: ({ otherUserId }) => <CallButton otherUserId={otherUserId} /> },
 ];
 
 export default function ChatHeaderActions(props: ChatHeaderActionProps) {

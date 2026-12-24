@@ -95,6 +95,11 @@ purpose is **App functionality / Account management**; analytics where noted.
 |----------------|-----------|--------|---------|-------|
 | Voice or sound recordings | Yes | No | App functionality | Chat voice messages |
 
+> **Voice calls (2026-12-24) change no answer here.** The sound passes through a relay in real time, encrypted between the
+> two devices, and is never recorded. The line a call leaves (who, when, how long) is an in-app message, already declared.
+> They do need the console's App content page: the foreground service types `phoneCall` and `microphone` (each with a short
+> video) and the full-screen intent declaration for calls.
+
 ### Messages
 | Play data type | Collected | Shared | Purpose | Notes |
 |----------------|-----------|--------|---------|-------|
