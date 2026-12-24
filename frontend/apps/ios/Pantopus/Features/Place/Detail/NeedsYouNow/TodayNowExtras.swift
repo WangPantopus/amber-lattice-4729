@@ -199,16 +199,16 @@ private struct TodayNowDestination: View {
         case .needsYou:
             let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, onShowToday: onBack)
             NeedsYouPage(model: model, isOnTop: over == nil, onBack: onBack, onOpen: now.open, onAct: now.act)
-            .readableColumn()
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(item: $over) { page in
-                if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
-            }
-            .onChange(of: over) { before, after in
-                model.settle()
-                if before != nil, after == nil { Task { await model.load(.shown) } }
-            }
-            .onDisappear { model.settle() }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(item: $over) { page in
+                    if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
+                }
+                .onChange(of: over) { before, after in
+                    model.settle()
+                    if before != nil, after == nil { Task { await model.load(.shown) } }
+                }
+                .onDisappear { model.settle() }
         case let .takenCareOf(row):
             TakenCareOfView(opens: row, onBack: onBack)
                 .readableColumn()
