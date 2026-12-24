@@ -1,0 +1,233 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.settings.rules
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.ai.AITakenCareRepository
+import app.pantopus.android.data.api.models.ai.AICareControlDto
+import app.pantopus.android.data.api.models.ai.AICareReceiptDto
+import app.pantopus.android.data.api.models.ai.AICareRowDto
+import app.pantopus.android.data.api.models.ai.AITakenCareResponse
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.store.Stored
+import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.ui.components.ToastKind
+import app.pantopus.android.ui.components.ToastMessage
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+private const val NOT_SAVED = "That didn't save. Try again."
+
+/** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
+internal val AICareControlDto.isKnown: Boolean
+    get() =
+        when (kind) {
+            "open" -> link?.let(DeepLinkRouter::canRoute) == true
+            "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert" -> id != null
+            else -> false
+        }
+
+/** Controls that take the thing away: its own page closes with it. */
+private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert")
+
+/** What is being saved now, on the page or on one thing. */
+data class TakenCareWork(
+    /** "Pausing…" or "Resuming…". */
+    val all: String? = null,
+    /** The control at work, by its thing and kind. */
+    val control: String? = null,
+)
+
+/**
+ * Taken care of, and the page about each thing (`taken_care_of`; docs/product/autopilot-v2/10-first-part-contract.md,
+ * section 4). Both read one answer, kept in the screens' store, so what is changed on one is changed on the other. It
+ * keeps everything the older "What Pantopus does for you" could do: switching a rule off and on, extending and deleting
+ * it, why it stopped and its last runs.
+ */
+@HiltViewModel
+class TakenCareViewModel
+    @Inject
+    constructor(
+        private val repo: AITakenCareRepository,
+        private val feature: TakenCareFeature,
+        network: NetworkMonitor,
+        savedState: SavedStateHandle,
+    ) : ViewModel() {
+        val online: StateFlow<Boolean> = network.isOnline
+
+        /** The one thing this page is about; null on the list. */
+        val thingId: String? = savedState.get<String>(THING_KEY)
+
+        val page: StateFlow<Stored<AITakenCareResponse>> = repo.pageState()
+
+        private val _work = MutableStateFlow(TakenCareWork())
+        val work: StateFlow<TakenCareWork> = _work.asStateFlow()
+
+        private val _toast = MutableStateFlow<ToastMessage?>(null)
+        val toast: StateFlow<ToastMessage?> = _toast.asStateFlow()
+
+        /** The thing went (deleted, cancelled, or gone meanwhile): its page closes. */
+        private val _gone = MutableStateFlow(false)
+        val gone: StateFlow<Boolean> = _gone.asStateFlow()
+
+        /** The page appeared, or the person pulled it. */
+        fun load() = read(force = true)
+
+        /** Something changed while it is on show. */
+        fun recheck() = read(force = false)
+
+        private fun read(force: Boolean) {
+            viewModelScope.launch { readNow(force) }
+        }
+
+        private suspend fun readNow(force: Boolean) {
+            val stored = repo.page(force)
+            if (stored.failure == NetworkError.NotFound) feature.serverSaysOff()
+        }
+
+        fun pauseAll() = all("Pausing…", done = null) { repo.pause() }
+
+        fun resumeAll() = all("Resuming…", done = "Everything is back on. Nothing is sent late.") { repo.resume() }
+
+        private fun all(
+            working: String,
+            done: String?,
+            send: suspend () -> NetworkResult<AITakenCareResponse>,
+        ) {
+            if (_work.value.all != null) return
+            _work.update { it.copy(all = working) }
+            viewModelScope.launch {
+                when (val result = send()) {
+                    is NetworkResult.Success -> done?.let { say(it, ToastKind.Success) }
+                    is NetworkResult.Failure -> {
+                        if (result.error == NetworkError.NotFound) feature.serverSaysOff()
+                        say(NOT_SAVED, ToastKind.Error)
+                    }
+                }
+                _work.update { it.copy(all = null) }
+            }
+        }
+
+        fun run(
+            row: AICareRowDto,
+            control: AICareControlDto,
+        ) {
+            val id = control.id ?: return
+            if (_work.value.control != null) return
+            _work.update { it.copy(control = workKey(row, control)) }
+            viewModelScope.launch {
+                val result =
+                    when (control.kind) {
+                        "pause" -> repo.setRuleOn(id, on = false)
+                        "turn_on" -> repo.setRuleOn(id, on = true)
+                        "extend" -> repo.extendRule(id)
+                        "delete_rule" -> repo.deleteRule(id)
+                        "cancel_check_back" -> repo.cancelCheckBack(id)
+                        "delete_alert" -> repo.deleteAlert(id)
+                        else -> NetworkResult.Success(Unit)
+                    }
+                val error = (result as? NetworkResult.Failure)?.error
+                // Already gone counts as done: the page is read again either way.
+                val ends = control.kind in ENDS_IT && (error == null || error == NetworkError.NotFound)
+                if (ends && thingId != null) _gone.value = true
+                // A refusal says why ("You already have a weekly plan…"); anything else, that it didn't save.
+                if (error != null && error != NetworkError.NotFound) {
+                    say(error.message.takeIf { (error.code ?: 0) in REFUSALS && it.isNotBlank() } ?: NOT_SAVED, ToastKind.Error)
+                }
+                readNow(force = true)
+                _work.update { it.copy(control = null) }
+            }
+        }
+
+        fun consumeToast() {
+            _toast.value = null
+        }
+
+        private fun say(
+            words: String,
+            kind: ToastKind,
+        ) {
+            _toast.value = ToastMessage(words, kind)
+        }
+
+        companion object {
+            /** The thing's id, in its page's route. */
+            const val THING_KEY = "careThingId"
+
+            /** The server's own refusals of a change, whose words are for the person. */
+            private val REFUSALS = 400..499
+
+            fun workKey(
+                row: AICareRowDto,
+                control: AICareControlDto,
+            ): String = "${row.id}|${control.kind}"
+        }
+    }
+
+/** What was done before today (contract section 4.4), a page at a time. */
+data class CareEarlierState(
+    val items: List<AICareReceiptDto> = emptyList(),
+    val next: String? = null,
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+    /** The first page has answered. */
+    val loaded: Boolean = false,
+)
+
+@HiltViewModel
+class CareEarlierViewModel
+    @Inject
+    constructor(
+        private val repo: AITakenCareRepository,
+        private val feature: TakenCareFeature,
+    ) : ViewModel() {
+        private val _state = MutableStateFlow(CareEarlierState())
+        val state: StateFlow<CareEarlierState> = _state.asStateFlow()
+
+        init {
+            read(before = null)
+        }
+
+        fun retry() = read(_state.value.next)
+
+        fun more() {
+            val current = _state.value
+            if (!current.loading && !current.failed) current.next?.let { read(it) }
+        }
+
+        private fun read(before: String?) {
+            _state.update { it.copy(loading = true, failed = false) }
+            viewModelScope.launch {
+                when (val result = repo.earlier(before)) {
+                    is NetworkResult.Success ->
+                        _state.update { old ->
+                            val kept = if (before == null) emptyList() else old.items
+                            CareEarlierState((kept + result.data.items).distinctBy { it.id }, result.data.nextBefore, loading = false, loaded = true)
+                        }
+                    is NetworkResult.Failure -> {
+                        if (result.error == NetworkError.NotFound) feature.serverSaysOff()
+                        // A place in the list the server can't read any more: from the start.
+                        if (before != null && result.error.code == HTTP_BAD_REQUEST) {
+                            read(before = null)
+                        } else {
+                            _state.update { it.copy(loading = false, failed = true) }
+                        }
+                    }
+                }
+            }
+        }
+
+        private companion object {
+            const val HTTP_BAD_REQUEST = 400
+        }
+    }

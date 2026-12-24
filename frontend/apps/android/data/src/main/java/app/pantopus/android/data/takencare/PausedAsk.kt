@@ -1,0 +1,30 @@
+package app.pantopus.android.data.takencare
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Something was turned on while everything is paused (contract section 5), here or in Ask Pantopus: the server saved it
+ * and said `"paused": true`. The app then asks once, over whatever is on show, whether to resume everything.
+ */
+@Singleton
+class PausedAsk
+    @Inject
+    constructor() {
+        private val _open = MutableStateFlow(false)
+
+        /** The question is on screen. */
+        val open: StateFlow<Boolean> = _open.asStateFlow()
+
+        /** [paused] as the server's answer said it; anything but a clear true asks nothing. */
+        fun turnedOn(paused: Boolean?) {
+            if (paused == true) _open.value = true
+        }
+
+        fun close() {
+            _open.value = false
+        }
+    }

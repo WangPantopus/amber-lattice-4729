@@ -65,12 +65,14 @@ import app.pantopus.android.ui.components.CreateAskButton
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.MessagesButton
 import app.pantopus.android.ui.components.NavigationMenuButton
+import app.pantopus.android.ui.components.OfflineBanner
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ShopSearchButton
 import app.pantopus.android.ui.components.StatusChip
+import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.guidance.GuidanceScreen
 import app.pantopus.android.ui.guidance.GuidanceSpot
 import app.pantopus.android.ui.guidance.GuidanceSpotFacts
@@ -182,6 +184,8 @@ fun TodayTabScreen(
     onAskWhatYouNeed: ((homeId: String?) -> Unit)? = null,
     /** Nav simplification (spec 2.1): the At home quick strip and Needs you's live rows; null: Today as it was. */
     quick: TodayQuickActions? = null,
+    /** The simpler Today (`taken_care_of`) and the pages it opens; null: Today exactly as it was. */
+    simpler: SimplerTodayRoutes? = null,
     viewModel: TodayTabViewModel = hiltViewModel(),
     needsYou: NeedsYouViewModel = hiltViewModel(),
     christmasCards: ChristmasCardDoorsViewModel = hiltViewModel(),
@@ -205,6 +209,8 @@ fun TodayTabScreen(
     val agendaTasks by viewModel.agendaTasks.collectAsStateWithLifecycle()
     val needsYouItems by needsYou.items.collectAsStateWithLifecycle()
     val needsYouAnswered by needsYou.answered.collectAsStateWithLifecycle()
+    // The simpler Today (`taken_care_of`): one Ask bar and one thing at a time, in the server's order.
+    val simplerToday = simpler?.let { rememberSimplerToday(it, viewModel.shownHomeId, state != TodayTabUiState.Loading) }
     val cardsOpen by christmasCards.open.collectAsStateWithLifecycle()
     // One Plans read serves the agenda's plan rows and today's plan cards.
     val plansViewModel: PlansTodayViewModel? = plans?.let { hiltViewModel() }
@@ -301,17 +307,17 @@ fun TodayTabScreen(
     HomeCopyLifecycle(
         load = {
             viewModel.load()
-            needsYou.load()
+            if (simplerToday != null) simplerToday.appeared() else needsYou.load()
         },
         pause = viewModel::suspendContent,
     )
     RefreshOnStoreChange {
         viewModel.load()
-        needsYou.load()
+        if (simplerToday != null) simplerToday.recheck() else needsYou.load()
     }
     val pullAll: () -> Unit = {
         viewModel.pull()
-        needsYou.pull()
+        if (simplerToday != null) simplerToday.pull() else needsYou.pull()
         viewModel.readAround(aroundPlace)
         // The open Around you list (a chip's, or the earlier stories) is read again with it.
         viewModel.aroundLists?.refresh()
@@ -368,6 +374,7 @@ fun TodayTabScreen(
                                     onTopics = { topicsOpen = true },
                                 )
                             },
+                        offlineStrip = simplerToday?.online == false && (showsAround || state !is TodayTabUiState.Loaded),
                     )
                 },
                 modifier =
@@ -385,19 +392,33 @@ fun TodayTabScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     // Under the house and its sky: Ask Pantopus, Order & Book, Pay and Post (spec 2.1).
+                    val askAboutToday = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } }
                     val quickStrip: (@Composable (Modifier) -> Unit)? =
                         quick?.let { actions ->
-                            { place ->
+                            place@{ place ->
+                                if (simplerToday != null) {
+                                    // The Ask bar in the four buttons' place (founder, 2026-12-24).
+                                    askAboutToday?.let { TodayAskBar(it, place) }
+                                    return@place
+                                }
                                 TodayQuickStrip(
                                     actions,
                                     place,
-                                    fallbackAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
+                                    fallbackAsk = askAboutToday,
                                 )
                             }
                         }
                     // With no sky to sit under (no place, a claim in review, Today couldn't load), they come first.
                     val liveRows = quick?.liveRows.orEmpty()
-                    val withoutSky: @Composable () -> Unit = {
+                    val withoutSky: @Composable () -> Unit = withoutSky@{
+                        if (simplerToday != null) {
+                            // At the largest text what needs the person comes first; then the Ask bar.
+                            val side = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)
+                            if (largestText) simplerToday.Card(side)
+                            quickStrip?.invoke(side)
+                            if (!largestText) simplerToday.Card(side)
+                            return@withoutSky
+                        }
                         quickStrip?.invoke(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
                         NeedsYouCard(
                             needsYouItems,
@@ -440,7 +461,20 @@ fun TodayTabScreen(
                         return@PullToRefreshUnderHeader
                     }
                     when (val current = state) {
-                        TodayTabUiState.Loading -> TodayPlaceholders(Modifier.padding(top = top))
+                        TodayTabUiState.Loading ->
+                            if (simplerToday != null) {
+                                // The page's shape, with an Ask bar that works at once.
+                                Column(
+                                    modifier = Modifier.padding(top = top).padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    SkyShape()
+                                    quickStrip?.invoke(Modifier)
+                                    simplerToday.Card(Modifier)
+                                }
+                            } else {
+                                TodayPlaceholders(Modifier.padding(top = top))
+                            }
                         TodayTabUiState.NoPlace -> {
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
@@ -464,8 +498,21 @@ fun TodayTabScreen(
                         is TodayTabUiState.Error -> {
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
-                                withoutSky()
-                                ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.padding(vertical = 48.dp))
+                                if (simplerToday != null) {
+                                    // The Ask bar still works, and what needs the person still shows when it answered.
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        SkyShape(failed = true)
+                                        quickStrip?.invoke(Modifier)
+                                        TodayCouldntLoadCard(onRetry = pullAll, retrying = refreshing)
+                                        if (simplerToday.hasLead) simplerToday.Card(Modifier)
+                                    }
+                                } else {
+                                    withoutSky()
+                                    ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.padding(vertical = 48.dp))
+                                }
                             }
                         }
                         is TodayTabUiState.Loaded -> {
@@ -474,6 +521,12 @@ fun TodayTabScreen(
                                 modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top).padding(horizontal = 16.dp),
                             ) {
                                 val age = nowMs - current.fetchedAt
+                                // A slow refresh keeps the page and says how old it is.
+                                simplerToday?.let { simple ->
+                                    pageAgeWords(refreshing, current.fetchedAt, simple.online)?.let {
+                                        UpdatingLine(it, Modifier.padding(bottom = 10.dp), turning = simple.online)
+                                    }
+                                }
                                 if (current.showsRefreshFailure(pullFailed, age)) {
                                     RefreshFailedLine(RefreshNotice(current.fetchedAt, viewModel::pull), Modifier.padding(bottom = 10.dp))
                                 }
@@ -509,8 +562,19 @@ fun TodayTabScreen(
                                         onAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
                                         radonRequested = homeId != null && radonHomeId == homeId,
                                         onRadonShown = onRadonShown,
-                                        needsYou = {
+                                        first =
+                                            simplerToday?.takeIf { largestText }?.let { simple ->
+                                                { simple.Card(Modifier.padding(bottom = 14.dp)) }
+                                            },
+                                        needsYouTaskIds = simplerToday?.taskIds.orEmpty(),
+                                        pickupDaysAsked = simplerToday?.pickupDaysAsked == true,
+                                        onPickupDaysShown = { simplerToday?.pickupDaysShown() },
+                                        needsYou = needsYou@{
                                                 agendaTaskIds ->
+                                            if (simplerToday != null) {
+                                                if (!largestText) simplerToday.Card(Modifier.padding(top = 14.dp))
+                                                return@needsYou
+                                            }
                                             NeedsYouCard(
                                                 needsYouItems,
                                                 onOpenLink,
@@ -573,8 +637,13 @@ fun TodayTabScreen(
                                                     onOpenMail = onOpenMail,
                                                     needsYou = needsYouItems,
                                                     onOpenLink = onOpenLink,
+                                                    leadNote = simplerToday?.leadNote,
                                                     plan = firstPlanCard(plansUi, plans),
-                                                    card = { page ->
+                                                    card = card@{ page ->
+                                                        if (simplerToday != null) {
+                                                            if (!largestText) simplerToday.Card(Modifier.padding(top = 14.dp))
+                                                            return@card
+                                                        }
                                                         val known = needsYouAnswered && quick?.liveRowsKnown != false
                                                         TodayHouseNeedsYouCard(
                                                             needsYouItems,
@@ -624,6 +693,8 @@ fun TodayTabScreen(
                 }
             }
         }
+        // Marked done, with Undo: clear of the bottom bar, which this page ends above.
+        simplerToday?.Toasts(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
     }
 }
 
@@ -671,6 +742,7 @@ private fun TodayHeader(
     onHalf: (TodayHalf) -> Unit = {},
     /** Around you's magazine is showing: its edition line and Topics stand under the switch, not the date and address. */
     edition: TodayEditionUi? = null,
+    offlineStrip: Boolean = false,
 ) {
     Column(modifier = Modifier.padding(top = 10.dp, bottom = if (edition == null) 10.dp else 2.dp)) {
         TodayTitleRow(placeNow, state, onOpenMenu, showsPlace = edition == null)
@@ -678,6 +750,8 @@ private fun TodayHeader(
             TodayHalfSwitch(half, onHalf, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
         edition?.let { TodayEditionRow(it) }
+        // At home says how old its page is; Around you keeps the app's own line.
+        if (offlineStrip) OfflineBanner()
     }
 }
 
