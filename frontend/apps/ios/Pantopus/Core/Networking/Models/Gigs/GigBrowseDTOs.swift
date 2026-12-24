@@ -212,9 +212,11 @@ public struct GigPriceBenchmarkDTO: Decodable, Sendable, Hashable {
     /// "local": what neighbors paid for finished tasks of about this length.
     /// "estimate": our own starting range. Set only when a length was asked for.
     public let source: String?
+    /// Up to three whole-dollar amounts to show as buttons. Set only when a length was asked for.
+    public let suggested: [Double]?
 
     enum CodingKeys: String, CodingKey {
-        case low, median, high, basis, category, source
+        case low, median, high, basis, category, source, suggested
         case comparableCount = "comparable_count"
     }
 
@@ -225,7 +227,8 @@ public struct GigPriceBenchmarkDTO: Decodable, Sendable, Hashable {
         basis: String? = nil,
         comparableCount: Int? = nil,
         category: String? = nil,
-        source: String? = nil
+        source: String? = nil,
+        suggested: [Double]? = nil
     ) {
         self.low = low
         self.median = median
@@ -234,6 +237,7 @@ public struct GigPriceBenchmarkDTO: Decodable, Sendable, Hashable {
         self.comparableCount = comparableCount
         self.category = category
         self.source = source
+        self.suggested = suggested
     }
 }
 

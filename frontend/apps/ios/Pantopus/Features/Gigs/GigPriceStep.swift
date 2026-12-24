@@ -105,6 +105,8 @@ struct GigPriceFields: View {
     var priceError: String?
     var cardError: String?
 
+    @FocusState private var isTypingPrice: Bool
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             GigLengthPicker(length: $choice.length)
@@ -149,6 +151,8 @@ struct GigPriceFields: View {
                 identifier: "gigPrice.amount",
                 leadingText: "$"
             )
+            .focused($isTypingPrice)
+            suggestedPrices
             if let rangeLine {
                 Text(rangeLine)
                     .pantopusTextStyle(.caption)
@@ -159,13 +163,44 @@ struct GigPriceFields: View {
         }
     }
 
+    /// The server's amounts for this kind of job and length: a tap fills in the price, "Custom" goes to the field.
+    @ViewBuilder private var suggestedPrices: some View {
+        if let amounts = model.range?.suggested, !amounts.isEmpty {
+            let chosen = amounts.first { $0 == choice.amount }.map(Self.typed)
+            ChipPicker(
+                options: amounts.map { ChipPicker.Option(id: Self.typed($0), label: GigOwnerBidsPanel.amountLabel($0)) }
+                    + [ChipPicker.Option(id: Self.custom, label: "Custom")],
+                selection: Binding(
+                    get: { chosen ?? (choice.amount == nil ? nil : Self.custom) },
+                    set: { picked in
+                        if let picked, picked != Self.custom {
+                            choice.price = picked
+                        } else {
+                            if chosen != nil { choice.price = "" }
+                            if picked == Self.custom || chosen == nil { isTypingPrice = true }
+                        }
+                    }
+                ),
+                identifier: "gigPrice.suggested"
+            )
+        }
+    }
+
+    private static let custom = "custom"
+
+    /// "65", as someone would type it.
+    private static func typed(_ amount: Double) -> String {
+        String(Int(amount))
+    }
+
     /// It says what is typical; it never fills in the price or holds it back.
     private var rangeLine: String? {
         guard let range = model.range, let words = choice.length?.words else { return nil }
         let prices = "\(GigOwnerBidsPanel.amountLabel(range.low)) to \(GigOwnerBidsPanel.amountLabel(range.high)) for \(words)."
         switch range.source {
         case "local": return "Neighbors paid \(prices)"
-        case "estimate": return "Typical: \(prices) Our estimate, not prices from your area."
+        case "estimate":
+            return "Typical: \(prices) Our estimate, not prices from your area.\nFor one person. Materials and mileage are extra."
         default: return nil
         }
     }
