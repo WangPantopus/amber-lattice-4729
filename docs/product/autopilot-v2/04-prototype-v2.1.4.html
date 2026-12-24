@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pantopus Autopilot v2.1.4 — Participant-Ready Prototype</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background-color: var(--background, #f4f6f8);
+      color: var(--foreground, #111827);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .surface-card { background-color: var(--card, #ffffff); border-color: var(--card-border, #e2e8f0); }
+    .surface-subtle { background-color: var(--content, #f8fafc); border-color: var(--card-border, #e2e8f0); }
+    .text-muted { color: var(--muted-foreground, #526071); }
+    .text-brand { color: var(--primary, #0b6399); }
+    .text-link { color: var(--link, #0b6399); }
+    .text-ok { color: var(--success, #157347); }
+    .text-warn { color: var(--warning, #b45309); }
+    .bg-brand { background-color: var(--primary, #0b6399); color: var(--primary-foreground, #ffffff); }
+    .bg-dot { background-color: var(--primary, #0b6399); }
+    .border-brand { border-color: var(--primary, #0b6399); }
+    .border-warn { border-color: var(--warning, #d97706); }
+    .border-ok { border-color: var(--success, #157347); }
+    .phone-frame { max-width: 408px; width: 100%; }
+    .pill-btn[data-active="true"] {
+      background-color: var(--primary, #0b6399);
+      color: var(--primary-foreground, #ffffff);
+      border-color: var(--primary, #0b6399);
+    }
+    .cal-cell[data-selected="true"] {
+      outline: 2px solid var(--primary, #0b6399);
+      background-color: rgba(11, 99, 153, 0.10);
+    }
+    .sw-track-on { background-color: var(--primary, #0b6399); }
+    .sw-track-off { background-color: var(--border, #cbd5e1); }
+    .sw-thumb { background-color: var(--card, #ffffff); transition: transform 0.15s ease; }
+  </style>
+</head>
+<body class="antialiased p-0 m-0">
+  <div class="max-w-7xl mx-auto px-4 py-5 space-y-4 min-w-0">
+
+    <!-- Reviewer Header (Hidden completely in Participant Mode) -->
+    <div class="reviewer-only flex flex-wrap items-center justify-between gap-3 pb-3 border-b" style="border-color: var(--card-border, #e2e8f0);">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold uppercase tracking-wider text-brand">Pantopus Autopilot v2.1.4 · Reviewer &amp; Facilitator Workspace</div>
+        <h1 class="text-lg font-bold mt-0.5">January 2027 · Stateful Trust Prototype</h1>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <button onclick="enterParticipantMode()" class="px-3 py-1.5 rounded-xl bg-brand font-semibold">Enter Participant Mode</button>
+        <button onclick="resetToWaiting()" class="px-3 py-1.5 rounded-xl border surface-card font-medium hover:border-brand">Start Untouched</button>
+        <button onclick="loadReferenceReplay()" class="px-3 py-1.5 rounded-xl border surface-card font-medium hover:border-brand">Load Completed Diary</button>
+        <label class="flex items-center gap-2 px-3 py-1.5 rounded-xl border surface-card cursor-pointer">
+          <input type="checkbox" id="briefPushToggle" onchange="togglePushedBrief(this.checked)" />
+          <span>Daily pushed brief (+31)</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Quick Scene Bar (Reviewer Only — never silently mutates existing state!) -->
+    <div class="reviewer-only flex flex-wrap items-center gap-2 text-xs">
+      <span class="font-semibold text-muted">Jump to:</span>
+      <button onclick="jumpScene(8,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">1. Save Saturday (Jan 8)</button>
+      <button onclick="jumpScene(8,'business')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">1b. Business View (Jan 8)</button>
+      <button onclick="jumpScene(20,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">2. Protect Household (Jan 20→21)</button>
+      <button onclick="jumpScene(7,'devon')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">3a. Recover Breakfast (Jan 7)</button>
+      <button onclick="jumpScene(18,'devon')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">3b. Revoke &amp; Resume (Jan 18)</button>
+      <button onclick="jumpScene(27,'devon')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">4. Quiet Afternoon (Jan 27)</button>
+      <button onclick="jumpScene(13,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">Errands (Jan 13)</button>
+      <button onclick="jumpScene(31,'maya')" class="px-2.5 py-1.5 rounded-xl bg-brand font-semibold">Jan 31 Review →</button>
+    </div>
+
+    <!-- Viewer Switcher (Reviewer Only) + Minimal Time Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="reviewer-only flex gap-2 overflow-x-auto whitespace-nowrap pb-1" id="viewerBar">
+        <button class="pill-btn px-3 py-1.5 rounded-xl border surface-card text-xs font-medium" data-viewer="maya" data-active="true" onclick="setViewer('maya')">Maya’s phone</button>
+        <button class="pill-btn px-3 py-1.5 rounded-xl border surface-card text-xs font-medium" data-viewer="sam" onclick="setViewer('sam')">Sam’s phone</button>
+        <button class="pill-btn px-3 py-1.5 rounded-xl border surface-card text-xs font-medium" data-viewer="devon" onclick="setViewer('devon')">Devon’s phone (no home)</button>
+        <button class="pill-btn px-3 py-1.5 rounded-xl border surface-card text-xs font-medium" data-viewer="business" onclick="setViewer('business')">Business view (Kafiex / Apex)</button>
+      </div>
+
+      <!-- Minimal Time Controls (Visible in BOTH modes so participants can experience Later Today / Silence!) -->
+      <div id="timeBar" class="flex flex-wrap items-center gap-2 text-xs">
+        <button onclick="stepDay(-1)" class="px-2.5 py-1.5 rounded-lg border surface-card">← Day</button>
+        <span id="dayHeaderChip" class="font-semibold px-1.5"></span>
+        <button id="laterTodayBtn" onclick="advanceLaterToday()" class="hidden px-2.5 py-1.5 rounded-lg bg-brand font-semibold">Later today →</button>
+        <button onclick="stepDay(1)" class="px-2.5 py-1.5 rounded-lg border surface-card">Day →</button>
+        <button id="exitPartBtn" onclick="exitParticipantMode()" class="hidden ml-2 text-muted hover:text-brand underline">Exit</button>
+      </div>
+    </div>
+
+    <!-- Main Layout -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Left: 31-Day Calendar (Reviewer Only) -->
+      <div class="reviewer-only lg:col-span-3 surface-card border rounded-2xl p-3.5 space-y-3 min-w-0">
+        <div class="flex items-center justify-between text-xs">
+          <strong class="text-sm">January 2027</strong>
+          <span class="text-muted">Blue dot = push</span>
+        </div>
+        <div class="grid grid-cols-7 gap-1 text-center text-xs text-muted font-medium">
+          <div>S</div><div>M</div><div>T</div><div>W</div><div>T</div><div>F</div><div>S</div>
+        </div>
+        <div id="calGrid" class="grid grid-cols-7 gap-1"></div>
+        <div id="livePushSummary" class="pt-3 border-t space-y-1.5 text-xs" style="border-color: var(--card-border, #e2e8f0);"></div>
+      </div>
+
+      <!-- Center: Clean Phone / Business Frame -->
+      <div id="phoneCol" class="lg:col-span-5 flex flex-col items-center gap-3 min-w-0">
+        <div id="phoneStage" class="phone-frame surface-card border rounded-[28px] shadow-sm overflow-hidden flex flex-col"></div>
+      </div>
+
+      <!-- Right: Reviewer Drawer (Reviewer Only) -->
+      <div class="reviewer-only lg:col-span-4 space-y-3 min-w-0">
+        <div id="reviewerControls" class="surface-card border rounded-2xl p-4 space-y-3"></div>
+        <div id="sevenAnswers" class="surface-card border rounded-2xl p-4 space-y-2"></div>
+        <div id="crossVisibility" class="surface-card border rounded-2xl p-4 space-y-2"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const DAY_NAMES = ['Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+    const QUIET_COPY = {
+      maya: {
+        1:'You set your January goals. Nothing automatic has run yet.',
+        2:'Two people asked to join next Saturday’s walk. Requests stay pending until you review them.',
+        3:'Sunday 5 PM weekly review: walk requests and filter check ready.',
+        4:'You confirmed the 16×25×1 filter size and ordered pickup for tomorrow.',
+        5:'You picked up the filter on the way home. Installation stays on your list.',
+        6:'Sunday 8:20 AM golf confirmed ($49 each). You declined Kann after seeing the $200 group cancellation fee.',
+        7:'Quiet Thursday in Camas. Walk rain watch is waiting until Friday morning.',
+        10:'Played 9 holes (back by 11:30; noon to 5 stayed free). Weekly push at 5 PM.',
+        11:'Saved warranty expiry from your forward. Authorized Mom’s $5 printed card (status: Mailed).',
+        12:'Confirmed Saturday 6 PM birthday table (no fee) and $60 florist delivery for 4 PM.',
+        14:'You and Sam moved date night to Jan 29 in person. Updated reminder only.',
+        15:'Sister’s arrival slipped 1 hr → you moved dinner to 7 PM. Card stayed untouched; Mom confirmed it arrived.',
+        16:'Flowers delivered at 4 PM; all four met for Mom’s birthday at 7 PM.',
+        17:'Sunday noon to 5 stayed free. At 5 PM you allowed a gutter quote using approximate area only.',
+        18:'You marked Friday from 8:30 AM unavailable for work and travel.',
+        19:'Apex offered Thursday at $145 (solo quote $220). You approved Thursday and added a prep batch.',
+        22:'Work flight delayed to 9:40 PM. Sent late hotel check-in note and postponed client dinner. Work receipts stay in Work.',
+        23:'Sunset draft caught your return date before posting. Saved privately for after the trip.',
+        24:'Return travel 1–4 PM (exception to Sunday goal). Trip suggestions ended; ride credit still pending.',
+        25:'You published your Seattle sunset draft after returning home.',
+        27:'Quiet Wednesday in Camas.',
+        29:'Date night with Sam ($44). Rain alert pivoted Saturday’s tentative golf to a covered range.',
+        30:'Range session with friends ($24). You marked “We got together.”',
+      },
+      sam: {
+        1:'Quiet Friday. Only shared household tasks are turned on.',
+        19:'Maya added a downspout check and prep reminder to the shared household list.',
+        24:'You already picked up groceries; Maya dismissed the grocery reminder.',
+        29:'Date night with Maya.',
+      },
+      devon: {
+        1:'Vancouver · Free afternoon walk suggested. Coffee preview says: “Sample only. I don’t know which mornings you leave yet.”',
+        5:'You left late this morning. Coffee practice logged “Would skip” and stayed quiet.',
+        6:'You confirmed your own $49 spot for Sunday 8:20 AM golf.',
+        8:'Marcus canceled his Sunday golf spot directly. You received one roster update.',
+        10:'Played 9 holes Sunday morning ($49).',
+        12:'Approved and picked up a $6.25 coffee; tried your first new lunch spot.',
+        25:'Visited your second new restaurant in Vancouver and marked it tried.',
+        29:'Received group update moving Saturday’s tentative outing to a covered range.',
+        30:'Hit range balls with friends (paid individually on arrival).',
+      },
+    };
+
+    const BASE_PUSHES = {
+      3:{m:1,s:0,d:0}, 7:{m:0,s:0,d:1}, 8:{m:2,s:0,d:1}, 10:{m:1,s:0,d:0},
+      13:{m:1,s:0,d:0}, 15:{m:1,s:0,d:0}, 17:{m:1,s:0,d:0}, 19:{m:1,s:0,d:0},
+      20:{m:1,s:0,d:0}, 21:{m:0,s:1,d:0}, 22:{m:1,s:0,d:0}, 24:{m:1,s:0,d:0},
+      26:{m:1,s:0,d:0}, 29:{m:1,s:0,d:1}, 31:{m:1,s:0,d:1},
+    };
+
+    function waitingState() {
+      return {
+        participantMode: false,
+        day: 8,
+        viewer: 'maya',
+        pushedBrief: false,
+        // Scene 1 (Jan 8) — consistent single clock: '10:45 AM' | '11:35 AM' | '2:00 PM' | '5:00 PM'
+        jan8Clock: '10:45 AM',
+        // satMode: 'incoming_to_cafe' | 'offer_waiting' | 'awaiting_recheck' | 'confirmed' | 'no_reply' | 'cafe_declined' | 'handled_self'
+        satMode: 'offer_waiting',
+        cafeOfferModel: 'guaranteed_hold', // 'guaranteed_hold' | 'availability_only'
+        cafeOfferTime: '9:00 AM',
+        cafeReviewOpen: false,
+        cafePickerOpen: false,
+        cafeQuietFuture: false,
+        guestJordanFailed: false,
+        guestJordanRetried: false,
+        guestJordanContactOpen: false,
+        guestJordanReachedDirectly: false,
+        satAttendance: 'unconfirmed',
+        // Golf Jan 8
+        golfIndividualLiability: true,
+        mayaGolfDecision: 'waiting', // 'waiting' | 'keep_3' | 'invite_4th' | 'cancel_all'
+        // Scene 3a (Jan 7)
+        coffeeMode: 'unknown', // 'unknown' | 'rejected_released' | 'late_after_pause'
+        coffeeUserReport: 'none', // 'none' | 'staff_made' | 'staff_voided'
+        coffeeProcessorVerified: 'pending', // 'pending' | 'released' | 'settled'
+        coffeeDupConfirmOpen: false,
+        coffeeSecondOrderPlaced: false,
+        // Jan 13 Errands
+        timeValueHr: 20,
+        showErrandMath: false,
+        // Scene 3b (Jan 18)
+        devonLocationOn: false,
+        devonWalletOn: false,
+        devonResumeReviewOpen: false,
+        devonResumedAfterReview: false,
+        devonManualMenuOpen: false,
+        // Scene 2 (Jan 20-21)
+        apexDecision: 'waiting', // 'waiting' | 'tuesday_approved'
+        apexReviewOpen: false,
+        prepBatchUndone: false,
+        samBinsDecision: 'waiting', // 'waiting' | 'accepted' | 'declined'
+        jan21Clock: '2:00 PM', // '2:00 PM' | '6:01 PM'
+        bins6pmPushDelivered: false, // Sticky once sent — acting on it NEVER erases the sent push!
+        mayaBinsHandled: false,
+        // Scene 4 (Jan 27)
+        devonAfternoon: 'undecided',
+        // Jan 31
+        countRangeInGoal: false,
+      };
+    }
+
+    function referenceReplayState() {
+      return {
+        ...waitingState(),
+        jan8Clock: '2:00 PM',
+        satMode: 'confirmed',
+        satAttendance: 'yes',
+        mayaGolfDecision: 'keep_3',
+        coffeeMode: 'rejected_released',
+        coffeeProcessorVerified: 'released',
+        apexDecision: 'tuesday_approved',
+        prepBatchUndone: true,
+        samBinsDecision: 'accepted',
+        devonAfternoon: 'free_walk',
+      };
+    }
+
+    let st = waitingState();
+
+    // Pure time-derived status helpers (Clock & Offer NEVER disagree!)
+    function jan8Minutes() {
+      return { '10:45 AM': 645, '11:35 AM': 695, '2:00 PM': 840, '5:00 PM': 1020 }[st.jan8Clock] || 645;
+    }
+
+    function effectiveSatStatus(d) {
+      if (st.satMode === 'confirmed') return 'confirmed';
+      if (st.satMode === 'handled_self') return 'handled_self';
+      if (st.satMode === 'cafe_declined') return 'cafe_declined';
+      if (st.satMode === 'no_reply') return 'no_reply';
+      if (st.satMode === 'incoming_to_cafe') {
+        if (d > 8 || jan8Minutes() >= 690) return 'no_reply'; // past 11:30 AM with no reply!
+        return 'incoming_to_cafe';
+      }
+      if (st.satMode === 'awaiting_recheck') {
+        if (d > 8 || jan8Minutes() >= 690) return 'offer_lapsed';
+        return 'awaiting_recheck';
+      }
+      if (st.satMode === 'offer_waiting') {
+        // Kafiex's offer ends at 11:15 AM (675 min) — past 11:15 AM it has lapsed automatically!
+        if (d > 8 || jan8Minutes() > 675) return 'offer_lapsed';
+        return 'offer_waiting';
+      }
+      return st.satMode;
+    }
+
+    function apexStatus(d) {
+      if (st.apexDecision === 'tuesday_approved') return 'approved';
+      return d >= 21 ? 'expired' : 'waiting';
+    }
+
+    // Coffee hold 7-day window helper (Jan 7 + 7 days = Jan 14!)
+    function coffeeHoldStateOnDay(d) {
+      if (st.coffeeMode !== 'unknown') return 'none';
+      if (st.coffeeProcessorVerified === 'released') return 'verified_released';
+      if (st.coffeeProcessorVerified === 'settled') return 'verified_settled';
+      if (d >= 14) return 'expired_window'; // 7-day bank auto-drop window has passed!
+      return 'pending_within_7d';
+    }
+
+    const golfOnOneBooking = () => !st.golfIndividualLiability;
+    const golfCanceled = () => golfOnOneBooking() && st.mayaGolfDecision === 'cancel_all';
+
+    function quietCopy(v, d) {
+      if (v === 'maya' && d === 6 && golfOnOneBooking()) return 'You reserved four spots for Sunday 8:20 AM golf ($196 total under your name). You declined Kann after seeing the $200 group cancellation fee.';
+      if (v === 'maya' && d === 10 && golfCanceled()) return 'Sunday golf was canceled on Friday ($0 charged). Noon to 5 stayed free. Weekly push at 5 PM.';
+      if (v === 'devon' && d === 6 && golfOnOneBooking()) return 'You said yes to Sunday 8:20 AM golf. Maya made the booking.';
+      if (v === 'devon' && d === 8 && golfCanceled()) return 'Sunday golf was canceled. You received one update.';
+      if (v === 'devon' && d === 8 && golfOnOneBooking()) return 'Marcus can’t make Sunday golf. You received one roster update.';
+      if (v === 'devon' && d === 10 && golfCanceled()) return 'Sunday golf was canceled. A quiet day.';
+      if (v === 'devon' && d === 10 && golfOnOneBooking()) return 'Played 9 holes Sunday morning on Maya’s booking.';
+      return QUIET_COPY[v][d];
+    }
+
+    function enterParticipantMode() { st.participantMode = true; render(); }
+    function exitParticipantMode() { st.participantMode = false; render(); }
+    function resetToWaiting() {
+      const keep = { day: st.day, viewer: st.viewer, participantMode: st.participantMode };
+      st = { ...waitingState(), ...keep };
+      document.getElementById('briefPushToggle').checked = false;
+      render();
+    }
+    function loadReferenceReplay() {
+      const keep = { day: st.day, viewer: st.viewer, participantMode: st.participantMode };
+      st = { ...referenceReplayState(), ...keep };
+      document.getElementById('briefPushToggle').checked = false;
+      render();
+    }
+    function togglePushedBrief(v) { st.pushedBrief = v; render(); }
+    function setViewer(v) {
+      st.viewer = v;
+      document.querySelectorAll('#viewerBar .pill-btn').forEach(b => {
+        b.setAttribute('data-active', b.dataset.viewer === v ? 'true' : 'false');
+      });
+      render();
+    }
+    function selectDay(d) {
+      st.day = d;
+      st.cafeReviewOpen = false;
+      st.apexReviewOpen = false;
+      st.cafePickerOpen = false;
+      st.coffeeDupConfirmOpen = false;
+      st.devonResumeReviewOpen = false;
+      st.devonManualMenuOpen = false;
+      st.guestJordanContactOpen = false;
+      render();
+    }
+    function stepDay(delta) { selectDay(Math.max(1, Math.min(31, st.day + delta))); }
+    // Non-destructive scene jump — never resets Maya's offer!
+    function jumpScene(d, v) { st.day = d; setViewer(v); }
+
+    function advanceLaterToday() {
+      if (st.day === 8) {
+        if (st.jan8Clock === '10:45 AM') st.jan8Clock = '2:00 PM';
+        else if (st.jan8Clock === '11:35 AM') st.jan8Clock = '2:00 PM';
+        else if (st.jan8Clock === '2:00 PM') st.jan8Clock = '5:00 PM';
+        st.cafeReviewOpen = false;
+      } else if (st.day === 21) {
+        if (st.jan21Clock === '2:00 PM') {
+          st.jan21Clock = '6:01 PM';
+          if (st.samBinsDecision === 'waiting' && !st.mayaBinsHandled) {
+            st.bins6pmPushDelivered = true; // Sticky: push was actually sent at 6:00 PM!
+          }
+        }
+      }
+      render();
+    }
+
+    function computeMetrics() {
+      let mPushes = 0, sPushes = 0, dPushes = 0;
+      let mQuiet = 0, sQuiet = 0, dQuiet = 0, allQuiet = 0, mMax = 0;
+      const perDay = {};
+
+      for (let d = 1; d <= 31; d++) {
+        const base = BASE_PUSHES[d] || { m:0, s:0, d:0 };
+        let m = base.m, s = base.s, dv = base.d;
+
+        if (d === 8) {
+          const golfArrived = st.day > 8 || jan8Minutes() >= 840; // 2:00 PM golf alert
+          const cafePush = st.satMode === 'handled_self' ? 0 : 1;
+          m = cafePush + (golfArrived ? 1 : 0);
+        }
+        // Sticky 6 PM push: stays counted once sent even after Maya acts on it!
+        if (d === 21 && st.bins6pmPushDelivered) m += 1;
+        if (d === 26 && st.apexDecision !== 'tuesday_approved') m = 0;
+        if (st.pushedBrief) m += 1;
+
+        perDay[d] = { m, s, d: dv };
+        mPushes += m; sPushes += s; dPushes += dv;
+        if (m === 0) mQuiet++;
+        if (s === 0) sQuiet++;
+        if (dv === 0) dQuiet++;
+        if (m === 0 && s === 0 && dv === 0) allQuiet++;
+        if (m > mMax) mMax = m;
+      }
+
+      const golfCompletedJan10 = !golfCanceled();
+      const outdoorRounds = golfCompletedJan10 ? 1 : 0;
+      const goalProgress = outdoorRounds + (st.countRangeInGoal ? 1 : 0);
+      const homeGoals = 1 + (st.apexDecision === 'tuesday_approved' ? 1 : 0);
+      const crewSpent = st.apexDecision === 'tuesday_approved' ? 145 : 0;
+      const crewDiff = st.apexDecision === 'tuesday_approved' ? 75 : 0;
+      const recSpent = (golfCompletedJan10 ? (golfOnOneBooking() ? 196 : 49) : 0) + 44 + 24;
+
+      // Devon verified orders & hold state on current day + Jan 31
+      let devonVerifiedOrders = 1; // Jan 12 ($6.25)
+      if (st.coffeeMode === 'late_after_pause') devonVerifiedOrders += 1;
+      if (st.coffeeMode === 'unknown') {
+        if (st.coffeeProcessorVerified === 'settled') devonVerifiedOrders += 1;
+        if (st.coffeeSecondOrderPlaced) devonVerifiedOrders += 1;
+      }
+      const devonCoffeeSpent = devonVerifiedOrders * 6.25;
+      const holdStateNow = coffeeHoldStateOnDay(st.day);
+      const holdStateJan31 = coffeeHoldStateOnDay(31);
+
+      const devonAfternoonText = st.devonAfternoon === 'free_walk' ? 'Free 90-min waterfront walk (nothing booked)'
+        : st.devonAfternoon === 'paid_range' ? 'Heated range added to afternoon (est. $18 payable there · nothing booked or charged)'
+        : st.devonAfternoon === 'keep_open' ? 'Kept open until 4:30 PM (quiet)'
+        : 'Left undecided (no outing scheduled)';
+
+      return {
+        perDay, mPushes, sPushes, dPushes, mQuiet, sQuiet, dQuiet, allQuiet, mMax,
+        golfCompletedJan10, outdoorRounds, goalProgress, homeGoals, crewSpent, crewDiff, recSpent,
+        devonVerifiedOrders, devonCoffeeSpent, holdStateNow, holdStateJan31, devonAfternoonText,
+      };
+    }
+
+    function switchHtml(ariaLabel, checked, handlerCall) {
+      return `<button type="button" role="switch" aria-checked="${checked}" aria-label="${ariaLabel}" onclick="${handlerCall}"
+        class="flex items-center gap-2 shrink-0 text-xs cursor-pointer">
+        <span class="text-muted font-medium">${checked ? 'On' : 'Off'}</span>
+        <span class="w-10 h-6 rounded-full p-0.5 flex items-center ${checked ? 'sw-track-on' : 'sw-track-off'}">
+          <span class="sw-thumb w-5 h-5 rounded-full shadow-sm block ${checked ? 'translate-x-4' : 'translate-x-0'}"></span>
+        </span>
+      </button>`;
+    }
+
+    function navBar(viewer) {
+      if (viewer === 'business') {
+        return `<div class="border-t px-4 py-2 text-xs text-muted flex justify-between" style="border-color: var(--card-border, #e2e8f0);">
+          <span>Business reply page</span><span>No account or download required</span>
+        </div>`;
+      }
+      const tabs = viewer === 'devon'
+        ? ['Pulse', 'Place', 'Today', 'Mail', 'Plans', 'Profile']
+        : ['Today', 'Place', 'Mail', 'Pulse', 'Plans', 'Profile'];
+      return `<div class="grid grid-cols-6 border-t px-1 py-2 text-center text-xs" style="border-color: var(--card-border, #e2e8f0);">
+        ${tabs.map(t => `<span class="${t === 'Today' ? 'font-bold text-brand' : 'text-muted'}">${t}</span>`).join('')}
+      </div>`;
+    }
+
+    function renderPhone(m) {
+      const d = st.day;
+      const v = st.viewer;
+      const dayTitle = `${DAY_NAMES[d - 1]}, Jan ${d}`;
+      const dayPush = v === 'business' ? 0 : m.perDay[d][v === 'maya' ? 'm' : v === 'sam' ? 's' : 'd'];
+      const satEff = effectiveSatStatus(d);
+
+      // 1. BUSINESS VIEW
+      if (v === 'business') {
+        if (d === 8) {
+          const closed = {
+            no_reply: ['Expired', 'This request expired at 11:30 AM.', 'No seats are held. A late reply cannot reopen it.'],
+            offer_lapsed: ['Expired', 'Your offer expired at 11:15 AM.', 'Hold released automatically. No seats are reserved.'],
+            cafe_declined: ['Declined', 'You said you can’t take this group.', 'No seats are held. Thanks for answering.'],
+            handled_self: ['Closed', 'The customer closed this request.', 'No seats are reserved through Pantopus.'],
+          }[satEff];
+
+          const holdExplain = st.cafeOfferModel === 'guaranteed_hold'
+            ? 'Offering holds seven seats until 11:15 AM. If the customer does not confirm by 11:15 AM, the hold releases automatically.'
+            : 'Availability indication only: you do not need to hold tables. When the customer accepts, we ask you to confirm availability before locking it in.';
+
+          return `
+            <div class="p-4 space-y-4">
+              <div class="flex items-center justify-between text-xs text-muted">
+                <span>Kafiex · ${st.jan8Clock}</span>
+                <span>${closed ? closed[0] : satEff === 'confirmed' ? 'Confirmed' : satEff === 'awaiting_recheck' ? 'Confirm now' : satEff === 'offer_waiting' ? 'Expires 11:15 AM' : 'Reply by 11:30 AM'}</span>
+              </div>
+              <div class="rounded-2xl border surface-subtle p-4 space-y-3">
+                <div class="text-base font-bold leading-snug">Can you seat 7 people?</div>
+                <div class="text-xs text-muted">Saturday, January 9 · 9–10 AM · No guest names or home address shared.</div>
+                ${closed ? `
+                  <div class="rounded-xl border surface-card p-3 text-xs space-y-1">
+                    <div class="font-bold">${closed[1]}</div>
+                    <div class="text-muted">${closed[2]}</div>
+                  </div>
+                ` : satEff === 'confirmed' ? '' : satEff === 'awaiting_recheck' ? `
+                  <div class="rounded-xl border border-brand surface-card p-3 space-y-2 text-xs">
+                    <div class="font-bold">Customer wants ${st.cafeOfferTime} — still available?</div>
+                    <div class="text-muted">Because seats weren’t held earlier, confirm now to lock seven seats.</div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <button onclick="cafeFinalConfirm()" class="py-2 rounded-xl bg-brand font-semibold">Yes, lock 7 seats</button>
+                      <button onclick="setSatMode('cafe_declined')" class="py-2 rounded-xl border surface-card text-muted">No longer free</button>
+                    </div>
+                  </div>
+                ` : st.cafePickerOpen ? `
+                  <div class="rounded-xl border surface-card p-3 space-y-2 text-xs">
+                    <div class="font-semibold">Offer a real alternate time for 7 seats:</div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                      ${['9:00 AM','9:30 AM','10:00 AM'].map(t => `
+                        <button onclick="pickCafeTime('${t}')" class="py-2 rounded-lg border ${st.cafeOfferTime === t ? 'border-brand text-brand font-bold' : 'surface-card'}">${t}</button>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : satEff === 'incoming_to_cafe' ? `
+                  <div class="text-xs rounded-xl border surface-card p-2.5 text-muted">${holdExplain}</div>
+                  <div class="space-y-2">
+                    <button onclick="pickCafeTime('9:00 AM')" class="w-full py-2.5 rounded-xl bg-brand text-xs font-semibold">Offer 9:00 AM</button>
+                    <div class="grid grid-cols-2 gap-2">
+                      <button onclick="openCafePicker()" class="py-2 rounded-xl border surface-card text-xs font-semibold">Offer another time</button>
+                      <button onclick="setSatMode('cafe_declined')" class="py-2 rounded-xl border surface-card text-xs text-muted">Can’t take it</button>
+                    </div>
+                  </div>
+                ` : `
+                  <div class="rounded-xl border surface-card p-3 text-xs space-y-1.5">
+                    <div class="font-bold">Waiting for customer confirmation</div>
+                    <div>Seven seats · Saturday ${st.cafeOfferTime} · <strong>Your offer expires today at 11:15 AM.</strong></div>
+                    <div class="text-muted">${holdExplain}</div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button onclick="openCafePicker()" class="py-2 rounded-xl border surface-card text-xs font-semibold">Change time</button>
+                    <button onclick="setSatMode('cafe_declined')" class="py-2 rounded-xl border surface-card text-xs text-muted">Withdraw offer</button>
+                  </div>
+                `}
+                <div class="pt-2 border-t flex items-center justify-between text-xs" style="border-color: var(--card-border, #e2e8f0);">
+                  <span class="text-muted">Quiet future inquiries this week</span>
+                  ${switchHtml('Quiet future inquiries this week', st.cafeQuietFuture, 'toggleCafeQuiet()')}
+                </div>
+              </div>
+              ${satEff === 'confirmed' ? `
+                <div class="rounded-2xl border border-brand surface-subtle p-3.5 text-xs space-y-1">
+                  <div class="font-bold">Confirmed for seven at ${st.cafeOfferTime} Saturday.</div>
+                  <div class="text-muted">You just received a customer through Pantopus. Want to set up a free business page for future requests?</div>
+                </div>
+              ` : `<div class="text-xs text-muted px-1">No account or download required.</div>`}
+            </div>
+            ${navBar('business')}`;
+        }
+        if (d === 20 || d === 21 || d === 26) {
+          return `
+            <div class="p-4 space-y-4">
+              <div class="text-xs text-muted">Apex Home Services · ${dayTitle}</div>
+              <div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
+                <div class="text-sm font-bold">Camas gutter crew route</div>
+                ${apexStatus(d) === 'approved' ? `
+                  <div>“Tuesday, Jan 26 at 10:00 AM works. Same gate instructions.”</div>
+                  <div class="text-muted">${d === 26 ? 'Job completed · $145 invoice settled.' : 'Confirmed by homeowner (replaces Thursday; no duplicate charge).'}</div>
+                ` : apexStatus(d) === 'expired' ? `
+                  <div>Thursday canceled due to storm. The Tuesday offer expired at noon Thursday, Jan 21 with no reply. Nothing is scheduled.</div>
+                ` : `
+                  <div>Thursday canceled due to storm. Waiting on homeowner reply for Tuesday, Jan 26 at 10:00 AM ($145) before noon Thursday.</div>
+                `}
+              </div>
+            </div>
+            ${navBar('business')}`;
+        }
+        return `<div class="p-4"><div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">No active merchant request on ${dayTitle}.</div></div>${navBar('business')}`;
+      }
+
+      // 2. SAM'S PHONE (Closes request immediately if Maya takes the bins!)
+      if (v === 'sam') {
+        let body = `<div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('sam', d) || 'A quiet day. No shared requests or pushes.'}</div>`;
+        if (d === 20) {
+          body = `<div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
+            <div class="font-bold">Shared household list</div>
+            <div class="flex justify-between"><span>✓ Downspout checked</span><span class="text-ok font-semibold">Completed by you</span></div>
+            <div class="text-muted">${st.prepBatchUndone ? 'Maya undid her prep reminder. Your completed downspout task stayed intact.' : 'Your calendar and whereabouts stay private.'}</div>
+          </div>`;
+        } else if (d === 21) {
+          body = st.mayaBinsHandled ? `
+            <div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs">
+              <div class="font-bold">Bins tonight · Handled by Maya</div>
+              <div class="text-muted">Maya took care of the bins tonight — nothing needed from you.</div>
+            </div>` : `
+            <div class="rounded-2xl border border-brand surface-subtle p-4 space-y-3 text-xs">
+              <div class="font-bold">Maya asked for help</div>
+              <div>“Could you put the bins out tonight? Just this once. Future Thursdays stay unchanged.”</div>
+              <div class="text-muted">Sent by Maya through Pantopus.</div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="setSamBins('accepted')" class="py-2 rounded-xl font-semibold ${st.samBinsDecision === 'accepted' ? 'bg-brand' : 'border surface-card'}">I’ll do it</button>
+                <button onclick="setSamBins('declined')" class="py-2 rounded-xl font-medium ${st.samBinsDecision === 'declined' ? 'border border-warn text-warn surface-card' : 'border surface-card'}">Can’t tonight</button>
+              </div>
+              <div class="text-muted">${st.samBinsDecision === 'waiting' ? 'Waiting for your answer. Household Mail continues normally.'
+                : st.samBinsDecision === 'accepted' ? 'Accepted for tonight only. Future Thursdays stay unchanged.'
+                : 'Declined. Bins stay with Maya until someone accepts.'}</div>
+            </div>`;
+        } else if (d === 31) {
+          body = `<div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
+            <div class="font-bold">Quiet January</div>
+            <div>You received <strong>${m.sPushes} push</strong> all month (${m.sQuiet} quiet days). ${st.samBinsDecision === 'accepted' ? 'You accepted one bins request.' : st.samBinsDecision === 'declined' ? 'You declined the bins request and nothing forced it on you.' : 'No tasks were reassigned without your yes.'}</div>
+          </div>`;
+        }
+        return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Sam</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'push':'pushes'} today</span></div>${body}</div>${navBar('sam')}`;
+      }
+
+      // 3. DEVON'S PHONE ("You reported this to us" + accurate 7-day hold expiry past Jan 14!)
+      if (v === 'devon') {
+        let body = `<div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('devon', d) || 'A quiet day in Vancouver. No home linked.'}</div>`;
+        if (d === 7) {
+          body = `
+            <div class="rounded-2xl border border-warn surface-subtle p-4 space-y-3 text-xs">
+              <div class="font-bold">Morning coffee · Ref #CF-4821 ($6.25)</div>
+              ${st.coffeeMode === 'rejected_released' ? `
+                <div><strong>7:54 AM:</strong> The café hasn’t confirmed. Don’t reorder yet. I’ll check again by 7:56.</div>
+                <div class="rounded-xl border surface-card p-3 space-y-1">
+                  <div class="font-bold text-ok">7:56 AM · Payment provider verified</div>
+                  <div>The café rejected Ref #CF-4821 and your payment provider confirmed the $6.25 hold was released. Nothing charged.</div>
+                </div>
+              ` : st.coffeeMode === 'late_after_pause' ? `
+                <div>You paused coffee automation at 7:54 AM. At 7:56 AM the café confirmed Ref #CF-4821 late.</div>
+                <div class="rounded-xl border surface-card p-3 space-y-1">
+                  <div class="font-bold">One order confirmed · Automation stays paused</div>
+                  <div>Ref #CF-4821 settled once ($6.25). No second order placed. Future coffee automation stays paused.</div>
+                </div>
+              ` : `
+                ${st.coffeeProcessorVerified === 'released' ? `
+                  <div class="rounded-xl border border-ok surface-card p-3 space-y-1">
+                    <div class="font-bold text-ok">✓ Payment provider verified: $6.25 hold released</div>
+                    <div>Nothing charged for Ref #CF-4821.</div>
+                  </div>
+                ` : st.coffeeProcessorVerified === 'settled' ? `
+                  <div class="rounded-xl border surface-card p-3 space-y-1">
+                    <div class="font-bold">✓ Payment provider verified: $6.25 settled once</div>
+                    <div>Ref #CF-4821 is complete.</div>
+                  </div>
+                ` : st.coffeeUserReport !== 'none' ? `
+                  <div class="rounded-xl border border-warn surface-card p-3 space-y-1.5">
+                    <div class="font-bold">You reported this to us</div>
+                    <div>You said staff ${st.coffeeUserReport === 'staff_voided' ? 'voided Ref #CF-4821' : 'made Ref #CF-4821'}.</div>
+                    <div><strong>Payment status: $6.25 hold still awaiting payment-provider verification.</strong></div>
+                    <div class="text-muted">Pantopus will keep checking automatically (uncaptured card holds normally drop by Jan 14). You don’t need to keep checking.</div>
+                  </div>
+                ` : `
+                  <div><strong>7:56 AM · Outcome still unknown</strong></div>
+                  <div>The café hasn’t confirmed Ref #CF-4821. Your <strong>$6.25 card hold is still pending</strong>. Ask counter staff using Ref #CF-4821 before ordering again.</div>
+                  <div class="text-muted">Pantopus will re-check automatically at 9:00 AM and again tomorrow (uncaptured holds drop by Jan 14).</div>
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <button onclick="reportCoffeeStaff('staff_made')" class="py-1.5 px-2 rounded-lg border surface-card font-medium">Staff made it</button>
+                    <button onclick="reportCoffeeStaff('staff_voided')" class="py-1.5 px-2 rounded-lg border surface-card font-medium">Staff voided it</button>
+                  </div>
+                `}
+
+                ${st.coffeeSecondOrderPlaced ? `
+                  <div class="rounded-xl border border-warn surface-card p-2.5 text-warn font-medium">Separate second order placed ($6.25) and confirmed.</div>
+                ` : st.coffeeDupConfirmOpen ? `
+                  <div class="rounded-xl border border-warn surface-card p-3 space-y-2">
+                    <div class="font-bold text-warn">You could receive two coffees</div>
+                    <div>Original order · $6.25 pending<br/>New order · $6.25<br/><strong>Possible total: $12.50</strong></div>
+                    <button onclick="confirmSecondCoffee()" class="w-full py-2 rounded-xl bg-brand font-semibold">Place another order · $6.25</button>
+                    <button onclick="cancelDupCoffee()" class="w-full py-1.5 rounded-xl border surface-card font-medium">Wait for the first order</button>
+                  </div>
+                ` : `
+                  <button onclick="openDupCoffee()" class="w-full py-2 rounded-xl border surface-card font-semibold">${st.coffeeProcessorVerified === 'pending' ? 'Order again anyway (possible double charge)' : 'Order another coffee ($6.25)'}</button>
+                `}
+              `}
+            </div>`;
+        } else if (d === 18) {
+          const missing = [!st.devonLocationOn ? 'Location' : null, !st.devonWalletOn ? 'Wallet' : null].filter(Boolean);
+          const active = missing.length === 0 && st.devonResumedAfterReview;
+          body = `
+            <div class="rounded-2xl border surface-subtle p-4 space-y-3 text-xs">
+              <div class="font-bold">Permissions &amp; Coffee Rule</div>
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div><div class="font-semibold">Location (morning departure)</div><div class="text-muted">Checks if you left home on time</div></div>
+                  ${switchHtml('Location permission for Devon', st.devonLocationOn, "toggleDevonPerm('loc')")}
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <div><div class="font-semibold">Wallet ($10 weekday cap)</div><div class="text-muted">Required for any paid order</div></div>
+                  ${switchHtml('Wallet permission for Devon', st.devonWalletOn, "toggleDevonPerm('wal')")}
+                </div>
+              </div>
+              ${st.devonResumeReviewOpen ? `
+                <div class="rounded-xl border border-brand surface-card p-3 space-y-2">
+                  <div class="font-bold">Resume weekday coffee?</div>
+                  <div class="space-y-0.5 text-muted">
+                    <div>Usual coffee · <strong style="color:var(--foreground,#111827)">$6.25</strong></div>
+                    <div>Maximum · <strong style="color:var(--foreground,#111827)">$10 per weekday</strong></div>
+                    <div>Trigger · <strong style="color:var(--foreground,#111827)">Morning departure</strong></div>
+                    <div>Starts · <strong style="color:var(--foreground,#111827)">Tomorrow morning</strong></div>
+                    <div>Missed orders · <strong style="color:var(--foreground,#111827)">Skipped</strong></div>
+                  </div>
+                  <button onclick="confirmResumeDevon()" class="w-full py-2 rounded-xl bg-brand font-semibold">Resume automation</button>
+                  <button onclick="closeResumeDevon()" class="w-full py-1.5 rounded-xl border surface-card font-medium">Stay paused</button>
+                </div>
+              ` : `
+                <div class="rounded-xl border surface-card p-3 space-y-2">
+                  <div class="font-bold">${active ? 'Coffee rule active ($10 weekday cap)' : 'Paused. You can still open the menu.'}</div>
+                  <div class="text-muted">
+                    ${missing.length ? `Paid coffee automation cannot run — missing: <strong>${missing.join(' and ')}</strong>.`
+                      : !st.devonResumedAfterReview ? 'Both permissions are back on. Review terms before resuming your old coffee rule.'
+                      : 'Reviewed and resumed cleanly; missed mornings while paused were skipped.'}
+                  </div>
+                  ${!missing.length && !st.devonResumedAfterReview ? `<button onclick="openResumeDevon()" class="w-full py-2 rounded-xl bg-brand font-semibold">Review &amp; resume coffee rule</button>` : ''}
+                  <button onclick="toggleManualMenu()" class="w-full py-1.5 rounded-xl border surface-card font-medium">${st.devonManualMenuOpen ? 'Close manual menu' : 'Open café menu manually'}</button>
+                  ${st.devonManualMenuOpen ? `
+                    <div class="rounded-lg border surface-subtle p-2.5 space-y-1 text-muted">
+                      <div class="font-semibold" style="color:var(--foreground,#111827)">Kafiex Menu (Manual Order)</div>
+                      <div>• Oat Cortado — $6.25 · Drip Coffee — $4.00</div>
+                      <div>Manual ordering works normally with automation off.</div>
+                    </div>
+                  ` : ''}
+                </div>
+              `}
+            </div>`;
+        } else if (d === 27) {
+          body = `
+            <div class="rounded-2xl border surface-subtle p-4 space-y-3 text-xs">
+              <div class="font-bold">Free until 4:30 PM (back by 4:15 with a 15-min buffer)</div>
+              <div class="space-y-2">
+                ${[
+                  ['free_walk', 'Waterfront walk (free · 90 min round trip)', 'Leave by 2:45 PM · Back by 4:15 PM'],
+                  ['paid_range', 'Heated range bucket (est. $18, payable there)', 'Leave by 2:30 PM · Back by 4:15 PM · Nothing booked'],
+                  ['keep_open', 'Keep it open', 'Protect 2:00–4:30 PM with zero replacement pitches'],
+                ].map(([id, title, sub]) => `
+                  <button onclick="setDevonAfternoon('${id}')" class="w-full text-left p-2.5 rounded-xl border surface-card ${st.devonAfternoon === id ? 'border-brand' : ''}">
+                    <div class="font-semibold">${st.devonAfternoon === id ? '✓ ' : ''}${title}</div>
+                    <div class="text-muted">${sub}</div>
+                  </button>
+                `).join('')}
+              </div>
+              ${st.devonAfternoon === 'undecided' ? `<div class="text-muted">Nothing chosen yet. If you leave this untouched, nothing is booked and no outing is recorded.</div>`
+                : st.devonAfternoon === 'keep_open' ? `<div class="rounded-xl border border-ok surface-card p-2.5 text-ok font-medium">Kept open until 4:30 PM. Pantopus will stay quiet.</div>`
+                : st.devonAfternoon === 'paid_range' ? `<div class="rounded-xl border surface-card p-2.5 space-y-1"><div class="font-bold">Range added to your afternoon</div><div>Leave by 2:30 PM. Back by 4:15 PM. Estimated cost $18, payable there. <strong>Nothing booked or charged.</strong></div></div>`
+                : `<div class="rounded-xl border surface-card p-2.5"><strong>Walk added to your afternoon.</strong> Leave by 2:45 PM, back by 4:15 PM. Free — nothing booked.</div>`}
+            </div>`;
+        } else if (d === 31) {
+          const holdNote = m.holdStateJan31 === 'expired_window'
+            ? ' · Jan 7 Ref #CF-4821 ($6.25): uncaptured past the 7-day hold window (Jan 14); check your bank statement if you still see it'
+            : '';
+          body = `
+            <div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
+              <div class="text-sm font-bold">Your January in Vancouver</div>
+              <div>• Tried <strong>2 new restaurants</strong>${m.golfCompletedJan10 ? ' and played golf with Maya' : ''}.</div>
+              <div>• Verified coffee orders: <strong>${m.devonVerifiedOrders} order${m.devonVerifiedOrders===1?'':'s'} ($${m.devonCoffeeSpent.toFixed(2)})</strong>${holdNote}.</div>
+              <div>• Jan 27 afternoon: <strong>${m.devonAfternoonText}</strong>.</div>
+              <div class="pt-2 border-t text-muted" style="border-color: var(--card-border, #e2e8f0);">Total pushes in January: <strong>${m.dPushes}</strong> (${m.dQuiet} quiet days).</div>
+            </div>`;
+        }
+        return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Vancouver, WA</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'push':'pushes'} today</span></div>${body}</div>${navBar('devon')}`;
+      }
+
+      // 4. MAYA'S PHONE
+      let body = `<div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('maya', d) || 'Quiet day in Camas.'}</div>`;
+
+      if (d === 8) {
+        const mins = jan8Minutes();
+        const showGolfCard = mins >= 840; // Golf dropout happens at 2:00 PM!
+        const golfRemaining = st.jan8Clock === '2:00 PM' ? '18 hrs 20 min left' : '15 hrs 20 min left';
+
+        body = `
+          <div class="space-y-3 text-xs">
+            <div class="text-muted px-1">Friday, Jan 8 · <strong>${st.jan8Clock}</strong></div>
+
+            <!-- Saturday walk card (strictly synchronized with jan8Clock & cafeOfferModel!) -->
+            <div class="rounded-2xl border surface-subtle p-4 space-y-2.5">
+              <div class="font-bold text-sm">Saturday walk · Rain likely</div>
+              ${satEff === 'incoming_to_cafe' ? `
+                <div><strong>Waiting for Kafiex.</strong> No seats reserved yet. I’ll check by 11:30 AM. If they don’t reply, I’ll show you the next option.</div>
+              ` : satEff === 'offer_lapsed' ? `
+                <div>At 10:40 AM, Kafiex offered a table for Saturday at ${st.cafeOfferTime}. <strong>The offer expired at 11:15 AM.</strong></div>
+                <div><strong>No table booked.</strong> Your walk is still at 9:00 AM. Nobody else was contacted.</div>
+              ` : satEff === 'no_reply' ? `
+                <div><strong>No table booked.</strong> Your request to Kafiex expired at 11:30 AM with no reply. Your walk is still at 9:00 AM.</div>
+                <div class="text-muted">Nobody else has been contacted.</div>
+              ` : satEff === 'cafe_declined' ? `
+                <div><strong>No table booked.</strong> Kafiex answered that it can’t take your group. Your walk is still at 9:00 AM.</div>
+                <div class="text-muted">Nobody else has been contacted.</div>
+              ` : satEff === 'handled_self' ? `
+                <div>You noted: <strong>“I handled Kafiex myself.”</strong> Saved as your own update (no café receipt on file).</div>
+              ` : satEff === 'awaiting_recheck' ? `
+                <div class="rounded-xl border border-brand surface-card p-3 space-y-1.5">
+                  <div class="font-bold">Waiting for Kafiex to re-check ${st.cafeOfferTime}</div>
+                  <div class="text-muted">Because Kafiex didn’t hold seats earlier, no reservation exists yet and your friends haven’t been messaged.</div>
+                </div>
+              ` : st.cafeReviewOpen ? `
+                <div class="rounded-xl border surface-card p-3 space-y-2">
+                  <div class="font-bold">Review offer before confirming</div>
+                  <div>Kafiex · Sat Jan 9 at <strong>${st.cafeOfferTime}</strong> · 7 seats · $0 fee · Offer valid until 11:15 AM.</div>
+                  <div class="text-muted">${st.cafeOfferModel === 'guaranteed_hold'
+                    ? 'Kafiex is holding seven seats until 11:15 AM. Only time and group size were shared.'
+                    : 'Availability indication only (seats are not held). Tapping below asks Kafiex to re-check and lock seven seats before telling your friends.'}</div>
+                  <button onclick="confirmCafe()" class="w-full py-2 rounded-xl bg-brand font-semibold">${st.cafeOfferModel === 'guaranteed_hold' ? `Confirm 7 seats at ${st.cafeOfferTime}` : `Ask Kafiex to lock ${st.cafeOfferTime}`}</button>
+                </div>
+              ` : satEff === 'confirmed' ? `
+                <div><strong>Kafiex confirmed · Saturday at ${st.cafeOfferTime}</strong> (7 seats reserved · $0)</div>
+                ${st.guestJordanFailed && !st.guestJordanRetried ? `
+                  <div class="space-y-1">
+                    <div class="text-ok">✓ 5 friends received the update</div>
+                    <div class="text-warn font-semibold">⚠️ Jordan’s Pantopus message wasn’t delivered</div>
+                    ${st.guestJordanReachedDirectly ? `<div class="text-muted">You marked that you contacted Jordan directly (Pantopus delivery still failed).</div>` : ''}
+                  </div>
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <button onclick="retryJordan()" class="py-2 rounded-xl bg-brand font-semibold">Retry Jordan</button>
+                    <button onclick="toggleContactJordan()" class="py-2 rounded-xl border surface-card font-medium">Contact Jordan</button>
+                  </div>
+                  ${st.guestJordanContactOpen ? `
+                    <div class="rounded-xl border surface-card p-3 space-y-2">
+                      <div class="font-bold">Reach Jordan directly</div>
+                      <div class="text-muted">Text or call Jordan: “Rain tomorrow, so we’re meeting inside Kafiex at ${st.cafeOfferTime}.”</div>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <button onclick="markJordanReached()" class="py-1.5 rounded-lg border border-brand text-brand font-semibold">I reached Jordan</button>
+                        <button onclick="toggleContactJordan()" class="py-1.5 rounded-lg border surface-card">Close</button>
+                      </div>
+                    </div>
+                  ` : ''}
+                ` : `<div class="text-ok">✓ All 6 friends received the update once.</div>`}
+              ` : `
+                <div><strong>Waiting for your decision:</strong> At 10:40 AM, Kafiex ${st.cafeOfferModel === 'guaranteed_hold' ? 'offered' : 'indicated open'} seven seats for Saturday at <strong>${st.cafeOfferTime}</strong> ($0 fee, valid until 11:15 AM). ${st.cafeOfferModel === 'guaranteed_hold' ? 'Seats held until 11:15 AM, not booked until you confirm.' : 'Seats are not held — we’ll re-check before confirming.'}</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button onclick="openCafeReview()" class="py-2 rounded-xl bg-brand font-semibold">Review offer</button>
+                  <button onclick="setSatMode('handled_self')" class="py-2 rounded-xl border surface-card font-medium">I handled this</button>
+                </div>
+              `}
+            </div>
+
+            <!-- Golf card (appears at 2:00 PM / 5:00 PM — explicit "You kept all four" confirmation!) -->
+            ${showGolfCard ? `
+            <div class="rounded-2xl border surface-subtle p-3.5 space-y-2">
+              <div class="font-bold">${golfCanceled() ? 'Sunday golf · Canceled' : golfOnOneBooking() ? 'Sunday golf · Already booked ($196)' : 'Sunday golf (8:20 AM) · Marcus can’t make it'}</div>
+              ${st.golfIndividualLiability ? `
+                <div><strong>Marcus canceled his own $49 spot directly with the course.</strong> Three players remain confirmed ($49 each; nobody fronted $196). Free changes for your spot end tomorrow at 8:20 AM (${golfRemaining}).</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button onclick="setGolfDec('keep_3')" class="py-1.5 rounded-lg border ${st.mayaGolfDecision==='keep_3'?'border-brand text-brand font-semibold':'surface-card'}">Keep 3 players</button>
+                  <button onclick="setGolfDec('invite_4th')" class="py-1.5 rounded-lg border ${st.mayaGolfDecision==='invite_4th'?'border-brand text-brand font-semibold':'surface-card'}">Ask a 4th</button>
+                </div>
+              ` : golfCanceled() ? `
+                <div>You canceled all four spots before the free deadline. <strong>$0 charged.</strong> Your group got one update.</div>
+              ` : `
+                ${st.mayaGolfDecision === 'keep_3' ? `
+                  <div class="text-ok font-semibold">You kept all four spots.</div>
+                  <div>$196 stays on your Wednesday booking (Marcus’s spot included). You can still cancel free until Saturday at 8:20 AM (${golfRemaining}).</div>
+                ` : `
+                  <div>You reserved four spots on Wednesday at $49 each. Marcus can’t make it, and the course holds all four spots under your name (individual spot release isn’t offered).</div>
+                  <div><strong>Your existing commitment: $196.</strong> Free cancellation ends Saturday at 8:20 AM (${golfRemaining}).</div>
+                  <div>If you do nothing, your original booking remains and you owe the course $196. <strong>Pantopus hasn’t made a new purchase.</strong></div>
+                `}
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button onclick="setGolfDec('keep_3')" class="py-1.5 rounded-lg border ${st.mayaGolfDecision==='keep_3'?'border-brand text-brand font-semibold':'surface-card'}">Keep all four</button>
+                  <button onclick="setGolfDec('cancel_all')" class="py-1.5 rounded-lg border ${st.mayaGolfDecision==='cancel_all'?'border-warn text-warn font-semibold':'surface-card'}">Cancel all four · $0</button>
+                </div>
+              `}
+            </div>` : ''}
+          </div>`;
+      } else if (d === 9) {
+        body = `<div class="space-y-3 text-xs">
+          <div class="rounded-2xl border surface-subtle p-4 space-y-2.5">
+            <div class="font-bold">Saturday gathering</div>
+            ${satEff === 'confirmed' ? `
+              <div>Kafiex confirmed seven seats at ${st.cafeOfferTime}.</div>
+              ${st.guestJordanFailed && !st.guestJordanRetried && !st.guestJordanReachedDirectly ? `
+                <div class="text-warn font-semibold">⚠️ Jordan still hasn’t received the new meeting spot.</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button onclick="retryJordan()" class="py-2 rounded-xl bg-brand font-semibold">Retry Jordan now</button>
+                  <button onclick="toggleContactJordan()" class="py-2 rounded-xl border surface-card font-medium">Contact Jordan</button>
+                </div>
+                ${st.guestJordanContactOpen ? `
+                  <div class="rounded-xl border surface-card p-2.5 space-y-1.5">
+                    <div class="text-muted">Call or text Jordan directly: “Meeting inside Kafiex at ${st.cafeOfferTime}.”</div>
+                    <button onclick="markJordanReached()" class="w-full py-1.5 rounded-lg border border-brand text-brand font-semibold">I reached Jordan</button>
+                  </div>
+                ` : ''}
+              ` : `
+                <div>${st.guestJordanFailed && !st.guestJordanRetried ? 'Five friends got the Pantopus update; you noted you reached Jordan directly.' : 'All six friends received the update.'}</div>
+                <div class="pt-1 border-t space-y-1.5" style="border-color:var(--card-border,#e2e8f0)">
+                  <div class="font-semibold">Did everyone make it?</div>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    ${[['yes','Yes'],['some','Some did'],['didnt_go','We didn’t go']].map(([id,l]) => `
+                      <button onclick="setSatAttendance('${id}')" class="py-1.5 rounded-lg border ${st.satAttendance===id?'border-brand text-brand font-semibold':'surface-card'}">${l}</button>
+                    `).join('')}
+                  </div>
+                </div>
+              `}
+            ` : satEff === 'handled_self' ? `
+              <div>You noted you handled Kafiex yourself (no café receipt on file).</div>
+            ` : `
+              <div>No café was booked. Your walk stayed at 9:00 AM and nobody changed it.</div>
+            `}
+          </div>
+          ${golfOnOneBooking() && !golfCanceled() ? `
+            <div class="rounded-2xl border surface-subtle p-3.5 space-y-1">
+              <div class="font-bold">Sunday golf receipt · $196 active</div>
+              <div class="text-muted">Free cancellation ended at 8:20 AM today. All four spots ($196) remain active under your Wednesday booking.</div>
+            </div>
+          ` : ''}
+          <div class="rounded-2xl border surface-subtle p-3.5 text-muted">At 1:00 PM you installed the furnace filter and closed the task.</div>
+        </div>`;
+      } else if (d === 13) {
+        const passes = st.timeValueHr >= 13.2;
+        body = `
+          <div class="rounded-2xl border surface-subtle p-4 space-y-3 text-xs">
+            <div class="font-bold text-sm">Get 50 minutes back for $11</div>
+            <div class="rounded-xl border surface-card p-3 space-y-1.5">
+              <div class="flex justify-between font-semibold border-b pb-1" style="border-color:var(--card-border,#e2e8f0)"><span>Option</span><span>Time · Extra cost</span></div>
+              <div class="flex justify-between"><span>Do all three stops</span><strong>85 min · $0</strong></div>
+              <div class="flex justify-between"><span>Pickup + delivery</span><strong>35 min · $11</strong></div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between"><span>Your time preference</span><strong>$${st.timeValueHr}/hr</strong></div>
+              <input type="range" min="5" max="40" step="1" value="${st.timeValueHr}" oninput="setTimeVal(this.value)" aria-label="Time preference per hour" class="w-full" />
+              <div class="text-muted">${passes ? 'Based on your $' + st.timeValueHr + '/hour preference, delivery is worthwhile.' : 'At $' + st.timeValueHr + '/hour, doing the three stops yourself fits better.'}</div>
+              <button onclick="toggleErrandMath()" class="text-link font-medium">${st.showErrandMath ? 'Hide calculation' : 'Why? ($13.20/hr equivalent)'}</button>
+              ${st.showErrandMath ? `<div class="text-muted">$11 ÷ 50 minutes saved = $13.20 per hour saved. Still requires your approval.</div>` : ''}
+            </div>
+          </div>`;
+      } else if (d === 20) {
+        body = `
+          <div class="space-y-3 text-xs">
+            <div class="rounded-2xl border surface-subtle p-4 space-y-2.5">
+              <div class="font-bold text-sm">Friday won’t work for the gutters</div>
+              ${apexStatus(d) === 'waiting' ? `
+                <div>Apex canceled Thursday because of the storm. Friday at 10 needs someone to unlock the gate. You marked that time unavailable. <strong>Tuesday, Jan 26 at 10 is still $145.</strong> The offer ends tomorrow at noon.</div>
+                ${st.apexReviewOpen ? `
+                  <div class="rounded-xl border surface-card p-3 space-y-2">
+                    <div class="font-bold">Review Tuesday, Jan 26 · $145</div>
+                    <div>One-time approval needed ($145 is above your $75 automatic limit). Replaces Thursday with no duplicate charge.</div>
+                    <button onclick="approveApexTue()" class="w-full py-2 rounded-xl bg-brand font-semibold">Approve Tuesday at 10 ($145)</button>
+                  </div>
+                ` : `<button onclick="openApexReview()" class="w-full py-2 rounded-xl bg-brand font-semibold">Review Tuesday</button>`}
+                <div class="text-muted">If you do nothing, the offer expires tomorrow at noon and nothing is charged. Nobody else has been asked.</div>
+              ` : `
+                <div class="text-ok font-semibold">✓ Tuesday, Jan 26 at 10:00 AM approved ($145). Replaces Thursday.</div>
+              `}
+            </div>
+            <div class="rounded-2xl border surface-subtle p-3.5 space-y-2">
+              <div class="font-bold">Yesterday’s household prep batch</div>
+              ${st.prepBatchUndone ? `
+                <div><strong>Undo result:</strong> Removed your prep reminder. Kept <strong>“Downspout check”</strong> — Sam already finished it.</div>
+              ` : `
+                <div>Added: Prep reminder · Downspout check (Sam already finished this).</div>
+                <button onclick="undoPrepBatch()" class="px-3 py-1.5 rounded-xl border surface-card font-semibold text-link">Undo prep batch</button>
+              `}
+            </div>
+          </div>`;
+      } else if (d === 21) {
+        // Fixed all 3 bins bugs!
+        const binsTitle = st.samBinsDecision === 'accepted' ? 'Bins · Sam is taking them'
+          : st.samBinsDecision === 'declined' ? 'Bins · Sam can’t tonight'
+          : st.mayaBinsHandled ? 'Bins · You’re handling them'
+          : st.jan21Clock === '6:01 PM' ? 'Bins · 6:01 PM · No answer from Sam'
+          : 'Bins · Waiting for Sam';
+
+        body = `
+          <div class="space-y-3 text-xs">
+            <div class="text-muted px-1">Thursday, Jan 21 · <strong>${st.jan21Clock}</strong></div>
+            ${apexStatus(d) === 'expired' ? `
+              <div class="rounded-2xl border surface-subtle p-4 space-y-1.5">
+                <div class="font-bold">Apex’s Tuesday offer expired at noon (no push sent)</div>
+                <div>Nothing was booked and <strong>$0 was charged</strong>. Your gutter goal is still open.</div>
+              </div>
+            ` : ''}
+            <div class="rounded-2xl border surface-subtle p-4 space-y-2">
+              <div class="font-bold">${binsTitle}</div>
+              ${st.samBinsDecision === 'accepted' ? `
+                <div class="text-ok">Sam accepted for tonight only. Future Thursdays stay unchanged.</div>
+              ` : st.samBinsDecision === 'declined' ? `
+                <div>Sam can’t tonight. Bins stay yours unless someone else accepts.</div>
+                ${st.mayaBinsHandled ? `<div class="text-ok font-semibold">Marked as yours for tonight.</div>` : `<button onclick="mayaHandleBins()" class="px-3 py-1.5 rounded-xl bg-brand font-semibold">I’ll handle them</button>`}
+              ` : st.mayaBinsHandled ? `
+                <div class="text-ok">Marked as yours for tonight. Sam’s open request was closed so you don’t both do them.</div>
+              ` : st.jan21Clock === '6:01 PM' ? `
+                <div class="text-warn font-semibold">6:00 PM reminder: Sam hasn’t answered yet, so the bins are still yours tonight.</div>
+                <button onclick="mayaHandleBins()" class="w-full py-2 rounded-xl bg-brand font-semibold">I’ll handle them</button>
+              ` : `
+                <div>Still yours until Sam accepts. <strong>I’ll remind you at 6:00 PM only if nobody has accepted.</strong></div>
+                <button onclick="mayaHandleBins()" class="px-3 py-1.5 rounded-xl border surface-card font-medium">I’ll handle it</button>
+              `}
+            </div>
+            <div class="rounded-2xl border surface-subtle p-3.5 text-muted">Personal Mail hold active through Sunday evening (household Mail continues for Sam).</div>
+          </div>`;
+      } else if (d === 26) {
+        body = st.apexDecision === 'tuesday_approved'
+          ? `<div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs"><div class="font-bold">Tuesday gutter visit · Completed</div><div>One access reminder sent before arrival. Apex finished and one <strong>$145</strong> invoice settled ($75 below solo quote).</div></div>`
+          : `<div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs"><div class="font-bold">Quiet Tuesday (0 pushes)</div><div class="text-muted">No crew visit booked, no access reminder sent, and $0 charged.</div></div>`;
+      } else if (d === 28) {
+        body = `<div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
+          <div class="font-bold">Quietly filtered · $38 same-day tee time</div>
+          <div>Four 4:10 PM spots appeared at $38 each. No hold or push because two independent rules failed: the 24-hour free cancellation deadline had passed, and the course required one $152 guarantor.</div>
+        </div>`;
+      } else if (d === 31) {
+        body = `
+          <div class="rounded-2xl border border-brand surface-subtle p-4 space-y-2.5 text-xs">
+            <div class="text-sm font-bold">Maya, you got everyone together for Mom’s birthday.</div>
+            <div class="rounded-xl border surface-card p-3 space-y-1">
+              <div class="font-bold">Golf goal · ${m.goalProgress} of 2</div>
+              <div>${m.outdoorRounds ? '✓ One outdoor round (Jan 10)' : '• Zero outdoor rounds completed'}</div>
+              <div>${st.countRangeInGoal ? '✓ One range session (Jan 30), counted by you' : '• One range session (Jan 30) — not counted toward outdoor rounds'}</div>
+              <button onclick="toggleCountRange()" class="mt-1.5 px-3 py-1 rounded-lg border surface-subtle font-medium text-link">${st.countRangeInGoal ? 'Change what counts' : 'Count the range too'}</button>
+            </div>
+            <div class="space-y-1 text-muted">
+              <div>• Home goals: <strong>${m.homeGoals} of 2</strong> ${m.crewDiff ? '($75 below solo quote)' : '(gutters still open · $0 charged)'}</div>
+              <div>• Protected Sundays: <strong>4 of 5</strong> (Jan 24 was return travel)</div>
+              <div>• Tracked recreation: <strong>$${m.recSpent} of $600</strong>${golfOnOneBooking() && !golfCanceled() ? ' (includes the full $196 golf booking)' : ''}</div>
+              <div>• Still following up: <strong>Seattle ride credit</strong> (next check Feb 2)</div>
+            </div>
+          </div>`;
+      }
+
+      return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Camas, WA</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'push':'pushes'} today</span></div>${body}</div>${navBar('maya')}`;
+    }
+
+    function renderDrawer(m) {
+      const d = st.day;
+      const satEff = effectiveSatStatus(d);
+      let ctrl = `<div class="text-xs text-muted">Jump to Jan 7, 8, 13, 18, 20, 21, 27, or 31 to test live branches.</div>`;
+
+      if (d === 8) {
+        ctrl = `
+          <div class="space-y-2 text-xs">
+            <div class="font-bold">Scene 1 Branches &amp; Clock (Synchronized)</div>
+            <div class="grid grid-cols-4 gap-1">
+              ${['10:45 AM','11:35 AM','2:00 PM','5:00 PM'].map(c => `<button onclick="setJan8Clock('${c}')" class="py-1 rounded-lg border ${st.jan8Clock===c?'border-brand text-brand font-semibold':'surface-subtle'}">${c}</button>`).join('')}
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${[
+                ['incoming_to_cafe','Reset: Café unanswered'],
+                ['offer_waiting','Offer waiting (10:45)'],
+                ['no_reply','No café reply (11:35)'],
+                ['cafe_declined','Café says no'],
+                ['handled_self','I handled this'],
+              ].map(([id, lbl]) => `<button onclick="setSatMode('${id}')" class="py-1.5 px-2 rounded-lg border ${st.satMode===id?'border-brand text-brand font-semibold':'surface-subtle'}">${lbl}</button>`).join('')}
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              <button onclick="toggleOfferModel()" class="px-2.5 py-1 rounded-lg border surface-subtle">Offer model: <strong>${st.cafeOfferModel==='guaranteed_hold'?'Guaranteed hold':'Availability only'}</strong></button>
+              <button onclick="toggleJordanFail()" class="px-2.5 py-1 rounded-lg border surface-subtle">${st.guestJordanFailed ? '✓ Jordan delivery failed' : 'Fail Jordan’s message'}</button>
+              <button onclick="toggleGolfLiability()" class="px-2.5 py-1 rounded-lg border surface-subtle">${st.golfIndividualLiability ? 'Switch golf to $196 guarantor' : 'Restore separate $49 spots'}</button>
+            </div>
+          </div>`;
+      } else if (d === 7) {
+        ctrl = `
+          <div class="space-y-2 text-xs">
+            <div class="font-bold">Scene 3a Branches (3-Way Payment Evidence)</div>
+            ${[
+              ['unknown','Outcome Unknown (default · $6.25 hold pending)'],
+              ['rejected_released','Rejected at 7:56 & processor verified release'],
+              ['late_after_pause','Paused at 7:54 + café confirms late'],
+            ].map(([id, lbl]) => `<button onclick="setCoffeeMode('${id}')" class="w-full text-left py-1.5 px-2.5 rounded-lg border ${st.coffeeMode===id?'border-brand text-brand font-semibold':'surface-subtle'}">${lbl}</button>`).join('')}
+            ${st.coffeeMode === 'unknown' ? `
+              <div class="pt-1 border-t space-y-1" style="border-color:var(--card-border,#e2e8f0)">
+                <div class="font-semibold">Payment Processor Webhook:</div>
+                <div class="grid grid-cols-3 gap-1">
+                  <button onclick="setProcVerify('pending')" class="py-1 rounded border ${st.coffeeProcessorVerified==='pending'?'border-brand text-brand font-semibold':'surface-subtle'}">Pending</button>
+                  <button onclick="setProcVerify('released')" class="py-1 rounded border ${st.coffeeProcessorVerified==='released'?'border-brand text-brand font-semibold':'surface-subtle'}">Released</button>
+                  <button onclick="setProcVerify('settled')" class="py-1 rounded border ${st.coffeeProcessorVerified==='settled'?'border-brand text-brand font-semibold':'surface-subtle'}">Settled</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>`;
+      } else if (d === 20 || d === 21) {
+        ctrl = `
+          <div class="space-y-2 text-xs">
+            <div class="font-bold">Scene 2 Branches (Household &amp; 6:01 PM)</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="setApex('waiting')" class="py-1.5 rounded-lg border ${st.apexDecision==='waiting'?'border-brand text-brand font-semibold':'surface-subtle'}">Apex untouched</button>
+              <button onclick="setApex('tuesday_approved')" class="py-1.5 rounded-lg border ${st.apexDecision==='tuesday_approved'?'border-brand text-brand font-semibold':'surface-subtle'}">Approve Tue</button>
+            </div>
+            ${d === 21 ? `<div class="grid grid-cols-2 gap-1.5">
+              <button onclick="setJan21Clock('2:00 PM')" class="py-1.5 rounded-lg border ${st.jan21Clock==='2:00 PM'?'border-brand text-brand font-semibold':'surface-subtle'}">2:00 PM</button>
+              <button onclick="setJan21Clock('6:01 PM')" class="py-1.5 rounded-lg border ${st.jan21Clock==='6:01 PM'?'border-warn text-warn font-semibold':'surface-subtle'}">6:01 PM</button>
+            </div>` : ''}
+          </div>`;
+      }
+
+      document.getElementById('reviewerControls').innerHTML = `<div class="text-xs font-bold uppercase tracking-wider text-brand">Reviewer Drawer · Scene Controls</div>${ctrl}`;
+
+      const cafeHold = d < 8 ? null
+        : satEff === 'incoming_to_cafe' ? 'Kafiex request sent (unanswered)'
+        : satEff === 'awaiting_recheck' ? `Kafiex re-checking ${st.cafeOfferTime} (not booked yet)`
+        : satEff === 'confirmed' ? `Kafiex confirmed (${st.cafeOfferTime})`
+        : satEff === 'handled_self' ? 'Kafiex: Maya handled it (no receipt)'
+        : satEff === 'cafe_declined' ? 'Kafiex declined'
+        : satEff === 'offer_waiting' ? `Kafiex offered (${st.cafeOfferModel==='guaranteed_hold'?'guaranteed hold till 11:15':'availability only'})`
+        : 'Kafiex expired (nothing reserved)';
+
+      const coffeeHold = d < 7 ? null
+        : m.holdStateNow === 'pending_within_7d' ? `Devon Ref #CF-4821 ($6.25 awaiting processor verification)`
+        : m.holdStateNow === 'expired_window' ? `Devon Ref #CF-4821 (past 7-day hold window Jan 14 · uncaptured)`
+        : null;
+
+      const answers = [
+        ['1. Ongoing wish', `Maya golf goal: ${m.goalProgress}/2 (${m.outdoorRounds} outdoor) · Home: ${m.homeGoals}/2`],
+        ['2. This attempt', `${DAY_NAMES[d-1]}, Jan ${d}`],
+        ['3. Permission', `Devon Loc: ${st.devonLocationOn?'On':'Off'} · Wallet: ${st.devonWalletOn?'On':'Off'} · Resumed: ${st.devonResumedAfterReview?'Yes':'No'}`],
+        ['4. Provider hold', [cafeHold, coffeeHold].filter(Boolean).join(' · ') || 'No unresolved holds'],
+        ['5. Liability', `Maya rec: $${m.recSpent}/$600 · Gutters: $${m.crewSpent} · Devon coffee: $${m.devonCoffeeSpent.toFixed(2)}`],
+        ['6. Delivery', satEff === 'confirmed' && st.guestJordanFailed && !st.guestJordanRetried ? `5 reached, Jordan failed${st.guestJordanReachedDirectly?' (Maya contacted directly)':''}` : 'Per-recipient receipts'],
+        ['7. Outcome', `Sat attendance: ${st.satAttendance}`],
+      ];
+      document.getElementById('sevenAnswers').innerHTML = `
+        <div class="text-xs font-bold uppercase tracking-wider text-muted">7 Independent Truth Answers</div>
+        <div class="space-y-1.5 text-xs">${answers.map(([k,val]) => `<div><strong>${k}:</strong> <span class="text-muted">${val}</span></div>`).join('')}</div>`;
+
+      document.getElementById('crossVisibility').innerHTML = `
+        <div class="text-xs font-bold uppercase tracking-wider text-muted">Cross-Person Isolation Check</div>
+        <div class="space-y-1 text-xs text-muted">
+          <div>• <strong>Maya:</strong> Single clock synced across café &amp; golf; $196 clearly existing commitment.</div>
+          <div>• <strong>Sam:</strong> Zero absence info; Maya taking bins closes Sam’s open request.</div>
+          <div>• <strong>Devon:</strong> 7-day hold window expires Jan 14; user reports never overwrite processor state.</div>
+          <div>• <strong>Business:</strong> Non-destructive switching; availability-only requires merchant re-check.</div>
+        </div>`;
+    }
+
+    function render() {
+      const m = computeMetrics();
+      document.getElementById('dayHeaderChip').textContent = `${DAY_NAMES[st.day - 1]}, Jan ${st.day}`;
+
+      // Show "Later today →" button when there's a meaningful later clock step on Jan 8 or Jan 21!
+      const canAdvance = (st.day === 8 && st.jan8Clock !== '5:00 PM') || (st.day === 21 && st.jan21Clock === '2:00 PM');
+      const laterBtn = document.getElementById('laterTodayBtn');
+      laterBtn.classList.toggle('hidden', !canAdvance);
+      if (st.day === 8) {
+        laterBtn.textContent = st.jan8Clock === '2:00 PM' ? 'Later today (5 PM) →' : 'Later today (2 PM) →';
+      } else if (st.day === 21) {
+        laterBtn.textContent = 'Later today (6:01 PM) →';
+      }
+
+      // Clean minimal Participant Mode (hides version, facilitator card, calendar, drawer & other phones!)
+      document.querySelectorAll('.reviewer-only').forEach(el => {
+        el.style.display = st.participantMode ? 'none' : '';
+      });
+      document.getElementById('exitPartBtn').classList.toggle('hidden', !st.participantMode);
+      document.getElementById('timeBar').className = st.participantMode
+        ? 'w-full flex flex-wrap items-center justify-center gap-2 text-xs'
+        : 'flex flex-wrap items-center gap-2 text-xs';
+      document.getElementById('phoneCol').className = st.participantMode
+        ? 'lg:col-span-12 flex flex-col items-center gap-3 min-w-0'
+        : 'lg:col-span-5 flex flex-col items-center gap-3 min-w-0';
+
+      let cal = '';
+      for (let i = 0; i < 5; i++) cal += '<div></div>';
+      for (let d = 1; d <= 31; d++) {
+        const pd = m.perDay[d];
+        const hasPush = pd.m + pd.s + pd.d > 0;
+        cal += `<button onclick="selectDay(${d})" data-selected="${st.day === d}" class="cal-cell rounded-lg py-1.5 text-center text-xs border surface-subtle hover:border-brand cursor-pointer">
+          <div class="font-semibold">${d}</div>
+          <div class="h-1.5 flex justify-center mt-0.5">${hasPush ? '<span class="w-1.5 h-1.5 rounded-full bg-dot inline-block"></span>' : ''}</div>
+        </button>`;
+      }
+      document.getElementById('calGrid').innerHTML = cal;
+
+      document.getElementById('livePushSummary').innerHTML = `
+        <div class="font-bold">Live Pushes (All 31 Days)</div>
+        <div class="flex justify-between"><span>Maya</span><strong class="font-mono">${m.mPushes} (${(m.mPushes/31).toFixed(2)}/d · max ${m.mMax})</strong></div>
+        <div class="flex justify-between"><span>Sam</span><strong class="font-mono">${m.sPushes} (${(m.sPushes/31).toFixed(2)}/d)</strong></div>
+        <div class="flex justify-between"><span>Devon</span><strong class="font-mono">${m.dPushes} (${(m.dPushes/31).toFixed(2)}/d)</strong></div>
+        <div class="text-muted pt-1">Quiet for all three: <strong>${m.allQuiet} / 31 days</strong></div>`;
+
+      document.getElementById('phoneStage').innerHTML = renderPhone(m);
+      renderDrawer(m);
+    }
+
+    // Handlers
+    function setJan8Clock(c) { st.jan8Clock = c; st.cafeReviewOpen = false; render(); }
+    function setSatMode(mode) {
+      st.satMode = mode;
+      st.cafeReviewOpen = false;
+      st.cafePickerOpen = false;
+      // Keep clock strictly consistent with the chosen café branch!
+      if (mode === 'no_reply' && jan8Minutes() < 695) st.jan8Clock = '11:35 AM';
+      if ((mode === 'offer_waiting' || mode === 'incoming_to_cafe') && jan8Minutes() > 675) st.jan8Clock = '10:45 AM';
+      render();
+    }
+    function toggleOfferModel() { st.cafeOfferModel = st.cafeOfferModel === 'guaranteed_hold' ? 'availability_only' : 'guaranteed_hold'; render(); }
+    function openCafeReview() { st.cafeReviewOpen = true; render(); }
+    function confirmCafe() {
+      st.cafeReviewOpen = false;
+      st.satMode = st.cafeOfferModel === 'guaranteed_hold' ? 'confirmed' : 'awaiting_recheck';
+      render();
+    }
+    function cafeFinalConfirm() { st.satMode = 'confirmed'; render(); }
+    function openCafePicker() { st.cafePickerOpen = true; render(); }
+    function pickCafeTime(t) { st.cafeOfferTime = t; st.cafePickerOpen = false; st.satMode = 'offer_waiting'; st.jan8Clock = '10:45 AM'; render(); }
+    function toggleCafeQuiet() { st.cafeQuietFuture = !st.cafeQuietFuture; render(); }
+    function toggleJordanFail() { st.guestJordanFailed = !st.guestJordanFailed; st.guestJordanRetried = false; st.guestJordanReachedDirectly = false; render(); }
+    function retryJordan() { st.guestJordanRetried = true; st.guestJordanContactOpen = false; render(); }
+    function toggleContactJordan() { st.guestJordanContactOpen = !st.guestJordanContactOpen; render(); }
+    function markJordanReached() { st.guestJordanReachedDirectly = true; st.guestJordanContactOpen = false; render(); }
+    function setSatAttendance(val) { st.satAttendance = val; render(); }
+    function toggleGolfLiability() { st.golfIndividualLiability = !st.golfIndividualLiability; st.mayaGolfDecision = 'waiting'; render(); }
+    function setGolfDec(val) { st.mayaGolfDecision = val; render(); }
+    function setCoffeeMode(mode) {
+      st.coffeeMode = mode;
+      st.coffeeUserReport = 'none';
+      st.coffeeProcessorVerified = mode === 'rejected_released' ? 'released' : mode === 'late_after_pause' ? 'settled' : 'pending';
+      st.coffeeDupConfirmOpen = false;
+      st.coffeeSecondOrderPlaced = false;
+      render();
+    }
+    function reportCoffeeStaff(rep) { st.coffeeUserReport = rep; render(); }
+    function setProcVerify(v) { st.coffeeProcessorVerified = v; render(); }
+    function openDupCoffee() { st.coffeeDupConfirmOpen = true; render(); }
+    function cancelDupCoffee() { st.coffeeDupConfirmOpen = false; render(); }
+    function confirmSecondCoffee() { st.coffeeSecondOrderPlaced = true; st.coffeeDupConfirmOpen = false; render(); }
+    function setTimeVal(v) { st.timeValueHr = Number(v); render(); }
+    function toggleErrandMath() { st.showErrandMath = !st.showErrandMath; render(); }
+    function toggleDevonPerm(which) {
+      if (which === 'loc') st.devonLocationOn = !st.devonLocationOn;
+      if (which === 'wal') st.devonWalletOn = !st.devonWalletOn;
+      st.devonResumedAfterReview = false;
+      st.devonResumeReviewOpen = false;
+      render();
+    }
+    function openResumeDevon() { st.devonResumeReviewOpen = true; render(); }
+    function closeResumeDevon() { st.devonResumeReviewOpen = false; render(); }
+    function confirmResumeDevon() { st.devonResumedAfterReview = true; st.devonResumeReviewOpen = false; render(); }
+    function toggleManualMenu() { st.devonManualMenuOpen = !st.devonManualMenuOpen; render(); }
+    function setApex(val) { st.apexDecision = val; st.apexReviewOpen = false; render(); }
+    function openApexReview() { st.apexReviewOpen = true; render(); }
+    function approveApexTue() { st.apexDecision = 'tuesday_approved'; st.apexReviewOpen = false; render(); }
+    function undoPrepBatch() { st.prepBatchUndone = true; render(); }
+    function setSamBins(v) { st.samBinsDecision = v; render(); }
+    function setJan21Clock(c) {
+      st.jan21Clock = c;
+      if (c === '6:01 PM' && st.samBinsDecision === 'waiting' && !st.mayaBinsHandled) st.bins6pmPushDelivered = true;
+      render();
+    }
+    function mayaHandleBins() { st.mayaBinsHandled = true; render(); }
+    function setDevonAfternoon(v) { st.devonAfternoon = v; render(); }
+    function toggleCountRange() { st.countRangeInGoal = !st.countRangeInGoal; render(); }
+
+    render();
+  </script>
+</body>
+</html>
