@@ -1130,7 +1130,7 @@ export default function HubTodayPage() {
     </div>
   );
 
-  if (!finds) return <>{openChoice.follow}{page(null)}</>;
+  if (!finds) return page(null);
   return (
     <div className="min-h-screen bg-app">
       {openChoice.follow}
