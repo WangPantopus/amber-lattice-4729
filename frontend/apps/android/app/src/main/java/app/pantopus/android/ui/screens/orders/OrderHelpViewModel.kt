@@ -135,12 +135,7 @@ class OrderHelpViewModel
                 // Once pressed it is sent, also when the page is left meanwhile.
                 val answer = withContext(NonCancellable) { send() }
                 val error = answer.error
-                val now =
-                    when {
-                        answer.order != null -> answer.order
-                        error != null && error.isRefusal && error.code != CONFLICT -> null
-                        else -> (orders.order(orderId) as? NetworkResult.Success)?.data
-                    }
+                val now = asItStands(orderId, answer)
                 rest()
                 // An order that couldn't be read whole comes without its help: that says nothing about what was sent.
                 val help = now?.help
@@ -150,6 +145,17 @@ class OrderHelpViewModel
                 _ui.update { it.copy(busy = null, problem = problem) }
                 if (worked && now != null) done(now)
             }
+        }
+
+        /** The order after an answer; a clear no says nothing new about it. */
+        private suspend fun asItStands(
+            orderId: String,
+            answer: OrderAnswer<BuyerOrderDto>,
+        ): BuyerOrderDto? {
+            val error = answer.error
+            if (answer.order != null) return answer.order
+            if (error != null && error.isRefusal && error.code != CONFLICT) return null
+            return (orders.order(orderId) as? NetworkResult.Success)?.data
         }
 
         /** The server said no in words; anything else may have gone through all the same. */
