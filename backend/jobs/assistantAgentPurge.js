@@ -9,7 +9,8 @@
 // action steps) are its history and are kept a year (§18.2). Your week and the
 // requests sent to someone at home (docs/product/autopilot-v2/12-your-week-
 // contract.md, section 9) are kept 90 days. A refund asked for on an order
-// (14-ordering-contract.md, section 11) is kept a year. Runs daily.
+// (14-ordering-contract.md, section 11) is kept a year, and a table asked for
+// (15-friends-and-plans-contract.md, section 8) 90 days after its day. Runs daily.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -17,6 +18,8 @@ const logger = require('../utils/logger');
 
 const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 const RULE_RUNS_KEEP_MS = 365 * 24 * 60 * 60 * 1000;
+// 90 days after the day of the table, which is at most 30 days after it was asked for.
+const TABLES_KEEP_MS = 120 * 24 * 60 * 60 * 1000;
 const BATCH = 500;
 // A day's run stops here; the next run picks up the rest.
 const MAX_BATCHES = 40;
@@ -117,8 +120,9 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  if (steps || requests || ruleRuns || weeks || refunds) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds });
-  return { steps, requests, ruleRuns, weeks, refunds };
+  const tables = await purgeKinds(['table_ask'], new Date(now - TABLES_KEEP_MS).toISOString());
+  if (steps || requests || ruleRuns || weeks || refunds || tables) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables });
+  return { steps, requests, ruleRuns, weeks, refunds, tables };
 }
 
 module.exports = assistantAgentPurge;

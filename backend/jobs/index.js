@@ -1113,6 +1113,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Tables asked for at a café ───
+  // Every 5 minutes: ends requests and holds whose time has come, and reminds the person an hour before a hold ends
+  // (services/tables). Whatever the switch table_requests says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('tables', () => require('../services/tables').runTables()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Assistant: standing pickup reminders ───
   // Hourly at :12: household members someone asked Pantopus to remind, at the member's evening
   // briefing time the evening before each pickup day the household set (services/ai/rules.js).

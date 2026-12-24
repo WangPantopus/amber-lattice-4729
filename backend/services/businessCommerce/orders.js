@@ -1343,6 +1343,13 @@ async function dashboardKeys(businessUserId, perms = {}) {
       .catch((err) => { logger.warn('order_help.count_unread', { businessUserId, error: err.message }); return []; });
     if (asked.length) out.refund_asks = { count: asked.length, line: help.countWords(asked.length), order_id: asked[0].order.id };
   }
+  // "A table for 7 on Saturday?", for staff who run orders or bookings (services/tables); nothing while none waits.
+  if (perms.orders || perms.bookings) {
+    const tables = require('../tables');
+    const waiting = await tables.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
+      .catch((err) => { logger.warn('tables.count_unread', { businessUserId, error: err.message }); return []; });
+    if (waiting.length) out.table_requests = { count: waiting.length, line: tables.countWords(waiting), request_id: waiting.length === 1 ? waiting[0].id : null };
+  }
   return out;
 }
 

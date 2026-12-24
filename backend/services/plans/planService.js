@@ -320,6 +320,8 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
   ctx.inviteCountsByPlan = inviteCounts;
   ctx.friendLinkPlans = friendLinks;
   ctx.guestRowsByPlan = guestRows;
+  // Whether their host sees who hasn't answered since a change, also of guests without an account (planTell.js).
+  ctx.asksAgain = hostedIds.some((id) => guestRows.has(id)) && await require('./planTell').isOn(viewer.id);
   ctx.guestAnswersByHost = guestFlags;
   ctx.bringByHost = bringFlags;
   ctx.occasionByHost = occasionFlags;
@@ -1124,7 +1126,7 @@ function buildDetail(plan, viewer, ctx) {
     people.push(entry);
   }
   // Guests without an account who are in (H1, `guests=1` only): a name and their numbers, no account.
-  if (card.kids_welcome !== undefined) people.push(...guests().peopleEntries(plan, ctx.guestRowsByPlan?.get(plan.post_id) || [], { viewerIsHost }));
+  if (card.kids_welcome !== undefined) people.push(...guests().peopleEntries(plan, ctx.guestRowsByPlan?.get(plan.post_id) || [], { viewerIsHost, asksAgain: ctx.asksAgain === true }));
   // Chip in: who said they paid, on each row the host sees ("paid", and "Mark paid" with POST …/chip-in/paid).
   if (viewerIsHost && card.chip_in) {
     const extras = require('./planExtras');
