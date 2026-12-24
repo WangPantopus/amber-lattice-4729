@@ -37,7 +37,7 @@ const COULD_NOT_CHECK = {
 
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
-  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', 'chat', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -93,9 +93,11 @@ export interface NeedsYou {
 export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void; /** Whose Today this is: "Not today" is kept for them. Without one, no idea is shown. */ account?: string | null }): NeedsYou {
   const router = useRouter();
   const client = useQueryClient();
+  /** The first item on the screen, for the line under it when a new answer would lead with another. */
+  const firstShown = useRef<string | null>(null);
   const query = useQuery({
     queryKey: [...NEEDS_YOU_KEY, homeId],
-    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS),
+    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS, firstShown.current),
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -171,6 +173,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const answer = from?.answer;
   const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
   const left = from ? stillThere(from) : [];
+  const firstId = left[0]?.id ?? null;
+  useEffect(() => { firstShown.current = firstId; }, [firstId]);
   // Wakes up when the next one's time has passed, and reads the list again.
   const idea = ideaOf(answer);
   const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)), idea?.hide_after ? Date.parse(idea.hide_after) : Infinity);
