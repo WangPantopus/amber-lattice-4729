@@ -9,6 +9,11 @@
  *
  * `shown`: the jobs that could still be added when the person last saw the week, on Today or on its page; `asked`: it had a question.
  *
+ * And who at home is adding, or has added, one job in one week: a row of kind `house_job` whose id is the home's, the week's and the
+ * job's (`claim`). The database keeps one of each, so two people who tap at the same moment make one task.
+ *
+ *   outcome: { sunday, job, task_id? }
+ *
  * Deleted after 90 days (jobs/assistantAgentPurge.js) and with the account.
  */
 
@@ -77,4 +82,53 @@ async function weeksSince(userId, homeId, since, exceptId) {
     .sort((a, b) => (a.sunday < b.sunday ? 1 : -1));
 }
 
-module.exports = { KIND, idFrom, weekId, read, keep, change, weeksSince };
+// ─── One job, one task, whoever adds it ────────────────────────────────────
+
+const JOB_KIND = 'house_job';
+// Somebody's tap takes far less; after this its claim was left behind.
+const CLAIM_MS = 60 * 1000;
+const claimId = ({ homeId, sunday, job }) => idFrom(JOB_KIND, homeId, sunday, job);
+
+/** Says that this person adds the job: { mine: true }, or somebody else's claim: { mine: false, taskId, stale, row }. */
+async function claim(what, userId) {
+  const id = claimId(what);
+  const at = new Date().toISOString();
+  const { error } = await supabaseAdmin.from('AgentRequest').insert({
+    id, user_id: userId, home_id: what.homeId, origin: 'nudge', kind: JOB_KIND, status: 'done', subject: { type: 'home', id: what.homeId },
+    outcome: { sunday: what.sunday, job: what.job }, created_at: at, updated_at: at, closed_at: at,
+  });
+  if (!error) return { mine: true };
+  if (error.code !== '23505') throw new Error(`Job claim failed: ${error.message}`);
+  const { data: row, error: readError } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('id', id).maybeSingle();
+  if (readError) throw new Error(`Job claim read failed: ${readError.message}`);
+  // Given up between the two: the next look claims it.
+  if (!row) return { mine: false, taskId: null, stale: false, row: null };
+  if (String(row.user_id) === String(userId)) return { mine: true };
+  return { mine: false, taskId: row.outcome.task_id || null, stale: Date.now() - Date.parse(row.updated_at) > CLAIM_MS, row };
+}
+
+/** Takes over a claim that has no task any more. False when somebody else was quicker. */
+async function takeOver({ row }, userId) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest')
+    .update({ user_id: userId, outcome: { sunday: row.outcome.sunday, job: row.outcome.job }, updated_at: new Date().toISOString() })
+    .eq('id', row.id).eq('updated_at', row.updated_at).select('id');
+  if (error) throw new Error(`Job claim failed: ${error.message}`);
+  return data.length > 0;
+}
+
+/** The claim's task was made. */
+async function claimed(what, userId, taskId) {
+  const { error } = await supabaseAdmin.from('AgentRequest')
+    .update({ outcome: { sunday: what.sunday, job: what.job, task_id: taskId }, updated_at: new Date().toISOString() }).eq('id', claimId(what)).eq('user_id', userId);
+  if (error) throw new Error(`Job claim save failed: ${error.message}`);
+}
+
+/** Gives the claim up: no task was made (`unmade`), or it was undone. */
+async function giveUp(what, userId, { unmade = false } = {}) {
+  let query = supabaseAdmin.from('AgentRequest').delete().eq('id', claimId(what)).eq('user_id', userId);
+  if (unmade) query = query.is('outcome->>task_id', null);
+  const { error } = await query;
+  if (error) throw new Error(`Job claim delete failed: ${error.message}`);
+}
+
+module.exports = { KIND, claim, takeOver, claimed, giveUp, idFrom, weekId, read, keep, change, weeksSince };

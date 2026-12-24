@@ -49,6 +49,7 @@ class WeekError extends Error {
 const closed = () => new WeekError(409, 'WEEK_CLOSED', "This week's list has closed.");
 const whilePaused = () => new WeekError(409, 'PAUSED', 'Everything is paused. Resume on Taken care of first.');
 const words = (title, line) => ({ title, line });
+const MAY_NOT_ADD = 'Jobs for the house are for people who can add tasks here.';
 const TRY_LATER = words("We couldn't check everything", 'Try again in a while.');
 
 /** Is Your week on for this person? */
@@ -146,6 +147,7 @@ async function prepared(read) {
 
 /** Each job as it stands now: what somebody at home did meanwhile, and what the forecast says today. */
 function rowsNow(kept, { now, tasks, forecast }) {
+  const since = kept ? DateTime.fromISO(kept.outcome.sunday, { zone: now.zone }).toMillis() : 0;
   return (kept?.outcome.rows || []).flatMap((row) => {
     const date = DateTime.fromISO(row.date, { zone: now.zone });
     const day = forecast?.get(row.date);
@@ -153,7 +155,8 @@ function rowsNow(kept, { now, tasks, forecast }) {
     const view = { id: row.id, title: row.title, reason, date: row.date, label: date.toFormat('ccc'), high: day?.high ?? null, ticked: false, state: row.state, note: null };
     if (row.state !== 'open') return [view];
     if (date.endOf('day') < now) return [];
-    if (onList(row, tasks)) return [{ ...view, state: 'on_list', note: 'Already on the list' }];
+    const there = onList(row, tasks, since);
+    if (there) return [{ ...view, state: 'on_list', note: there.status === 'done' ? 'Already done' : 'Already on the list' }];
     return [{ ...view, ticked: fits }];
   });
 }
@@ -257,7 +260,7 @@ async function view(read, kept, { problem = null } = {}) {
   if (!week.open) {
     const had = read.home ? await store.read(read.user.id, read.id) : null;
     return had ? { ...base, state: 'over', end: words("This week's list has closed", 'The next one is ready on Sunday at 5:00 PM.') }
-      : { ...base, state: 'early', id: null, line: null, end: words('Your week', "It's ready on Sunday at 5:00 PM.") };
+      : { ...base, state: 'early', id: null, line: null, end: words('Not ready yet', "It's ready on Sunday at 5:00 PM.") };
   }
   const rows = rowsNow(kept, read);
   const { questions, partial } = await questionsFor({
@@ -279,7 +282,7 @@ async function view(read, kept, { problem = null } = {}) {
     questions_line: questions.length > 1 ? 'These send a message, so we ask you one at a time.' : questions.length ? 'This sends a message, so we ask you first.' : null,
     problem: state === 'thin' ? null : unsure,
     end: state === 'set' ? words('Your week is set', 'Nothing else needs you.')
-      : state === 'thin' ? unsure || words('A quiet week', 'Nothing to add for the house.') : null,
+      : state === 'thin' ? unsure || words('A quiet week', read.home && !read.canAdd ? MAY_NOT_ADD : 'Nothing to add for the house.') : null,
   };
 }
 
@@ -302,9 +305,31 @@ async function openWeek({ user, weekId, deviceZone, at }) {
   return { read, kept };
 }
 
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * Whether this person adds the job: 'yes', or 'theirs' when somebody else at home just did. One whose task is gone is free again,
+ * and one whose task this person may not see is none of their business. 'busy': the other tap didn't end in time.
+ */
+async function whoAdds(what, userId) {
+  for (let look = 0; look < 8; look += 1) {
+    const found = await store.claim(what, userId);
+    if (found.mine) return 'yes';
+    if (found.taskId) {
+      const { data: task, error } = await supabaseAdmin.from('HomeTask').select('id, status').eq('id', found.taskId).maybeSingle();
+      if (error) throw new Error(`Task read failed: ${error.message}`);
+      if (task && task.status !== 'canceled') return (await tasksOf(what.homeId, userId)).tasks.some((one) => one.id === task.id) ? 'theirs' : 'unseen';
+    }
+    if (found.row && (found.taskId || found.stale) && await store.takeOver(found, userId)) return 'yes';
+    await pause(200);
+  }
+  return 'busy';
+}
+
 /**
  * Adds the ticked jobs, one after another. A row's request number is its own, so the same tap twice, or again after a lost
- * answer, never adds a job twice. What wasn't ticked is left out until Undo.
+ * answer, never adds a job twice; nor do two people who tap at the same moment (whoAdds). What wasn't ticked is left out until
+ * Undo.
  */
 async function add({ user, weekId, rowIds, deviceZone = null, now: at = new Date() }) {
   const { read, kept } = await openWeek({ user, weekId, deviceZone, at });
@@ -327,7 +352,12 @@ async function add({ user, weekId, rowIds, deviceZone = null, now: at = new Date
     const row = known.get(id);
     // Already added by this very tap, added by somebody else, or its day has passed: nothing to do.
     if (live.get(id)?.state !== 'open') continue;
+    const what = { homeId: read.home.id, sunday: kept.outcome.sunday, job: row.job };
+    let who = null;
     try {
+      who = await whoAdds(what, user.id);
+      if (who === 'theirs') continue;
+      if (who === 'busy') throw new Error('Somebody else is adding this job');
       for (let tries = row.tries; !made.has(id); tries += 1) {
         try {
           made.set(id, { taskId: (await create(row, tries)).record.id, tries });
@@ -336,8 +366,10 @@ async function add({ user, weekId, rowIds, deviceZone = null, now: at = new Date
           if (err.code !== 'HOME_TASK_CREATE_RETIRED' || tries >= row.tries + 3) throw err;
         }
       }
+      if (who === 'yes') await store.claimed(what, user.id, made.get(id).taskId).catch((err) => logger.warn('week.claim_unsaved', { userId: user.id, error: err.message }));
     } catch (err) {
       failed += 1;
+      if (who === 'yes') await store.giveUp(what, user.id, { unmade: true }).catch(() => null);
       logger.warn('week.add_failed', { userId: user.id, code: err.code || null, error: err.message });
     }
   }
@@ -373,6 +405,8 @@ async function undo({ user, weekId, addedId, deviceZone = null, now: at = new Da
     try {
       if (task) await homeRecordService.mutate({ homeId: read.home.id, actorId: user.id, kind: 'task', action: 'delete', recordId: task.id });
       gone.add(row.id);
+      // Left behind, the claim is free all the same: its task is gone.
+      await store.giveUp({ homeId: read.home.id, sunday: kept.outcome.sunday, job: row.job }, user.id).catch(() => null);
     } catch (err) {
       if (err.code === 'HOME_RECORD_NOT_FOUND') gone.add(row.id);
       else {
