@@ -113,6 +113,7 @@ import app.pantopus.android.data.api.services.HomeTasksApi
 import app.pantopus.android.data.api.services.HomeVerificationApi
 import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.api.services.HubApi
+import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
 import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.ListingOffersApi
@@ -847,6 +848,9 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)
+
+    @Provides @Singleton
+    fun provideIdeasApi(retrofit: Retrofit): IdeasApi = retrofit.create(IdeasApi::class.java)
 
     @Provides
     @Singleton
