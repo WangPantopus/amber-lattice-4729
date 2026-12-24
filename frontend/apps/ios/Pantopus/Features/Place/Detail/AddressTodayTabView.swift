@@ -485,10 +485,10 @@ extension AddressTodayTabView {
                             .padding(.top, Spacing.s3)
                     }
                 }
-                    .readableWidth()
-                    .frame(maxWidth: .infinity)
-                    .besideFold()
-                    .placeColumn(.leading, order: 0)
+                .readableWidth()
+                .frame(maxWidth: .infinity)
+                .besideFold()
+                .placeColumn(.leading, order: 0)
                 // Level with the strip beside it where one of these starts the right column.
                 Group {
                     if let nowModel {

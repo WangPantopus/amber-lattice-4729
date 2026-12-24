@@ -382,7 +382,7 @@ extension NeedsYouNowModel {
         let background = MomentsBackgroundHold()
         background.id = UIApplication.shared.beginBackgroundTask(withName: "needsYou.done") { background.end() }
         Task {
-            let saved = (try? await access.complete(taskId: finishing.task.taskId, status: "done")) != nil
+            let saved = await (try? access.complete(taskId: finishing.task.taskId, status: "done")) != nil
             // Only the telling needs the time iOS gives; reading the list again can wait for the app to come back.
             background.end()
             guard owner == account else { return }
