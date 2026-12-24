@@ -521,7 +521,7 @@ async function checkMoneyStalls(now = new Date()) {
 
 // ============================================================
 // GET  /api/admin/payment-ops/returned-refunds?refund=…
-// POST /api/admin/payment-ops/returned-refunds/:id/settled { settled, note? }
+// POST /api/admin/payment-ops/returned-refunds/:id/settled { settled, owed_cents, note }, or { settled: false }
 // Refunds the customer's bank sent back (services/returnedRefunds.js), and "settled another way" with its undo: who said it,
 // when and why stays on the refund, and in the log. It moves no money. The admins' email links here (/app/admin/refunds).
 // ============================================================
@@ -546,8 +546,10 @@ router.post('/returned-refunds/:id/settled', async (req, res) => {
   }
   // How it was settled is the whole point of the trace; its undo speaks for itself.
   if (req.body.settled && !note) return res.status(400).json({ error: 'Say how it was settled.', code: 'NOTE_NEEDED' });
+  // What the page showed as owed: more may have come back since.
+  if (req.body.settled && !Number.isSafeInteger(req.body.owed_cents)) return res.status(400).json({ error: 'Look at this refund again.', code: 'INVALID_REQUEST' });
   try {
-    const row = await require('../services/paymentRefundService').settleReturned(req.params.id, { settled: req.body.settled, note: note || null, adminId: req.user.id });
+    const row = await require('../services/paymentRefundService').settleReturned(req.params.id, { settled: req.body.settled, owedCents: req.body.owed_cents, note: note || null, adminId: req.user.id });
     auditLog(req.body.settled ? 'returned_refund_settled' : 'returned_refund_unsettled', req.user.id, { refund_id: row.id, payment_id: row.payment_id });
     return res.json({ refund: (await returnedRefunds.listForAdmins({ id: row.id }))[0] });
   } catch (err) {
