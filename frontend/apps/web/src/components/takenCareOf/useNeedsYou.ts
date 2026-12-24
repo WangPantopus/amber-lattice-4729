@@ -130,13 +130,19 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   const answer = from?.answer;
   const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
   const left = from ? stillThere(from) : [];
-  // Wakes up when the next one's time has passed; with nothing left to show then, the list is read again.
+  // Wakes up when the next one's time has passed, and reads the list again.
   const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)));
+  const leadHide = left[0]?.hide_after ? Date.parse(left[0].hide_after) : Infinity;
   useEffect(() => {
     if (!Number.isFinite(nextHide)) return;
-    const timer = setTimeout(() => { setNow(Date.now()); refresh(); }, Math.min(Math.max(nextHide - Date.now(), 0) + 50, 2 ** 31 - 1));
+    const timer = setTimeout(() => {
+      setNow(Date.now());
+      // The one that leads has gone: the next answer may bring another. One behind it leaves the first where it is.
+      if (leadHide <= nextHide) takeNext();
+      void refetch();
+    }, Math.min(Math.max(nextHide - Date.now(), 0) + 50, 2 ** 31 - 1));
     return () => clearTimeout(timer);
-  }, [nextHide, refresh]);
+  }, [nextHide, leadHide, takeNext, refetch]);
 
   // ── Buttons ──
   const [busy, setBusy] = useState<string | null>(null);
@@ -145,10 +151,10 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     requestPickupLight();
     router.push(`/app/today#${TODAY_COMING_UP_ID}`);
   }, [onPickupDays, router]);
-  const answerPlan = async (item: ai.NeedItem, action: ai.NeedAction) => {
+  const answerPlan = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
     if (busy) return;
     if (!action.coming && !(await confirmStore.open({ title: 'Leave this plan and its chat?', confirmLabel: 'Leave plan', cancelLabel: 'Not now', variant: 'destructive' }))) return;
-    setBusy(item.id);
+    setBusy(`${item.id}:${i}`);
     try {
       await plans.stillComing(action.plan_id as string, action.coming === true);
       void client.invalidateQueries({ queryKey: ['plans'] });
@@ -161,7 +167,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     }
   };
   const buttonOf = (item: ai.NeedItem, action: ai.NeedAction, i: number): NeedButton[] => {
-    const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === item.id, moves: action.kind !== 'open' };
+    const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
       case 'open': {
         const href = webPathForAppLink(action.link);
@@ -170,7 +176,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
       case 'task_done':
         return action.home_id && action.task_id
           ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
-      case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action); } }] : [];
+      case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
       default: return [];
     }

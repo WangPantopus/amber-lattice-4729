@@ -14,6 +14,8 @@ export interface NeedButton {
   /** "Yes, do it." */
   filled: boolean;
   busy: boolean;
+  /** Another button is still working. */
+  waits: boolean;
   /** It does something, rather than open a page. */
   moves: boolean;
   href?: string;
@@ -37,6 +39,8 @@ export interface Need {
   onOpen?: () => void;
 }
 
+/** The heading the keyboard goes back to. */
+export const NEEDS_YOU_TITLE = 'needs-you-title';
 const CARD = 'rounded-2xl border border-app-border bg-app-surface';
 
 const buttonLook = (filled: boolean) => `min-w-0 flex-1 basis-32 text-center ${filled ? FILLED_BUTTON : SOFT_BUTTON}`;
@@ -47,20 +51,28 @@ export function NeedButtons({ buttons, title, className = '' }: { buttons: NeedB
     <div className={`flex flex-wrap gap-2.5 ${className}`}>
       {buttons.map((button) => (button.href
         ? <Link key={button.key} href={button.href} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
-        : <button key={button.key} type="button" onClick={button.onPress} disabled={button.busy} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
+        : <button key={button.key} type="button" onClick={button.onPress} disabled={button.waits} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
     </div>
   );
 }
 
 /** One quick button at the end of a row: the filled ones are for the thing that leads. */
 export function RowButton({ button, title }: { button: NeedButton; title: string }) {
-  return <button type="button" onClick={button.onPress} disabled={button.busy} className={SOFT_BUTTON} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>;
+  return <button type="button" onClick={button.onPress} disabled={button.waits} className={SOFT_BUTTON} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>;
 }
 
 /** The task just marked done, while it can be undone. The keyboard moves here, because its own button has gone. */
 export function UndoLine({ title, onUndo }: { title: string; onUndo: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => { button.current?.focus({ preventScroll: true }); }, [title]);
+  // Its time is up while the keyboard is on it: on to what needs them now, instead of the top of the page.
+  useEffect(() => {
+    const undo = button.current;
+    return () => {
+      if (document.activeElement !== undo && document.activeElement !== document.body) return;
+      requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById(NEEDS_YOU_TITLE)?.focus({ preventScroll: true }); });
+    };
+  }, []);
   return (
     <div role="status" className={`flex items-center justify-between gap-3 py-1.5 pl-4 pr-2 ${CARD}`} data-testid="needsYou.undo">
       <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">Done<span className="sr-only">: {title}</span></span></p>
@@ -77,8 +89,8 @@ export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplet
 }) {
   const listed = others.length <= rows ? others : [];
   return (
-    <section aria-labelledby="needs-you-title" data-testid="needsYou.card">
-      <h2 id="needs-you-title" className="mb-2 px-1 text-[17px] font-bold text-app-text">Needs you</h2>
+    <section aria-labelledby={NEEDS_YOU_TITLE} data-testid="needsYou.card">
+      <h2 id={NEEDS_YOU_TITLE} tabIndex={-1} className="outline-none mb-2 px-1 text-[17px] font-bold text-app-text">Needs you</h2>
       <div className={`overflow-hidden ${CARD}`}>
         <div className="p-4" data-testid={`needsYou.lead.${lead.type}`}>
           <div className="flex items-start gap-3.5">
@@ -115,7 +127,7 @@ export function AllSetCard({ title, body }: { title: string; body: string | null
     <section className={`flex items-center gap-3.5 p-4 ${CARD}`} data-testid="needsYou.quiet">
       <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-app-success-bg text-app-success"><Check className="h-6 w-6" strokeWidth={2.5} /></span>
       <div className="min-w-0">
-        <h2 className="text-[19px] font-bold leading-6 text-app-text">{title}</h2>
+        <h2 id={NEEDS_YOU_TITLE} tabIndex={-1} className="text-[19px] font-bold leading-6 text-app-text outline-none">{title}</h2>
         {body ? <p className="mt-0.5 text-[15px] leading-5 text-app-text-secondary">{body}</p> : null}
       </div>
     </section>

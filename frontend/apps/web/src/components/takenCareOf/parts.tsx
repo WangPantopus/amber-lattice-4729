@@ -86,21 +86,25 @@ export function Tile({ look, large = false }: { look: Look; large?: boolean }) {
 }
 
 /** One row: what it is, then what happens next. It opens a page, does something, or (with neither) only says so. */
-export function Row({ look, title, line, href, onOpen, trailing, current = false, under, testId }: {
-  look?: Look; title: string; line?: ReactNode; href?: string | null; onOpen?: () => void; trailing?: ReactNode;
+export function Row({ look, lead, title, line, href, onOpen, trailing, current = false, under, testId }: {
+  look?: Look;
+  /** In place of the icon: a date, a face. */
+  lead?: ReactNode; title: string; line?: ReactNode; href?: string | null; onOpen?: () => void; trailing?: ReactNode;
   /** The row whose page is open beside the list. */
   current?: boolean;
   /** Its own buttons, below the words. */
   under?: ReactNode; testId?: string;
 }) {
+  const hasButton = Array.isArray(trailing) ? trailing.length > 0 : !!trailing;
+  const hasUnder = Array.isArray(under) ? under.length > 0 : !!under;
   const inside = (
     <>
-      {look ? <Tile look={look} /> : null}
+      {lead ?? (look ? <Tile look={look} /> : null)}
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[15px] font-semibold leading-5 text-app-text">{title}</span>
         {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
       </span>
-      {(href || onOpen) && !trailing ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /> : null}
+      {(href || onOpen) && !hasButton ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /> : null}
     </>
   );
   const shape = 'flex min-h-[64px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left';
@@ -110,8 +114,8 @@ export function Row({ look, title, line, href, onOpen, trailing, current = false
       {href ? <Link href={href} aria-current={current ? 'page' : undefined} className={press} data-testid={testId}>{inside}</Link>
         : onOpen ? <button type="button" onClick={onOpen} className={press} data-testid={testId}>{inside}</button>
           : <div className={shape} data-testid={testId}>{inside}</div>}
-      {trailing ? <span className="pr-3">{trailing}</span> : null}
-      {under ? <div className={`w-full pb-3 pr-4 ${look ? 'pl-[68px]' : 'pl-4'}`}>{under}</div> : null}
+      {hasButton ? <span className="pr-3">{trailing}</span> : null}
+      {hasUnder ? <div className={`w-full pb-3 pr-4 ${look ? 'pl-[68px]' : 'pl-4'}`}>{under}</div> : null}
     </li>
   );
 }

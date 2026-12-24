@@ -45,8 +45,10 @@ function wordsFor(error: unknown, fallback: string): string {
 
 const GONE = 'That item is gone. It may have been deleted on another device.';
 
-function Fact({ item, open, onToggle, onForget, forgetting }: {
-  item: ai.MemoryItem; open: boolean; onToggle: () => void; onForget: () => void; forgetting: boolean;
+function Fact({ item, open, onToggle, onSaved, onForget, forgetting }: {
+  item: ai.MemoryItem; open: boolean; onToggle: () => void;
+  /** Closes this one, if it is still the one open. */
+  onSaved: () => void; onForget: () => void; forgetting: boolean;
 }) {
   const client = useQueryClient();
   const id = useId();
@@ -55,8 +57,13 @@ function Fact({ item, open, onToggle, onForget, forgetting }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { if (open) field.current?.focus(); }, [open]);
-  // Changed on another device while closed here: the new words.
-  useEffect(() => { if (!open) { setText(item.fact); setError(''); } }, [open, item.fact]);
+  // Changed on another device: the new words, unless other ones are being typed here. Those stay until saved or put back.
+  const saved = useRef(item.fact);
+  useEffect(() => {
+    setText((was) => (was === saved.current ? item.fact : was));
+    saved.current = item.fact;
+  }, [item.fact]);
+  const row = useRef<HTMLButtonElement>(null);
   const words = text.replace(/\s+/g, ' ').trim();
   const canSave = !saving && !forgetting && words.length >= SHORTEST && words.length <= LONGEST && words !== item.fact;
 
@@ -67,9 +74,11 @@ function Fact({ item, open, onToggle, onForget, forgetting }: {
     setError('');
     try {
       await ai.editMemory(item.id, words);
+      saved.current = text;
       toast.success('Saved');
       await client.invalidateQueries({ queryKey: MEMORY_KEY });
-      onToggle();
+      onSaved();
+      row.current?.focus({ preventScroll: true });
     } catch (failure) {
       if (isGone(failure)) {
         toast.error(GONE);
@@ -82,11 +91,12 @@ function Fact({ item, open, onToggle, onForget, forgetting }: {
 
   return (
     <li>
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle} data-testid={`memory.item.${item.id}`}
+      <button ref={row} type="button" aria-expanded={open} aria-controls={id} onClick={onToggle} data-testid={`memory.item.${item.id}`}
         className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500">
         <span className="min-w-0 flex-1">
           <span className="block break-words text-[15px] font-semibold leading-5 text-app-text">{item.fact}</span>
           <span className="mt-0.5 block text-[14px] leading-5 text-app-text-secondary">{captionOf(item)}</span>
+          {!open && words !== item.fact ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">Your change isn’t saved yet</span> : null}
           {item.in_use ? null : <span className="mt-0.5 block text-[14px] leading-5 text-app-warning">Not used: you’re no longer in this home</span>}
         </span>
         <ChevronDown aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted transition motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} strokeWidth={2.25} />
@@ -213,7 +223,7 @@ export default function MemoryPage() {
             <p className="mb-2 px-1 text-[14px] text-app-text-secondary">Pick one to change it or forget it.</p>
             <ul className="divide-y divide-app-border-subtle overflow-hidden rounded-2xl border border-app-border bg-app-surface" data-testid="memory.list">
               {items.map((item) => (
-                <Fact key={item.id} item={item} open={openId === item.id} onToggle={() => setOpenId((was) => (was === item.id ? null : item.id))}
+                <Fact key={item.id} item={item} open={openId === item.id} onToggle={() => setOpenId((was) => (was === item.id ? null : item.id))} onSaved={() => setOpenId((was) => (was === item.id ? null : was))}
                   onForget={() => { void forget(item); }} forgetting={forgetting === item.id || forgetting === 'all'} />
               ))}
             </ul>

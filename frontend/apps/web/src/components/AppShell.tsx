@@ -852,8 +852,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* Launch cut #4 (Open Gigs): no "Hire Help" (open-post composer). */}
       {/* A page anyone can open (a person's profile) has nothing to create for someone signed out. */}
       {/* The new Pulse has its own + (Pulse, reinvented: it opens the Studio); today's Pulse keeps this one. */}
-      {/* On the simpler Today a phone keeps only the top bar's +: this one lay over the buttons of what needs the person. */}
-      {(publicPage && !user) || mapScreen || (takenCareOf && isMobile && pathname === '/app/today') ? null : (
+      {/* The simpler Today keeps only the top bar's +: this one lay over the buttons of what needs the person. */}
+      {(publicPage && !user) || mapScreen || (takenCareOf && createInBar && pathname !== '/app/feed') ? null : (
         <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => appDispatch({ type: 'SET_COMPOSER_OPEN', value: true })} hideOnPageFABRoutes />
       )}
       {!isMapWorkspace && <FloatingChatWidget />}

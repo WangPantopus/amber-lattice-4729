@@ -17,7 +17,6 @@ export default function NeedsYouPage() {
   return (
     <PageFrame title="Needs you" note={needs.pageLine} back="/app/today" testId="needsYou.screen">
       <AgeLine readAt={needs.readAt} updating={needs.updating} />
-      {needs.undoing ? <div className="mb-4"><UndoLine title={needs.undoing.title} onUndo={needs.undo} /></div> : null}
       {!allowed || home.isPending || needs.waiting ? <RowsWaiting rows={4} label="Checking what needs you" />
         : needs.problem ? <CouldNotCheckCard title={needs.problem.title} body={needs.problem.line} trying={needs.trying} onRetry={needs.retry} />
           : needs.quiet && !needs.undoing ? <AllSetCard title={needs.quiet.title} body={needs.quiet.line} />
@@ -40,6 +39,8 @@ export default function NeedsYouPage() {
         <p role="status" className="flex flex-wrap items-center gap-x-2 px-1 text-[14px] text-app-text-secondary">We couldn’t check everything.
           <button type="button" onClick={needs.retry} disabled={needs.trying} className={TEXT_BUTTON}>Try again</button></p>
       ) : null}
+      {/* In sight wherever on the list the task was. */}
+      {needs.undoing ? <div className="sticky bottom-20 z-10 mt-2 rounded-2xl shadow-lg md:bottom-6"><UndoLine title={needs.undoing.title} onUndo={needs.undo} /></div> : null}
     </PageFrame>
   );
 }

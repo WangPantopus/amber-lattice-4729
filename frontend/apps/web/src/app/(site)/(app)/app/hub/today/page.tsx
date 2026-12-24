@@ -48,7 +48,7 @@ import { NeedsYouHeld } from '@/components/takenCareOf/NeedsYouPlace';
 import { CouldNotLoad } from '@/components/takenCareOf/parts';
 import TodayNeeds from '@/components/takenCareOf/TodayNeeds';
 import { useNeedsYou } from '@/components/takenCareOf/useNeedsYou';
-import { useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
+import { useShortWindow, useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
 import { useCommerceNeedsRows } from '@/components/hub/commerceNeeds';
 import { useTakenCareOf } from '@/lib/takenCareOf';
 import { useTodayHouse } from '@/lib/todayHouse';
@@ -340,7 +340,10 @@ export default function HubTodayPage() {
   // The Weather box's sky: the briefing's own weather, sun times and clock. The kind of home comes from your primary
   // home, which the page already holds (first content, or the shell's read), when the briefing is about that home.
   // Guests and service providers get the scene's first house, as on the apps, where the Your Home section isn't theirs.
-  const primaryRead = usePrimaryHome({ enabled: hasToken && !!today && today.display_mode !== 'hidden' });
+  // The simpler Today (founder, 2026-12-24; `taken_care_of`): one Ask bar in place of the four buttons, one thing at a
+  // time in Needs you, read whole from the server, and what Pantopus is taking care of. Off, the page is as it was.
+  const simpler = useTakenCareOf(hasToken).on;
+  const primaryRead = usePrimaryHome({ enabled: hasToken && (simpler || (!!today && today.display_mode !== 'hidden')) });
   const primaryHome = primaryRead.data?.home;
   const weather = briefing?.weather ?? null;
   const location = briefing?.location;
@@ -386,9 +389,6 @@ export default function HubTodayPage() {
   // while something needs the person, and the bins on a pickup evening; each is a button, and the "Needs you" card
   // under the picture says the same in words. With the switch off none of this is read or drawn.
   const houseSwitch = useTodayHouse();
-  // The simpler Today (founder, 2026-12-24; `taken_care_of`): one Ask bar in place of the four buttons, one thing at a
-  // time in Needs you, read whole from the server, and what Pantopus is taking care of. Off, the page is as it was.
-  const simpler = useTakenCareOf(hasToken).on;
   const houseOn = houseSwitch && !!today && today.display_mode !== 'hidden';
   // The card's rows are read for them also while the briefing can't be (navigation simplification).
   const needsOn = houseOn || (houseSwitch && query.isError && query.data === undefined);
@@ -440,8 +440,9 @@ export default function HubTodayPage() {
   // Today's briefing has answered, so its own reads go first; also with no briefing to show (no place yet, a failed read).
   const { rows: commerceRows, reading: commerceReading, failed: commerceFailed } = useCommerceNeedsRows(hasToken && briefingAnswered && !simpler);
   const oneNeed = useNeedsYou({
-    enabled: hasToken && simpler && briefingAnswered && !(today && today.display_mode !== 'hidden' && primaryRead.isPending),
-    homeId: calendarHomeId,
+    // It doesn't wait for the weather: only for which home this is.
+    enabled: hasToken && simpler && !primaryRead.isPending,
+    homeId: primaryHome?.id ?? null,
     onPickupDays: showPickups,
   });
   // The note on the door opens the first thing that needs them: its page, or its first button when it has none.
@@ -547,6 +548,8 @@ export default function HubTodayPage() {
   // Two columns with the home's day (dayFrame): what needs them leads the second one, where the window is wide enough.
   const twoColumns = useTwoColumns();
   const needsBeside = simpler && dayFrame && twoColumns;
+  // Where there is little height (200% zoom, a phone on its side), what needs them comes before the weather.
+  const needsFirst = useShortWindow() && simpler && !needsBeside;
   const oneNeedCard = <TodayNeeds needs={oneNeed} wide={needsBeside} />;
   const needsYou = simpler ? (needsBeside ? null : oneNeedCard) : (
     <NeedsYouPlace reading={needsReading} failed={needsFailed} home={needsOn && !!calendarHomeId}>
@@ -558,6 +561,12 @@ export default function HubTodayPage() {
   const saidAbove = (kind: string) => (simpler
     ? (kind === 'mail' && oneNeed.types.has('mail')) || (kind === 'bill_due' && oneNeed.types.has('bill')) || (kind === 'task_due' && oneNeed.types.has('task'))
     : mailWaiting > 0 && kind === 'mail');
+  // Its tasks and bills are above, in Needs you, when that could be read: the brief keeps the rest of the day.
+  const saidTasks = simpler && !!briefing && !oneNeed.waiting && !oneNeed.problem;
+  const brief = briefing?.morning_brief && saidTasks
+    ? { ...briefing.morning_brief, groups: briefing.morning_brief.groups.map((group) => ({ ...group, lines: group.lines.filter((line) => !line.id.startsWith('due_')) })).filter((group) => group.lines.length > 0) }
+    : briefing?.morning_brief;
+  const summary = saidTasks ? (briefing?.summary ?? '').replace(/(?:^|\s)(?:You have \d+|Plus \d+ more)[^.]*\./g, '').trim() : briefing?.summary;
   const signals = (briefing?.signals ?? []).filter((signal) => !saidAbove(signal.kind));
 
   // Today's title (with Around you's edition and Topics while it shows) and the At home | Around you switch: over the
@@ -613,6 +622,7 @@ export default function HubTodayPage() {
     <div className={`bg-app ${split ? 'min-h-[calc(100dvh-3.5rem)]' : aroundPending ? 'min-h-screen pb-16 lg:min-h-[calc(100dvh-3.5rem)] lg:pb-0' : 'min-h-screen pb-16'}`}>
       <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : aroundPending ? `mx-auto max-w-3xl ${routeStory ? 'sm:px-4 sm:py-6' : 'px-4 py-6'} lg:max-w-[1480px] lg:px-6 lg:py-0` : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : `max-w-3xl mx-auto px-4 py-6${dayFrame ? ' xl:max-w-[1200px]' : ''}`}>
         {split || aroundPending ? null : todayTop}
+        {simpler && !loading && query.data !== undefined ? <AgeLine readAt={showAround ? around.dataUpdatedAt : query.dataUpdatedAt} updating={showAround ? around.isFetching : query.isFetching} /> : null}
         {aroundPending ? <AroundYouLoading top={topFor(false)} railTop={topFor(true)} story={!!routeStory} /> : null}
         {loneStory && routeStory ? (
           <div className="sm:border sm:border-app">
@@ -674,10 +684,9 @@ export default function HubTodayPage() {
           </div>
         )}
         {/* The Ask bar works at once, before the day is here */}
-        {loading && simpler ? <div className="mt-4"><TodayAsk on homeId={null} /></div> : null}
+        {loading && simpler ? <div className="mt-4 space-y-4"><TodayAsk on homeId={null} />{oneNeedCard}</div> : null}
 
         {/* A refresh failed and the briefing shown is older than its max shown age */}
-        {!loading && simpler && query.data !== undefined && !showAround ? <AgeLine readAt={query.dataUpdatedAt} updating={query.isFetching} /> : null}
         {!loading && showStaleLine && !(simpler && query.isFetching) && (
           <div className="mb-3 flex items-center justify-between gap-3 px-1 text-xs text-app-text-secondary" role="status">
             <span>Couldn’t refresh. Showing {new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</span>
@@ -769,6 +778,7 @@ export default function HubTodayPage() {
         {!loading && !error && briefing && (
           <div className={dayFrame ? 'space-y-4 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)] xl:items-start xl:gap-6 xl:space-y-0' : 'space-y-4'}>
           <div className="space-y-4">
+            {needsFirst ? needsYou : null}
             {/* Main card */}
             <div className="rounded-2xl border border-app bg-surface dark:bg-surface-dark overflow-hidden">
               {/* Location + freshness */}
@@ -796,6 +806,7 @@ export default function HubTodayPage() {
                   ]}
                   className="mt-3 mb-4"
                   presses={presses}
+                  short={simpler}
                 />
               )}
 
@@ -806,7 +817,7 @@ export default function HubTodayPage() {
             </div>
 
             {hydrated ? null : <NeedsYouHeld id="today-one-need" className={dayFrame ? 'xl:hidden' : ''} />}
-            {needsYou}
+            {needsFirst ? null : needsYou}
 
             {/* The day in words; left out while there is none of it */}
             <div className="overflow-hidden rounded-2xl border border-app bg-surface pt-4 empty:hidden dark:bg-surface-dark [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0">
@@ -829,17 +840,17 @@ export default function HubTodayPage() {
               )}
 
               {/* Today's long brief (2026-12-04) in place of the summary; the summary when the server has none */}
-              {briefing.morning_brief?.groups?.length ? (
+              {brief?.groups?.length ? (
                 <TodayDayBrief
-                  brief={briefing.morning_brief}
+                  brief={brief}
                   onSaved={() => { void queryClient.invalidateQueries({ queryKey: queryKeys.hubToday() }); }}
                 />
               ) : null}
 
               {/* Summary */}
-              {!briefing.morning_brief?.groups?.length && briefing.summary && !repeatsCondition(briefing.summary, briefing.weather?.condition_label) && (
+              {!briefing.morning_brief?.groups?.length && summary && !repeatsCondition(summary, briefing.weather?.condition_label) && (
                 <p className="px-5 pb-4 text-[15px] leading-relaxed text-app-text">
-                  {briefing.summary}
+                  {summary}
                 </p>
               )}
 

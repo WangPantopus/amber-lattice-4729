@@ -70,16 +70,19 @@ function useControls(onGone: () => void) {
     setBusy(`${kind}:${id}`);
     let waits = false;
     try {
-      if (kind === 'pause') await ai.changeRule(id, { enabled: false });
-      else if (kind === 'turn_on') waits = (await ai.changeRule(id, { enabled: true })).paused === true;
-      else if (kind === 'extend') await ai.changeRule(id, { extend: true });
+      let said = 'Deleted';
+      if (kind === 'pause') { await ai.changeRule(id, { enabled: false }); said = 'Off'; }
+      else if (kind === 'turn_on') { waits = (await ai.changeRule(id, { enabled: true })).paused === true; said = 'On'; }
+      else if (kind === 'extend') { await ai.changeRule(id, { extend: true }); said = 'Extended for 12 weeks'; }
       else {
         const gone = (error: unknown) => { if (statusOf(error) !== 404) throw error; };
         if (kind === 'delete_rule') await ai.deleteRule(id).catch(gone);
-        else if (kind === 'cancel_check_back') await ai.cancelFollowUp(id).catch(gone);
+        else if (kind === 'cancel_check_back') { await ai.cancelFollowUp(id).catch(gone); said = 'Cancelled'; }
         else if (kind === 'delete_alert') await ai.forgetMemory(id).catch(gone);
         onGone();
       }
+      // The words the phone apps say.
+      if (!waits) toast.success(said);
       await readAgain();
     } catch (error) {
       // Gone already, on another device: the page as it is now says so.
@@ -108,11 +111,19 @@ function ControlButton({ control, about, controls, onRow = false }: { control: a
   return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
 }
 
+/** Everything starts again. */
+function ResumeButton({ controls, className = '' }: { controls: Controls; className?: string }) {
+  return <button type="button" onClick={() => { void controls.pauseAll(false); }} disabled={controls.busy !== null} className={`${FILLED_BUTTON} ${className}`} data-testid="takenCareOf.resume">{controls.busy === 'resume' ? 'Resuming…' : 'Resume'}</button>;
+}
+
 // ─── The list ─────────────────────────────────────────────────
 
 function Receipts({ items }: { items: ai.TakenCareReceipt[] }) {
   return <RowList>{items.map((item) => <Row key={item.id} look={kindLook(item.kind)} title={item.title} line={item.line} href={webPathForAppLink(item.link)} testId="takenCareOf.receipt" />)}</RowList>;
 }
+
+const quick = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind !== 'open');
+const leads = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind === 'open');
 
 function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: string | null; controls: Controls }) {
   if (page.empty) {
@@ -133,7 +144,7 @@ function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: str
       {page.paused ? (
         <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-app-border bg-app-surface p-4" data-testid="takenCareOf.paused">
           <p role="status" className="min-w-0 flex-1 basis-56 text-[15px] leading-6 text-app-text">{page.paused.line}</p>
-          <button type="button" onClick={() => { void controls.pauseAll(false); }} disabled={controls.busy !== null} className={FILLED_BUTTON} data-testid="takenCareOf.resume">{controls.busy === 'resume' ? 'Resuming…' : 'Resume'}</button>
+          <ResumeButton controls={controls} />
         </div>
       ) : null}
       {page.coming_up.length ? (
@@ -155,7 +166,9 @@ function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: str
           <RowList>
             {page.off.map((row) => (
               <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={pathOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
-                trailing={row.controls.filter((control) => control.on_row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
+                // A button that opens a page has a long name: under the words, where a phone has room for it.
+                trailing={quick(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)}
+                under={leads(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
             ))}
           </RowList>
         </Section>
@@ -176,6 +189,7 @@ function OneThing({ row, controls }: { row: ai.TakenCareRow; controls: Controls 
         <div className="mb-4 rounded-2xl border border-app-border bg-app-surface p-4">
           {next ? <h2 className="text-[16px] font-bold leading-6 text-app-text">{next}</h2> : row.state !== 'on' ? <h2 className="text-[16px] font-bold leading-6 text-app-text">{row.line}</h2> : null}
           {note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary">{note}</p> : null}
+          {row.state === 'paused' ? <ResumeButton controls={controls} className="mt-3 lg:hidden" /> : null}
         </div>
       ) : null}
       <div className="mb-6 flex flex-wrap gap-2.5">
@@ -229,7 +243,15 @@ export default function TakenCareOf() {
   const read = useTakingCare(allowed);
   const client = useQueryClient();
   const page = read.data;
-  const toList = () => router.push(TAKEN_CARE_OF_PATH);
+  // Back from a thing goes back to the list it was opened from, so the list's own Back leaves; one opened by its address
+  // has no list behind it, and is replaced by it.
+  const [fromList, setFromList] = useState(false);
+  const before = useRef(named);
+  useEffect(() => {
+    if (before.current !== named) setFromList(!!named && !before.current);
+    before.current = named;
+  }, [named]);
+  const toList = () => (fromList ? router.back() : router.replace(TAKEN_CARE_OF_PATH));
   const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); });
   const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
   // The switch went off while the page was open.
@@ -242,6 +264,16 @@ export default function TakenCareOf() {
   // On a narrow window the opened thing takes the list's place: a screen reader starts at its name.
   const pane = useRef<HTMLDivElement>(null);
   useEffect(() => { if (named && pane.current && window.matchMedia?.('(max-width: 1023px)').matches) { window.scrollTo(0, 0); pane.current.focus({ preventScroll: true }); } }, [named]);
+
+  // Pause all and Resume take each other's place: the keyboard goes from one to the other.
+  const paused = page ? !!page.paused : null;
+  const wasPaused = useRef(paused);
+  useEffect(() => {
+    if (wasPaused.current !== null && paused !== null && wasPaused.current !== paused && document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(`[data-testid="takenCareOf.${paused ? 'resume' : 'pauseAll'}"]`)?.focus({ preventScroll: true });
+    }
+    wasPaused.current = paused;
+  }, [paused]);
 
   const failed = !page && (read.isError || read.fetchStatus === 'paused');
   const waiting = !allowed || (!page && !failed);
@@ -260,6 +292,7 @@ export default function TakenCareOf() {
       {beside ? (
         <div ref={pane} tabIndex={-1} className="outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">
           <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
+            {page ? <div className="lg:hidden"><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /></div> : null}
             {named === EARLIER ? <Earlier enabled={allowed} />
               : open ? <OneThing row={open} controls={controls} />
                 : failed ? <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />
