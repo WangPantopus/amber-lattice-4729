@@ -484,6 +484,9 @@ async function readCase({ caseId, reviewerId }) {
   return { ...described, membership, household, can_decide: !ownHome,
     // Ending a hold on a person leaves the one on everyone new to the home, when there is one.
     ...(row.trigger === 'address_watch' && aboutPerson ? { home_held: Boolean(await openWatchCase(row.home_id, null)) } : {}),
+    // Their cards are held here, so mail isn't a way in for them while this is decided or after.
+    ...(['address_watch', 'probation_dispute'].includes(row.trigger) && aboutPerson
+      ? { mail_held: await postcardReportOpen(row.home_id, row.user_id) } : {}),
     ...(row.trigger === POSTCARD_REPORT && aboutPerson ? { proved_at: await provedAt(row, membership) } : {}),
     ...(row.trigger === 'probation_dispute' && aboutPerson ? await disputeOf(row, described.home, membership) : {}) };
 }

@@ -84,8 +84,10 @@ async function resolveDisputeCase({ caseId, reviewerId, outcome, note = null }) 
     try { await require('./notificationService').createNotification(notice); } catch (_) { /* The decision stands. */ }
   };
   if (data.outcome === 'declined') {
+    // A hold on their postcards here closes that way, so the notice doesn't offer it.
+    const held = await require('./addressValidation/addressReviewService').postcardReportOpen(data.home_id, data.user_id).catch(() => true);
     await notify({ userId: data.user_id, type: 'residency_rejected', title: 'Pantopus reviewed your proof', icon: '📬',
-      body: `Pantopus kept the household's answer for ${data.home_label}. If you have new proof, you can verify your address by mail again.`,
+      body: `Pantopus kept the household's answer for ${data.home_label}.${held ? '' : ' If you have new proof, you can verify your address by mail again.'}`,
       link: `/homes/${data.home_id}/residency`, metadata: { home_id: data.home_id } });
   } else if (data.outcome === 'restored') {
     await notify({ userId: data.user_id, type: 'residency_approved', title: data.was_member === false ? 'Welcome home!' : 'Welcome back', icon: '🏡',

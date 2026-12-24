@@ -902,6 +902,8 @@ export interface AddressReviewCaseDetail extends AddressReviewCase {
   household: { id: string; name: string | null; username: string | null; owner: boolean; role: string | null; verified_by: string | null }[] | null;
   /** Address watch about a person only: everyone new to the home is held too, so ending this hold leaves that one. */
   home_held?: boolean;
+  /** Address watch and residency disputes: a reported postcard also holds them here, so mail isn't open to them. */
+  mail_held?: boolean;
   /** Reported postcards only: when the person last proved this address, if they ever did. */
   proved_at?: string | null;
   /** Residency disputes only. */

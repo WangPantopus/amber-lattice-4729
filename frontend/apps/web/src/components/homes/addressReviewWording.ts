@@ -250,7 +250,7 @@ function holdStays(c: Detail) {
   }
   if (c.person && accessNow(c).on) return `The hold on ${name} stays, but it doesn’t touch the access they have now. ${until}`;
   return c.person
-    ? `${name} stays blocked at ${homeName(c)}: they can’t claim it, and they don’t get in when the household doesn’t answer. They can still prove the address by mail, or join if the household says yes. ${until}`
+    ? `${name} stays blocked at ${homeName(c)}: they can’t claim it, and they don’t get in when the household doesn’t answer. They can still ${c.mail_held ? '' : 'prove the address by mail, or '}join if the household says yes. ${until}`
     : `Everyone new to this home stays blocked: they can’t claim it, and they don’t get in when the household doesn’t answer. They can still prove the address by mail, or join if the household says yes. People who already live here aren’t affected. ${until}`;
 }
 
@@ -275,7 +275,8 @@ export function decisions(c: Detail): Decision[] {
   switch (c.trigger) {
     case 'probation_dispute': {
       const returning = c.membership?.verification_status === 'suspended_challenged';
-      const proofAgain = 'They can prove the address by mail again, which opens a new case.';
+      const proofAgain = c.mail_held ? 'They can’t prove the address by mail again: a reported postcard holds them here too.'
+        : 'They can prove the address by mail again, which opens a new case.';
       return [
         { outcome: 'approved', label: returning ? 'Give their access back' : 'Let them in',
           effect: `${name} ${returning ? 'gets back into' : 'joins'} the household at ${home} right away, as someone who proved the address. They’re told, and so is everyone there who answers requests to join. Nobody else’s access changes.`,
