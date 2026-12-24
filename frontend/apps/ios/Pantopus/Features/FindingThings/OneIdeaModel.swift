@@ -49,6 +49,8 @@ final class OneIdeaModel {
     /// The server asked for a pause: nothing is sent before it is over.
     private(set) var waitsUntil: Date?
 
+    /// Opens Ask Pantopus with these words in its box, not sent; from the screen that holds the model.
+    @ObservationIgnored var onAsk: ((String?) -> Void)?
     /// A card among other things, where only an idea is shown: with no other one, the one that shows stays.
     private let isCard: Bool
     private let api: APIClient
@@ -80,6 +82,11 @@ final class OneIdeaModel {
     /// The idea that shows, while it is true.
     var idea: IdeaDTO? {
         answer?.idea
+    }
+
+    /// The choice's own words, for the page until the server says its heading.
+    var title: String {
+        FindingChoice.all().first { $0.id == want?.rawValue }?.title ?? ""
     }
 
     /// There is something to show a page for.
