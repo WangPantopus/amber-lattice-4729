@@ -137,7 +137,7 @@ async function page(person, { now: at = new Date() } = {}) {
     asked_line: !found ? null : found.asked.length ? `You asked ${listed(found.asked)} about the bins. We didn't say why.` : "You haven't asked anyone.",
     mail_line: `Your letters wait until the morning of ${trip.mail_until.toFormat('LLLL d')}.`,
     plans, goes_on: going, turn_on: turnOnView(again),
-    nothing_line: !found ? null : found.unseen ? "You can't see the household's tasks, so only the bins would be here." : found.rows.length ? null : "Nothing is on the household's list for those days.",
+    nothing_line: !found ? null : found.unseen ? UNSEEN[found.unseen] : found.rows.length ? null : "Nothing is on the household's list for those days.",
     alone: found?.alone ? { line: 'Nobody else is in your household on Pantopus. You can ask someone you know in a chat.', label: 'Open Messages', link: 'pantopus://chat' } : null,
     problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null,
     actions: [open('Change the dates', DATES_LINK), open('Add something', `pantopus://homes/${trip.home.id}/tasks`)],
@@ -159,7 +159,7 @@ async function ask(user, { id, row_id: rowId, user_id: to }, { io, now: at = new
   const trip = await tripFor(user, id, at);
   const [kind, date] = rowId.split(':');
   const me = String(user.id);
-  const there = kind === 'bins' && (await pickupsIn(trip, me)).some((pickup) => pickup.date === date);
+  const there = kind === 'bins' && (await pickupsIn(trip, me) || []).some((pickup) => pickup.date === date);
   if (!there || !(await canAsk(user))) throw changed();
   const [before, people] = await Promise.all([homeAsks.asksFor(trip.home.id, date), homeAsks.peopleAtHome(trip.home.id, me)]);
   // The same tap again finds its request sent.
@@ -211,6 +211,13 @@ async function done(user, { id }, { now: at = new Date() }) {
 }
 
 // ─── On Today ──────────────────────────────────────────────────────────────
+
+// What somebody may not look up, said on the page.
+const UNSEEN = {
+  tasks: "You can't see the household's tasks, so only the bins would be here.",
+  bins: "You can't see the household's pickup days, so the bins aren't here.",
+  both: "You can't see the household's tasks or its pickup days.",
+};
 
 /** One line about home for someone who is away (contract, section 7). Never rests on half of what there is. */
 function todayLine({ rows: all, left: rows, unseen }, trip) {

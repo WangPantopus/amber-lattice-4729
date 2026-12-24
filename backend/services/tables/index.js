@@ -62,7 +62,7 @@ async function cafeOf(businessId) {
   const open = locations.filter((row) => !NOT_VISITED.has(row.location_type)).map((row) => ({ row, pub: toPublicBusinessLocation(row) })).filter(({ pub }) => pub.address);
   const name = (user[0].name || user[0].username || 'This place').trim();
   return {
-    id: user[0].id, name, published: profile[0].is_published === true, food: FOOD_GROUPS.has(groupOf(profile[0].categories)),
+    id: user[0].id, name, published: profile[0].is_published === true, food: [].concat(profile[0].categories || []).some((one) => FOOD_GROUPS.has(groupOf([one]))),
     off: settingsOf.resolve(profile[0].commerce_settings).table_requests_off === true,
     locations: open.map(({ row, pub }) => ({ id: row.id, name: open.length > 1 ? placeName(pub) : name, zone: locationZone(row), main: row.is_primary, point: pub.location, city: pub.city })),
   };
@@ -150,7 +150,7 @@ function overLimit(mine, waiting, { name, cafeId, at, zone, now }) {
   const day = (value) => DateTime.fromMillis(new Date(value).getTime(), { zone }).toISODate();
   if (active.some((row) => row.subject.id === cafeId && day(row.outcome.at) === day(at))) return `You already asked ${name} for a table that day.`;
   if (active.filter((row) => row.outcome.state === 'asked').length >= MOST.waiting) return `You have ${MOST.waiting} requests waiting. Wait for an answer, or take one back.`;
-  if (mine.filter((row) => Date.parse(row.created_at) > now - DAY_MS).length >= MOST.aDay) return "You've asked for a few tables today. Try again tomorrow.";
+  if (mine.filter((row) => Date.parse(row.created_at) > now - DAY_MS).length >= MOST.aDay) return "You've asked for a few tables in the last day. Try again a little later.";
   return waiting.length >= MOST.atOneCafe ? `${name} has many requests right now. Try calling them.` : null;
 }
 
@@ -337,16 +337,28 @@ const teamOf = (businessId) => require('../../utils/businessPermissions').getTea
 
 /** Notices say no place and no time: they show on a locked phone. Never fails the step that was made. */
 async function tell(userIds, { type, title, body, row, key, cafe = false, quiet = false }) {
+  const asleep = cafe ? await closedNow(row) : false;
   const link = cafe ? `pantopus://business/${row.subject.id}/tables/${row.id}` : `pantopus://tables/${row.id}`;
-  await Promise.all([...new Set(userIds)].map((userId) => require('../notificationService').createNotification({
+  await Promise.all([...new Set(userIds)].map(async (userId) => require('../notificationService').createNotification({
     userId, type, title, body, icon: '🪑', context: 'personal', link: cafe ? `/app/businesses/${row.subject.id}/tables/${row.id}` : `/app/tables/${row.id}`,
-    metadata: { request_id: row.id, ...(cafe ? { business_id: row.subject.id } : {}), deep_link: link }, idempotencyKey: `${type}:${key}:${row.id}:${userId}`, sendPush: !quiet,
+    metadata: { request_id: row.id, ...(cafe ? { business_id: row.subject.id } : {}), deep_link: link }, idempotencyKey: `${type}:${key}:${row.id}:${userId}`, sendPush: !quiet && !(asleep && await isQuiet(userId, row.outcome.zone)),
   }).catch((err) => logger.warn('tables.notice_skipped', { type, id: row.id, error: err.message }))));
 }
 
-async function tellPerson(row, key) {
+/** Whether it is one of this person's quiet hours, by their own clock, or the café's when theirs isn't known. */
+async function isQuiet(userId, zone) {
   const { quietHoursOf, inQuietHours } = require('../plans/planNotifications');
-  const quiet = await quietHoursOf(row.user_id).then((hours) => inQuietHours(hours, new Date())).catch(() => false);
+  return quietHoursOf(userId, zone).then((hours) => inQuietHours(hours, new Date())).catch(() => false);
+}
+
+/** Whether the café is closed at this moment: its team is told then without a sound, in their own quiet hours. */
+async function closedNow(row, now = Date.now()) {
+  const hours = await loadBusinessHours(row.subject.id, row.outcome.location_id).catch(() => null);
+  return Boolean(hours) && !openTimes(hours, now, now + MINUTE_MS).length;
+}
+
+async function tellPerson(row, key) {
+  const quiet = await isQuiet(row.user_id, row.outcome.zone);
   await tell([row.user_id], { type: 'table_answer', title: 'About your table', body: 'Open Pantopus to see it.', row, key, quiet });
 }
 
@@ -376,7 +388,7 @@ async function planOf(row, names) {
   if (!plan || plan.status !== 'open') return null;
   const [requests, guests] = await Promise.all([require('../plans/planActions').activeRequests(plan.post_id), require('../plans/planGuests').guestRows([plan.post_id])]);
   const friends = requests.filter((one) => one.status === 'accepted').length + (guests.get(plan.post_id) || []).filter((one) => one.status === 'accepted' && !one.needs_host_ok).length;
-  return { id: plan.post_id, starts_at: plan.post.event_date, there: isThere(plan, names), friends };
+  return { id: plan.post_id, starts_at: plan.post.event_date, there: isThere(plan, names), friends, room: plan.chat_room_id || null };
 }
 
 /** Whether the plan was at this café when its table was lost: once it is somewhere else, the loss has been dealt with. */
@@ -427,6 +439,13 @@ function countWords(rows, now = Date.now()) {
 const replaced = (row, rows, now) => rows.some((one) => Date.parse(one.created_at) > Date.parse(row.created_at) && [...HELD, 'taken'].includes(stateAt(one, now))
   && (one.outcome.plan_id || null) === (row.outcome.plan_id || null) && (row.outcome.plan_id || one.outcome.at.slice(0, 10) === row.outcome.at.slice(0, 10)));
 
+/** Whether the host wrote to the plan's group since its table was lost: "Tell them" sends a message of theirs, in the group's own chat. */
+async function toldSince(userId, plan, lostAt) {
+  if (!plan?.room || !lostAt) return false;
+  const said = await store.read(supabaseAdmin.from('ChatMessage').select('id').eq('room_id', plan.room).eq('user_id', userId).eq('type', 'text').gt('created_at', lostAt).limit(1));
+  return said.length > 0;
+}
+
 /** Everything of this person's that still matters, as they read it: [{ row, state, view, settled }]. `settled`: a lost table that has been dealt with. */
 async function mine(userId, now = Date.now()) {
   const rows = await store.mine(userId, now);
@@ -434,9 +453,10 @@ async function mine(userId, now = Date.now()) {
     const state = stateAt(row, now);
     const names = (await namesFor([row])).get(row.id);
     const plan = ['taken', 'fell_through'].includes(state) ? await planOf(row, names) : null;
+    const done = () => replaced(row, rows, now) || (row.outcome.plan_there === true && !plan?.there);
     return {
       row, state, view: words.forPerson(row, { state, ...names, plan, now }),
-      settled: state === 'fell_through' && (replaced(row, rows, now) || (row.outcome.plan_there === true && !plan?.there)),
+      settled: state === 'fell_through' && (done() || await toldSince(userId, plan, row.outcome.answered_at)),
     };
   }));
 }
@@ -457,32 +477,38 @@ async function lostFor(userId, plan, requestId = null, now = Date.now()) {
 
 /** "Mill Café is holding a table.", for the plan's own place and time only; else null. */
 async function heldLine(plan, now = Date.now()) {
-  const row = (await forPlan(plan.host_user_id, plan.post_id)).find((one) => ['held', 'taken'].includes(stateAt(one, now)) && Date.parse(one.outcome.at) === Date.parse(plan.post.event_date));
-  if (!row) return null;
-  const names = (await namesFor([row])).get(row.id);
-  return isThere(plan, names) ? `${names.name} is holding a table.` : null;
+  const rows = (await forPlan(plan.host_user_id, plan.post_id)).filter((one) => ['held', 'taken'].includes(stateAt(one, now)) && Date.parse(one.outcome.at) === Date.parse(plan.post.event_date));
+  if (!rows.length) return null;
+  const names = await namesFor(rows);
+  const row = rows.find((one) => isThere(plan, names.get(one.id)));
+  return row ? `${names.get(row.id).name} is holding a table.` : null;
 }
 
-/** The table of this plan that is asked for, held or set, or null. */
-const activeFor = async (hostId, planId, now) => (await forPlan(hostId, planId)).find((one) => ACTIVE.includes(stateAt(one, now))) || null;
+/** The tables of this plan that are asked for, held or set: what a café keeps for it first. A host may have asked at several. */
+const activeFor = async (hostId, planId, now) => (await forPlan(hostId, planId)).filter((one) => ACTIVE.includes(stateAt(one, now)))
+  .sort((a, b) => (stateAt(a, now) === 'asked') - (stateAt(b, now) === 'asked'));
 const spotOf = (plan) => [Date.parse(plan.post.event_date), plan.place_kind, plan.place_name, plan.place_latitude, plan.place_longitude].join('|');
 
 /** Before the host changes a plan that has a table: its time and place, for `questionAfter`. Null without a table, or when it can't be read. */
 async function beforeChange(hostId, planId, now = Date.now()) {
-  if (!UUID.test(String(planId)) || !(await activeFor(hostId, String(planId).toLowerCase(), now))) return null;
+  if (!UUID.test(String(planId)) || !(await activeFor(hostId, String(planId).toLowerCase(), now)).length) return null;
   const [plan] = await planService.loadPlanRows([planId]);
   return plan ? spotOf(plan) : null;
 }
 
 /**
  * After the host moved or canceled a plan: whether its table should go too. Null when there is none, or it still fits. `before`:
- * what `beforeChange` said; a change of something else asks nothing.
+ * what `beforeChange` said; a change of something else asks nothing. With tables at several cafés, `next` is the next question.
  */
 async function questionAfter(hostId, planId, before, now = Date.now()) {
-  const row = await activeFor(hostId, String(planId).toLowerCase(), now);
-  const [plan] = row ? await planService.loadPlanRows([planId]) : [];
+  const rows = await activeFor(hostId, String(planId).toLowerCase(), now);
+  const [plan] = rows.length ? await planService.loadPlanRows([planId]) : [];
   if (!plan || (plan.status === 'open' && before === spotOf(plan))) return null;
-  const names = (await namesFor([row])).get(row.id);
+  const names = await namesFor(rows);
+  return rows.map((row) => questionOf(row, plan, names.get(row.id), now)).filter(Boolean).reduceRight((next, one) => ({ ...one, next }), null);
+}
+
+function questionOf(row, plan, names, now) {
   const state = stateAt(row, now);
   // One they offered at another time is held for that one.
   const at = state === 'other_time' ? row.outcome.offered : row.outcome.at;

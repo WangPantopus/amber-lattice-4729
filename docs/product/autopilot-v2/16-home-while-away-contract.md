@@ -33,6 +33,16 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"Turn these back on?"** asks only about what is still off from that trip. Turning something on ends it for every trip, and pausing it again for the next one doesn't bring the last one's question back.
   - **Two trips in a row:** the letters wait until the end of the second, and `mail_line` says so.
   - **The log** says neither who opened or used this page nor from where.
+- **December 24, after holding this page against the server.** What was missing is built:
+  - **What "Pause" says first** comes from the server, in the control's own `confirm`: `{ "title", "body", "yes", "no" }`, as on Taken care of.
+  - **Pickup days somebody may not look up** are said to be missing, as the tasks are, and "Everything on the list has someone" doesn't show then.
+- **December 24, what the server does that this page didn't say:**
+  - **Where a request was asked from is kept nowhere.** That is safer than keeping it. So `asked_line` counts requests from Your week too.
+  - **`device_time_zone` isn't needed:** all times are those of the home. `time_zone` is `null` without a trip.
+  - **While somebody else at home is asking** for the same bins, the row says "Nobody's yet", without "Ask".
+  - **With everything paused,** `goes_on` lists only what was paused from here.
+  - **Every tap answers with the whole page.** `away` and `home_clock` are missing without the switch, and `asked_line` and `nothing_line` are `null` when the list can't be read.
+- **Still open, for the lead:** section 5 says that the bins can be asked for from six days before, from both places. Your week can ask only from Sunday 5 PM to Wednesday, for that week, and with other limits. So a request sent on a Thursday, a Friday or a Saturday can only come from this page. **To be settled before the switch goes on for anyone.**
 
 ---
 
@@ -92,7 +102,7 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 
 ## 4. The page
 
-`GET /api/ai/away?device_time_zone={zone}`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
+`GET /api/ai/away`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
 
 It is opened from the travel dates ("See what's happening at home while you're away"), from the item in Needs you, and from the line on Today.
 
@@ -157,7 +167,7 @@ So both get the same changes. The code of Your week and contract 12 change toget
 
 - **From six days before that evening,** from both places. The words name only a weekday, so an earlier request could mean the wrong week, and would stand out.
 - As today, it can't be asked after 4 PM on that evening, nor when Sam wouldn't have two waking hours to answer. Then the row has no "Ask".
-- **Where it was asked from is kept only in the server's own row.** Never in the message or its data, which Sam's app can read.
+- **Where it was asked from is kept nowhere.** Not in the message or its data, which Sam's app can read, and not on the server.
 - **`POST /api/ai/away/ask`** with `{ "id", "row_id", "user_id" }`. It looks at everything again before it sends, as `POST /api/ai/week/ask` does.
 - **No answer:** the row is `open` again, "Sam didn't answer", and she can ask someone else. In Your week, the notice "The bins are yours tonight" goes out on the evening itself, as today, and not when the time to answer ends. So the server's row stays `waiting` until that evening, and sends nothing if somebody else has said yes by then. Someone who is away gets none.
 - **"I can't after all"** and a deleted task open the row again, and Needs you says so, also while she is away.

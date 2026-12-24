@@ -138,11 +138,12 @@ async function remindersAt(homeId, me, names) {
     .map((rule) => ({ id: String(rule.config.member_user_id), name: names.get(String(rule.config.member_user_id)), kinds: rule.config.kinds || null }));
 }
 
-/** The pickups whose evening before falls in the trip and isn't over. */
+/** The pickups whose evening before falls in the trip and isn't over, or null when this person may not look them up. */
 async function pickupsIn(trip, userId, homeId = trip.home.id) {
   const days = Math.min(MOST_DAYS, Math.ceil(trip.back.diff(trip.now, 'days').days) + 1);
   if (days < 1) return [];
-  const found = await nextHouseholdPickup(homeId, { userId, now: trip.now.toJSDate(), windowDays: days }).catch(none403);
+  const found = await nextHouseholdPickup(homeId, { userId, now: trip.now.toJSDate(), windowDays: days }).catch((err) => (none403(err), undefined));
+  if (found === undefined) return null;
   return (found?.days || []).map((day) => ({ ...day, ...homeAsks.binTimes(day.date, trip.now) }))
     .filter(({ evening, due }) => evening >= trip.first && evening < trip.back && due > trip.now);
 }
@@ -184,15 +185,16 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, there, c
 
 /**
  * @param {boolean} o.canAsk  Whether the bins may be asked for from here at all (index.js).
- * @returns {Promise<{ rows: object[], left: object[], asked: string[], alone: boolean, unseen: boolean }>}  `left`: the rows of the days that are left,
+ * @returns {Promise<{ rows: object[], left: object[], asked: string[], alone: boolean, unseen: 'tasks'|'bins'|'both'|null }>}  `left`: the rows of the days that are left,
  *   without a task that was due before today; `asked`: who has been asked about these bins;
- *   `unseen`: this person may not look at the household's tasks, so nothing can be said of them. Throws when any of it can't be read: "everything has someone" must never rest on half of it.
+ *   `unseen`: what this person may not look at, so nothing can be said of it. Throws when any of it can't be read: "everything has someone" must never rest on half of it.
  */
 async function rowsFor({ userId, trip, record, canAsk }) {
   const me = String(userId);
-  const [list, people, pickups] = await Promise.all([
+  const [list, people, known] = await Promise.all([
     homeRecordService.listCollection({ homeId: trip.home.id, actorId: me, kind: 'task' }).catch(none403), homeAsks.peopleAtHome(trip.home.id, me), pickupsIn(trip, me),
   ]);
+  const pickups = known || [];
   // Everyone with a place there, guests and helpers too: a house sitter has what was given to them, for as long as they stay.
   // Somebody whose name can't be read still has it.
   const places = (await homeAsks.placesAt([trip.home.id])).filter((place) => String(place.user_id) !== me);
@@ -213,7 +215,7 @@ async function rowsFor({ userId, trip, record, canAsk }) {
     left: found.filter(({ at }) => at >= trip.now.startOf('day').toMillis()).map(shown),
     asked: [...new Set(asks.filter((ask) => ask.user_id === me && ask.state !== 'cancelled').map((ask) => names.get(ask.asked)).filter(Boolean))],
     // By who lives there, not by whom this person's role lets them look up.
-    alone: !others.length, unseen: list === null,
+    alone: !others.length, unseen: list === null ? (known === null ? 'both' : 'tasks') : known === null ? 'bins' : null,
   };
 }
 
