@@ -34,6 +34,10 @@ struct AddressTodayTabView: View {
     @State private var resolvedUserID: String?
     /// Needs you (AI phase 3): one list for the tab, whichever view shows it.
     @State private var needsYou = TodayNeedsYouModel()
+    /// The simpler Today's own list (`taken_care_of`, 2026-12-24), in its place while the switch is on.
+    @State private var now = NeedsYouNowModel()
+    /// A page the simpler Today opens over itself: everything that needs the person, or "Taken care of".
+    @State private var nowPage: TodayNowPage?
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
@@ -75,10 +79,11 @@ struct AddressTodayTabView: View {
                 await loadBrief()
                 await refreshAreaIfOld()
             }
-            // Needs you reads again each time Today shows, beside the place.
-            .task(id: resolveKey) {
+            // Needs you reads again each time Today shows, beside the place, and when the simpler Today goes on or off.
+            .task(id: "\(resolveKey)|\(TakenCareOfFlags.shared.isOn)") {
                 if rootTabs.selected == .today { await needsYou.load() }
             }
+            .modifier(TodayNowUpdates(model: now, page: $nowPage, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
             .task(id: aroundKey) {
@@ -127,6 +132,17 @@ struct AddressTodayTabView: View {
         half == .around && aroundYou.available && detail != nil
     }
 
+    /// The simpler Today's list, while its switch is on for the person.
+    private var nowModel: NeedsYouNowModel? {
+        TakenCareOfFlags.shared.isOn ? now : nil
+    }
+
+    /// The home "Needs you" is told Today shows: its tasks due later are on "Coming up at home" already.
+    private var shownHomeId: String? {
+        // Known before the day itself has loaded, so the list is asked for once, for the right home.
+        if case let .home(id)? = briefPlace { id } else { nil }
+    }
+
     private var currentUserID: String? {
         if case let .signedIn(user) = auth.state { user.id } else { nil }
     }
@@ -158,7 +174,7 @@ struct AddressTodayTabView: View {
             HStack(alignment: .top, spacing: Spacing.s1) {
                 NavigationMenuButton(accessibilityIdentifier: "today.menu")
                     .padding(.top, -Spacing.s2)
-                titleBlock
+                if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
                 TopActionButtons(screen: "today")
                     .padding(.top, -Spacing.s2)
                 MessagesButton(accessibilityIdentifier: "today.chat")
@@ -166,6 +182,7 @@ struct AddressTodayTabView: View {
             }
             .padding(.leading, Spacing.s1)
             .padding(.trailing, Spacing.s2)
+            if hasLargestTitle { TodayLargestTitle(timeZone: placeTimeZone) }
             // At home | Around you, only where there is something around to show.
             if aroundYou.available, detail != nil {
                 TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
@@ -173,6 +190,11 @@ struct AddressTodayTabView: View {
             }
         }
         .padding(.vertical, 10)
+    }
+
+    /// The simpler Today at the accessibility text sizes: the title grows too, on a line of its own under the buttons.
+    private var hasLargestTitle: Bool {
+        TakenCareOfFlags.shared.isOn && dynamicTypeSize.isAccessibilitySize
     }
 
     private var titleBlock: some View {
@@ -241,7 +263,7 @@ struct AddressTodayTabView: View {
     @ViewBuilder
     private var atHome: some View {
         if !resolved {
-            TodaySkeleton()
+            if nowModel == nil { TodaySkeleton() } else { TodayNowSkeleton { askTopic = .today(homeId: nil) } }
         } else if let detail {
             // The Ballot P0 card's "Open your ballot" lands on the Place tab.
             AddressTodayLoaded(
@@ -249,6 +271,8 @@ struct AddressTodayTabView: View {
                 savedPlace: savedPlace,
                 claim: claimInReview,
                 needsYou: needsYou,
+                now: nowModel,
+                nowPage: $nowPage,
                 localBriefs: aroundYou.magazine,
                 // The server's brief is for the person's home or saved address, not a city kept on the phone.
                 dayBrief: detail.area == nil && claimInReview == nil ? dayBrief : nil,
@@ -452,14 +476,28 @@ extension AddressTodayTabView {
     private func withoutPlace(@ViewBuilder _ card: @escaping () -> some View) -> some View {
         ScrollView {
             PlaceColumns(oneColumnWhenOneSided: true) {
-                TodayQuickStrip { askTopic = .today(homeId: nil) }
-                    .readableWidth()
-                    .frame(maxWidth: .infinity)
-                    .besideFold()
-                    .placeColumn(.leading, order: 0)
+                // The simpler Today's one Ask bar in the four buttons' place.
+                Group {
+                    if nowModel == nil {
+                        TodayQuickStrip { askTopic = .today(homeId: nil) }
+                    } else {
+                        TodayAskBar { askTopic = .today(homeId: nil) }
+                            .padding(.top, Spacing.s3)
+                    }
+                }
+                .readableWidth()
+                .frame(maxWidth: .infinity)
+                .besideFold()
+                .placeColumn(.leading, order: 0)
                 // Level with the strip beside it where one of these starts the right column.
-                TodayNeedsYouCard(model: needsYou)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s6 - Spacing.s3)
+                Group {
+                    if let nowModel {
+                        TodayNowSection(now: TodayNowExtras(model: nowModel, page: $nowPage, homeId: nil, tabs: rootTabs))
+                    } else {
+                        TodayNeedsYouCard(model: needsYou)
+                    }
+                }
+                .placeColumn(.trailing, order: 1, trimsTop: nowModel == nil ? Spacing.s6 - Spacing.s3 : Spacing.s5 - Spacing.s3)
                 if PlansFlags.shared.plans {
                     PlansTodayCards(gapAbove: true)
                         // Centered when narrower than the column (a notice alone).
@@ -484,10 +522,10 @@ extension AddressTodayTabView {
     /// a verified resident off to claim an address they already own.
     private var couldNotLoad: some View {
         VStack(spacing: 10) {
-            Text("Couldn't load your place")
+            Text(nowModel == nil ? "Couldn't load your place" : NeedsYouSentences.dayTitle)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-            Text("Check your connection and try again.")
+            Text(nowModel == nil ? "Check your connection and try again." : NeedsYouSentences.dayLine)
                 .font(.system(size: 14))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -644,6 +682,9 @@ private struct AddressTodayLoaded: View {
     /// A claim in review: this is the claimed address's public view, its status on top.
     let claim: OwnershipClaimDTO?
     let needsYou: TodayNeedsYouModel
+    /// The simpler Today's list; nil while its switch is off.
+    let now: NeedsYouNowModel?
+    @Binding var nowPage: TodayNowPage?
     /// The place's Around you magazine: its first two stories are "Top local briefs around you".
     let localBriefs: AroundYouMagazineModel
     let dayBrief: TodayDayBriefModel?
@@ -668,7 +709,7 @@ private struct AddressTodayLoaded: View {
             } else {
                 switch viewModel.state {
                 case .loading:
-                    TodaySkeleton()
+                    skeleton
                 case let .loaded(intel):
                     ScrollViewReader { proxy in
                         loadedScroll(intel)
@@ -682,6 +723,8 @@ private struct AddressTodayLoaded: View {
                         TodayClaimInReviewCard(claim: claim)
                     } else if viewModel.accessDenied {
                         PlaceDeniedState()
+                    } else if let now {
+                        TodayCouldNotLoad(now: extras(now), onAsk: { ask() }, onTryAgain: { await viewModel.refresh() })
                     } else {
                         ErrorState(message: message) { await viewModel.refresh() }
                     }
@@ -690,7 +733,7 @@ private struct AddressTodayLoaded: View {
         }
         .refreshFailureToast($viewModel.refreshFailureMessage)
         .navigationDestination(item: $openedTask) { task in
-            TodayTaskPage(task: task)
+            TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
         }
         .task {
             guard scope.isCurrent else { sessionChanged = true
@@ -708,6 +751,20 @@ private struct AddressTodayLoaded: View {
 
     private static let topAnchor = "today.top"
 
+    @ViewBuilder private var skeleton: some View {
+        if now == nil { TodaySkeleton() } else { TodayNowSkeleton { ask() } }
+    }
+
+    private func ask() {
+        // A saved place or an area has no Home to ask about.
+        let homeId = viewModel.savedPlaceId == nil && viewModel.area == nil ? viewModel.homeId : nil
+        askTopic = .today(homeId: homeId)
+    }
+
+    private func extras(_ now: NeedsYouNowModel) -> TodayNowExtras {
+        TodayNowExtras(model: now, page: $nowPage, homeId: viewModel.calendarHomeId, tabs: rootTabs)
+    }
+
     private func loadedScroll(_ intel: PlaceIntelligence) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -722,13 +779,10 @@ private struct AddressTodayLoaded: View {
                     tab: TodayTabExtras(
                         savedPlace: savedPlace != nil,
                         onAddHome: onAddHome,
-                        onAsk: {
-                            // A saved place or an area has no Home to ask about.
-                            let homeId = viewModel.savedPlaceId == nil && viewModel.area == nil ? viewModel.homeId : nil
-                            askTopic = .today(homeId: homeId)
-                        },
+                        onAsk: { ask() },
                         onOpenTask: { homeId, taskId in openedTask = TodayOpenedTask(homeId: homeId, taskId: taskId) },
                         needsYou: needsYou,
+                        now: now.map { extras($0) },
                         lead: claim != nil || savedAnchorMatches ? AnyView(lead) : nil,
                         onAddAddress: onAddAddress,
                         localBriefs: localBriefs,
@@ -759,6 +813,7 @@ private struct AddressTodayLoaded: View {
                 return
             }
             await needsYou.load()
+            await now?.load(.shown)
             await loadSavedAnchor()
             await onRefreshAround()
         }
@@ -837,16 +892,17 @@ private struct TodayOpenedTask: Hashable {
 }
 
 /// The task's page over Today, as Place shows it, with its editor over it.
-private struct TodayTaskPage: View {
-    let task: TodayOpenedTask
+struct TodayTaskPage: View {
+    let homeId: String
+    let taskId: String
     @State private var editing = false
 
     var body: some View {
-        HouseholdTaskDetailView(homeId: task.homeId, taskId: task.taskId) { editing = true }
+        HouseholdTaskDetailView(homeId: homeId, taskId: taskId) { editing = true }
             .readableColumn()
             .navigationDestination(isPresented: $editing) {
                 // The editor draws its own Close and Save, so the stack's bar stays hidden (as in Place).
-                AddHouseholdTaskFormView(homeId: task.homeId, taskId: task.taskId) { editing = false }
+                AddHouseholdTaskFormView(homeId: homeId, taskId: taskId) { editing = false }
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
             }

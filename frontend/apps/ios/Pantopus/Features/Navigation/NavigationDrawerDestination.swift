@@ -52,6 +52,8 @@ enum NavigationDrawerDestination: Hashable {
     case postOrAsk
     /// "Orders, bookings & rewards" (spec 2.4), on its own first segment.
     case activityHub
+    /// "Taken care of" (founder, 2026-12-24): what Pantopus does for the person, while `taken_care_of` is on for them.
+    case takenCareOf
     /// "Active now" (spec 2.2): "Orders, bookings & rewards" on Active.
     case activeNow
     case settings
@@ -163,6 +165,7 @@ enum NavigationDrawerDestination: Hashable {
         case .discoverBusinesses: BusinessMapFlags.shared.isOn
         case .businessMailOffers, .businessScanCoupon: MailCampaignFlags.shared.isOn
         case .rewards: RewardsOffer.shared.isOn
+        case .takenCareOf: TakenCareOfFlags.shared.isOn
         default: true
         }
     }
