@@ -129,6 +129,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulseSportsStarterRow
 import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
 import app.pantopus.android.ui.screens.feed.pulse.PulseTopicChipRow
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import app.pantopus.android.ui.screens.profile.ProfilePinCopy
 import app.pantopus.android.ui.screens.shared.feed.FeedChipItem
@@ -705,6 +706,10 @@ fun FeedScreen(
                 },
                 // The menu's one Repost item opens the same chooser as ↻ (contract §2).
                 onToggleRepost = { viewModel.openRepostChooser(row.id) },
+                onSendInChat = {
+                    viewModel.dismissOverflow()
+                    SendInChat.open("post", row.id)
+                },
                 onShare = {
                     viewModel.dismissOverflow()
                     launchShareSheet(row.id)
@@ -978,6 +983,7 @@ private fun PostOverflowSheet(
     onDismiss: () -> Unit,
     onToggleSave: () -> Unit,
     onToggleRepost: () -> Unit,
+    onSendInChat: () -> Unit,
     onShare: () -> Unit,
     onHide: () -> Unit,
     onNotHelpful: () -> Unit,
@@ -1023,6 +1029,7 @@ private fun PostOverflowSheet(
                 testTag = "pulseFeedOverflowRepost",
                 onClick = onToggleRepost,
             )
+            OverflowAction(label = "Send in a chat", testTag = "pulseFeedOverflowSendInChat", onClick = onSendInChat)
             if (actions.canShareExternally) {
                 OverflowAction(label = "Share…", testTag = "pulseFeedOverflowShare", onClick = onShare)
             }

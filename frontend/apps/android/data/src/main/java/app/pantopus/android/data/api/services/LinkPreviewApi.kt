@@ -8,11 +8,13 @@ import retrofit2.http.Query
 interface LinkPreviewApi {
     /**
      * A page's title, description and site name. The server reads the page,
-     * so the link's host never sees this device. Text only: no image is
-     * offered. Route `backend/routes/linkPreview.js:346`.
+     * so the link's host never sees this device. For a [chat] (1) it also
+     * answers a picture it fetched and serves itself; without it, words only.
+     * Route `backend/routes/linkPreview.js`.
      */
     @GET("api/link-preview")
     suspend fun preview(
         @Query("url") url: String,
+        @Query("chat") chat: Int? = null,
     ): LinkPreviewResponse
 }

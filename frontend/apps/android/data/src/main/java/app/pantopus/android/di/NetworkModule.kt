@@ -74,6 +74,7 @@ import app.pantopus.android.data.api.services.BusinessesApi
 import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.CatalogImportApi
 import app.pantopus.android.data.api.services.ChatApi
+import app.pantopus.android.data.api.services.ChatItemApi
 import app.pantopus.android.data.api.services.ConnectApi
 import app.pantopus.android.data.api.services.ConnectionsApi
 import app.pantopus.android.data.api.services.DispatchApi
@@ -817,6 +818,9 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideChatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
+
+    @Provides @Singleton
+    fun provideChatItemApi(retrofit: Retrofit): ChatItemApi = retrofit.create(ChatItemApi::class.java)
 
     @Provides @Singleton
     fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)
