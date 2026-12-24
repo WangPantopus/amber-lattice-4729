@@ -1,0 +1,399 @@
+'use strict';
+
+/**
+ * "Taken care of": what Pantopus does for a person on its own, what it did, what is off and why, and Pause all
+ * (docs/product/autopilot-v2/10-first-part-contract.md, sections 4 and 5). Behind the switch `taken_care_of`.
+ *
+ * Nothing new is stored. The rows are the standing rules (rules.js), check-backs (followUps.js), plan alerts (memory.js)
+ * and the person's plans set to repeat (planSeries.js); what was done is their runs, and the cards the person approved.
+ * Every sentence is written here, so three apps say the same thing. Only the person's own rows are read.
+ */
+
+const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { nextHouseholdPickup } = require('../addressCalendarService');
+const planService = require('../plans/planService');
+const planSeries = require('../plans/planSeries');
+const planRules = require('../plans/planRules');
+const { localDisplayNames } = require('../../utils/identityProfiles');
+const { isUuid, clip, homesOf, firstNameOf } = require('./assistantKit');
+const { linkFor } = require('./appGuide');
+const pauses = require('./pauses');
+const rules = require('./rules');
+const followUps = require('./followUps');
+const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, fullClock } = require('./plainTimes');
+
+const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
+const PAUSED_ROW = 'Paused with everything else';
+const PAUSED_NOTE = 'Everything is paused. Resume to start it again.';
+const DONE_UNREAD = "We couldn't load what was done.";
+const PAGE = { default: 30, max: 50 };
+const PICKUP_WORDS = { garbage: 'garbage', recycling: 'recycling', yard_waste: 'yard waste', bulk_pickup: 'bulk items' };
+const ALERT_NOUNS = {
+  watch_party: 'watch parties', pickup_game: 'pickup games', walk_coffee: 'walks', study_group: 'study groups', playdate: 'playdates',
+  food_drinks: 'food and drinks', game_night: 'game nights', outdoors: 'outdoor plans', something_else: 'plans',
+};
+const ALERT_NUDGE = 'plan_you_like';
+
+const listed = (words) => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+// ─── What there is ─────────────────────────────────────────────────────────
+
+async function alertsOf(userId) {
+  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').select('id, home_id, fact, structured')
+    .eq('user_id', userId).eq('kind', 'plan_alert').order('created_at', { ascending: true }).limit(100);
+  if (error) throw new Error(`Plan alerts read failed: ${error.message}`);
+  if (!data || !data.length) return { alerts: [], off: null };
+  // They come as suggestions, measured from a home: without either, none can.
+  const [{ data: prefs, error: prefsError }, { homes }] = await Promise.all([
+    supabaseAdmin.from('UserNotificationPreferences').select('suggestions_enabled, suggestions_muted').eq('user_id', userId).maybeSingle(),
+    homesOf(userId, { orThrow: true }),
+  ]);
+  if (prefsError) throw new Error(`Preferences read failed: ${prefsError.message}`);
+  const until = Date.parse(prefs?.suggestions_muted?.[ALERT_NUDGE]);
+  const off = prefs?.suggestions_enabled !== true ? { why: 'suggestions_off' }
+    : until > Date.now() ? { why: 'fewer', until }
+      : homes.length ? null : { why: 'no_home' };
+  return { alerts: data, off };
+}
+
+/** Everything the page and its count rest on. Throws when any of it can't be read. */
+async function facts(userId, now) {
+  const [paused, ruleRows, waiting, plans, alerts] = await Promise.all([
+    pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+  ]);
+  return {
+    paused,
+    on: ruleRows.filter((rule) => rule.enabled),
+    off: ruleRows.filter((rule) => !rule.enabled),
+    waiting,
+    // A plan on its last date has nothing left to post.
+    series: plans.map((plan) => ({ plan, next: planSeries.nextTimes(plan, now) })).filter(({ next }) => next),
+    alerts: alerts.off ? [] : alerts.alerts,
+    alertsOff: alerts.off ? alerts.alerts : [],
+    alertsWhy: alerts.off,
+  };
+}
+
+const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length;
+
+/** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
+async function summary(userId, now = new Date()) {
+  const found = await facts(userId, now.getTime());
+  const count = countOf(found);
+  const paused = Boolean(found.paused);
+  const line = !count ? null : paused ? 'Everything Pantopus does for you is paused' : `Pantopus is taking care of ${count} ${count === 1 ? 'thing' : 'things'}`;
+  return { count, paused, line };
+}
+
+// ─── One row ───────────────────────────────────────────────────────────────
+
+const control = (kind, label, { style = 'plain', id = null, link = null, onRow = false, confirm = null } = {}) => ({ kind, label, style, id, link, on_row: onRow, confirm });
+const remove = (kind, id, body) => control(kind, 'Delete', { style: 'destructive', id, confirm: { title: 'Delete this?', body, yes: 'Delete', no: 'Keep it' } });
+
+/** `line` and `next` are for a row that runs; a paused one says so instead, and an off one says why. */
+function row({ id, kind, title, line, at = null, sentence: said, next = null, note = null, lately = [], controls }, { state = 'on', why = null, pausedLine = PAUSED_ROW } = {}) {
+  const on = state === 'on';
+  return {
+    id, kind, title, line: state === 'paused' ? pausedLine : line, next_at: on ? iso(at) : null, state, why,
+    detail: { sentence: said, next: on ? next : null, note: state === 'paused' ? PAUSED_NOTE : note }, lately, controls,
+  };
+}
+
+const WHY = {
+  nobody_came: () => 'Stopped: nobody joined two weeks in a row',
+  cannot_post: () => "Stopped: Pantopus couldn't post it",
+  ended: () => 'Ended: its 12 weeks are up',
+  member_left: (name) => `Stopped: ${name} left your household, or you can't assign tasks there now`,
+};
+
+/** The names of the people the pickup reminders are for. */
+async function memberNames(ruleRows) {
+  const ids = [...new Set(ruleRows.map((rule) => rule.config?.member_user_id).filter(isUuid))];
+  const names = ids.length ? await localDisplayNames(ids).catch(() => new Map()) : new Map();
+  return (rule) => firstNameOf({ name: names.get(String(rule.config?.member_user_id)) }) || 'someone at home';
+}
+
+/** The evening a pickup reminder comes next, and for which day; null when the household has no day coming up. */
+async function nextPickup(rule, now) {
+  try {
+    const [{ days, timeZone }, prefs] = await Promise.all([
+      nextHouseholdPickup(rule.home_id, { userId: rule.user_id, now: now.toJSDate() }), rules.memberPrefs(rule.config?.member_user_id),
+    ]);
+    for (const day of days) {
+      const evening = rules.eveningOf(DateTime.fromISO(day.date, { zone: timeZone }).minus({ days: 1 }), prefs);
+      if (evening > now) return { at: evening.toMillis(), day: DateTime.fromISO(day.date, { zone: now.zoneName }), kinds: day.kinds };
+    }
+  } catch (err) {
+    // Without the day the row still says what it does.
+    if (![403, 404].includes(err?.statusCode)) logger.warn('taking_care.pickup_unread', { ruleId: rule.id, error: err.message });
+  }
+  return null;
+}
+
+/** "Lately": a rule's last runs. */
+function latelyOf(kind, runs, now) {
+  return (runs || []).map(({ run, plan, going }) => {
+    const at = inZone(run.created_at, now.zoneName);
+    let line = run.status === 'done' ? `Sent at ${fullClock(at)}` : "Couldn't be sent";
+    if (kind === 'plan_repeat') {
+      line = run.status !== 'done' ? "Couldn't be posted" : !plan ? 'Posted' : `Posted · ${plan.status === 'cancelled' ? 'cancelled' : `${going} going`}`;
+    }
+    return { at: iso(run.created_at), day: pastDay(at, now), line, link: plan ? linkFor('plan', plan.post_id) : null };
+  });
+}
+
+function weeklyRow(rule, { plan, runs, now, state }) {
+  const title = clip(plan?.post?.title, 80) || 'A weekly plan';
+  const ends = rule.ends_at && rules.validSlot(rule.config) ? rules.lastBy(rule.config, Date.parse(rule.ends_at)) : null;
+  const at = rule.next_run_at ? inZone(Math.max(Date.parse(rule.next_run_at), now.toMillis()), now.zoneName) : null;
+  const soon = at && at.toMillis() - now.toMillis() < 60 * 1000;
+  // Its next date would start after its last one: the coming run ends it (rules.js).
+  const last = at && ends && rules.occurrenceAfter(rule.config, at.toMillis() + rules.NOTICE_AHEAD_MS).toMillis() > Date.parse(rule.ends_at);
+  const when = soon ? 'in a few minutes' : at && dayAndTime(at, now);
+  return row({
+    id: `rule:${rule.id}`, kind: 'weekly_plan', title, at: last ? null : rule.next_run_at,
+    line: last ? `Its last week. It ends ${dayWords(at, now)}` : `Posts again ${when}`,
+    sentence: `${rule.summary}${state !== 'off' && ends ? `, until ${monthDay(ends, now)}` : ''}.`,
+    next: last ? null : `Next: ${when}`,
+    note: state === 'off' ? 'Turned on again, it goes on for up to 12 weeks.' : "Once this week's plan has ended, next week's goes up. People nearby will see it.",
+    lately: latelyOf(rule.kind, runs, now),
+    controls: [
+      ...(state === 'off' ? [control('turn_on', 'Turn on', { id: rule.id, onRow: true })]
+        : [control('pause', 'Pause', { id: rule.id }), control('extend', 'Keep it going 12 more weeks', { id: rule.id })]),
+      remove('delete_rule', rule.id, 'Pantopus stops posting it and forgets what it did here. Plans already posted stay up.'),
+    ],
+  }, { state });
+}
+
+function pickupRow(rule, { name, next, runs, now, state }) {
+  const day = next && dayWords(next.day, now);
+  return row({
+    id: `rule:${rule.id}`, kind: 'pickup_reminder', title: `Pickup reminder for ${name}`, at: next?.at || null,
+    line: !next ? 'The evening before each pickup day' : `The evening before ${day}'s pickup`,
+    sentence: sentence(rule.summary),
+    next: next ? `Next: the evening before ${day}, ${listed(next.kinds.map((kind) => PICKUP_WORDS[kind]))}` : null,
+    note: `${capital(name)} gets a notification and sees that you set it. Only days your household set count.`,
+    lately: latelyOf(rule.kind, runs, now),
+    controls: [
+      state === 'off' ? control('turn_on', 'Turn on', { id: rule.id, onRow: true }) : control('pause', 'Pause', { id: rule.id }),
+      remove('delete_rule', rule.id, `Pantopus stops reminding ${name} and forgets what it did here.`),
+    ],
+  }, { state });
+}
+
+function seriesRow({ plan, next }, { now, state }) {
+  const starts = Date.parse(plan.post.event_date);
+  const at = inZone(plan.status === 'open' && starts > now.toMillis() ? starts : next.startsAt, now.zoneName);
+  const zone = planRules.timezoneForPlan(plan);
+  const ends = DateTime.fromISO(planSeries.lastOn(plan.repeat, zone), { zone: now.zoneName });
+  return row({
+    id: `plan:${plan.post_id}`, kind: 'repeating_plan', title: clip(plan.post.title, 80) || 'A plan that repeats', at: at.toMillis(),
+    line: `Next: ${dayAndTime(at, now)}`, sentence: `${planSeries.patternText(plan.repeat)}, until ${monthDay(ends, now)}.`, next: `Next: ${dayAndTime(at, now)}`,
+    note: 'When one ends, Pantopus posts the next and invites the people who came.',
+    controls: [control('open', 'Open the plan', { link: linkFor('plan', plan.post_id) })],
+  }, { state });
+}
+
+function checkBackRow(item, { now, state }) {
+  const at = inZone(item.due_at, now.zoneName);
+  const when = dayAndTime(at, now);
+  return row({
+    id: `follow_up:${item.id}`, kind: 'check_back', title: `Check back: ${clip(item.summary, 140)}`, at: item.due_at, line: capital(when),
+    sentence: sentence(`You asked Pantopus to look at this again: ${item.summary}`), next: `Next: ${when}`, note: 'You get one notification. Nobody else sees it.',
+    controls: [control('cancel_check_back', 'Cancel it', {
+      style: 'destructive', id: item.id, confirm: { title: 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
+    })],
+  }, { state, pausedLine: at < now ? `Paused. It was set for ${when}.` : PAUSED_ROW });
+}
+
+function alertRow(alert, { now, state, off }) {
+  const kinds = (alert.structured?.plan_kinds || []).map((kind) => ALERT_NOUNS[kind]).filter(Boolean);
+  const why = {
+    suggestions_off: 'Off while Suggestions from Pantopus is off',
+    fewer: off?.until ? `Off until ${monthDay(inZone(off.until, now.zoneName), now)}: you asked for fewer like this` : null,
+    no_home: 'Off: it measures from your home, and you have none here now',
+  }[off?.why];
+  return row({
+    id: `alert:${alert.id}`, kind: 'plan_alert', title: `${capital(listed(kinds.length ? kinds : ['plans']))} near you`, line: why || 'Whenever one is posted',
+    sentence: sentence(alert.fact), note: 'At most one a day. Nobody else sees it.',
+    controls: [
+      ...(state === 'off' && off.why !== 'no_home' ? [control('open', 'Open notification settings', { link: linkFor('notification_settings'), onRow: true })] : []),
+      remove('delete_alert', alert.id, 'Pantopus stops telling you about these plans.'),
+    ],
+  }, { state, why: off?.why || null });
+}
+
+// ─── What was done ─────────────────────────────────────────────────────────
+
+// The cards a person approved, in the past tense: a card's own title is a question, or only a name. `of`: what it was
+// about follows. Cards that only set something up aren't here, so they aren't listed.
+const CARD_WORDS = {
+  plan_create: { said: 'Posted a plan', of: true }, plan_edit: { said: 'Changed a plan', of: true }, plan_cancel: { said: 'Cancelled a plan', of: true },
+  plan_requests: { said: 'Answered who can join', of: true }, plan_ask: { said: 'Asked to join', of: true }, plan_message: { said: 'Sent a message to', of: true },
+  post_reply: { said: 'Replied to a post' }, post_solve: { said: 'Marked your question solved' },
+  home_task: { said: 'Added a task', of: true }, home_task_update: { said: 'Updated a task', of: true }, home_year: { said: 'Added a year of upkeep' },
+  home_system: { said: 'Saved to your home', of: true }, home_asset: { said: 'Saved to your home', of: true },
+  dispatch_draft: { said: 'Sent a request', of: true }, dispatch_route: { said: 'Sent a request', of: true }, dispatch_rebook: { said: 'Asked again', of: true, drop: /^Rebook / },
+  dispatch_crew_day: { said: 'Joined a visit', of: true, drop: /^Join (.*)'s visit$/ }, dispatch_item_offers: { said: 'Answered an offer', of: true },
+};
+const DONE_RULES = ['plan_repeat', 'pickup_reminder'];
+
+/** What a card was about: the words in its title's quotes, else the title. */
+function aboutOf(title, { drop }) {
+  const text = clip(title, 120);
+  if (!text) return null;
+  const quoted = /"([^"]+)"/.exec(text);
+  if (quoted) return quoted[1];
+  if (!drop) return text;
+  const inside = drop.exec(text);
+  return inside && inside[1] ? inside[1] : text.replace(drop, '');
+}
+
+const cursorOf = (item) => Buffer.from(JSON.stringify([item.at, item.id])).toString('base64url');
+class CursorError extends Error {}
+function cursorFrom(value) {
+  if (value == null || value === '') return null;
+  try {
+    const [at, id] = JSON.parse(Buffer.from(String(value), 'base64url').toString('utf8'));
+    if (Number.isFinite(Date.parse(at)) && typeof id === 'string') return { at: new Date(at).toISOString(), id };
+  } catch { /* below */ }
+  throw new CursorError('Start this list again.');
+}
+
+/** Newest first: what was done in [from, to), after the cursor, at most `limit`, and whether there is more. */
+async function receipts(userId, { from = null, to = null, after = null, limit, now }) {
+  const between = (query, column) => {
+    let q = query;
+    if (from) q = q.gte(column, from);
+    if (after) q = q.lte(column, after.at);
+    if (to) q = q.lt(column, to);
+    return q.order(column, { ascending: false }).order('id', { ascending: false }).limit(limit + 2);
+  };
+  const [runs, cards] = await Promise.all([
+    between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule:rule_id(kind, config)')
+      .eq('user_id', userId).in('status', ['done', 'couldnt'])
+      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${DONE_RULES.join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE})`), 'closed_at'),
+    between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
+      .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at'),
+  ]);
+  if (runs.error || cards.error) throw new Error(`What was done couldn't be read: ${(runs.error || cards.error).message}`);
+  const all = [
+    ...(runs.data || []).map((run) => ({ id: `request:${run.id}`, at: iso(run.closed_at), run })),
+    ...(cards.data || []).map((card) => ({ id: `card:${card.id}`, at: iso(card.done_at), card })),
+  ].filter((item) => !after || item.at < after.at || (item.at === after.at && item.id < after.id))
+    .sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1));
+  const page = all.slice(0, limit);
+  return { items: await worded(page, now), more: all.length > limit, last: page[page.length - 1] || null };
+}
+
+async function worded(page, now) {
+  const ran = page.map((item) => item.run).filter(Boolean);
+  const planIds = [...new Set(ran.flatMap((run) => (run.origin === 'rule' && run.kind === 'plan_repeat' ? [run.outcome?.plan_id || run.rule?.config?.latest_plan_id] : [])).filter(isUuid))];
+  const noticeIds = ran.filter((run) => run.origin === 'nudge').map((run) => run.outcome?.notification_id).filter(isUuid);
+  const [plans, notices, nameFor] = await Promise.all([
+    planIds.length ? planService.loadPlanRows(planIds) : [],
+    noticeIds.length ? supabaseAdmin.from('Notification').select('id, title').in('id', noticeIds) : { data: [] },
+    memberNames(ran.map((run) => run.rule).filter(Boolean)),
+  ]);
+  if (notices.error) throw new Error(`Notices read failed: ${notices.error.message}`);
+  const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
+  const titleOf = new Map((notices.data || []).map((notice) => [notice.id, notice.title]));
+  return page.map((item) => {
+    const at = inZone(item.at, now.zoneName);
+    const time = fullClock(at);
+    const out = (kind, title, line, link = null) => ({ id: item.id, kind, title, line, at: item.at, day: pastDay(at, now), link });
+    if (item.card) {
+      const words = CARD_WORDS[item.card.name];
+      const about = words.of ? aboutOf(item.card.title, words) : null;
+      const link = (Array.isArray(item.card.result?.done) ? item.card.result.done : []).map((done) => done?.link).find((one) => typeof one === 'string') || null;
+      return out('card', about ? `${words.said}: ${about}` : words.said, time, link);
+    }
+    const { run } = item;
+    const done = run.status === 'done';
+    const opened = isUuid(run.outcome?.notification_id) ? `${linkFor('assistant')}?nudge=${run.outcome.notification_id}` : null;
+    if (run.origin === 'follow_up') {
+      const about = clip(run.summary, 140);
+      if (done) return out('check_back', `Checked back: ${about}`, `You got a notification at ${time}`, opened);
+      return out('check_back', `Check back: ${about}`, run.outcome?.error === 'paused' ? 'Not checked. You had paused.' : "Couldn't be checked");
+    }
+    if (run.origin === 'nudge') return out('plan_alert', clip(titleOf.get(run.outcome?.notification_id), 80) || 'A plan near you', `You got a notification at ${time}`, opened);
+    if (run.kind === 'pickup_reminder') return out('pickup_reminder', `Pickup reminder for ${nameFor(run.rule || {})}`, done ? `Sent at ${time}` : "Couldn't be sent");
+    const posted = planOf.get(run.outcome?.plan_id);
+    const plan = posted || planOf.get(run.rule?.config?.latest_plan_id);
+    const title = clip(plan?.post?.title, 80) || 'A weekly plan';
+    if (!done) return out('weekly_plan', title, "Couldn't be posted");
+    const day = posted ? DateTime.fromISO(new Date(posted.post.event_date).toISOString(), { zone: 'utc' }).setZone(planRules.timezoneForPlan(posted)) : null;
+    return out('weekly_plan', title, day ? `Posted for ${day.toFormat('cccc')}, ${monthDay(day, now)}` : 'Posted', posted ? linkFor('plan', posted.post_id) : null);
+  });
+}
+
+// ─── The page ──────────────────────────────────────────────────────────────
+
+const clockIn = (zone, now) => DateTime.fromJSDate(now, { zone });
+const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.next_at) || Infinity) || 0;
+
+/** GET /api/ai/taken-care-of. Throws when what is coming up can't be read; what was done may be missing (`done_problem`). */
+async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
+  const zone = await zoneFor(user.id, deviceZone);
+  const now = clockIn(zone, at);
+  const midnight = now.startOf('day').toUTC().toISO();
+  const [found, done] = await Promise.all([
+    facts(user.id, now.toMillis()),
+    Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
+      .catch((err) => {
+        logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
+        return null;
+      }),
+  ]);
+  const both = [...found.on, ...found.off];
+  const [runs, plans, nameFor, pickups] = await Promise.all([
+    both.length ? rules.runDetails(both) : new Map(),
+    planService.loadPlanRows(both.map((rule) => rule.config?.latest_plan_id).filter(isUuid)),
+    memberNames(both),
+    Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
+  ]);
+  const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
+  const pickupOf = new Map(pickups);
+  const state = found.paused ? 'paused' : 'on';
+  const ruleRow = (rule, as) => (rule.kind === 'plan_repeat'
+    ? weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as })
+    : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
+  const comingUp = [
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state }))].sort(byNext),
+    ...found.alerts.map((alert) => alertRow(alert, { now, state })),
+  ];
+  const off = [
+    ...found.off.map((rule) => ({
+      ...ruleRow(rule, 'off'), why: rule.paused_reason || 'you', line: WHY[rule.paused_reason]?.(nameFor(rule)) || 'You paused it',
+    })),
+    ...found.alertsOff.map((alert) => alertRow(alert, { now, state: 'off', off: found.alertsWhy })),
+  ];
+  const doneToday = done ? done[0].items : [];
+  const hasEarlier = Boolean(done && done[1].items.length);
+  return {
+    as_of: iso(at),
+    time_zone: zone,
+    paused: found.paused ? { since: iso(found.paused), line: PAUSED_LINE } : null,
+    count: countOf(found),
+    empty: Boolean(done) && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
+    coming_up: comingUp,
+    done_today: doneToday,
+    done_problem: done ? null : DONE_UNREAD,
+    has_earlier: hasEarlier,
+    off,
+  };
+}
+
+/** GET /api/ai/taken-care-of/earlier: what was done before today, newest first. */
+async function earlier(user, { before = null, limit = null, deviceZone = null, now: at = new Date() } = {}) {
+  const after = cursorFrom(before);
+  const size = Math.min(PAGE.max, Math.max(1, parseInt(limit, 10) || PAGE.default));
+  const now = clockIn(await zoneFor(user.id, deviceZone), at);
+  const found = await receipts(user.id, { to: now.startOf('day').toUTC().toISO(), after, limit: size, now });
+  return { items: found.items, next_before: found.more && found.last ? cursorOf(found.last) : null };
+}
+
+module.exports = { summary, page, earlier, CursorError };

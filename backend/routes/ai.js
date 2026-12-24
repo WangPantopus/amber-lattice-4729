@@ -20,7 +20,8 @@
  *   POST /nudges/:id/fewer       — "Fewer like this" on a nudge or the morning brief
  *   POST /cards/:cardId/state    — What ran on one of the person's cards (done or dismissed)
  *   GET|POST|DELETE /memory, PATCH|DELETE /memory/:id, POST /memory/reviewed — What Pantopus remembers
- *   GET  /needs-you              — What waits on the person, for Today and the assistant
+ *   GET  /needs-you              — What waits on the person, for Today and the assistant (?view=today: the simpler Today's)
+ *   GET  /taken-care-of, GET /taken-care-of/earlier, POST /taken-care-of/pause|resume — What Pantopus does on its own
  *   GET|POST /follow-ups, DELETE /follow-ups/:id — Check-backs ("check back Thursday")
  *   GET  /glance/:topic          — Pickup, today or nearby in a few sentences, for Siri and the launcher
  *   GET|POST /rules, PATCH|DELETE /rules/:id — What Pantopus does for you (standing rules)
@@ -43,6 +44,8 @@ const cardState = require('../services/ai/cardState');
 const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
+const takingCare = require('../services/ai/takingCare');
+const pauses = require('../services/ai/pauses');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const followUps = require('../services/ai/followUps');
 const { glance, GlanceError } = require('../services/ai/glance');
@@ -697,7 +700,7 @@ router.get('/memory', verifyToken, memoryRoute(async (req, res) => {
 
 router.post('/memory', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), memoryRoute(async (req, res) => {
   const { status, item } = await memory.saveFromCard(req.user.id, req.body.card_id);
-  res.status(status).json({ item });
+  res.status(status).json({ item, ...(item.kind === 'plan_alert' ? await pauses.pausedNote(req.user) : {}) });
 }));
 
 router.post('/memory/reviewed', verifyToken, memoryRoute(async (req, res) => {
@@ -725,15 +728,47 @@ router.delete('/memory', verifyToken, memoryRoute(async (req, res) => {
 // `?view=today` is the simpler Today's (docs/product/autopilot-v2/10-first-part-contract.md, section 3), for people with the
 // switch `taken_care_of`. Without `view`, or with the switch off, the answer is the one installed apps know.
 
-const TAKEN_CARE_OF = 'taken_care_of';
-
 router.get('/needs-you', verifyToken, asyncHandler(async (req, res) => {
-  if (req.query.view === 'today' && await isFeatureEnabled(TAKEN_CARE_OF, req.user)) {
+  if (req.query.view === 'today' && await isFeatureEnabled(pauses.SWITCH, req.user)) {
     return res.json(await needsYouToday({
       user: req.user, homeId: req.query.home_id, opens: req.query.opens, deviceZone: req.query.device_time_zone,
     }));
   }
   res.json(await needsYou({ userId: req.user.id, user: { id: req.user.id, role: req.user.role || null } }));
+}));
+
+// ─── Taken care of ──────────────────────────────────────────────────────────
+// What Pantopus does for the person on its own, what it did, what is off, and Pause all
+// (docs/product/autopilot-v2/10-first-part-contract.md, sections 4 to 6). Only for people with the switch.
+
+function takenCareRoute(handler) {
+  return asyncHandler(async (req, res) => {
+    if (!(await isFeatureEnabled(pauses.SWITCH, req.user))) return res.status(404).json({ error: 'Not found', code: 'TAKEN_CARE_OF_OFF' });
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      return res.json(await handler(req, { deviceZone: req.query.device_time_zone }));
+    } catch (err) {
+      if (err instanceof takingCare.CursorError) return res.status(400).json({ error: err.message, code: 'INVALID_CURSOR' });
+      logger.warn('taken_care_of.failed', { userId: req.user.id, path: req.path, error: err.message });
+      return res.status(503).json({ error: "We couldn't load this right now. Please try again.", code: 'TAKEN_CARE_OF_UNAVAILABLE' });
+    }
+  });
+}
+
+router.get('/taken-care-of', verifyToken, takenCareRoute((req, opts) => takingCare.page(req.user, opts)));
+
+router.get('/taken-care-of/earlier', verifyToken, takenCareRoute((req, opts) => takingCare.earlier(req.user, {
+  ...opts, before: req.query.before, limit: req.query.limit,
+})));
+
+router.post('/taken-care-of/pause', verifyToken, takenCareRoute(async (req, opts) => {
+  await pauses.pause(req.user.id);
+  return takingCare.page(req.user, opts);
+}));
+
+router.post('/taken-care-of/resume', verifyToken, takenCareRoute(async (req, opts) => {
+  await pauses.resume(req.user.id);
+  return takingCare.page(req.user, opts);
 }));
 
 // ─── Follow-ups ─────────────────────────────────────────────────────────────
@@ -756,7 +791,7 @@ router.get('/follow-ups', verifyToken, followUpRoute(async (req, res) => {
 
 router.post('/follow-ups', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), followUpRoute(async (req, res) => {
   const { status, follow_up: followUp } = await followUps.setFromCard(req.user.id, req.body.card_id);
-  res.status(status).json({ follow_up: followUp });
+  res.status(status).json({ follow_up: followUp, ...(await pauses.pausedNote(req.user)) });
 }));
 
 router.delete('/follow-ups/:id', verifyToken, followUpRoute(async (req, res) => {
@@ -798,13 +833,14 @@ router.get('/rules', verifyToken, ruleRoute(async (req, res) => {
 
 router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), ruleRoute(async (req, res) => {
   const { status, rule } = await rules.saveFromCard(req.user.id, req.body.card_id);
-  res.status(status).json({ rule });
+  res.status(status).json({ rule, ...(await pauses.pausedNote(req.user)) });
 }));
 
 const ruleChangeSchema = Joi.object({ enabled: Joi.boolean(), extend: Joi.boolean().valid(true) }).or('enabled', 'extend');
 
 router.patch('/rules/:id', verifyToken, validate(ruleChangeSchema), ruleRoute(async (req, res) => {
-  res.json(await rules.changeRule({ id: req.user.id, role: req.user.role || null }, req.params.id, req.body));
+  const changed = await rules.changeRule({ id: req.user.id, role: req.user.role || null }, req.params.id, req.body);
+  res.json({ ...changed, ...(req.body.enabled !== false && changed.rule.enabled ? await pauses.pausedNote(req.user) : {}) });
 }));
 
 router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {

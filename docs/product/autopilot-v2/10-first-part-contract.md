@@ -9,7 +9,7 @@ Anything that changes after December 24, 2026 is listed here with its date and r
 
 - **December 24: `device_time_zone` added** to the requests in sections 3 and 4. A new account with no home or place would otherwise read its times in the server's default zone.
 - **December 24: people who wait for an answer are always under "Today"** (or higher), even when the plan is on Saturday. Only the page's order changed.
-- **December 24: `taking_care` is `null` on the branch** until the Taken care of part is pushed. Show nothing for it, as section 3.1 says.
+- **December 24: a weekly plan's last week** has a line of its own: "Its last week. It ends Saturday" (section 4.2).
 
 ---
 
@@ -392,7 +392,7 @@ A repeating plan is changed or stopped on the plan's own page, as today.
 
 | `kind` | `title` | `line` |
 |---|---|---|
-| `weekly_plan` | the plan's title | Posts again Saturday at 10:30 AM |
+| `weekly_plan` | the plan's title | Posts again Saturday at 10:30 AM · Its last week. It ends Saturday |
 | `pickup_reminder` | Pickup reminder for Sam | The evening before Wednesday's pickup · The evening before each pickup day (no date known) |
 | `repeating_plan` | the plan's title | Next: Tuesday at 6:00 PM |
 | `check_back` | Check back: the gutter quote | Thursday at 9:00 AM |
@@ -409,7 +409,7 @@ Receipts:
 | What happened | `title` | `line` |
 |---|---|---|
 | A weekly plan was posted | Saturday walk | Posted for Saturday, January 2 |
-| It couldn't be | Saturday walk | Couldn't be posted for Saturday, January 2 |
+| It couldn't be | Saturday walk | Couldn't be posted |
 | A pickup reminder went out | Pickup reminder for Sam | Sent at 7:12 PM |
 | A check-back was made | Checked back: the car service | You got a notification at 9:00 AM |
 | It came due during a pause | Check back: the car service | Not checked. You had paused. |

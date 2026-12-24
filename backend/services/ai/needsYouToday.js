@@ -26,6 +26,7 @@ const { unopenedMail } = require('../mailUnread');
 const { isUuid, clip, homesOf, zoneOr } = require('./assistantKit');
 const { sources: old, withinTime } = require('./needsYou');
 const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
+const takingCare = require('./takingCare');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -406,7 +407,13 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['nudges', nudgeItems],
   ].filter(([, run]) => run);
   // The line under Needs you is told beside it; it never makes the list partial.
-  const results = await Promise.allSettled(sources.map(([, run]) => withinTime(run(read))));
+  const [results, taking] = await Promise.all([
+    Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
+    withinTime(takingCare.summary(user.id, at)).catch((err) => {
+      logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
+      return null;
+    }),
+  ]);
   const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
 
@@ -434,7 +441,7 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
       ? { title: "We couldn't check everything.", line: 'Something else may be waiting.' }
       : { title: "We couldn't check what needs you", line: "Something may be waiting. Things you've set up, like a weekly plan, may still go ahead." },
     elsewhere: elsewhere ? { count: elsewhere, line: `${elsewhere} ${elsewhere === 1 ? 'thing is' : 'things are'} waiting in the Pantopus phone app.` } : null,
-    taking_care: null,
+    taking_care: taking,
   };
 }
 
