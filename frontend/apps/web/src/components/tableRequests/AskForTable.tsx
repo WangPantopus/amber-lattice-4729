@@ -55,7 +55,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
   const [typed, setTyped] = useState<Partial<Wanted>>({});
   const place = places.find((one) => one.id === typed.placeId) ?? places[0];
   // What they typed stays: a plan that comes in later doesn't take its place.
-  const plan = typed.planId === null || (typed.planId === undefined && (typed.date || typed.time)) ? null : hosted.find((one) => one.id === typed.planId) ?? hosted[0] ?? null;
+  const plan = typed.planId === null || (typed.planId === undefined && (typed.date || typed.time)) ? null : hosted.find((one) => one.id === typed.planId) ?? (typed.planId ? null : hosted[0]) ?? null;
   const wanted = {
     date: typed.date ?? '', time: typed.time ?? '',
     people: typed.people ?? (plan ? Math.min(MOST, Math.max(FEWEST, plan.going_count + 1)) : FEWEST),
@@ -71,7 +71,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
     const same = wantedTable();
     if (same && !Object.keys(typed).length) {
       const { date, time } = wallTime(new Date(same.at), places[0].time_zone);
-      setTyped({ people: same.people, ...(same.planId ? { planId: same.planId } : { planId: null, date, time }) });
+      setTyped({ people: same.people, planId: same.planId, date, time });
     }
     setOpen(true);
   };
