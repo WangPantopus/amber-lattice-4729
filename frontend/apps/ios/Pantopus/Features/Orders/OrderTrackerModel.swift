@@ -41,7 +41,7 @@ final class OrderTrackerModel {
         help = OrderHelpModel(api: api)
         state = seed.map(State.loaded) ?? .loading
         help.onOrder = { [weak self] in self?.answered($0) }
-        help.onRead = { [weak self] in await self?.readNow() }
+        help.onRead = { [weak self] in await self?.readForTap() }
     }
 
     var order: StorefrontOrderDTO? {
@@ -71,9 +71,12 @@ final class OrderTrackerModel {
 
     private func keepReading() async {
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : 12))
+            let isMoving = order?.status.isOpen ?? true
+            try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : isMoving ? 12 : 30))
             guard !Task.isCancelled else { return }
-            if !isHidden, order?.status.isOpen ?? true { await read() }
+            // Picked up long ago, and a refund may still be waiting for the business or for Stripe.
+            let waits = order?.help?.state == .asked || order?.help?.state == .agreed
+            if !isHidden, isMoving || waits { await read() }
         }
     }
 
@@ -103,6 +106,17 @@ final class OrderTrackerModel {
         return nil
     }
 
+    /// The order as it is now, for a tap whose answer was lost. Overtaken by another read, it reads again: only a read of
+    /// its own can say.
+    private func readForTap() async -> StorefrontOrderDTO? {
+        for _ in 0..<3 {
+            let before = reads
+            if let now = await readNow() { return now }
+            guard reads > before + 1 else { return nil }
+        }
+        return nil
+    }
+
     /// The whole order in the answer to a tap.
     private func answered(_ new: StorefrontOrderDTO) {
         reads += 1
@@ -113,6 +127,7 @@ final class OrderTrackerModel {
     private func show(_ new: StorefrontOrderDTO) {
         let moved = order.map { $0.status != new.status } ?? false
         state = .loaded(new)
+        help.shown(new)
         // Its card on the Lock Screen says the same.
         OrderLiveActivityController.shared.follow(new)
         if moved { NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil) }
@@ -126,7 +141,7 @@ final class OrderTrackerModel {
         defer { isCancelling = false }
         do {
             let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
-            show(answer.order)
+            answered(answer.order)
             toast = ToastMessage(text: "Order cancelled.", kind: .success)
         } catch let failure as StorefrontFailure {
             // Accepted meanwhile, most likely: what it is now says it best.

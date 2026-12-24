@@ -401,7 +401,10 @@ extension BusinessOrdersViewModel {
             let now = await read(order.id)
             if let now { put(now) }
             if let now, now.refundAsk?.decline == nil {
-                toast = ToastMessage(text: failure?.refusal?.message ?? "\(order.customer.firstName) knows you can\u{2019}t.", kind: .neutral)
+                // Only a no that the order has is told as one: a colleague may have given the money back meanwhile.
+                let isNo = now.refundAsk?.state == "said_no"
+                let words = isNo ? "\(order.customer.firstName) knows you can\u{2019}t." : "This is how it stands now."
+                toast = ToastMessage(text: failure?.refusal?.message ?? words, kind: .neutral)
                 return nil
             }
             if let refusal = failure?.refusal { return refusal.message ?? OrderHelpWords.didNotSend }

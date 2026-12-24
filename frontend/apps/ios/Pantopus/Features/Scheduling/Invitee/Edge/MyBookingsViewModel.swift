@@ -177,6 +177,8 @@ final class MyBookingsViewModel {
         let answer = BookingNewTimeAnswer(bookingId: booking.id, startAt: time.startAt, accept: accept, line: time.line)
         let outcome = await answer.send()
         toastMessage = outcome.words
+        // Answered: its buttons go, also when the list can't be read again.
+        if outcome.isDone { newTimes.removeAll { $0.id == booking.id } }
         if opened?.id == booking.id { opened?.changes += 1 }
         await fetch(quietly: true)
         answeringNewTime = nil

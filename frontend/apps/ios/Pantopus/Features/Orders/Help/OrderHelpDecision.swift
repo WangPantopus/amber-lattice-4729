@@ -26,7 +26,7 @@ extension OrderHelpModel {
         case let .team(reason):
             return letterDecision(order, isFromReason: reason != nil)
         case .why:
-            guard let help = order.help, help.isChoosing, !help.reasons.isEmpty else { return nil }
+            guard let help = help(of: order), help.isChoosing, !help.reasons.isEmpty else { return nil }
             return Decision(
                 id: "orderHelp.why",
                 look: .of("bill"),
@@ -37,7 +37,7 @@ extension OrderHelpModel {
                 acts: [Decision.Act(id: "close", title: "Close", style: .quiet)]
             )
         case let .words(key):
-            guard let help = order.help, help.isChoosing, let reason = help.reasons.first(where: { $0.key == key }) else { return nil }
+            guard let help = help(of: order), help.isChoosing, let reason = help.reasons.first(where: { $0.key == key }) else { return nil }
             return wordsDecision(order, help: help, reason: reason)
         }
     }

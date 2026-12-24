@@ -8,8 +8,8 @@
 //  the order is read first and pressing again is safe.
 //
 
-import Foundation
 import Observation
+import UIKit
 
 @Observable
 @MainActor
@@ -40,9 +40,17 @@ final class OrderHelpModel {
 
     /// The button on its way.
     private(set) var busy: String?
-    private(set) var problem: String?
+    private(set) var problem: String? {
+        didSet { Self.tell(problem) }
+    }
+
     /// Said on the card, where a button of its own was refused.
-    private(set) var cardProblem: String?
+    private(set) var cardProblem: String? {
+        didSet { Self.tell(cardProblem) }
+    }
+
+    /// What could be chosen, from the last order that said it: a read that couldn't tell doesn't close the sheet.
+    private var held: OrderHelpDTO?
     /// How the letter opens.
     private var opening = ""
     @ObservationIgnored private var movedAt = Date.distantPast
@@ -67,8 +75,32 @@ final class OrderHelpModel {
         movedAt = Date()
     }
 
-    func open() {
+    /// It comes up over the button, so VoiceOver is told.
+    private static func tell(_ problem: String?) {
+        guard let problem else { return }
+        UIAccessibility.post(notification: .announcement, argument: problem)
+    }
+
+    func help(of order: StorefrontOrderDTO) -> OrderHelpDTO? {
+        order.help ?? held
+    }
+
+    /// Another order is on the page. Asked or answered meanwhile, on another phone perhaps: the choices close for good, and
+    /// don't come back by themselves when it can be asked again.
+    func shown(_ order: StorefrontOrderDTO) {
+        guard let help = order.help else { return }
+        if let held, held.state != help.state { cardProblem = nil }
+        held = help
+        guard !help.isChoosing else { return }
+        switch step {
+        case .why, .words: go(to: nil)
+        case .team, .done, nil: break
+        }
+    }
+
+    func open(_ help: OrderHelpDTO) {
         guard !hasJustMoved else { return }
+        held = help
         cardProblem = nil
         go(to: .why)
     }
@@ -125,7 +157,8 @@ extension OrderHelpModel {
     }
 
     private func send(_ order: StorefrontOrderDTO, ask: Bool) {
-        guard case let .words(key) = step, let help = order.help, let reason = help.reasons.first(where: { $0.key == key }) else { return }
+        guard case let .words(key) = step,
+              let reason = help(of: order)?.reasons.first(where: { $0.key == key }) else { return }
         let words = words(for: reason)
         guard !words.isEmpty else { return }
         busy = ask ? "ask" : "tell"

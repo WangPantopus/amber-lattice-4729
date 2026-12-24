@@ -31,7 +31,7 @@ struct OrderHelpSection: View {
     private var choosing: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             if !help.reasons.isEmpty {
-                GhostButton(title: OrderHelpWords.open) { model.open() }
+                GhostButton(title: OrderHelpWords.open) { model.open(help) }
                     .accessibilityIdentifier("orderHelp.open")
             } else if let write = help.action(.write) {
                 // Nothing left to send to the shop: the team is still there.
@@ -68,7 +68,7 @@ struct OrderHelpSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !help.facts.isEmpty { facts }
-            if let problem = model.cardProblem {
+            if help.state == .asked, let problem = model.cardProblem {
                 Text(problem)
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)

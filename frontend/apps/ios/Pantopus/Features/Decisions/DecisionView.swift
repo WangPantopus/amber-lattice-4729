@@ -70,6 +70,7 @@ struct DecisionView: View {
                     .scaledFont(21, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
+                    .titlesPanel()
                 if let subtitle = decision.subtitle {
                     Text(subtitle)
                         .scaledFont(16)
@@ -95,6 +96,7 @@ struct DecisionView: View {
                 .scaledFont(21, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
+                .titlesPanel()
             if let subtitle = decision.subtitle {
                 Text(subtitle)
                     .scaledFont(16)
@@ -320,7 +322,7 @@ private struct DecisionField: View {
                 .typesInFieldOnTap()
                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                 .disabled(isBusy)
-                .onChange(of: text) { _, now in if now.count > field.most { text = String(now.prefix(field.most)) } }
+                .onChange(of: text) { _, now in if now.utf16.count > field.most { text = now.studioCut(field.most) } }
                 .accessibilityLabel(field.label)
                 .accessibilityIdentifier("decision.field")
         }

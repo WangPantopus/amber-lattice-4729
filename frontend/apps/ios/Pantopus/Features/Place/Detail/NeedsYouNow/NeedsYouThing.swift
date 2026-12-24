@@ -273,3 +273,31 @@ struct NeedsYouLook: Equatable {
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
 }
+
+extension NeedsYouNowModel {
+    /// What this app opens, by the contract's names (section 3.4): the server leaves out anything else, so it never
+    /// leads. A name whose screens are off for the first launch, or for this person, isn't sent.
+    static func opens(homeId: String?) -> [String] {
+        let id = "00000000-0000-4000-8000-000000000000"
+        let links: [(name: String, link: String)] = [
+            ("task", "homes/\(id)/tasks/\(id)"),
+            ("home_members", "homes/\(id)/members?tab=requests"),
+            ("notifications", "notifications"),
+            ("connections", "connections?tab=requests"),
+            ("assistant", "assistant?nudge=\(id)"),
+            ("post", "posts/\(id)"),
+            ("dispatch", "dispatch/\(id)"),
+            ("business_dispatch", "business/\(id)/dispatch/\(id)"),
+            ("business_orders", "businesses/\(id)/orders"),
+            ("order", "order/\(id)"),
+            ("invoice", "invoice/\(id)"),
+            ("activity", "activity?tab=active"),
+            ("mailbox", "mailbox")
+        ]
+        let plans = PlansFlags.shared.plans ? ["plan", "plan_requests"] : []
+        let week = YourWeekFlags.shared.isOn ? ["week"] : []
+        return plans + week
+            + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
+            + (homeId == nil ? [] : ["pickup_days"])
+    }
+}

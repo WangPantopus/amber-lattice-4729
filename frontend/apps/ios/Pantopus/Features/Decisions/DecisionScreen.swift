@@ -83,6 +83,8 @@ struct DecisionScreen: View {
     var body: some View {
         GeometryReader { proxy in
             page
+                // Another question starts at its top, however far down the last one was read.
+                .id(decision.id)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 .onChange(of: proxy.size.height, initial: true) { _, now in room = now }
         }

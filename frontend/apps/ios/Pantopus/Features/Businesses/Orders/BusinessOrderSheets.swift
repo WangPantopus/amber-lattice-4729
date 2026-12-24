@@ -264,7 +264,7 @@ struct BusinessRefundDeclineSheet: View {
                         placeholder: "\(order.customer.firstName) reads this",
                         identifier: "businessOrders.refundAsk.note"
                     )
-                    .onChange(of: note) { _, now in if now.count > Self.most { note = String(now.prefix(Self.most)) } }
+                    .onChange(of: note) { _, now in if now.utf16.count > Self.most { note = now.studioCut(Self.most) } }
                     if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
                 }
                 .padding(Spacing.s4)

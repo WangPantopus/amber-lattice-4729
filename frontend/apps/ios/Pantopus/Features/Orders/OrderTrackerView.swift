@@ -17,6 +17,7 @@ struct OrderTrackerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Kept behind the hub's other segments, where it is open beside My orders.
     @Environment(\.isHiddenSubTab) private var isHidden
+    @Environment(\.scenePhase) private var scenePhase
     /// The screen's width, for the pass and the receipt side by side on a wide screen.
     @State private var width: CGFloat = 0
     private let justPlaced: Bool
@@ -52,6 +53,9 @@ struct OrderTrackerView: View {
         .onChange(of: isHidden, initial: true) { was, isHidden in
             model.isHidden = isHidden
             if was, !isHidden { Task { await model.read() } }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isHidden { Task { await model.read() } }
         }
         // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
         // Nor is it beside My orders, when the order it covers is.
@@ -370,7 +374,8 @@ private extension OrderTrackerView {
         case .placed: justPlaced ? "Order sent! Waiting for \(order.business.name)" : "Waiting for \(order.business.name) to accept"
         case .accepted, .preparing: accepted(order)
         case .ready: "Ready for pickup!"
-        case .completed: "Picked up"
+        // The line under it says whether and when it was picked up.
+        case .completed: order.receiptLine == nil ? "Picked up" : "Completed"
         case .declined, .expired: "\(order.business.name) couldn't take this order"
         case .cancelled: "This order was cancelled"
         case .noShow: "This order wasn't picked up"
