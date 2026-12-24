@@ -455,14 +455,14 @@ describe('raw User response audit', () => {
     const app = createApp('/api/chat', require('../../routes/chats'));
     seedTable('ChatParticipant', [{
       id: 'participant-1',
-      room_id: 'room-1',
+      room_id: '99999999-9999-4999-8999-999999999999',
       user_id: 'viewer-user',
       is_active: true,
       role: 'member',
     }]);
     seedTable('ChatMessage', [{
       id: 'message-1',
-      room_id: 'room-1',
+      room_id: '99999999-9999-4999-8999-999999999999',
       user_id: 'sender-user',
       actor_user_id: 'private-actor-user',
       message: 'Hello',
@@ -481,7 +481,7 @@ describe('raw User response audit', () => {
     seedTable('MessageReaction', []);
 
     const res = await request(app)
-      .get('/api/chat/rooms/room-1/messages')
+      .get('/api/chat/rooms/99999999-9999-4999-8999-999999999999/messages')
       .set('x-test-user-id', 'viewer-user');
 
     expect(res.status).toBe(200);
@@ -547,16 +547,17 @@ describe('raw User response audit', () => {
   test('chat message edits strip internal actor ids from REST responses', async () => {
     const app = createApp('/api/chat', require('../../routes/chats'));
     // Editing needs the writer to still be in the room.
+    seedTable('ChatRoom', [{ id: '99999999-9999-4999-8999-999999999999', type: 'group', is_active: true }]);
     seedTable('ChatParticipant', [{
       id: 'participant-1',
-      room_id: 'room-1',
+      room_id: '99999999-9999-4999-8999-999999999999',
       user_id: 'viewer-user',
       is_active: true,
       role: 'member',
     }]);
     seedTable('ChatMessage', [{
-      id: 'message-1',
-      room_id: 'room-1',
+      id: '88888888-8888-4888-8888-888888888888',
+      room_id: '99999999-9999-4999-8999-999999999999',
       user_id: 'viewer-user',
       actor_user_id: 'private-actor-user',
       message: 'Old text',
@@ -566,7 +567,7 @@ describe('raw User response audit', () => {
     }]);
 
     const res = await request(app)
-      .put('/api/chat/messages/message-1')
+      .put('/api/chat/messages/88888888-8888-4888-8888-888888888888')
       .set('x-test-user-id', 'viewer-user')
       .send({ messageText: 'New text' });
 

@@ -59,7 +59,7 @@ function what(scopeOrCard) {
 
 /** The person's open requests, read once for whoever needs them (their rows here, and their quotes in needsYouToday). */
 function myRequests(read) {
-  read.dispatchMine ||= v1().listMine({ user: userFor(read), status: 'active', limit: 50 }).then((found) => listOf(found, 'dispatches'));
+  read.dispatchMine ||= v1().listMine({ user: userFor(read), status: 'active', limit: 50, orThrow: read.strict === true }).then((found) => listOf(found, 'dispatches'));
   return read.dispatchMine;
 }
 

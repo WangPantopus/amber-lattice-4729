@@ -1,4 +1,4 @@
-# Navigation decisions, October 13 to December 23, 2026
+# Navigation decisions, October 13 to December 24, 2026
 
 The founder's dated decisions about the tab bar, the side menu, Today and Pulse, moved word for word from `AGENTS.md` on
 December 23, 2026. Later entries replace earlier ones. The rules in force are in [AGENTS.md](../../AGENTS.md); read this
@@ -109,6 +109,10 @@ Moment leads the list it went to, and "Set your Home once…" waits at least 8 s
 one name in the new Pulse, said once on its card; new places that name a kind use it, and the older Pulse keeps its
 own. Steps 2 and 3 of that plan are not approved: a writing screen of its own for Posts, a friend's question pinned on
 top, fewer reactions and changes to Close circle each need the founder's yes.
+On December 24 the founder asked for one place to find everything a person saved, whatever it is, in categories and
+newest first, and put it in the Record tab of their own profile. "Saved" there shows how many of each kind (posts, plans,
+tasks, items, businesses, offers, places, field guide, searches), to its owner alone; each opens the Saved list, as "View"
+does after a save. My posts keeps its Saved tab, and the older pages for saved tasks and saved items open their category.
 The founder doesn't want "Neighborhood" as a name in the app. The side menu
 (☰) is on the top screen of every tab on iOS and Android; web keeps its
 sidebar and menu. New tabs and redesigned tab screens keep the menu button,

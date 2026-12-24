@@ -1481,37 +1481,8 @@ router.post('/coupon/order', async (req, res, next) => {
 router.post('/coupon/save', validate(couponBrowseSchema), async (req, res, next) => {
   try {
     const { offerId } = req.body;
-    const { data: offer, error: offerError } = await supabaseAdmin.from('EarnOffer')
-      .select('id, merchant_id, status, expires_at').eq('id', offerId).maybeSingle();
-    if (offerError) return res.status(503).json({ error: "We couldn't save this offer. Please try again." });
-    if (!offer) return res.status(404).json({ error: 'Offer not found' });
-    // Wave E local-mail campaign offers must be clipped through the Wave E mailbox endpoints so campaign_id and
-    // home_id attribution are set and legacy saves cannot collide on (offer_id, user_id). This comes before the
-    // status check: a campaign's offer row keeps the status 'draft' for as long as it lives.
-    const { data: campaign, error: campaignError } = await supabaseAdmin.from('AdCampaign')
-      .select('id').eq('offer_id', offerId).limit(1).maybeSingle();
-    if (campaignError) return res.status(503).json({ error: "We couldn't save this offer. Please try again." });
-    if (campaign) {
-      return res.status(409).json({ error: 'Save this local offer directly from your mailbox.' });
-    }
-    if ((offer.status && offer.status !== 'active')
-      || (offer.expires_at && Date.parse(offer.expires_at) <= Date.now())) {
-      return res.status(404).json({ error: 'Offer not found' });
-    }
-
-    const { error } = await supabaseAdmin
-      .from('OfferRedemption')
-      .upsert({
-        offer_id: offerId,
-        user_id: req.user.id,
-        merchant_id: offer.merchant_id || null,
-        redemption_type: 'save',
-        status: 'pending',
-      }, { onConflict: 'offer_id,user_id', ignoreDuplicates: true });
-    if (error) {
-      logger.error('[Coupon] save failed', { offerId, error: error.message });
-      return res.status(500).json({ error: "We couldn't save this offer. Please try again." });
-    }
+    const answer = await require('../services/saved/offerSaves').saveOffer(offerId, req.user.id);
+    if (answer.status !== 200) return res.status(answer.status).json({ error: answer.error });
 
     await logMailEvent(req.user.id, 'coupon_code_saved', null, { offer_id: offerId });
 

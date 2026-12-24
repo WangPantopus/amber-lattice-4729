@@ -5,21 +5,20 @@ import Link from 'next/link';
 import { useEffect, useState, useCallback, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getInitials } from '@pantopus/ui-utils';
 import type { ConversationTopic } from '@pantopus/types';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
-import { useChatMessages, CONVERSATION_NOT_READY, chatPersonAvatar, chatPersonHandle, chatPersonHref, chatPersonName } from '../../hooks/useChatMessages';
+import { useChatMessages, chatPersonAvatar, chatPersonHandle, chatPersonHref, chatPersonName } from '../../hooks/useChatMessages';
 import ChatMessageList from './ChatMessageList';
 import ChatSearch from './ChatSearch';
 import ChatNotificationPreference from './ChatNotificationPreference';
 import ChatInput from './ChatInput';
-import GigPickerModal from './GigPickerModal';
-import ListingPickerModal from './ListingPickerModal';
+import ChatHeaderActions from './ChatHeaderActions';
+import { useChatAttachments } from './attach/useChatAttachments';
 import ImageLightbox from './ImageLightbox';
 import ListingShareAddressButton from './ListingShareAddressButton';
-import PersonMoney from './PersonMoney';
 import ReportModal from '../ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '../ui/confirm-store';
@@ -83,9 +82,6 @@ export default function ConversationView({
     return () => document.removeEventListener('keydown', onKey);
   }, [showDrawer]);
 
-  // ── Attachment modals ───────────────────────────────────
-  const [showGigPicker, setShowGigPicker] = useState(false);
-  const [showListingPicker, setShowListingPicker] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string; roomId?: string; messageId?: string } | null>(null);
 
   // ── Listing topic owner tracking (for Share Address) ───
@@ -257,53 +253,7 @@ export default function ConversationView({
     [chat, fetchTopics],
   );
 
-  // ── Attachment action handlers ───────────────────────────
-  const handleAttachAction = useCallback((action: 'gig' | 'listing') => {
-    if (action === 'gig') setShowGigPicker(true);
-    else if (action === 'listing') setShowListingPicker(true);
-  }, []);
-
-  const gigSendMutation = useMutation({
-    mutationFn: async (gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-      return chat.sendSharedMessage({
-        text: gig.title,
-        messageType: 'gig_offer',
-        metadata: { gigId: gig.id, title: gig.title, category: gig.category, price: gig.price, status: gig.status },
-        topicRequest: { topicType: 'task', topicRefId: gig.id, title: gig.title },
-      });
-    },
-  });
-
-  const handleGigSelected = useCallback((gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-    setShowGigPicker(false);
-    if (!chat.resolvedRoomId) {
-      // Keep a reason already on screen (why the conversation couldn't start).
-      chat.setError(chat.error || CONVERSATION_NOT_READY);
-      return;
-    }
-    gigSendMutation.mutate(gig);
-  }, [chat, gigSendMutation]);
-
-  const listingSendMutation = useMutation({
-    mutationFn: async (listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-      return chat.sendSharedMessage({
-        text: listing.title,
-        messageType: 'listing_offer',
-        metadata: { listingId: listing.id, title: listing.title, category: listing.category, price: listing.price, condition: listing.condition, status: listing.status, imageUrl: listing.imageUrl, isFree: listing.isFree },
-        topicRequest: { topicType: 'listing', topicRefId: listing.id, title: listing.title },
-      });
-    },
-  });
-
-  const handleListingSelected = useCallback((listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-    setShowListingPicker(false);
-    if (!chat.resolvedRoomId) {
-      // Keep a reason already on screen (why the conversation couldn't start).
-      chat.setError(chat.error || CONVERSATION_NOT_READY);
-      return;
-    }
-    listingSendMutation.mutate(listing);
-  }, [chat, listingSendMutation]);
+  const attach = useChatAttachments({ chat, otherUserId, topics: true, ready: Boolean(chat.resolvedRoomId) });
 
   const handleImageClick = useCallback((url: string, title?: string, roomId?: string, messageId?: string) => {
     setLightboxImage({ url, title, roomId, messageId });
@@ -401,9 +351,9 @@ export default function ConversationView({
                 )}
               </div>
             </div>
-            {/* Pay a person (money loop): the server says whether this pair may; never for yourself. */}
+            {/* Never for yourself. */}
             {currentUserId && otherUserId !== currentUserId && !loadFailureMessage && (
-              <PersonMoney otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} openWith={initialMoney} />
+              <ChatHeaderActions otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} openMoney={initialMoney} />
             )}
             <ChatSearch target={{ otherUserId, currentUserId }} />
             <ChatNotificationPreference target={{ otherUserId, currentUserId }} />
@@ -517,7 +467,7 @@ export default function ConversationView({
         onTypingChange={chat.onTypingChange}
         disabled={!!chat.directChatError}
         placeholder={chat.directChatError ? "You can't send messages in this conversation." : 'Message'}
-        onAttachAction={handleAttachAction}
+        attachments={attach.entries}
         replyingTo={chat.replyingTo}
         onCancelReply={chat.cancelReply}
         editingMessage={chat.editingMessage}
@@ -528,20 +478,7 @@ export default function ConversationView({
       </>
       )}
 
-      {/* Gig Picker Modal */}
-      <GigPickerModal
-        open={showGigPicker}
-        onClose={() => setShowGigPicker(false)}
-        onSelectGig={handleGigSelected}
-      />
-
-      {/* Listing Picker Modal */}
-      <ListingPickerModal
-        open={showListingPicker}
-        onClose={() => setShowListingPicker(false)}
-        onSelectListing={handleListingSelected}
-        otherUserId={otherUserId}
-      />
+      {attach.dialogs}
 
       {/* Image Lightbox */}
       <ImageLightbox

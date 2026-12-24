@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.data.api.models.homes.HomeDocumentDto
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowCardContext
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowView
@@ -42,6 +43,8 @@ fun DocumentSearchScreen(
         viewModel.configureNavigation(onOpenDocument = onOpenDocument)
         viewModel.load()
     }
+
+    SecureScreenEffect()
 
     SearchListShell(
         placeholder = "Search documents",
