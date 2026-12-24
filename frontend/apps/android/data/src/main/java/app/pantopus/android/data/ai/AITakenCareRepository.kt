@@ -59,6 +59,15 @@ class AITakenCareRepository
 
         suspend fun earlier(before: String?): NetworkResult<AICareEarlierResponse> = safeApiCall { api.takenCareEarlier(before, zone) }
 
+        /** A thing's own page closes when it ends; what was done is said once on the list under it. */
+        @Volatile private var words: String? = null
+
+        fun sayOnTheList(said: String) {
+            words = said
+        }
+
+        fun takeWords(): String? = words.also { words = null }
+
         /** Pause all; the answer is the page, already changed. */
         suspend fun pause(): NetworkResult<AITakenCareResponse> = keep(safeApiCall { api.pauseTakenCare(zone) })
 
