@@ -9,6 +9,7 @@ Anything that changes after December 24, 2026 is listed here with its date and r
 
 - **December 24: `device_time_zone` added** to the requests in sections 3 and 4. A new account with no home or place would otherwise read its times in the server's default zone.
 - **December 24: people who wait for an answer are always under "Today"** (or higher), even when the plan is on Saturday. Only the page's order changed.
+- **December 24: web addresses for the links on Taken care of** (section 7), and what to do with one an app can't open (section 4).
 - **December 24: a weekly plan's last week** has a line of its own: "Its last week. It ends Saturday" (section 4.2).
 
 ---
@@ -358,7 +359,7 @@ The page, from top to bottom: "Pause all" (hide it when `count` is 0 and nothing
 | `lately` | `{ at, day, line, link }[]` | "Lately" on that page, newest first, at most five. `link` may be `null`. Hide the heading when it is empty. |
 | `controls` | Control[] | The buttons on that page, in order. In `off`, a control with `on_row: true` is also on the row itself. |
 
-**Receipt:** `{ "id", "kind", "title", "line", "at", "day", "link" }`. `kind` is a row's kind, or `card` for something the person approved in Ask Pantopus. `day` is "Today", "Yesterday" or "Monday, December 21". Tapping opens `link`; with `null` the receipt isn't a button.
+**Receipt:** `{ "id", "kind", "title", "line", "at", "day", "link" }`. `kind` is a row's kind, or `card` for something the person approved in Ask Pantopus. `day` is "Today", "Yesterday" or "Monday, December 21". Tapping opens `link`; with `null`, or a link this app can't open, the receipt isn't a button.
 
 ### 4.1 Controls: the whole list
 
@@ -735,6 +736,7 @@ Put a heading wherever `day` changes. A cursor the server can't read answers `40
 ## 7. Links, notices and Ask Pantopus
 
 - **`pantopus://settings/rules` opens Taken care of** while the switch is on, from notices, cards and Settings → "What Pantopus does for you". No new link is needed. `pantopus://settings/memory` opens What Pantopus remembers, as today.
+- **Other links on that page, on the web:** `pantopus://settings/notifications` is `/app/profile/settings` (Notifications), `pantopus://plans/{id}` is `/app/plans/{id}`, and `pantopus://assistant?nudge={id}` is whatever the web opens for Ask Pantopus, or nothing.
 - **The web's notices:** while the switch is on for the caller, `exclude=assistant` on `GET /api/notifications`, on its unread count and on "Mark all read" leaves out only `assistant_brief` and `assistant_nudge`. The notices about rules (`assistant_rule`) and about memory (`assistant_memory_review`) come through, now that the web has their pages. With the switch off all four stay out, as today. The requests don't change.
 - **`cards`:** while the switch is on, send `ask_bar` in the chat request's `cards`, beside the names sent today. Ask Pantopus then describes the Ask bar and Taken care of. An app that doesn't send it keeps today's directions.
 - **The Ask bar** opens Ask Pantopus as "Ask Pantopus" does now: `surface=today` on the phones, with nothing typed in.
