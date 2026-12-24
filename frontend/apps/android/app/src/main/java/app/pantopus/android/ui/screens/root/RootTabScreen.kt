@@ -7662,10 +7662,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) { entry ->
                     // Unfolding a foldable (or widening the window) while reading pushed: the same story moves to the right
                     // of Today's 2-pane split. The window decides, by the same rule as Today's own split, and only when Today
-                    // is underneath with an edition to show beside it; otherwise the story stays open here.
+                    // is right underneath with an edition to show beside it; otherwise (from a chat) the story stays open here.
                     var showing by rememberSaveable { mutableStateOf<String?>(null) }
+                    val overToday =
+                        rememberSaveable { navController.previousBackStackEntry?.destination?.route == PantopusRoute.Today.path }
                     val todayEntry =
-                        remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
+                        remember(entry) {
+                            if (overToday) runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() else null
+                        }
                     val today: TodayTabViewModel? = todayEntry?.let { hiltViewModel(it) }
                     val todayAround = today?.around?.collectAsStateWithLifecycle()?.value
                     val editionBeside = todayAround.showsSwitch && todayAround?.magazine != null
@@ -7683,6 +7687,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                         onShowing = { showing = it },
+                        overEdition = overToday,
                     )
                 }
                 composable(

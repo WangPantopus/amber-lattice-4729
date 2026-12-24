@@ -633,6 +633,7 @@ private struct TodayStoryLinkOpener: ViewModifier {
             .onChange(of: aroundYou.page?.magazine != nil) { _, _ in take() }
             .navigationDestination(item: $pushed) { request in
                 LinkedStoryReader(key: request.key) { pushed = nil }
+                    .environment(\.storyFromChat, request.fromChat)
                     .toolbar(.hidden, for: .navigationBar)
             }
             .onChange(of: pushed) { _, now in if now == nil { rootTabs?.leftChatCard(in: .today) } }

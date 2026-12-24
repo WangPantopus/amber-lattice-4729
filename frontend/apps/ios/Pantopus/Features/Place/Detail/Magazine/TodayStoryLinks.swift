@@ -116,6 +116,11 @@ enum AroundYouStoryProbe {
     }
 }
 
+extension EnvironmentValues {
+    /// The Story Reader was opened from a chat: its Back is the chat, not the edition.
+    @Entry var storyFromChat = false
+}
+
 struct TodayStoryLinkRequest: Hashable, Identifiable {
     let key: String
     let count: Int
