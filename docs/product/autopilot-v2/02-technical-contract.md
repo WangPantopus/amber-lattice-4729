@@ -1,21 +1,22 @@
 # Contracts for daily routines, shared plans and delegated action
 
-**Proposal for review.** The [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql) reapplies the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) after the [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql) from #6982. The three versions must run in order. Only the last file is added by this draft. The restored SQL matches the second design commit of #6969 and retains its original defaults. This draft implements no application behavior. Section 6 lists the gaps to address before activation.
+**Foundation contract (#6981).** The hardened [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql) reapplies the six foundation tables after the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) and [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql) from #6982, incorporating all pre-merge SQL fixes (explicit opt-in defaults, midnight unresolved-exposure carryover, `currency`, frozen terms and unsettled-delete guards, `claim_attempt_dispatch`, strict terminal release proofs, explicit merchant SMS consent evidence, and handoff/place-context fields). This PR adds no runtime code. Section 6 lists compatibility and verification gates before enabling flags.
 
-## 1. Sequence and reuse
+## 1. Vertical build sequence and reuse
 
-| Release decision | Minimum visible result | Dependency and hold point |
+Every implementation PR ships a complete vertical slice — backend, permissions, iOS, Android, Web UI, and real-app verification — behind off-by-default feature flags so each release is testable end-to-end inside Pantopus.
+
+| PR | Complete vertical slice (iOS + Android + Web + Backend) | Verification & hold gate |
 |---|---|---|
-| A · Validate | [Prototype and interviews](./06-first-five-households.md), including a visitor, a normal commute and the competing organizer start. | No schema or live sends. Decide whether to build B. |
-| B · One responsibility | Manual area or verified source → fitting choice → save one recurring check → revalidate → receipt, Stop and completion. Works solo and without GPS. | Prove durable occurrence identity, scheduled channel, idempotent retries and failure recovery **before** claiming a reminder. No merchant or model dependency. |
-| B2 · Local proof alongside B | One consenting business and a reviewed inquiry, live reply or manual fallback, then collection or recovery. | Run as a disclosed pilot with existing checkout. No automatic dispatch or new spend authority. |
-| C · One handoff | One low-risk shared occurrence, reply, backup, withdrawal and finish across two devices. | Require a versioned owner, expiring reply grant and per-route evidence first. No production cohort until B and C pass hosted checks. |
-| D · Earn the return | Same routine on another day or a second responsibility, useful weekly review, privacy controls and reversible batch. | Use the same occurrence and delivery contracts. Add an optional channel only after observed demand. |
-| E · Save a plan | Weather watch and private guest draft, preview, per-recipient delivery and recovery. | Manual busy intervals work before Calendar access. No provider needed. Advance E earlier if it wins the acquisition test. |
-| F · Local fulfillment | Merchant recheck, service recovery, Crew Days and later business tools. | Real supply and recovery trial. Move to provider transactions only after consent, capacity and cancellation are proven. |
-| G · Broader delegation | Personal sources, occasions, shopping, travel, practice, bounded rules and eventually paid commitments. | Separate policy, founder and financial reviews. No deployment coupling to A–F. |
+| **#6981** | Hardened 6-table foundation SQL, compatibility checklist, unified notification & pre-submit veto contracts, and prototypes | Fresh-DB replay, `plpgsql_check` lint, pgTAP contracts, PostgREST baseline; zero runtime changes. |
+| **PR-2** | Everyday discovery (“What would make today better?”), `Today` integration (`?include=on_it,handled,nearby`), editable preferences, `hub.js` projection compatibility, 8-day weather, and one persistent watch | Verify deployed iOS/Android decoding of `/api/hub/preferences`, morning/evening brief regression, and real-app persistence across iOS Simulator, Android Emulator, and Web. |
+| **PR-3** | Real local commerce on existing storefronts, pickup slots, ordering (`pay_at_pickup`, card, gift card, loyalty), receipts, and unified notification folding across `engine.js` + `orderEvents.js` | End-to-end checkout, acceptance, ready/completed folding, and zero regression on existing storefront orders/payments. |
+| **PR-4** | Household coordination, shared shopping, `Your week` review (reversible-only batch + per-item version-safe Undo), and private “Who’s got it?” handoffs (`/api/public/asks/:token`) | Two-person household + non-account recipient phone: verify Sam's turn vs. reminder separation, 6 PM cutoff, backup preservation, and Undo preserving partner edits. |
+| **PR-5** | Friends, golf, restaurants, cards, weather recovery (`Save Saturday` with and without a café), separate `/confirm` vs. `/send`, named single-guest retry, and zero-pitch `/m/reply/[token]` merchant inquiries | End-to-end Maya ↔ merchant ↔ guests with Guaranteed Hold & Availability-Only recheck, `merchant_inquiry_guard`, and zero leaked guest PII. |
+| **PR-6** | Personal forwarding inbox (`u-<token>@in.pantopus.com` zero-tool sandbox), “Give to Pantopus” share sheet, `Ahead & Away` travel continuity, and home coverage (reusing `mailVacation.js`) | Prompt-injection neutralization, raw MIME purge, Work vs. Personal billing wall, timezone anchoring, and non-disclosure of home absence. |
+| **PR-7** | Practice Mode, standing permissions, **pre-submit** veto windows, and bounded financial execution (`reserve_mandate_spend` + `claim_attempt_dispatch` + `release_mandate_spend`) | Independent verification of midnight carryover, simultaneous pause/purchase, partial refunds, unsettled-delete block, and merchant accept-after-cancel handling before enabling `autopilot_spend_mandate`. |
 
-Inventory current task, reminder, plan, notification, account and receipt storage alongside the six foundation tables before proposing any extensions. Persistent concepts below are logical requirements, not a request for parallel data stores. If a safe personal reminder without a linked home cannot be represented, request a minimal reviewed extension for B. Never create a dummy home. Do not ship an ask that depends on a future delivery implementation.
+Start from the six founder-approved foundation tables alongside Pantopus's existing task, reminder, plan, notification, order, payment, and receipt tables. Never create a parallel task or payment system or a dummy home. If a later PR genuinely requires an additional table that existing stores cannot cleanly serve, propose it with explicit founder approval in that PR rather than forcing awkward storage workarounds.
 
 - [Needs you](../../../backend/services/ai/needsYou.js) filters for `origin='nudge'`. Represent the week as a nudge of kind `week_plan` for compatibility. Don’t also emit a separate week request. If using a future origin, change the reader and de-duplicate in the same release.
 - The [nudge engine](../../../backend/services/ai/nudges/engine.js) and [action cards](../../../backend/services/ai/actionCards.js) need a stable server action ID even for background cards with no session scope. Require the same transactional task receipt across old conversation and new batch callers before enabling writes. A null request ID is a release blocker.
@@ -89,9 +90,9 @@ Example private response for a lunch offer, with fictional values. The server ke
 | Effect | Private reversible save, explicit single confirmation, practice, or later bounded delegation. Only a reviewed mandate with fixed limits can authorize a delegated charge. | New audience, public post, private message, card mailing, home access, third-party liability, new merchant or changed cancellation terms require fresh review. |
 | Delivery | In-app, opted-in suggestion, explicit reminder, required pre-action notice or consequence of an existing transaction. | A default preference column, quiet device, failed push, read receipt, unverified link or expired veto cannot grant permission. |
 
-**Coffee reference trace.** Practice evaluates the same predicates without inventory reservation, charge, notice or merchant contact. In the delegated March fixture the preapproved East Mill branch, exact drink, fixed Pacific zone, one weekday order, $10 per order and day, $40 rolling week, $130 calendar month and March 31 expiry are already in force. Only after notice delivery by 7:00 and a verified route and live total at 7:30 may the server claim the attempt. Cancellation must remain supported through the disclosed cutoff before 7:35 preparation. Missing evidence falls back to review or skip. A later provider collection scan and processor settlement prove different events. A timeout freezes repeat spending on that routine until resolved. See §6 for why the restored functions alone cannot authorize this.
+**Coffee reference trace (aligned with `orders.js` and `orderPayments.js`).** Practice evaluates the same predicates without inventory reservation, charge, notice or merchant contact. Because Pantopus's existing storefront engine ([`orders.js`](../../../backend/services/businessCommerce/orders.js) lines 952–957) allows buyer cancellation only while `pending_payment` or `placed` and [`orderPayments.js`](../../../backend/services/businessCommerce/orderPayments.js) captures payment immediately upon merchant acceptance, **the veto window must close before submission**. In the delegated March fixture, the preapproved East Mill branch, exact drink, fixed Pacific zone, one weekday order, USD $10 per order and day, $40 rolling week, $130 calendar month, and March 31 expiry are in force. Required advance notice is delivered by 7:00 AM with a **pre-submit veto window until 7:25 AM**. Only after 7:25 passes untouched, with a verified route and live total at 7:30, may the server reserve spend, claim single dispatch (`claim_attempt_dispatch`), and submit the order to the café. Missing evidence, price overrun, or a tap before 7:25 stops submission cleanly ($0 charged). Post-acceptance cancellable advance orders require a separate merchant agreement and supporting order states later. A timeout freezes repeat spending on that routine until resolved.
 
-**An honest veto.** Compute the last safe cancel time from the provider’s binding window less the recovery margin. Require the reviewed minimum notice interval, an accessible cancellation route and positive delivery evidence on the approved channel before the automatic action. If actual terms end earlier, do not proceed. A person who ignores an ordinary suggestion has bought nothing. A notice supplements a preexisting mandate. A new rule is always affirmative, versioned and pausable. A mandatory notice remains visible in interruption metrics even if it consumes no optional slot.
+**An honest pre-submit veto.** Compute the veto cutoff strictly before outbound submission (`veto_executes_at < submission_at`), requiring the reviewed minimum notice interval, an accessible cancel/skip route, and positive delivery evidence on the approved channel before submission. Fence cancellation against `claim_attempt_dispatch` so a last-second tap can never race an outbound order. A person who ignores an ordinary suggestion has bought nothing. A notice supplements a preexisting mandate. A mandatory notice remains visible in interruption metrics even if it consumes no optional slot.
 
 ### Cross-surface acceptance checks
 
@@ -157,7 +158,7 @@ At cutoff the worker and reply handler serialize on the same version. If unanswe
 - `POST /week-plan/:requestId/undo` accepts specific receipts. Remove a new open task or restore its previous due date only if unchanged and still authorized. Return `reverted / preserved_completed / preserved_modified / no_access` independently. Never reveal hidden task details or undo another person’s work.
 - `PUT /week-plan/preferences` selects in-app, verified push **or** verified email, day, local time and kinds. Default no new push or email. Email contains a minimal private deep link and direct unsubscribe. Opening mail never approves an action.
 
-Route briefs, suggestions, requested reminders and consequential updates through one scheduler. Key by recipient, logical event, occurrence and revision. Before selecting a channel, reconcile identical causes across briefs, legacy nudges and watches. Evaluate current permissions, unsubscribe, prior attempts, local quiet hours, protected windows, deadline and viability. Reserve the optional daily slot atomically across workers. Respect the [attention rules](./01-behavior-and-quietness-spec.md). Avoid sending empty weeks and duplicate Monday retries.
+Route briefs, suggestions, requested reminders, consequential updates, and storefront order events ([`orderEvents.js`](../../../backend/services/businessCommerce/orderEvents.js) — `order_accepted`, `order_ready`, `order_completed`) through one unified notification policy. Key by recipient, logical event, occurrence and revision. Before selecting a channel, reconcile identical causes across briefs, legacy nudges, watches, and active order events so an ordinary morning can collapse into one calm update (e.g. *“Your coffee is ready at Mill Café. Your first meeting starts at 9, and you’re on schedule.”*) while never suppressing required safety, cancellation, or mandatory transactional notices. Evaluate current permissions, unsubscribe, prior attempts, local quiet hours, protected windows, deadline and viability. Reserve the optional daily slot atomically across workers. Respect the [attention rules](./01-behavior-and-quietness-spec.md). Avoid sending empty weeks and duplicate Monday retries.
 
 Separate `planned → queued → provider_accepted → delivered` from `suppressed / failed / unknown`. Record timestamps and channel per attempt. Only evidence of delivery supports “delivered.” A manual share carries no such evidence. Preserve sent events through correction, retries, Undo and later silence. A local-day projection is never the production ledger. Bound retention and redact destinations. The [pilot](./06-first-five-households.md) requires both aggregate interruptions and per-channel outcomes.
 
@@ -181,11 +182,34 @@ Separate `planned → queued → provider_accepted → delivered` from `suppress
 - Reserve atomically under the mandate lock. A receipt, including a replay, never grants dispatch. At execution revalidate the enabled flag, identity, exact terms, total, current grants, pause, vendor consent, deadline, reversible window and remaining exposure. Atomically claim the still-prepared attempt once with a durable provider idempotency key. Fence cancellation against that claim. No safe provider reconciliation means no automatic execution.
 - Release only after a fenced cancellation before send or authoritative evidence of full release or refund. A missing processor state, partial refund, elapsed window or customer report alone is insufficient. Never delete or reset financial history to regain allowance.
 
-## 6. Before activating the restored foundation
+## 6. Compatibility, hardened SQL invariants & activation gates
 
-The restored foundation contains `AgentPermissionKey`, `AgentSpendMandate`, `AgentWatch`, `AgentAttempt`, `DeliveryOutcome` and `MerchantInquiry`. Its reservation function checks a subset of stored facts under locks. It cannot prove their provenance, perform provider dispatch, authenticate the caller’s end user, enforce all transitions or validate a real inventory hold. The contact check requires evidence fields. Actual consent, suppression and expiry remain live service checks. Service-role writes must be restricted to reviewed operations.
+### Backward-compatibility verification (required even with all flags off)
 
-Before proposing a separate, additive migration, compare current constraints, reuse existing stores, resolve account deletion versus open settlements, specify immutable receipt and outbox storage, guest sessions, channel verification, suppression retention, worker concurrency and migration rollback. Recheck all row ownership links, key scopes, exact offer freezes, deletion paths and transition guards against the real schema. An isolated syntax or function exercise cannot certify these. Keep early pilot storage independent of this later proposal. Each new table needs founder approval.
+Adding columns to `public."UserNotificationPreferences"` changes the row returned by [`hub.js`](../../../backend/routes/hub.js) (`GET /api/hub/preferences`, which runs `select('*')` / `to_json(p)` and spreads `...data`). Even with all four `FeatureFlag` rows disabled, **PR-2 must verify tolerant decoding on currently installed iOS and Android versions and explicitly gate or project unflagged Autopilot preference fields** so legacy clients stay safe.
+
+Every implementation PR must run regression checks covering:
+1. Existing installed iOS and Android app versions against the updated backend.
+2. Existing notification preferences, quiet hours, and prior opt-outs.
+3. Morning and evening briefings (`morning_brief_push_mode` defaults `'push'`).
+4. `Today`, `Plans`, and household tasks.
+5. Existing business storefront orders (`orders.js`), payments (`orderPayments.js`), and order notifications (`orderEvents.js`).
+6. Turning Autopilot flags back off after an account has started using them (preserving Stop, receipts, and recovery on open items).
+
+### Hardened invariants enforced in `20261224053000_autopilot_v2_foundation_restore.sql`
+
+The hardened migration in this PR closes every SQL gap identified during review before merge:
+
+| Requirement | Enforced in `20261224053000` | Remaining service / PR-level gate |
+|---|---|---|
+| **Explicit weekly opt-in** | `week_plan_enabled` and `week_plan_email_enabled` default `false`. | PR-2/PR-4 require explicit user opt-in and verified destination before any push/email; gate unflagged fields in `hub.js`. |
+| **`Needs you` compatibility** | `AgentRequest.origin` widened additively; existing `'nudge'` preserved. | PR-4 emits weekly review as `origin='nudge', kind='week_plan'` (or updates `needsYou.js` atomically in the same PR). |
+| **Guest handoff security** | `DeliveryOutcome` adds `occurrence_version`, `reply_session_hash`, `reply_session_expires_at`, `guest_reminder_channel`, `guest_reminder_verified_at`. | PR-4 enforces single-responder lock, CSRF-protected session exchange, and independent channel verification before suppressing sender backup. |
+| **Merchant SMS/email consent** | `MerchantInquiry` drops bare `'claimed_business'` and requires `contact_consent_basis` (`explicit_merchant_opt_in` or `wrote_to_us_first`), `contact_consent_scope`, `contact_consent_evidence`, and `contact_consent_at`, plus `merchant_inquiry_guard()` cross-customer lock. | PR-5 verifies live consent provenance and suppression status before outbound contact. |
+| **Immutable terms & currency** | `AgentSpendMandate` and `AgentAttempt` carry `currency`; `AgentAttempt` carries `business_id`, `spend_category`, `terms_digest`, `terms_snapshot`, `dispatch_state`, `dispatch_idempotency_key`, `processor_resolution_ref`, `verified_return_cents`; `agent_attempt_freeze_reserved_terms` trigger blocks mutation while reserved. | PR-7 validates live merchant terms & price immediately before reservation and dispatch claim. |
+| **Pause, Wallet & replay safety** | `reserve_mandate_spend` locks `AgentSpendMandate`, `UserNotificationPreferences FOR SHARE`, and `AgentPermissionKey FOR SHARE` **before** any replay return, validates frozen terms, `single_guarantor` vs `group_payment_mode`, and active watch/deadlines, and returns `dispatch_claimed = false`. | PR-7 requires `claim_attempt_dispatch` before any provider submission so replays can never double-submit and simultaneous pause/purchase serialize cleanly. |
+| **Midnight carryover & strict release** | `reserve_mandate_spend` counts **all unresolved reservations (`processor_payment_state IN ('none', 'pending_verification', 'authorized')`) across every active window** (carrying yesterday's unresolved $6.25 past midnight against today's $10 daily cap). `release_mandate_spend` releases **only** on `dispatch_state = 'cancelled_before_send' AND processor_payment_state = 'none'` OR verified `released`/`refunded` with `processor_resolution_ref` and `verified_return_cents >= reserved_cents`. | PR-7 reconciles merchant acceptance arriving after cancellation via Stripe refund/dispute flows; keeps `autopilot_spend_mandate` off until independently verified. |
+| **Financial history delete guard** | `agent_attempt_prevent_unsettled_delete` trigger blocks deletion of `AgentAttempt` rows while `reservation_state = 'reserved'` or `processor_payment_state IN ('pending_verification', 'authorized')`. | PR-7 implements account-deletion workflow that settles/resolves open exposure and retains minimal required financial evidence before removing account rows. |
 
 **Acceptance scenarios for implementation review**
 
@@ -195,60 +219,7 @@ Before proposing a separate, additive migration, compare current constraints, re
 | Guest scanner, forwarded link, parallel replies and 6 PM worker | Reads have no effects. One response wins. Exactly one eligible reminder or an explained suppression. |
 | Quiet hours, changed route, missing eighth forecast day, revoked membership | No fabricated forecasts, fallback privacy leaks, duplicate pushes or silent relocation. |
 | Two offers for the last slot, changed time, withdrawn capacity or late recheck | No duplicate confirmation, stale send or charge. Show who must act next. |
-| Personal-share cap, changed merchant or amount, paused replay and lost provider acknowledgment | No unauthorized commitment. Pending amount stays counted until resolved. |
+| Midnight rollover with unresolved $6.25, simultaneous pause/purchase, partial refund, or late merchant accept | Unresolved amount stays counted past midnight ($12.50 blocked under $10/day cap); pause serializes with claim; partial refund cannot release cap; late accept triggers reconciliation. |
 | Completion without invoice, invoice without completion or unanswered attendance question | Distinct states and no phantom savings or goal credit. |
 
-
-### Requirements still open after the restore
-
-| Restored behavior | Proposed release condition |
-|---|---|
-| Weekly plan and email preference columns default to true, even though audience flags default off. | A default value is no consent evidence. Require an explicit versioned choice of one route, a verified destination and current opt-in. Absent evidence means in-app only. Preserve existing brief choices and unsubscribe history. |
-| `AgentRequest` accepts a week origin. | A widened constraint alone does not surface that origin in Needs you. Keep the existing nudge origin for the compatible pilot. |
-| The reply record can store a link hash and state. | Before issuing links, implement occurrence version checks, one effective responder, narrow session expiry, withdrawal, independent reminder consent and durable, deduplicated sends. A shared link has no provider receipt. |
-| Merchant consent accepts a claimed-business basis. | Require specific contact permission, timestamp, scope, evidence reference and current suppression check. Decline stale requests atomically. A listing is never permission to text. |
-| An attempt can be reserved without a bound business, category, currency, final amount and group guard. | Freeze the reviewed terms and validate them against the active watch and current mandate. Apply all-in exposure and single-guarantor checks. A free-cancellation boolean supplied by a caller is insufficient. |
-| A reserved replay can return success before the global pause and Wallet checks. | Revalidate permissions before every action. Treat both fresh and replayed reservation results as accounting receipts only. Require a single durable dispatch claim. |
-| The release path can accept no processor state or an elapsed window. | Require affirmative proof of fenced non-dispatch or full processor release or refund. Carry unresolved exposure across midnight and renewal. |
-| A watch or account deletion can affect attempt history. | Resolve outstanding money, preserve required settlement evidence with minimal data and prove safe retention and deletion before enabling payments. |
-
-An existing flag, table, or RPC is no proof of a working product. Verify the actual environment before activation. Never edit applied migrations in place. Preserve old function signatures for existing callers, introduce a versioned hardened path, restrict bypasses and retire obsolete permissions through a reviewed rollout.
-
-### Reference predicates for the later financial review
-
-These fragments describe required decisions on proposed fields. They are not executable against the current schema. They intentionally omit the transaction wrapper, identity checks, provider evidence verification and grant management. Keep the full proposal separate from the historical DDL.
-
-```sql
--- After locking and validating the actor, mandate and active watch.
-  IF v_a.business_id IS DISTINCT FROM p_business_id OR v_a.currency IS DISTINCT FROM v_m.currency
-     OR v_a.spend_category IS DISTINCT FROM v_m.category OR v_a.liability_cents <> p_amount_cents
-     OR v_a.liability_mode = 'none' OR v_a.terms_digest IS DISTINCT FROM p_terms_digest
-     OR NULLIF(trim(p_terms_digest), '') IS NULL OR v_a.terms_snapshot = '{}'::jsonb THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'TERMS_MISMATCH');
-  END IF;
-  IF v_a.liability_mode = 'single_guarantor' AND v_m.group_payment_mode <> 'front_for_group' THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'GROUP_LIABILITY_BLOCKED');
-  END IF;
-  PERFORM 1 FROM public."AgentWatch" w
-    WHERE w.id = v_a.watch_id AND w.user_id = v_m.user_id AND w.mandate_id = v_m.id
-      AND w.identity_context = v_m.identity_context AND w.status = 'active'
-      AND w.expires_at > clock_timestamp() FOR SHARE;
-  IF NOT FOUND OR v_a.decision_deadline_at IS NULL OR v_a.decision_deadline_at <= clock_timestamp()
-     OR (v_a.provider_hold_expires_at IS NOT NULL AND v_a.provider_hold_expires_at <= clock_timestamp()) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INACTIVE_OR_EXPIRED');
-  END IF;
-  -- Recheck pause, Wallet, venue, provider state, time, cap and actual cancellation terms.
-  -- Replays return an accounting receipt only. Dispatch needs a separate claim.
-
-  -- On release, require a terminal result. Neither elapsed time nor a user report is proof.
-  IF NOT (
-    (v_a.dispatch_state = 'cancelled_before_send' AND v_a.processor_payment_state = 'none')
-    OR (v_a.processor_payment_state IN ('released', 'refunded')
-        AND NULLIF(trim(v_a.processor_resolution_ref), '') IS NOT NULL
-        AND COALESCE(v_a.verified_return_cents, 0) >= v_a.reserved_cents)
-  ) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'PAYMENT_STILL_COUNTS');
-  END IF;
-```
-
-Hold the mandate lock through the budget comparison and reservation write. Count all unresolved reservations in every active window and settled attempts in the applicable reservation-time window. For example, $6.25 unresolved yesterday leaves only $3.75 of a $10 daily cap today. A concurrent purchase, retry with a different destination, or partial refund cannot increase available authority. Reconcile without creating a second order.
+An existing flag, table, or RPC is no proof of a working product. Verify the real environment across iOS, Android, and Web before enabling any flag beyond internal beta accounts. Never edit applied migrations in place.

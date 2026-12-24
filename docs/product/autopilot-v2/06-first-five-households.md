@@ -1,8 +1,14 @@
-# How to decide what to build first
+# How to measure and roll out Pantopus Autopilot
 
-**Question** — After Pantopus helps once, will someone rely on it again on an ordinary day, for the same routine or for something new? The intended benefit is fewer things to monitor, including for the person receiving a request.
+**Primary metric — Useful days per person per week** (including outcomes that succeed without opening the app). Alongside it, measure handled responsibilities, voluntary repeat delegation, breadth across life categories, reduction in manual checking and coordination, and interruptions/mistakes/unwanted actions.
 
-## Before implementation
+A person who opens Pantopus twice a week but relies on it every day can be one of our strongest users.
+
+## Build-first validation inside Pantopus
+
+Build each vertical slice (PR-2 through PR-7 in [02-technical-contract.md](./02-technical-contract.md)) behind off-by-default feature flags so we evaluate **real, working iOS, Android, and Web experiences** rather than paper prototypes alone. Use the [offline prototype](./04-prototype-v2.1.4.html) in parallel for quick copy/comprehension checks without slowing down flag-gated engineering.
+
+### Rapid comprehension checks (optional parallel check)
 
 Recruit ten conversations about the last real incident. Include the person who usually follows up, someone they ask, a renter, someone living alone and a frequent organizer. Ask both sides separately. “What slipped? Who remembered? What did you have to check again? How did you know it was done?” Compare with a city alert, a calendar and an ordinary text. Avoid asking whether they like AI.
 
@@ -35,15 +41,15 @@ Run the Everyday life walkthrough twice. Start with an unfamiliar place and fift
 **Compare the attention cost.** In the diary study, show in-app only versus an opted-in brief with the same useful decisions. Never withhold a promised reminder or cancellation right. Record optional interruptions, required notices, service messages, opens, unnecessary follow-ups and days a person wished for less contact. A daily purchase requiring daily interruption may be worse than the existing routine. Offer practice, fewer days or an ordinary review. Pause the candidate if recipients feel pressured or mistakes increase.
 
 
-## Compare ways in
+## Compare first-minute paths (“What would make today better?”)
 
 | Invitation | Value shown immediately | Outcome to verify |
 |---|---|---|
-| “I have 30 minutes here.” | A fitting option from an area and time alone. | A reported outing or fulfilled pickup before the return deadline. |
-| “Have my usual ready.” | A known place and a reviewed pickup or manual path. | A verified first collection and a voluntary repeat on another day. |
+| “Find something great nearby” / “I have 30 minutes here.” | A fitting option from a chosen area and time alone (no calendar, home, or setup required). | A reported outing or fulfilled pickup before the return deadline, then voluntary “Keep an eye out.” |
+| “Get lunch before my next commitment” / “Have my usual ready.” | A known place with real storefront availability/pickup slot or manual fallback. | A verified first collection and a voluntary repeat on another day. |
 | “Did anything change this week?” | A sourced exception or an honest ordinary week with correction. | The person resolves a real deadline. |
-| “Who’s got it?” | Enter one responsibility and pass it on without chasing an install. | A response, a clear owner and eventually a reported outcome. |
-| “Keep Saturday together.” | A weather-aware fallback and exact message preview without any merchant. | The organizer makes a genuine change and reports what happened. |
+| “Who’s got it?” / “Take care of an errand.” | Enter one responsibility and pass it on without chasing an install. | A response, a clear owner and eventually a reported outcome. |
+| “Plan something with friends” / “Keep Saturday together.” | A weather-aware fallback and exact message preview with or without a participating café. | The organizer makes a genuine change and reports what happened. |
 
 Recruit from comparable sources and periods. Rotate messages within the same eligible audience where possible. Keep direct guest links and existing app users separate. Record source, season, holiday versus ordinary week, eligibility, coverage, audience and group size. Show both all arrivals and eligible starts. Don’t compare a high-intent holiday search with an unrelated social impression as if randomized. If a path is rehearsed manually, label it and record labor. Make no claim of a live integration.
 

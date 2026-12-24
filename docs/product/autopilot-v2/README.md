@@ -1,37 +1,44 @@
 # Pantopus · A day that takes less work
 
-**Founder review 4 · Product proposal.** Open the [interactive walkthrough](./04-prototype-v2.1.4.html) and press **Next** without accepting anything. Would you miss Pantopus tomorrow? Would you trust it with the same job next week, or a different one?
+**Foundation PR (#6981) · Ready for founder merge to start PR-2.** Open the [interactive walkthrough](./04-prototype-v2.1.4.html) and press **Next** without accepting anything. Would you miss Pantopus tomorrow? Would you trust it with the same job next week, or a different one?
 
 > On an ordinary Tuesday I can get my coffee, find lunch between meetings, make a plan with friends and get home in time for dinner. I can see what’s already taken care of. When I travel, my plans come with me and my home stays covered.
 
-The strongest promise is continuity. Let someone bring one thing they want, do the legwork without another prompt, and carry the result into the next place it matters. A calendar knows when lunch fits. A local listing knows where to eat. Pantopus should find the meal that fits today, respect the budget, recheck the kitchen and own the follow-up if the order falls through. Sometimes it should simply protect the break.
+The strongest promise is continuity. Let someone bring one thing they want — **“What would make today better?”** — do the legwork without another prompt, and carry the result into the next place it matters. A calendar knows when lunch fits. A local listing knows where to eat. Pantopus connects personal intelligence, local businesses, trusted relationships, household coordination, and real-world execution. Sometimes it simply protects the break.
 
-## Review it in ten minutes
+## First-minute experience & North Star metric
 
-1. **First visit.** Try as a visitor. Change 45 minutes to 15, or remove participating businesses. A newcomer should get a feasible option before connecting anything. Return to Maya. The established account has permissions a visitor has never granted.
-2. **Tuesday, March 2.** Start at 6:30. Try the morning untouched, cancel before prep on a second run, then restart with a high price or missing notice. Try a garage slot that disappears, inspect the optional Pulse reply, review lunch, remove Marcus during invitation review, combine errands, keep the evening free and preview the physical card. Change My Ideal Life and see what disappears. Skip ahead to Denver and back.
-3. **March replay.** Compare one standing routine across 31 days under delegation, practice, pause and a provider timeout. Check the number of notices, verified outcomes and charges. Choose **Include household life** and inspect March 2 and 16. A high number of useful days from one habit says little about demand for the rest of the product.
-4. **January scenarios.** Keep the full household stress test. Start Jan 1 in Participant Mode, try an unsupported building, a private task, denied alerts and a link reply with no channel. Check both sides at 6 PM. Compare Jan 3’s week, Jan 5’s second task, Jan 8’s café and no-café paths, Jan 26’s service evidence and Jan 31’s recap.
-5. **[Monthly calculator](./05-unit-economics-calculator.html).** Price the March routine, then the recovery. Compare Pilot and Careful with zero paying businesses. Include founder time.
+- **Minute one (zero prerequisites):** No calendar sync, home verification, friend invite, or Autopilot setup required. Start with **“What would make today better?”** (*Find something great nearby · Get lunch before my next commitment · Plan something with friends · Take care of an errand · Give me some free time · Surprise me*). Deliver one specific, actionable local result immediately, then ask: **“Want me to keep an eye out for this automatically?”**
+- **Primary product metric:** **Useful days per person per week** (including useful outcomes that happen without opening the app), measured alongside handled responsibilities, voluntary repeat delegation, cross-category trust, reduced manual checking, and interruption/error counts.
 
-Download the HTML files together and open locally. Both work offline. All data, permissions, provider messages and outcomes are fictional. Playback controls sit outside the phone. The Tuesday, March replay and January clocks are independent. Advancing crosses deadlines. Restart day resets Tuesday, January has its own reset, and reload clears everything. No live orders, user research, location collection or sends.
+## Vertical build sequence (real product in every PR)
 
-## What to build first if approved
+Every implementation PR ships complete backend + iOS + Android + Web UI + permissions + real-app verification behind off-by-default feature flags, so we test the real product inside Pantopus from PR-2 onward rather than testing with paper prototypes alone.
 
-| Question | Recommendation | Evidence that changes the decision |
+| PR | What gets built (end-to-end across iOS, Android & Web) | What you can experience immediately |
 |---|---|---|
-| What attracts someone today? | Test “I’ve got 30 minutes here,” an ordinary repeat responsibility, a sourced local change and keeping friends together. Let the entry link open the answer. | Compare real useful outcomes per starter and time to value within eligible audiences. Retain the best entry for each audience if they differ. |
-| What should work end to end? | One dependable local routine in one area, plus a solo option anywhere. First show a fitting choice. Let the person save when to check again. Recheck and report the result. Try one willing business with explicit confirmation and a manual fallback alongside the household pilot. | If no one returns for the routine, improve fit or change the job. If reliable fulfillment is missing, narrow the offer to a verified handoff. |
-| Why keep it? | Tomorrow’s useful result with less chasing. Make repeats and genuinely different responsibilities equally visible. Private handoffs, weather recovery and a weekly review reuse those same decisions. | Check week four and eight reliance, missed promises, interruptions, support and recipient effort before adding categories. |
-| Where does this lead? | Today, Around you, Autopilot, My People, local commerce and Ahead & Away cooperate across home, regular places, temporary visits and travel. Keep the current navigation. | Introduce an authority or data source only when a demonstrated need warrants it. No automatic spending in the first release. |
+| **#6981** *(this PR)* | Hardened 6-table foundation SQL, compatibility requirements (`hub.js`), pre-submit veto alignment (`orders.js` / `orderPayments.js`), unified notification policy (`orderEvents.js`), contracts, and prototypes | Approve the complete product direction and clean foundation schema |
+| **PR-2** | Everyday discovery (**“What would make today better?”**), `Today` integration, editable preferences, `hub.js` projection check, and one persistent watch across iOS, Android, and Web | Pantopus proactively finds something useful wherever you are |
+| **PR-3** | Real local commerce using existing storefronts, pickup slots, ordering (`pay_at_pickup`, existing card/gift-card tenders), receipts, and unified notification folding | Find lunch, reorder coffee, or reserve an available service with real local businesses |
+| **PR-4** | Household coordination, shared shopping, `Your week` review (reversible batch + version-safe Undo), and private **“Who’s got it?”** handoffs | Pantopus organizes shared responsibilities without duplicate work |
+| **PR-5** | Friends, golf, restaurants, cards, weather recovery (`Save Saturday`), and zero-pitch `/m/reply/[token]` merchant inquiries | Pantopus coordinates meaningful activities with other people |
+| **PR-6** | Forwarding inbox (`u-<token>@in.pantopus.com`), personal documents, `Ahead & Away` travel continuity, and home coverage | Pantopus maintains continuity across destinations |
+| **PR-7** | Practice Mode, standing permissions, **pre-submit** veto windows, and bounded financial execution (`autopilot_spend_mandate`) | Pantopus independently handles proven routines after independent verification |
 
-Read the [experience specification](./01-behavior-and-quietness-spec.md) for the normal day and the difficult month, [contracts](./02-technical-contract.md) for what can safely run, [economics](./03-unit-economics-and-pricing.md) for the cost of reliable execution, and [pilot](./06-first-five-households.md) for the decision criteria. **This draft seeks a decision on the product and experiments.** Building, enabling flags and conducting live tests are separate steps.
+## Review the prototypes in ten minutes
 
+1. **First visit.** Try **Try as a visitor** in the [interactive walkthrough](./04-prototype-v2.1.4.html). Pick an intent, change 45 minutes to 15, or toggle participating businesses off. A newcomer gets a feasible local option before connecting anything.
+2. **Tuesday, March 2.** Start at 6:30 AM. Test the **pre-submit veto window** (notice at 7:00, skip/cancel before submission at 7:25, submitted to Mill Café at 7:30 only if untouched), try a high price or missing notice, test a garage slot that disappears, inspect lunch, remove Marcus during invitation review, combine errands, protect the evening, preview the card, and jump to Denver and back.
+3. **March replay.** Compare one standing routine across 31 days under delegation, practice, pause, and a provider timeout, then toggle **Include household life**.
+4. **January scenarios.** Run Participant Mode on Jan 1 (unsupported building, denied alerts, Sam accepting without email vs. verified email, 6 PM handback), Jan 3 weekly review, Jan 8 café/no-café rescue, Jan 26 service verification, and Jan 31 recap.
+5. **[Monthly calculator](./05-unit-economics-calculator.html).** Stress-test Everyday, Recovery, Pilot, and Careful (with and without business subscriptions and support time).
+
+Read the [experience specification](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md), and [measurement & rollout guide](./06-first-five-households.md) together.
 
 ## Database scope
 
-[PR #6969](https://github.com/WangPantopus/amber-lattice-4729/pull/6969) introduced the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql). [PR #6982](https://github.com/WangPantopus/amber-lattice-4729/pull/6982) removed the design files and added an [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql). Both migration files remain in history.
+[PR #6969](https://github.com/WangPantopus/amber-lattice-4729/pull/6969) introduced the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql), and [PR #6982](https://github.com/WangPantopus/amber-lattice-4729/pull/6982) reverted it with an [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql). Both remain unchanged in history.
 
-This draft brings back the seven revised design files and the [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql). Its SQL is identical to the original. If merged and deployed, it recreates the six server-only tables, functions, trigger, related columns and constraints, and four disabled feature flags. It contains no app or backend implementation.
+This PR adds the hardened [foundation restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql), incorporating all review fixes before merge: explicit `false` opt-in defaults for weekly plan/email, `currency` on mandates and attempts, midnight unresolved-exposure carryover in `reserve_mandate_spend`, pause/Wallet revalidation before replays, single-dispatch claim fencing (`claim_attempt_dispatch`), strict terminal-proof `release_mandate_spend`, unsettled-attempt delete and frozen-terms triggers, explicit SMS/email consent evidence on `MerchantInquiry`, and handoff/place-context columns across the 6 founder-approved tables.
 
-**Keep all four feature switches off** until the permissions, delivery and financial checks in the [technical contract](./02-technical-contract.md#6-before-activating-the-restored-foundation) are implemented and verified. Future schema changes need their own additive migration.
+**All four feature flags default off** (`autopilot_week_plan`, `autopilot_keys`, `autopilot_merchant_inquiry`, `autopilot_spend_mandate`). Keep `autopilot_spend_mandate` disabled until PR-7's independent financial verification passes. Future tables, if genuinely needed by a later PR, require explicit founder approval.

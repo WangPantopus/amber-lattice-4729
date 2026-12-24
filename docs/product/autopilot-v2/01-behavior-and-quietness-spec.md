@@ -13,7 +13,7 @@ Maya and Sam live in Camas. Maya works near the Vancouver waterfront and plays g
 | Local time | What Pantopus has already done | If Maya leaves it alone |
 |---|---|---|
 | 6:30 AM · home | Combined busy intervals, the forecast and the shared dinner plan. Protected the 9 AM meeting and identified a lunch break. | Ready in Today. Use the existing morning brief if enabled. No extra ping. |
-| 7:30 · commute | Rechecked the East Mill route, café, $6.25 total, limits and a previously delegated weekday rule. Required notice was delivered at 7. | Only that rule can place the order. Cancellation remains possible until 7:35. Missing route, higher total outside the rule, failed notice or closed café means no order. |
+| 7:30 · commute | Rechecked the East Mill route, café, $6.25 total, limits and a previously delegated weekday rule. Required notice was delivered at 7:00 with a **pre-submit veto window until 7:25**. | Only that rule can submit the order at 7:30 if untouched. Canceling before 7:25 stops submission cleanly ($0 charged); once submitted and accepted by the café, Pantopus's order engine captures payment immediately (post-accept cancellation requires an explicit future merchant agreement). Missing route, higher total outside the rule, failed notice or closed café means no order. |
 | 9 · work | Filed a coffee collection receipt and found a car service opening that fits Thursday. A factual Pulse reply is available privately on request. | Keep the service due. Discard the stale opening. No booking or public post. If someone takes the slot during review, keep the inspection due. |
 | 11:30 · lunch | Checked a saved food preference, $15 target, walking time, preparation and a return buffer. One bowl and a free walk fit. | Neither a cart nor a visit. At noon retire the offer and preserve the break. |
 | 2 PM · golf | A Friday 4:10 opening matches an outdoor goal. A private invitation is ready. | No seat, spend or contact. A changed guest list makes the old preview unusable. The watch continues. |
@@ -71,9 +71,18 @@ For a neighborhood request, offer a private Pulse reply draft only after a genui
 
 
 
-### First contact
+### First contact — “What would make today better?”
 
-Start from the reason someone arrived. A person who followed a link from Maya sees Maya’s question. A person checking a pickup sees the schedule. An organizer sees a plan worth saving. No tour, taste quiz, contacts import, address verification or payment setup before a useful answer. Don’t lead with the word Autopilot.
+Start from the reason someone arrived, with zero required onboarding (no calendar connection, home verification, friend invite, or Autopilot configuration first). Offer one crisp, immediate local prompt:
+
+- **Find something great nearby**
+- **Get lunch before my next commitment**
+- **Plan something with friends**
+- **Take care of an errand**
+- **Give me some free time**
+- **Surprise me**
+
+Deliver one specific, actionable result based only on the area and preferences the person chooses to share. Only *after* that first win works, ask: **“Want me to keep an eye out for this automatically?”** A person who followed a direct link from Maya sees Maya’s question immediately; a person checking a pickup sees the schedule; an organizer sees a plan worth saving. Don’t lead with the word Autopilot.
 
 ## 1. A first minute worth keeping
 
@@ -130,7 +139,7 @@ Seven displayed dates start on the chosen local day. If previewing next Monday t
 
 ## 4. Protect attention
 
-**Four rhythms share one budget.** Check now when an approved event or watch warrants it. Fold one or two timely decisions into the existing morning brief. Use the week for conflicts and coordinated work. Keep longer goals, seasonal work and trips alive in the background until their next meaningful checkpoint. A useful ordinary day might have one brief, one required coffee notice and no optional push. There is no minimum. Count every channel when assessing burden.
+**Four rhythms and commerce events share one unified notification policy.** Pantopus's existing storefront order pipeline (`orderEvents.js`) already sends pushes for `order_accepted`, `order_ready`, and `order_completed`. Stacking Autopilot advance notices, morning briefs, lunch picks, golf openings, and household reminders on top of those would create notification fatigue. Coordinate all proactive and commerce pushes through one policy: fold redundant intermediate updates when safe so a successful ordinary morning can take **one calm notification** (for example: *“Your coffee is ready at Mill Café. Your first meeting starts at 9, and you’re on schedule.”*), leaving everything else quietly available in `Today`, while always preserving required safety, cancellation, and transactional notices. Count every channel when assessing burden.
 
 Keep existing morning and evening briefing settings and prior opt-outs intact. Ask separately for one weekly channel after value appears. Default to in-app only. Proposed time is Sunday at 5 PM local, editable. A weekly interruption requires one consequential choice or two useful independent items. Skip empty weeks. A visited or resolved review doesn’t need another invitation.
 
@@ -175,7 +184,7 @@ The four choices a person can recognize are **Ask me only**, **Prepare for revie
 2. **Remember a preference.** Keep editable facts about likes, routines, people, things and goals only after Remember. Show why, edit and forget. Missing a meal says nothing about taste. An optional taste exercise comes after the first win.
 3. **Connect a source.** Calendar busy time, selected contacts, chosen photos, forwarding, Wallet, location and household scope are distinct opt-ins. Prefer one item or a manual alternative. Mail, chats, Moments and Wallet remain outside unsolicited suggestions under current permissions. Revoke stops dependent future action and invalidates stale drafts.
 4. **Practice a rule.** Simulate forward on real eligible events or clearly label samples. Show unknowns and skips. A new account has no invented history. Review changes before restoration.
-5. **Delegate narrowly, later.** Use explicit prior authority only for a bounded, recoverable action. A veto window must fit verified reversal and advance-notice requirements. Default to approval if anything is unknown. Sending, public posting, cards, sensitive sharing and new group liability stay explicit. No veto purchasing in the pilot.
+5. **Delegate narrowly, later (PR-7).** Use explicit prior authority only for a bounded, recoverable action. Because Pantopus's existing order engine ([`orders.js`](../../../backend/services/businessCommerce/orders.js) and [`orderPayments.js`](../../../backend/services/businessCommerce/orderPayments.js)) permits buyer cancellation only *before* merchant acceptance and captures payment upon acceptance, **veto windows run before order submission** (notice → cancel/skip window → submit only if untouched). Post-acceptance cancellable advance orders require an explicit merchant agreement and dedicated order states later. Default to approval if anything is unknown. Sending, public posting, cards, sensitive sharing and new group liability stay explicit. Keep autonomous spending disabled until independently verified in PR-7.
 
 A receipt should answer seven questions independently. What did I want? Which occurrence changed? What permission applied? What did the provider commit to? What could I owe and what settled? Who received what? What actually happened? Use plain language, the next check and an available remedy for every open issue.
 

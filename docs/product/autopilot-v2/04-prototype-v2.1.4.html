@@ -1641,7 +1641,7 @@
     const tabs = document.querySelector('#rehearsals');
     const stops = [
       ['6:30 AM','Start at home','Camas','Clear · 51°F'],
-      ['7:30 AM','The usual stop','East Mill','Clouds lifting · 53°F'],
+      ['7:20 AM','Pre-submit check','East Mill','Clouds lifting · 53°F'],
       ['9:00 AM','Settle into work','Vancouver','Clear · 55°F'],
       ['11:30 AM','Lunch nearby','Waterfront','Sunny · 61°F'],
       ['2:00 PM','After work','Vancouver','Sunny · 64°F'],
@@ -1693,16 +1693,16 @@
     function record(text) { s.receipts.unshift(stops[s.i][0]+' · '+text); }
     function advance(target) {
       for (; s.i<target;) {
-        if (s.i===1 && s.pick==='accepted') {
+        if (s.i===1 && s.pick==='veto_open') {
           s.pick='fulfilled';
-          s.receipts.unshift('7:42 AM · Mill Café scan confirmed collection. Processor settled $6.25. No second order.');
+          s.receipts.unshift('7:30 AM · Veto closed untouched; submitted #27 to Mill Café. 7:42 AM · Café scan confirmed collection, $6.25 settled. Folded into one ready alert.');
         }
         s.i++;
         s.area='';s.time='';
         if (s.i===1) {
           s.reason=block();
-          s.pick=s.reason?'blocked':'accepted';
-          record(s.reason?'No purchase. '+s.reason:'Mill Café accepted #27. $6.25 reserved. Advance notice delivered at 7:00. Cancel before 7:35.');
+          s.pick=s.reason?'blocked':'veto_open';
+          record(s.reason?'No purchase. '+s.reason:'Advance notice delivered at 7:00. Pre-submit veto open until 7:25; submits to Mill Café at 7:30 only if untouched ($6.25).');
         }
         if (s.i===4 && s.lunch) s.receipts.unshift('12:04 PM · Pier Kitchen scan confirmed collection. $12.40 settled.');
         if (s.i===5 && !s.route) record('Route off. Saved the shopping list without matching stops.');
@@ -1745,12 +1745,12 @@
       switch (s.i) {
         case 0: return card('Today · Tuesday, March 2','Room for lunch at noon','First meeting at 9. The 4 PM finish leaves time for one stop. Sam already has dinner on the shared plan.',
           note('From busy times you shared and one household plan. No meeting details shared.'))+
-          card('On it · 7:30 AM',block()?'No coffee order planned':'Your usual on the way',block()||'Mill Café · Oat cortado · $6.25 total. Only on your confirmed route, after advance notice. Cancel until 7:35.',
+          card('On it · 7:25 AM veto cutoff',block()?'No coffee order planned':'Your usual on the way',block()||'Mill Café · Oat cortado · $6.25 total. Notice at 7:00, skip/cancel before 7:25, submitted at 7:30 only if untouched (final on café acceptance).',
           s.skip?'':go('skip','Skip this morning'));
-        case 1: return card('Autopilot · Mill Café',s.pick==='accepted'?'Pickup #27 at 7:42':'No order',
-          s.reason||'Oat cortado · $6.25 reserved. The café confirmed. Preparation starts at 7:35. Your weekday rule and verified notice allowed this.',
-          s.pick==='accepted'?go('cancel','Cancel before 7:35'):note('No charge. No substitute order.'))+
-          card('Next · 9 AM','Work time stays clear','Lunch and a car service opening can wait in Today. No alert.');
+        case 1: return card('Autopilot · Mill Café',s.pick==='veto_open'?'Submitting at 7:30 · #27 pending':'No order',
+          s.reason||'Oat cortado · $6.25 · Advance notice delivered at 7:00. Pre-submit veto window open until 7:25 (nothing sent to the café yet; once accepted by the café, payment captures immediately).',
+          s.pick==='veto_open'?go('cancel','Cancel before 7:25 (before submit)'):note('No charge. No substitute order.'))+
+          card('Next · 9 AM','Work time stays clear','Lunch and a car service opening can wait in Today. No extra ping.');
         case 2: return garage()+
           card('Handled · this morning',s.pick==='fulfilled'?'Coffee collected':'No coffee purchase',s.pick==='fulfilled'?'Mill Café scan at 7:42. $6.25 settled.':s.reason)+pulse();
         case 3: {
@@ -1806,7 +1806,7 @@
       const place=s.area||choices[0];
       const short=s.time==='short';
       const cost=s.native && !late && s.goal!=='save' && !short;
-      return card('Around you · Explore','What fits right here?', 'Choose an area and time. No GPS, account or home needed.',
+      return card('Around you · Explore','What would make today better?', 'Pick a place and time — no calendar, home, GPS or account needed.',
         opt('area',place,choices.map(p=>[p,p]))+opt('free-time',s.time||'long',[['short','15 minutes'],['long','45 minutes']]))+
         (late || ((s.protected || s.goal==='family') && s.i===6) ?card('Personal picks paused','Nothing scheduled','Your evening is yours. Local headlines stay available.'):
         card('Best fit · '+place,cost?'A bakery on the way':short?'The short loop':'Take the scenic route',
@@ -1821,7 +1821,7 @@
         opt('coffee-rule',s.coffee,[['delegate','Delegated · sample prior approval'],['practice','Practice · no purchase'],['off','Paused']])+
         opt('offer',s.quote,[['normal','$6.25 · notice verified if due'],['high','$10.50 · over the cap'],['silent','Notice delivery unknown']])+
         check('route','Confirmed commute signal')+check('native','Participating businesses')+
-        '<details><summary>Review the sample rule</summary><p>March weekdays · East Mill branch only · one oat cortado · USD $10 per order and day, $40 rolling week, $130 month Pacific. Requires a fresh local route and 30 minutes’ verified advance notice. Cancel before prep at 7:35. No substitutions or fallback tender. Ends March 31.</p></details>'+
+        '<details><summary>Review the sample rule</summary><p>March weekdays · East Mill branch only · one oat cortado · USD $10 per order and day, $40 rolling week, $130 month Pacific. Requires a fresh local route and verified advance notice by 7:00. Pre-submit veto closes at 7:25 before submission at 7:30 (final once accepted by café). No substitutions or fallback tender. Ends March 31.</p></details>'+
         (s.i>0?note('March 2 has already been evaluated. Restart to try a different morning.'):''))+
         targetCard();
     }
@@ -1927,8 +1927,8 @@
       else if (key==='short') { s.time='short';s.saved=false; }
       else if (key==='save') s.saved=true;
       else if (key==='recheck') s.recheck=true;
-      else if (key==='cancel' && s.pick==='accepted') {
-        s.pick='canceled';s.reason='Café canceled before prep. Processor confirmed a full release.';record(s.reason);
+      else if (key==='cancel' && s.pick==='veto_open') {
+        s.pick='canceled';s.reason='Stopped before 7:25 submission. Nothing sent to Mill Café. $0 charged.';record(s.reason);
       }
       else if (key==='change') {s.changed=true;s.view='';}
       else if (key==='drafts') s.openDrafts=true;
