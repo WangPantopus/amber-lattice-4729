@@ -892,9 +892,6 @@ async function buildPlacePreview(place) {
       city: place.city,
       state: place.state,
       zipcode: place.zipcode,
-      // Where it is, as a picked suggestion's: someone who typed the whole address can save it without picking one.
-      latitude: place.lat,
-      longitude: place.lng,
     },
     // The lead: a dollar figure when one is genuinely available for
     // this address, else null and the tiles carry the page as before.
