@@ -89,10 +89,9 @@ async function planItems(ctx) {
   return items;
 }
 
-async function taskItems(ctx) {
+/** The open tasks of the person's homes that they may see: [{ home, task }]. A home that refuses has none. */
+async function openTasks(ctx) {
   const { homes } = await ctx.homes();
-  const now = Date.now();
-  const soon = now + ASSIGNED_WITHIN_DAYS * 24 * 60 * 60 * 1000;
   const perHome = await Promise.all(homes.map(async (home) => {
     try {
       return { home, records: (await homeRecordService.listCollection({ homeId: home.id, actorId: ctx.userId, kind: 'task' })).records || [] };
@@ -101,9 +100,15 @@ async function taskItems(ctx) {
       throw err;
     }
   }));
-  const open = perHome.flatMap(({ home, records }) => records
+  return perHome.flatMap(({ home, records }) => records
     .filter((task) => task.status === 'open' || task.status === 'in_progress')
     .map((task) => ({ home, task })));
+}
+
+async function taskItems(ctx) {
+  const now = Date.now();
+  const soon = now + ASSIGNED_WITHIN_DAYS * 24 * 60 * 60 * 1000;
+  const open = await openTasks(ctx);
   const names = await namesOf(open.map(({ task }) => task.assigned_to));
   const items = [];
   for (const { home, task } of open) {
@@ -146,8 +151,12 @@ async function inviteItems(ctx) {
 async function householdRequestItems(ctx) {
   const { homes } = await ctx.homes();
   const perHome = await Promise.all(homes.map((home) => homeInvitationService.listRequests(home.id, ctx.userId)
-    // Only homes where they manage members answer; the others refuse.
-    .then((requests) => requests.map((request) => ({ home, request }))).catch(() => [])));
+    // Only homes where they manage members answer; the others refuse. Any other failure is told apart where the
+    // caller needs that (needsYouToday.js: `strict`).
+    .then((requests) => requests.map((request) => ({ home, request }))).catch((err) => {
+      if (ctx.strict && ![403, 404].includes(err?.statusCode)) throw err;
+      return [];
+    })));
   const rows = perHome.flat().filter(({ request }) => !request.status || request.status === 'pending');
   const names = await namesOf(rows.map(({ request }) => request.requester?.id));
   return rows.map(({ home, request }) => ({
@@ -169,8 +178,11 @@ async function connectionItems(ctx) {
   }));
 }
 
-/** Briefs and nudges of the last 7 days whose card is still open and unexpired (a follow-up that ran included). */
-async function nudgeItems(ctx) {
+/**
+ * Briefs and nudges of the last 7 days whose card is still open and unexpired (a follow-up that ran included), newest
+ * first: [{ row, request }], `row` the notification and `request` what it was about ({ kind, subject }).
+ */
+async function openNudges(ctx) {
   const now = new Date().toISOString();
   const { data: steps, error } = await supabaseAdmin.from('AgentStep')
     .select('request_id, expires_at')
@@ -184,14 +196,20 @@ async function nudgeItems(ctx) {
   const requestIds = [...new Set((steps || []).map((step) => step.request_id))];
   if (!requestIds.length) return [];
   const { data: requests, error: requestError } = await supabaseAdmin.from('AgentRequest')
-    .select('id, outcome, created_at').eq('user_id', ctx.userId).eq('origin', 'nudge').in('id', requestIds);
+    .select('id, kind, subject, outcome, created_at').eq('user_id', ctx.userId).eq('origin', 'nudge').in('id', requestIds);
   if (requestError) throw new Error(`Nudges read failed: ${requestError.message}`);
   const notificationIds = (requests || []).map((request) => request.outcome?.notification_id).filter(isUuid);
   if (!notificationIds.length) return [];
   const { data: rows, error: rowError } = await supabaseAdmin.from('Notification')
     .select('id, title, created_at').eq('user_id', ctx.userId).in('id', notificationIds);
   if (rowError) throw new Error(`Nudge rows read failed: ${rowError.message}`);
-  return (rows || []).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map((row) => ({
+  const requestOf = new Map((requests || []).map((request) => [request.outcome?.notification_id, request]));
+  return (rows || []).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((row) => ({ row, request: requestOf.get(row.id) || null }));
+}
+
+async function nudgeItems(ctx) {
+  return (await openNudges(ctx)).map(({ row }) => ({
     id: `nudge_card:${row.id}`, type: 'nudge_card', title: clip(row.title, 80) || 'A suggestion from Pantopus',
     subtitle: day(row.created_at, ctx.timeZone), due_at: null,
     link: `pantopus://assistant?nudge=${row.id}`, subject: null,
@@ -312,4 +330,8 @@ async function runNeedsYou(ctx) {
   };
 }
 
-module.exports = { needsYou, needsYouDefinition, runNeedsYou, ORDER };
+module.exports = {
+  needsYou, needsYouDefinition, runNeedsYou, ORDER,
+  // For the simpler Today's own view (needsYouToday.js), which reads the same sources.
+  sources: { planItems, openTasks, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
+};

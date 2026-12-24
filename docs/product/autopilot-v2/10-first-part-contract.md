@@ -7,7 +7,9 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
-- (none yet)
+- **December 24: `device_time_zone` added** to the requests in sections 3 and 4. A new account with no home or place would otherwise read its times in the server's default zone.
+- **December 24: people who wait for an answer are always under "Today"** (or higher), even when the plan is on Saturday. Only the page's order changed.
+- **December 24: `taking_care` is `null` on the branch** until the Taken care of part is pushed. Show nothing for it, as section 3.1 says.
 
 ---
 
@@ -43,11 +45,12 @@ The switch can go off while the app is open. The server then answers `view=today
 | `view=today` | yes | Without it the answer is the old one, unchanged. |
 | `home_id` | when Today shows a home | The id of the home Today is showing. The server leaves out that home's tasks due tomorrow or later ("Coming up at home" has them) and adds tomorrow's bins. Leave it out for a saved address or a person with no home. An id that isn't one of theirs is ignored. |
 | `opens` | yes | What this app can open, separated by commas, from the table in 3.4. Anything else is left out by the server, so it can never lead. Without `opens` nothing is left out. |
+| `device_time_zone` | yes | The device's time zone, such as `America/New_York`. Used only for a person whose home or place Pantopus doesn't know. |
 
 Example for a phone:
 
 ```
-GET /api/ai/needs-you?view=today&home_id=5d0c0b0e-6c1f-4a55-9f0e-3a7a2f1f0b11&opens=plan,plan_requests,task,home_members,notifications,connections,assistant,post,dispatch,business_dispatch,business_orders,order,invoice,activity,mailbox,pickup_days
+GET /api/ai/needs-you?view=today&home_id=5d0c0b0e-6c1f-4a55-9f0e-3a7a2f1f0b11&opens=plan,plan_requests,task,home_members,notifications,connections,assistant,post,dispatch,business_dispatch,business_orders,order,invoice,activity,mailbox,pickup_days&device_time_zone=America/Los_Angeles
 ```
 
 ### 3.1 The answer
@@ -165,7 +168,7 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/panto
 
 Bold buttons are `filled`. Icons: use what the old list has for the same thing (`task_overdue` or `task_assigned` for `task`, `commerce_bill` for `bill` and `money_request`, `commerce_order` for `order_ready`, `business_orders`, `commerce_booking` for `appointment` and `booking_new_time`, `commerce_quote` for `quote`, `mail`, `pickup` for `pickup_tomorrow`, `nudge_card` for `suggestion`, `check_back` and `plan_weather`).
 
-**Groups:** `soon` ("Before 8:00", or "Now" when nothing in it has a time), `today` ("Today"), `later` ("Later"). Use the title in `groups`; don't hold your own.
+**Groups:** `soon` ("Before 8:00", or "Now" when nothing in it has a time): what closes, or is due, within three hours. `today` ("Today"): due today, and everyone who waits for an answer. `later` ("Later"): the rest. Use the title in `groups`; don't hold your own.
 
 ### 3.6 What moves from the apps to the server
 
@@ -324,7 +327,7 @@ Show `taking_care.line` when it isn't `null`; it opens Taken care of. The number
 
 ## 4. Taken care of: `GET /api/ai/taken-care-of`
 
-No query. One answer holds the whole page **and the page about each thing**: opening a row needs no further request.
+One optional query, `device_time_zone`, as in section 3; it goes on every route in sections 4 and 5. One answer holds the whole page **and the page about each thing**: opening a row needs no further request.
 
 | Field | Type | What it is |
 |---|---|---|
@@ -377,7 +380,7 @@ Which rows have which:
 
 | `kind` | On or paused | Off |
 |---|---|---|
-| `weekly_plan` | Pause, Keep it going longer (`extend`), Delete | Turn on, Delete |
+| `weekly_plan` | Pause, Keep it going 12 more weeks (`extend`), Delete | Turn on, Delete |
 | `pickup_reminder` | Pause, Delete | Turn on, Delete |
 | `repeating_plan` | Open the plan | never in Off |
 | `check_back` | Cancel it | never in Off |
