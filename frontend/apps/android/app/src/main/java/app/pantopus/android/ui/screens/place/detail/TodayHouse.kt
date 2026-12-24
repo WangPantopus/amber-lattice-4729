@@ -93,6 +93,7 @@ internal fun TodayHouse.sky(agendaTaskIds: Set<String>): SkyHouse {
         onNote = if (leadNote != null) leadNote.lead?.second else first?.link?.let { link -> { onOpenLink(link) } },
         lantern = plan?.first,
         onLantern = plan?.second,
+        low = leadNote != null,
     )
 }
 
