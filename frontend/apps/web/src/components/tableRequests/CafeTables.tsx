@@ -13,7 +13,7 @@ import { Decision } from '@/components/decision/Decision';
 import type { DecisionButton, DecisionView } from '@/components/decision/types';
 import { LOOKS } from '@/components/dayHelp/looks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
-import { shortDate, wallTime, zonedIso } from '@/components/quotes/zonedTime';
+import { wallTime, zonedIso } from '@/components/quotes/zonedTime';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { CouldNotLoad, FOCUS, PageFrame, Row, RowList, RowsWaiting, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
@@ -153,7 +153,7 @@ export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onA
     const action = has(kind);
     return action ? [{ label: action.label, disabled: !isOnline || (busy !== null && busy !== kind), working: busy === kind ? 'Saving…' : undefined, onPress: press, ...more }] : [];
   };
-  const holdLine = until === null && !offered ? request.hold_until_line : null;
+  const holdLine = until === null && proposed === request.hold_until ? request.hold_until_line : null;
   const hold = has('table_hold') || step === 'time' ? (
     <div className="flex items-start gap-3">
       <CalendarDays aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-text-secondary max-[260px]:hidden" />
@@ -162,7 +162,7 @@ export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onA
           <input id={`${id}-until`} type="datetime-local" step={900} value={until ?? (proposed ? local(proposed, zone) : '')} min={local(new Date(Date.now() + HOUR).toISOString(), zone)} max={local(table, zone)} onChange={(event) => { setUntil(event.target.value); setProblem(null); }} aria-invalid={!endFits} aria-describedby={endFits ? undefined : `${id}-wrong`} className={FIELD} />
           {endFits ? null : <p id={`${id}-wrong`} role="alert" className="mt-1.5 text-[14px] font-semibold text-app-text">At least an hour from now, and not after the table itself.</p>}</div>
       ) : (
-        <p className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 text-[16px] font-semibold leading-6 text-app-text"><span className="min-w-0 break-words">Hold it until {holdLine ?? `${shortDate(wallTime(new Date(proposed), zone).date)}, ${clock(proposed, zone)}`}</span>
+        <p className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 text-[16px] font-semibold leading-6 text-app-text"><span className="min-w-0 break-words">Hold it until {holdLine ?? `${new Date(proposed).toLocaleDateString('en-US', { weekday: 'long', timeZone: zone })} at ${clock(proposed, zone)}`}</span>
           <button type="button" onClick={() => setChanging(true)} className={`-my-2.5 ${TEXT_BUTTON}`}>Change<span className="sr-only"> until when</span></button></p>
       )}
     </div>
