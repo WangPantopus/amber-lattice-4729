@@ -56,6 +56,8 @@ final class ProfilePageModel {
     /// The handshake (board 18), open over a page; your own handshakes, from "Met in person".
     private(set) var handshake: ProfileHandshakeModel?
     var handshakesOpen = false
+    /// What a tap on the top opened: the picture there, or setting up your own.
+    let cover = ProfileCoverOpening()
     /// Ask the record (board 16), open over someone else's page. Closing it forgets the questions.
     private(set) var ask: ProfileAskModel?
     @ObservationIgnored private var piecesObserver: ProfileObserverToken?
@@ -384,6 +386,16 @@ final class ProfilePageModel {
                 closePiece()
             }
         }
+    }
+}
+
+extension ProfilePageModel {
+    /// The picture at the top was set, moved or removed: this page has read itself again when it returns, and any other
+    /// open one follows.
+    func coverChanged() async {
+        Self.recent[cacheKey] = nil
+        await load()
+        ProfilePageChange.post()
     }
 }
 

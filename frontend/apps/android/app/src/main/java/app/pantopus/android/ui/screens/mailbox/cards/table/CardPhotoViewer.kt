@@ -363,7 +363,7 @@ internal class PhotoView(
  * and pulls it down while it isn't, and a double-tap enlarges it or brings it back. A touch that hasn't moved past the
  * slop is left alone, so the double-tap still reads it.
  */
-private fun Modifier.photoGestures(view: PhotoView): Modifier =
+internal fun Modifier.photoGestures(view: PhotoView): Modifier =
     pointerInput(view) {
         detectTapGestures(
             onDoubleTap = { view.doubleTap(it) },

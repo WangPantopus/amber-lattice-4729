@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -115,8 +116,21 @@ private val BAR_HEIGHT = 52.dp
 private val SKY_BELOW_BAR = 76.dp
 private val SKY_LEFT_WHEN_SOLID = 24.dp
 
+/**
+ * How much of the person's own picture shows under the bar: more than of the sky, near the shape the iPhone shows it in,
+ * and on a wide window more still, or a tablet would show only a strip of it.
+ */
+private val COVER_BELOW_BAR = 118.dp
+private val COVER_BELOW_BAR_MOST = 280.dp
+
+private fun coverBelowBar(
+    pageWidth: Dp,
+    barHeight: Dp,
+): Dp = (pageWidth * 0.42f - barHeight).coerceIn(COVER_BELOW_BAR, COVER_BELOW_BAR_MOST)
+
 /** The sky in a preview, whose banner sits above the page (the web's phone band). */
 private val PREVIEW_SKY = 120.dp
+private val PREVIEW_COVER = 170.dp
 
 /** The mark around the portrait: 140, 120 at the largest text sizes; the portrait is 88 of its 140. */
 private val MARK = 140.dp
@@ -126,6 +140,9 @@ private const val PORTRAIT_RATIO = 88f / 140f
 /** The bar's round glass controls over the sky (as the business page's floating controls). */
 private val GLASS = 34.dp
 private const val GLASS_ALPHA = 0.32f
+
+/** Darker over a person's own picture, which can be white where a sky never is. */
+private const val GLASS_ALPHA_ON_COVER = 0.55f
 
 /** Block kinds that lead the first tab, right under the tab bar (DECISIONS 11-23, boards 1, 2, 4). */
 private fun ProfileBlock.leads(): Boolean =
@@ -181,6 +198,11 @@ internal class SourcesFrameSlots(
     val onShare: (() -> Unit)?,
     val onBack: () -> Unit,
     /**
+     * A tap on the top of the page: the picture there on the whole screen or, on your own page without one, setting it
+     * up. Null where there is nothing to open.
+     */
+    val onOpenCover: ((ProfileCoverTop) -> Unit)? = null,
+    /**
      * The bar laid over the page on every tab (spec §9): your own page's ☰ (or ✕, Back) and a visitor's Back, then
      * Shake hands, Share and ⋯. Null in a preview, whose banner ([topBar]) sits above the page instead.
      */
@@ -231,6 +253,10 @@ internal fun ProfileSourcesFrame(
     val density = LocalDensity.current
     val bar = slots.bar
     val place = page.header.place
+    val cover = page.header.cover
+    val hasTop = place != null || cover != null
+    var pageWidthPx by remember { mutableIntStateOf(0) }
+    val pageWidth = with(density) { pageWidthPx.toDp() }
     // The bar lies over the page: the sky runs on under it, and the tabs pin under it. Its height once laid out.
     var barHeightPx by remember { mutableIntStateOf(with(density) { BAR_HEIGHT.roundToPx() }) }
     val overBar = if (bar != null) barHeightPx else 0
@@ -257,20 +283,36 @@ internal fun ProfileSourcesFrame(
     LaunchedEffect(scrollToTop) {
         scrollToTop?.collect { scroll.animateScrollTo(0) }
     }
-    val solidAfterPx = with(density) { (SKY_BELOW_BAR - SKY_LEFT_WHEN_SOLID).toPx() }
-    // The sky is under the bar until it has scrolled away beneath it (as on iPhone); with no sky the bar is always solid.
-    val onSky by remember(place != null, solidAfterPx) { derivedStateOf { place != null && scroll.value < solidAfterPx } }
+    val belowBar = if (cover != null) coverBelowBar(pageWidth, barHeight) else SKY_BELOW_BAR
+    val solidAfterPx = with(density) { (belowBar - SKY_LEFT_WHEN_SOLID).toPx() }
+    // The picture or the sky is under the bar until it has scrolled away beneath it (as on iPhone); with neither the bar is always solid.
+    val onSky by remember(hasTop, solidAfterPx) { derivedStateOf { hasTop && scroll.value < solidAfterPx } }
     val scrolled by remember { derivedStateOf { scroll.value > 0 } }
     val headerGone by remember { derivedStateOf { nameBottom < barBottom } }
     val tabBarPassed by remember(overBar) { derivedStateOf { tabBarY >= 0 && scroll.value > tabBarY - overBar } }
-    if (bar != null && place != null) {
-        SkyUnderStatusBar(color = profileSky(place.sky).colors.top.takeIf { onSky && !covered })
+    // How the top stands here, for framing a picture to it; the shape a picture has it in, also while the sky is there.
+    val large = profileLargeText()
+    val coverHeight = if (bar != null) barHeight + coverBelowBar(pageWidth, barHeight) else PREVIEW_COVER
+    val coverTop =
+        ProfileCoverTop(
+            shape = if (pageWidthPx == 0) 2.4f else pageWidth / coverHeight,
+            mark = if (pageWidthPx == 0) 0.34f else (if (large) MARK_LARGE_TEXT else MARK) / pageWidth,
+        )
+    val coverTone = rememberCoverTone(cover.takeIf { bar != null }, coverTop.shape)
+    if (bar != null && hasTop) {
+        val tone = if (cover != null) coverTone else place?.let { profileSky(it.sky).colors.top }
+        SkyUnderStatusBar(
+            color = tone.takeIf { onSky && !covered },
+            // A bright picture keeps the clock dark; the sky's own colours are all deep enough for a light one.
+            darkIcons = cover != null && tone != null && tone.luminance() > 0.4f,
+        )
     }
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
                 .background(PantopusColors.appBg)
+                .onSizeChanged { pageWidthPx = it.width }
                 .testTag("profileSources"),
     ) {
         // A preview's banner sits above the page; the bar on your own page and on someone else's lies over it.
@@ -290,6 +332,8 @@ internal fun ProfileSourcesFrame(
                     slots = slots,
                     actions = actions,
                     barHeight = barHeight,
+                    coverTop = coverTop,
+                    coverHeight = coverHeight,
                     onNamePlaced = { nameBottom = it },
                     onTabBarPlaced = { tabBarY = it },
                 )
@@ -309,6 +353,7 @@ internal fun ProfileSourcesFrame(
                     bar = bar,
                     header = page.header,
                     onSky = onSky,
+                    glassAlpha = if (cover != null) GLASS_ALPHA_ON_COVER else GLASS_ALPHA,
                     // The pinned tabs draw their own line under the bar.
                     hairline = !onSky && scrolled && !(tabs.size > 1 && tabBarPassed),
                     showTitle = headerGone,
@@ -358,6 +403,8 @@ private fun PageTop(
     actions: SourcesBlockActions,
     /** The bar laid over the page (0 with a preview's banner above it instead). */
     barHeight: Dp,
+    coverTop: ProfileCoverTop,
+    coverHeight: Dp,
     onNamePlaced: (Float) -> Unit,
     onTabBarPlaced: (Int) -> Unit,
 ) {
@@ -370,6 +417,8 @@ private fun PageTop(
         headerActions = slots.headerActions,
         actions = actions,
         barHeight = barHeight,
+        coverHeight = coverHeight,
+        onOpenCover = slots.onOpenCover?.let { open -> { open(coverTop) } },
         onNamePlaced = onNamePlaced,
     )
     if (tabs.size > 1) {
@@ -454,10 +503,10 @@ private fun SourcesBlocks(
 }
 
 /**
- * The hero (board 1, phone profile spec §1–7): one full-width surface from the top of the page to the tab bar. The sky
- * edge to edge (up under the bar), the mark around the portrait half over it, the name, the headline, the city and its
- * clock with how this viewer sees the page, the actions, the record strip and the key lines. With no place, no sky:
- * the mark starts just under the bar.
+ * The hero (board 1, phone profile spec §1–7): one full-width surface from the top of the page to the tab bar. The
+ * person's own picture, or the sky, edge to edge (up under the bar), the mark around the portrait half over it, the
+ * name, the headline, the city and its clock with how this viewer sees the page, the actions, the record strip and the
+ * key lines. With no picture and no place, the mark starts just under the bar.
  */
 @Composable
 private fun Hero(
@@ -467,6 +516,10 @@ private fun Hero(
     headerActions: @Composable () -> Unit,
     actions: SourcesBlockActions,
     barHeight: Dp,
+    /** The top's height with the person's own picture in it. */
+    coverHeight: Dp,
+    /** A tap on the top (the picture there, or setting one up). */
+    onOpenCover: (() -> Unit)?,
     /** The name's bottom on screen, as the page scrolls. */
     onNamePlaced: (Float) -> Unit,
 ) {
@@ -513,21 +566,57 @@ private fun Hero(
                 )
             }
         }
-        if (place != null) {
-            // The sky runs under the bar (about 76 of it below the bar); the mark sits half over it.
-            val skyHeight = if (barHeight > 0.dp) barHeight + SKY_BELOW_BAR else PREVIEW_SKY
-            Box(Modifier.fillMaxWidth().height(skyHeight + markSize / 2)) {
-                ProfileSkyBand(
-                    sky = profileSky(place.sky),
-                    height = skyHeight,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    underBar = barHeight,
-                )
+        val cover = header.cover
+        // The picture couldn't be opened: the sky stands in for it.
+        var coverFailed by remember(cover?.url) { mutableStateOf(false) }
+        val own = page.isOwner && page.previewAs == null
+        val doorLabel =
+            when {
+                cover == null -> "Add a picture to the top of your profile"
+                own -> "Open your picture at the top"
+                else -> "Open ${header.firstName}'s picture at the top"
+            }
+        if (cover != null || place != null) {
+            // The top runs under the bar (76 of the sky below it, more of a picture); the mark sits half over it.
+            val topHeight =
+                when {
+                    cover != null -> coverHeight
+                    barHeight <= 0.dp -> PREVIEW_SKY
+                    else -> barHeight + SKY_BELOW_BAR
+                }
+            Box(Modifier.fillMaxWidth().height(topHeight + markSize / 2)) {
+                if (cover != null && (!coverFailed || place == null)) {
+                    ProfileCoverBand(
+                        cover = cover,
+                        height = topHeight,
+                        onFail = { coverFailed = true },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                } else if (place != null) {
+                    ProfileSkyBand(
+                        sky = profileSky(place.sky),
+                        height = topHeight,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        underBar = barHeight,
+                    )
+                }
+                if (onOpenCover != null) {
+                    ProfileCoverDoor(
+                        label = doorLabel,
+                        add = cover == null,
+                        camera = own,
+                        onOpen = onOpenCover,
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topHeight),
+                    )
+                }
                 Box(Modifier.align(Alignment.BottomCenter)) { mark() }
             }
         } else {
             Spacer(Modifier.height(barHeight + if (barHeight > 0.dp) 8.dp else 16.dp))
-            mark()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                mark()
+                if (onOpenCover != null) ProfileCoverStart(doorLabel, onOpenCover, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
+            }
         }
         Column(
             modifier =
@@ -801,6 +890,8 @@ private fun SourcesTopBar(
     bar: SourcesBar,
     header: ProfilePageHeader,
     onSky: Boolean,
+    /** How dark the controls' glass is over the top. */
+    glassAlpha: Float,
     hairline: Boolean,
     showTitle: Boolean,
     modifier: Modifier = Modifier,
@@ -821,12 +912,18 @@ private fun SourcesTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (bar.onMenu != null) {
-                NavigationMenuButton(onClick = bar.onMenu, testTag = "profile.menu", modifier = Modifier.glassBehind(glass), tint = tint)
+                NavigationMenuButton(
+                    onClick = bar.onMenu,
+                    testTag = "profile.menu",
+                    modifier = Modifier.glassBehind(glass, glassAlpha),
+                    tint = tint,
+                )
             } else {
                 SourcesBarButton(
                     icon = if (bar.closes) PantopusIcon.X else PantopusIcon.ChevronLeft,
                     label = if (bar.closes) "Close" else "Back",
                     glass = glass,
+                    glassAlpha = glassAlpha,
                     tint = tint,
                     onClick = bar.onBack,
                     testTag = bar.backTag,
@@ -855,6 +952,7 @@ private fun SourcesTopBar(
                     icon = PantopusIcon.QrCode,
                     label = bar.shakeHandsLabel,
                     glass = glass,
+                    glassAlpha = glassAlpha,
                     tint = tint,
                     onClick = it,
                     testTag = "profileShakeHands",
@@ -865,6 +963,7 @@ private fun SourcesTopBar(
                     icon = PantopusIcon.Share,
                     label = bar.shareLabel,
                     glass = glass,
+                    glassAlpha = glassAlpha,
                     tint = tint,
                     onClick = it,
                     testTag = bar.shareTag,
@@ -875,6 +974,7 @@ private fun SourcesTopBar(
                     icon = PantopusIcon.MoreHorizontal,
                     label = "More: share, follow, block or report",
                     glass = glass,
+                    glassAlpha = glassAlpha,
                     tint = tint,
                     onClick = it,
                     testTag = "publicProfileMore",
@@ -891,6 +991,7 @@ private fun SourcesBarButton(
     icon: PantopusIcon,
     label: String,
     glass: Float,
+    glassAlpha: Float,
     tint: Color,
     onClick: () -> Unit,
     testTag: String,
@@ -900,7 +1001,7 @@ private fun SourcesBarButton(
         modifier =
             Modifier
                 .size(48.dp)
-                .glassBehind(glass)
+                .glassBehind(glass, glassAlpha)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = label }
@@ -911,25 +1012,29 @@ private fun SourcesBarButton(
     }
 }
 
-/** The round glass behind a bar control while the sky is under the bar: the app's text colour at 32 %. */
-private fun Modifier.glassBehind(glass: Float): Modifier =
+/** The round glass behind a bar control while the sky is under the bar: the app's text colour at [alpha] (32 %). */
+private fun Modifier.glassBehind(
+    glass: Float,
+    alpha: Float,
+): Modifier =
     if (glass <= 0f) {
         this
     } else {
-        drawBehind { drawCircle(PantopusColors.appText.copy(alpha = GLASS_ALPHA * glass), radius = GLASS.toPx() / 2) }
+        drawBehind { drawCircle(PantopusColors.appText.copy(alpha = alpha * glass), radius = GLASS.toPx() / 2) }
     }
 
 /** The page painting the band behind the status bar now: only it gives the band back (a page pushed over another paints first). */
 private object SkyBandOwner {
     var token: Any? = null
 
-    /** Paints the band in [color] with light icons, and takes it as [token]'s. */
+    /** Paints the band in [color], with light icons unless [darkIcons], and takes it as [token]'s. */
     fun paint(
         controller: WindowInsetsControllerCompat,
         color: Color,
+        darkIcons: Boolean,
         token: Any,
     ) {
-        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightStatusBars = darkIcons
         CutoutBand.color = color
         this.token = token
     }
@@ -943,12 +1048,15 @@ private object SkyBandOwner {
  * page, a page above this one going away) paints it again.
  */
 @Composable
-private fun SkyUnderStatusBar(color: Color?) {
+private fun SkyUnderStatusBar(
+    color: Color?,
+    darkIcons: Boolean = false,
+) {
     val view = LocalView.current
     val controller = remember(view) { (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) } }
     val token = remember(color) { Any() }
     DisposableEffect(controller, color) {
-        if (controller != null && color != null) SkyBandOwner.paint(controller, color, token)
+        if (controller != null && color != null) SkyBandOwner.paint(controller, color, darkIcons, token)
         onDispose {
             if (controller != null && SkyBandOwner.token === token) {
                 // A screen that has painted its own band since (the Moments viewer's black) keeps it.
@@ -962,7 +1070,7 @@ private fun SkyUnderStatusBar(color: Color?) {
     }
     if (controller != null && color != null) {
         LaunchedEffect(controller, color) {
-            snapshotFlow { CutoutBand.color }.collect { if (it == null) SkyBandOwner.paint(controller, color, token) }
+            snapshotFlow { CutoutBand.color }.collect { if (it == null) SkyBandOwner.paint(controller, color, darkIcons, token) }
         }
     }
 }

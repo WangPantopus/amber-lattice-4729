@@ -215,7 +215,7 @@ struct ProfileShareLinkEditor: View {
                         .accessibilityIdentifier("profileShareLinkName")
                 }
                 Section("What this link shows") {
-                    Text("Portrait, name and rings are always on it.")
+                    Text("Portrait, name, rings and picture at the top are always on it.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     ForEach(shownParts, id: \.self) { key in

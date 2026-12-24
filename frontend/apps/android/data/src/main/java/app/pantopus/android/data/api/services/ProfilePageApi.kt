@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.profile.ProfileCoverAnswerDto
+import app.pantopus.android.data.api.models.profile.ProfileCoverMoveBody
 import app.pantopus.android.data.api.models.profile.ProfileMarksResponse
 import app.pantopus.android.data.api.models.profile.ProfilePageDto
 import app.pantopus.android.data.api.models.profile.ProfilePageMonthDto
@@ -244,6 +246,20 @@ interface ProfilePageApi {
     suspend fun saveShelf(
         @Body body: RequestBody,
     ): Map<String, Any?>
+
+    /**
+     * `PUT /me/cover`: another part of the picture at the top of your page (a new one is
+     * `UploadApi.uploadProfileCover`). 404 `COVER_NOT_FOUND` when there is none. The rules are in
+     * `backend/services/profilePage/cover.js`.
+     */
+    @PUT("api/profile-page/me/cover")
+    suspend fun moveCover(
+        @Body body: ProfileCoverMoveBody,
+    ): ProfileCoverAnswerDto
+
+    /** `DELETE /me/cover`: no picture at the top, the sky again. */
+    @DELETE("api/profile-page/me/cover")
+    suspend fun removeCover(): ProfileCoverAnswerDto
 
     /** `GET /me/doors` (P3.3): the person's doors `{ key, end, text, open_to, note }`, in their order. */
     @GET("api/profile-page/me/doors")
