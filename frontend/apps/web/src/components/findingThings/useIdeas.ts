@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ai } from '@pantopus/api';
-import type { IdeaAnswer, IdeaPlace, IdeaWant } from '@pantopus/types';
+import type { IdeaAnswer, IdeaPlace, IdeaWant, OrderAsk } from '@pantopus/types';
 import { WORDS } from '@/lib/findingThings';
 import { isOnline } from '@/lib/connectivity';
 import { readRoundedLocation } from '@/lib/todayArea';
@@ -28,7 +28,8 @@ export interface Trouble {
   until?: number;
 }
 
-interface Ask { want: IdeaWant; shown: string[] }
+/** `order`: what an order was asked for with ("soup", "no shellfish"); every request after it says so again. */
+interface Ask { want: IdeaWant; shown: string[]; order?: OrderAsk | null }
 
 export interface Ideas {
   /** What is on the screen: an idea, or why there is none. */
@@ -49,7 +50,11 @@ export interface Ideas {
   /** The browser said no, or couldn't. */
   denied: boolean;
   canAnother: boolean;
-  ask: (want: IdeaWant) => void;
+  ask: (want: IdeaWant, where?: IdeaPlace) => void;
+  /** The same place, for something else ("Order something to pick up"); what is on the screen stays until the answer. */
+  turnTo: (want: IdeaWant) => void;
+  /** The place the answer on the screen came from, for another request made beside it. */
+  placeNow: () => IdeaPlace | undefined;
   another: () => void;
   again: () => void;
   /** Asks the browser for the location, once, rounded here to about 100 meters. */
@@ -90,7 +95,9 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
   const [denied, setDenied] = useState(false);
   const place = useRef<IdeaPlace | undefined>(undefined);
   // What the answer on the screen came from, for "Another idea".
-  const asked = useRef<Ask | null>(first ? { want: first.want as IdeaWant, shown: first.idea ? [first.idea.id] : [] } : null);
+  const asked = useRef<Ask | null>(first ? { want: first.want as IdeaWant, shown: first.idea ? [first.idea.id] : [], order: first.asked } : null);
+  // What the open question is for.
+  const placeFor = useRef<Ask | null>(asked.current);
   // The last request, for "Try again".
   const last = useRef<{ next: Ask; where: IdeaPlace | undefined } | null>(null);
   // The one request, or the one reading of the location, that still counts.
@@ -123,13 +130,13 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     running.current = mine;
     setBusy(true);
     try {
-      const got = await ai.findIdea({ want: next.want, ...(where ? { where } : {}), shown: next.shown }, OPENS, mine.signal);
+      const got = await ai.findIdea({ want: next.want, ...(where ? { where } : {}), shown: next.shown, ...next.order }, OPENS, mine.signal);
       if (running.current !== mine) return;
       setTrouble(null);
       setOver(false);
       if (card) setReadAt(Date.now());
       if (card && got.state !== 'idea') { setAnswer((shown) => (shown && next.shown.length > 0 ? { ...shown, another: false } : null)); return; }
-      if (asks(got)) { setQuestion(got); return; }
+      if (asks(got)) { placeFor.current = next; setQuestion(got); return; }
       place.current = where;
       asked.current = got.idea ? { ...next, shown: [...next.shown, got.idea.id] } : next;
       settled.current = performance.now() + SETTLE_MS;
@@ -140,8 +147,8 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     } catch (failure) {
       if (running.current !== mine) return;
       const { statusCode, code, retryAfter } = (failure ?? {}) as { statusCode?: number; code?: string; retryAfter?: number };
-      if (statusCode === 404 && code === 'FINDING_THINGS_OFF') {
-        void client.invalidateQueries({ queryKey: ['featureFlag', 'finding_things'] });
+      if (statusCode === 404 && (code === 'FINDING_THINGS_OFF' || code === 'ORDERS_OFF')) {
+        if (code === 'FINDING_THINGS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'finding_things'] });
         off.current?.();
       }
       // A card is asked for by itself: after a refusal or a failure that waits its time too.
@@ -155,21 +162,24 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     }
   }, [client, card]);
 
-  const ask = useCallback((want: IdeaWant) => {
+  const ask = useCallback((want: IdeaWant, where?: IdeaPlace) => {
     place.current = undefined;
     asked.current = { want, shown: [] };
+    placeFor.current = asked.current;
     // A card's own refresh leaves it in sight until the new one is here.
     if (!card) setAnswer(null);
     setQuestion(null); setDenied(false); setTrouble(null); setOver(false);
-    void send({ want, shown: [] }, undefined);
+    void send({ want, shown: [] }, where);
   }, [send, card]);
+  const turnTo = useCallback((want: IdeaWant) => { if (!running.current) void send({ want, shown: [] }, place.current); }, [send]);
+  const placeNow = useCallback(() => place.current, []);
   const another = useCallback(() => {
     if (!asked.current || running.current || performance.now() < settled.current) return;
     void send(asked.current, place.current);
   }, [send]);
   const lookIn = useCallback((where: IdeaPlace) => {
-    if (!asked.current) return;
-    void send({ want: asked.current.want, shown: [] }, where);
+    if (!placeFor.current) return;
+    void send({ ...placeFor.current, shown: [] }, where);
   }, [send]);
   const again = useCallback(() => {
     if (!last.current || running.current) return;
@@ -188,12 +198,13 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
   const askWhere = useCallback(() => {
     // A slow "Another idea" would otherwise answer over the question.
     stop();
+    placeFor.current = asked.current;
     setTrouble(null); setDenied(false); setQuestion(whereAnswer(asked.current?.want ?? 'eat', answer));
   }, [answer, stop]);
   const closeQuestion = useCallback(() => { stop(); setQuestion(null); setDenied(false); setTrouble(null); }, [stop]);
   const close = useCallback(() => {
     stop();
-    place.current = undefined; asked.current = null; last.current = null;
+    place.current = undefined; asked.current = null; placeFor.current = null; last.current = null;
     setAnswer(null); setQuestion(null); setTrouble(null); setDenied(false); setOver(false);
   }, [stop]);
 
@@ -209,7 +220,8 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
 
   return {
     answer, readAt, question, trouble, over, busy, slow, locating, denied,
-    canAnother: !!answer?.another && (asked.current?.shown.length ?? 0) < MOST_SHOWN,
-    ask, another, again, locate, lookIn, askWhere, closeQuestion, stop, close,
+    // An order that came without what it was asked for with ("no shellfish") can't be asked for again.
+    canAnother: !!answer?.another && !(first?.idea?.order && first.asked === undefined && answer === first) && (asked.current?.shown.length ?? 0) < MOST_SHOWN,
+    ask, turnTo, placeNow, another, again, locate, lookIn, askWhere, closeQuestion, stop, close,
   };
 }

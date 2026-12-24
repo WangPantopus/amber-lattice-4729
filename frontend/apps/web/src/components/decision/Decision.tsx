@@ -106,6 +106,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
         <p role="status" className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-[15px] font-semibold leading-6 text-app-warning"><TriangleAlert aria-hidden className="mt-0.5 h-5 w-5 shrink-0" />{view.warning}</p>
       ) : null}
       {view.good ? <p className="rounded-xl border border-green-200 bg-app-success-bg p-4 text-[16px] font-semibold text-app-text">{view.good}</p> : null}
+      {view.status}
       {nothingFirst ? nothing : null}
       <p role="status" className="sr-only">{yes?.working ?? ''}</p>
       {yes || view.others?.length || nothing ? (
