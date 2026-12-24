@@ -10,7 +10,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
 import { DISPATCH_LOOK, NEED_LOOK, OTHER_LOOK } from '@/components/hub/TodayHouse';
 import { TODAY_COMING_UP_ID, requestPickupLight } from '@/components/place/detail/pickupSaved';
-import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
@@ -24,7 +23,7 @@ import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
 import type { Look } from './parts';
-import { useSettling, type Settling } from './useSettling';
+import { askFirst, useSettling, type Settling } from './useSettling';
 
 /** Section 9's words, for when the server gives none. */
 export const DID_NOT_SAVE = 'That didn’t save. Try again.';
@@ -86,6 +85,8 @@ export interface NeedsYou {
   updating: boolean;
   /** The kinds of things listed, so the rest of Today doesn't say them twice. */
   types: ReadonlySet<string>;
+  /** And each thing itself (a task, a bill), by its id. */
+  subjects: ReadonlySet<string>;
 }
 
 /** `homeId`: the home Today shows. `onPickupDays`: shows the pickup days; without it, Today opens on them. */
@@ -143,9 +144,15 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latest, dataUpdatedAt, homeId]);
   useEffect(() => {
-    const back = () => { if (document.visibilityState === 'visible') takeNext(); };
+    // The clock first: after a sleep, also without a connection, what has passed goes before anything is read.
+    const back = () => { if (document.visibilityState === 'visible') { setNow(Date.now()); takeNext(); } };
+    const awake = () => setNow(Date.now());
     document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
+    for (const name of ['focus', 'pageshow', 'online', 'offline']) window.addEventListener(name, awake);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      for (const name of ['focus', 'pageshow', 'online', 'offline']) window.removeEventListener(name, awake);
+    };
   }, [takeNext]);
 
   // Any notice may be about an order, a bill, a booking, a letter or a task: read again, once for several at a time.
@@ -202,7 +209,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   }, [onPickupDays, router]);
   const answerPlan = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
     if (busy) return;
-    if (!action.coming && !(await confirmStore.open({ title: 'Leave this plan and its chat?', confirmLabel: 'Leave plan', cancelLabel: 'Not now', variant: 'destructive' }))) return;
+    if (!action.coming && !(await askFirst({ title: 'Leave this plan and its chat?', confirmLabel: 'Leave plan', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setBusy(`${item.id}:${i}`);
     try {
       await plans.stillComing(action.plan_id as string, action.coming === true);
@@ -276,7 +283,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const [lead = null, ...others] = needs;
   // The app took one off itself: only how many are left is still known, not what comes next.
   const same = left.length === total ? latest : undefined;
-  const moreLine = others.length === 0 ? null : same ? same.more_line ?? answer?.more_line ?? null : `${others.length} more`;
+  // While another item stays first, the newest answer's own line leaves out the one it would lead with.
+  const kept = !!same && !!same.lead && same.lead.id !== left[0]?.id;
+  const moreLine = others.length === 0 ? null : same ? (kept ? same.more_line_kept : null) ?? same.more_line ?? answer?.more_line ?? null : `${others.length} more`;
   const state = answer?.state;
   const failed = !answer && (query.isError || (query.fetchStatus === 'paused' && !query.data));
   const problem = failed ? COULD_NOT_CHECK : state === 'partial' && !lead ? answer?.problem ?? COULD_NOT_CHECK : null;
@@ -307,5 +316,6 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     readAt: dataUpdatedAt,
     updating: query.isFetching && !!answer,
     types: new Set(left.map((item) => item.type)),
+    subjects: new Set(left.flatMap((item) => (item.subject?.id ? [item.subject.id] : []))),
   };
 }

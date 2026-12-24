@@ -41,6 +41,8 @@ data class BlockStatus(
     val founding: BlockFounding? = null,
     @Json(name = "invites_remaining") val invitesRemaining: Int = 0,
     @Json(name = "invites_weekly_cap") val invitesWeeklyCap: Int = 0,
+    /** False while invitations can't be mailed (no printer, or paused); true on older servers, which don't say. */
+    @Json(name = "invites_by_mail") val invitesByMail: Boolean = true,
 )
 
 @JsonClass(generateAdapter = true)

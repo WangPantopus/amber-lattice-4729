@@ -17,8 +17,7 @@ import { wallTime, zonedIso } from '@/components/quotes/zonedTime';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { CouldNotLoad, FOCUS, PageFrame, Row, RowList, RowsWaiting, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { useSettling } from '@/components/takenCareOf/useSettling';
-import { confirmStore } from '@/components/ui/confirm-store';
+import { askFirst, useSettling } from '@/components/takenCareOf/useSettling';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { cafeTablesPath } from '@/lib/takenCareOf';
@@ -152,13 +151,13 @@ export function OneRequest({ request, onAnswer }: { request: Request; onAnswer: 
   };
   const first = request.from.split(/[ ,]/)[0];
   const takeBack = async () => {
-    if (await confirmStore.open({ title: `Tell ${first} you can’t hold it?`, description: 'You can’t hold it again after this.', confirmLabel: `Tell ${first}`, cancelLabel: 'Keep holding it', variant: 'destructive' })) await send('table_take_back', { answer: 'take_back' });
+    if (await askFirst({ title: `Tell ${first} you can’t hold it?`, description: 'You can’t hold it again after this.', confirmLabel: `Tell ${first}`, cancelLabel: 'Keep holding it', variant: 'destructive' })) await send('table_take_back', { answer: 'take_back' });
   };
   const sayNo = async () => {
-    if (await confirmStore.open({ title: `Tell ${first} you can’t?`, confirmLabel: `Tell ${first}`, cancelLabel: 'Not yet' })) await send('table_no', { answer: 'no' });
+    if (await askFirst({ title: `Tell ${first} you can’t?`, confirmLabel: `Tell ${first}`, cancelLabel: 'Not yet' })) await send('table_no', { answer: 'no' });
   };
   const stop = async () => {
-    if (await confirmStore.open({ title: 'Stop getting requests like this?', description: 'Requests that wait are answered with “We can’t”. You can turn them on again in your ordering settings.', confirmLabel: 'Stop them', cancelLabel: 'Keep getting them', variant: 'destructive' })) await send('table_stop', { answer: 'stop' });
+    if (await askFirst({ title: 'Stop getting requests like this?', description: 'Requests that wait are answered with “We can’t”. You can turn them on again in your ordering settings.', confirmLabel: 'Stop them', cancelLabel: 'Keep getting them', variant: 'destructive' })) await send('table_stop', { answer: 'stop' });
   };
   const has = (kind: string) => request.actions.find((action) => action.kind === kind);
   const button = (kind: string, press: () => void, more: Partial<DecisionButton> = {}): DecisionButton[] => {
