@@ -127,10 +127,10 @@ export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplet
 }
 
 /** Nothing needs them. Said only when every source has answered. */
-export function AllSetCard({ title, body }: { title: string; body: string | null }) {
+export function AllSetCard({ title, body, look }: { title: string; body: string | null; /** In place of the check, where nothing was finished: a closed list, a pause. */ look?: Look }) {
   return (
     <section className={`flex items-center gap-3.5 p-4 ${CARD}`} data-testid="needsYou.quiet">
-      <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-app-success-bg text-app-success"><Check className="h-6 w-6" strokeWidth={2.5} /></span>
+      {look ? <Tile look={look} large /> : <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-app-success-bg text-app-success"><Check className="h-6 w-6" strokeWidth={2.5} /></span>}
       <div className="min-w-0">
         <h2 id={NEEDS_YOU_TITLE} tabIndex={-1} className="text-[19px] font-bold leading-6 text-app-text outline-none">{title}</h2>
         {body ? <p className="mt-0.5 text-[15px] leading-5 text-app-text-secondary">{body}</p> : null}

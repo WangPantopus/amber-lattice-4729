@@ -395,6 +395,7 @@ export interface NeedAction {
   task_id?: string;
   plan_id?: string;
   coming?: boolean;
+  week_id?: string;
 }
 
 /** One thing that needs the person. Its words and its place in the order are the server's. */
@@ -454,6 +455,98 @@ export type { Idea, IdeaAction, IdeaAnswer, IdeaPlace, IdeaWant } from '@pantopu
 /** One idea. A POST, so a place is never in an address; `signal` is "Stop". */
 export async function findIdea(ask: { want: IdeaWant; where?: IdeaPlace; shown: string[] }, opens: string[], signal?: AbortSignal): Promise<IdeaAnswer> {
   return post<IdeaAnswer>('/api/ideas', { ...ask, opens, ...deviceZone() }, { ...QUIET, signal, timeout: 15_000 });
+}
+
+// ─── Your week (`your_week`; docs/product/autopilot-v2/12-your-week-contract.md) ───
+
+export interface WeekDay {
+  date: string;
+  label: string;
+  /** null: no forecast. */
+  high: number | null;
+  condition: string | null;
+  has: { title: string; line: string | null; link: string | null }[];
+}
+
+export interface WeekRow {
+  id: string;
+  title: string;
+  reason: string;
+  date: string;
+  label: string;
+  high: number | null;
+  ticked: boolean;
+  /** "open", "added", "on_list" or "left_out" (not ticked when the others were added): only an open one can be ticked. */
+  state: string;
+  note: string | null;
+}
+
+/** `line` is null when nothing could be added: then only `problem` is said. */
+export interface WeekAdded { id: string | null; line: string | null; seen_line: string | null; can_undo: boolean; problem: string | null }
+
+export interface WeekAction {
+  /** A client leaves out one it doesn't know. */
+  kind: string;
+  label: string;
+  style: string;
+  link?: string | null;
+  plan_id?: string;
+  request_ids?: string[];
+}
+
+export interface WeekQuestion {
+  id: string;
+  /** "plan_request" or "ask_home". */
+  type: string;
+  title: string;
+  /** Why it is asked. Only this person sees it. */
+  line: string | null;
+  /** The exact words the other person gets. */
+  message: { label: string; text: string } | null;
+  people: { user_id: string; name: string; picture_url: string | null }[];
+  actions: WeekAction[];
+}
+
+export interface Week {
+  /** "ready", "thin", "early", "over", "paused" or "set". */
+  state: string;
+  id: string | null;
+  title: string;
+  line: string | null;
+  as_of: string;
+  time_zone: string;
+  /** From then on it isn't shown, even from a saved copy. */
+  closes_at: string | null;
+  days: WeekDay[];
+  house: { title: string; rows: WeekRow[]; seen_by: string | null; added: WeekAdded | null } | null;
+  questions: WeekQuestion[];
+  questions_line: string | null;
+  /** Not everything could be checked. */
+  problem?: { title: string; line: string | null } | null;
+  end: { title: string; line: string | null } | null;
+}
+
+const WEEK = '/api/ai/week';
+export async function getWeek(homeId: string | null): Promise<Week> {
+  return get<Week>(WEEK, { ...(homeId ? { home_id: homeId } : {}), ...deviceZone() }, QUIET);
+}
+/** Each answers with the whole page again. */
+export async function addToWeek(weekId: string, rowIds: string[]): Promise<Week> {
+  return post<Week>(`${WEEK}/add`, { week_id: weekId, row_ids: rowIds }, QUIET);
+}
+export async function undoWeek(weekId: string, addedId: string): Promise<Week> {
+  return post<Week>(`${WEEK}/undo`, { week_id: weekId, added_id: addedId }, QUIET);
+}
+export async function askFromWeek(weekId: string, questionId: string, userId: string): Promise<Week> {
+  return post<Week>(`${WEEK}/ask`, { week_id: weekId, question_id: questionId, user_id: userId }, QUIET);
+}
+/** "I'll do it": the question is closed, and nobody is asked. */
+export async function weekMine(weekId: string, questionId: string): Promise<Week> {
+  return post<Week>(`${WEEK}/mine`, { week_id: weekId, question_id: questionId }, QUIET);
+}
+/** "Not now": the item leaves Needs you for this week. */
+export async function weekNotNow(weekId: string): Promise<void> {
+  await post(`${WEEK}/not-now`, { week_id: weekId }, QUIET);
 }
 
 export interface TakenCareControl {

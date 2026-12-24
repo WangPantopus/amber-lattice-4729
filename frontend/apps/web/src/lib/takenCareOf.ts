@@ -13,12 +13,15 @@ import { useHydrated } from '@/hooks/useHydrated';
 export const TAKEN_CARE_OF_PATH = '/app/taken-care-of';
 export const NEEDS_YOU_PATH = '/app/today/needs-you';
 export const MEMORY_PATH = '/app/settings/memory';
+export const WEEK_PATH = '/app/today/week';
 
 /** The account the switch was last on for, on this device: its Today starts on the new screen instead of changing to it. */
 export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
 
 /** The same for `finding_things`. */
 const FINDING_THINGS_KEPT = 'pantopus.findingThings';
+/** And for `your_week`. */
+const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
 
 function keptFor(key: string): string | null {
   try {
@@ -64,9 +67,13 @@ function useKeptSwitch(name: string, key: string, enabled: boolean): { on: boole
 /** `on`: whether to draw the new screens. `known`: the server has answered (or can't), so `on` is final. */
 export const useTakenCareOf = (enabled = true): { on: boolean; known: boolean } => useKeptSwitch('taken_care_of', TAKEN_CARE_OF_KEPT, enabled);
 
-/** Finding things (`finding_things`), read only while the simpler Today is on: with that off, nothing more is asked. */
-export function useFindingThings(enabled = true): { on: boolean; known: boolean } {
+/** A switch that shows only inside the simpler Today: with that off, it isn't even read. */
+function useInnerSwitch(name: string, key: string, enabled: boolean): { on: boolean; known: boolean } {
   const simpler = useTakenCareOf(enabled);
-  const finding = useKeptSwitch('finding_things', FINDING_THINGS_KEPT, enabled && simpler.on);
-  return simpler.on ? finding : { on: false, known: simpler.known };
+  const inner = useKeptSwitch(name, key, enabled && simpler.on);
+  return simpler.on ? inner : { on: false, known: simpler.known };
 }
+/** Finding things (`finding_things`). */
+export const useFindingThings = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('finding_things', FINDING_THINGS_KEPT, enabled);
+/** Your week (`your_week`). */
+export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);

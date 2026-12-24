@@ -35,20 +35,24 @@ export function useSwitchedPage(path: string, elsewhere: string): boolean {
 }
 
 /** The page: a way back, its name, an action beside it (under it when there is no room), then what it holds. */
-export function PageFrame({ title, note, back, onBack, backClass = '', action, children, testId }: {
+export function PageFrame({ title, note, back, onBack, backClass = '', action, children, testId, width = 'max-w-2xl', titleId }: {
   title: string; note?: ReactNode; back: string; onBack?: () => void; backClass?: string; action?: ReactNode; children: ReactNode; testId: string;
+  /** The page's own width, where it isn't a list. */
+  width?: string;
+  /** Its name can take the keyboard, when what had it goes away. */
+  titleId?: string;
 }) {
   const router = useRouter();
   // Opened in a tab of its own there is nothing behind it: up one page instead.
   const goBack = () => (window.history.length > 1 ? router.back() : router.push(back));
   return (
-    <div className="mx-auto max-w-2xl px-4 py-6" data-testid={testId}>
+    <div className={`mx-auto ${width} px-4 py-6`} data-testid={testId}>
       <div className="mb-5 flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-2">
         <button type="button" aria-label="Back" onClick={onBack ?? goBack} className={`-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition hover:bg-app-hover ${FOCUS} ${backClass}`}>
           <ArrowLeft aria-hidden className="h-5 w-5 text-app-text" />
         </button>
         <div className="min-w-0 flex-1 basis-32">
-          <h1 className="break-words text-xl font-bold leading-tight text-app-text">{title}</h1>
+          <h1 id={titleId} tabIndex={titleId ? -1 : undefined} className="break-words text-xl font-bold leading-tight text-app-text outline-none">{title}</h1>
           {note ? <p className="mt-0.5 text-[14px] text-app-text-secondary">{note}</p> : null}
         </div>
         {action}

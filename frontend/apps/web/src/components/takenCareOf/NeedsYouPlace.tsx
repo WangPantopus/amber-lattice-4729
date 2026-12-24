@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useKeptHeight } from '@/hooks/useKeptHeight';
 import { TAKEN_CARE_OF_KEPT } from '@/lib/takenCareOf';
-import type { Settling } from './useNeedsYou';
+import type { Settling } from './useSettling';
 
 /** The height "Needs you" and the line under it came to last time on this device, at this width of the window. */
 const HEIGHT_KEY = 'pantopus_today_one_need_height';

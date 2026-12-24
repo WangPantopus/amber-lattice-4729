@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
-import { ai } from '@pantopus/api';
+import { ai, chatItems } from '@pantopus/api';
 import Link from 'next/link';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
@@ -79,6 +79,8 @@ function useControls(onGone: () => void) {
         if (kind === 'delete_rule') await ai.deleteRule(id).catch(gone);
         else if (kind === 'cancel_check_back') { await ai.cancelFollowUp(id).catch(gone); said = 'Cancelled'; }
         else if (kind === 'delete_alert') await ai.forgetMemory(id).catch(gone);
+        // The request is a card in their chat: taken back there, for both of them.
+        else if (kind === 'take_back_ask') { await chatItems.act(id, 'cancel').catch(gone); said = 'Yours again'; }
         onGone();
       }
       // The words the phone apps say.
@@ -87,7 +89,11 @@ function useControls(onGone: () => void) {
     } catch (error) {
       // Gone already, on another device: the page as it is now says so.
       if (statusOf(error) === 404) await readAgain();
-      else toast.error(reasonOf(error));
+      else {
+        toast.error(reasonOf(error));
+        // Answered at the same moment: the page as it is now.
+        if (statusOf(error) === 409) await readAgain();
+      }
     } finally {
       setBusy(null);
     }
@@ -97,7 +103,7 @@ function useControls(onGone: () => void) {
 }
 export type Controls = ReturnType<typeof useControls>;
 
-const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert']);
+const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask']);
 
 /** `row`: on a row of the list, where the row's own name says what the button is about. */
 function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {
