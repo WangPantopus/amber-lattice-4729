@@ -56,7 +56,7 @@ struct PlaceBlockDetailContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 PlaceDetailSectionLabel(text: "Block founders")
                 if intel.tier == .t4 {
-                    PlaceBlockFoundersSection(vm: founders, onMailCode: vm.mailCodeAction)
+                    PlaceBlockFoundersSection(vm: founders, neededProof: vm.neededProof)
                         .task { await founders.load() }
                 } else {
                     PlaceLockedCard(

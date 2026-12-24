@@ -466,7 +466,8 @@ function FastVerifySheet({
       ) : null}
       {byMail.length ? (
         <div className="mb-2">
-          <Overline>{FAST_VERIFY_WORDS.orByMail}</Overline>
+          {/* A document or the landlord alone isn't "by mail". */}
+          {option('mail')?.available ? <Overline>{FAST_VERIFY_WORDS.orByMail}</Overline> : null}
           <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm overflow-hidden">
             {byMail.map(rowButton)}
           </div>

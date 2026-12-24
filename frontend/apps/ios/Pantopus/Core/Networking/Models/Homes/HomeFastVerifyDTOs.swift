@@ -96,6 +96,13 @@ public struct HomeVerifyOptions: Decodable, Sendable, Hashable {
         needsMail && offers(.mail)
     }
 
+    /// The way to give the proof a fast check doesn't: the mailed code or, while no postcard can be sent, a document a
+    /// person checks. Nil when none is needed, or when neither is on offer.
+    public var neededProof: HomeVerifyOption.Kind? {
+        guard needsMail else { return nil }
+        return offers(.mail) ? .mail : offers(.document) ? .document : nil
+    }
+
     /// Verified at this Home, by a fast check or by proof.
     public var isVerified: Bool {
         level == .fast || level == .proven

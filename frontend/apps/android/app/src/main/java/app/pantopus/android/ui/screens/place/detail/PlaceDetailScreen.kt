@@ -92,13 +92,7 @@ fun PlaceDetailScreen(
     // A locked section's "Verify address" opens the same verify sheet as the dashboard.
     var showVerify by remember { mutableStateOf(false) }
     val verify: (() -> Unit)? = onStartVerify?.let { { showVerify = true } }
-    // Verified by a fast check (FASTVERIFY): the mail-level cards offer the postcard in place of their forms.
-    val verifyOptions =
-        rememberVerifyOptions(viewModel.calendarHomeId.takeIf { onStartVerify != null && viewModel.group in MAIL_LEVEL_GROUPS })
-    val mailCode: (() -> Unit)? =
-        onStartVerify?.takeIf { verifyOptions?.isFast == true && verifyOptions.available("mail") != null }?.let { start ->
-            { start(PlaceVerifyMethod.MAIL) }
-        }
+    val neededProof = rememberNeededProof(viewModel.calendarHomeId.takeIf { viewModel.group in MAIL_LEVEL_GROUPS }, onStartVerify)
 
     // The section scrolls under its header, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone). The refresh line under the header stays.
@@ -133,7 +127,7 @@ fun PlaceDetailScreen(
                         current = current,
                         viewModel = viewModel,
                         verify = verify,
-                        mailCode = mailCode,
+                        neededProof = neededProof,
                         refreshing = refreshing,
                         onBack = onBack,
                         onOpenBallot = onOpenBallot,
@@ -171,8 +165,8 @@ private fun LoadedDetail(
     current: PlaceDetailUiState.Loaded,
     viewModel: PlaceDetailViewModel,
     verify: (() -> Unit)?,
-    /** Opens the postcard page, for a person verified by a fast check (null for everyone else). */
-    mailCode: (() -> Unit)?,
+    /** The proof a person verified by a fast check still needs (null for everyone else). */
+    neededProof: PlaceNeededProof?,
     refreshing: Boolean,
     onBack: () -> Unit,
     onOpenBallot: () -> Unit,
@@ -216,7 +210,7 @@ private fun LoadedDetail(
             CompositionLocalProvider(
                 LocalPlaceDetailRetry provides viewModel::refresh,
                 LocalPlaceDetailVerify provides detailVerify,
-                LocalPlaceDetailMailCode provides mailCode.takeUnless { current.intelligence.nonResidentViewer },
+                LocalPlaceDetailNeededProof provides neededProof.takeUnless { current.intelligence.nonResidentViewer },
                 LocalPlaceDetailVerifiesFirst provides current.intelligence.verifiesFirst,
                 LocalPlaceZone provides current.intelligence.homeZone,
             ) {
@@ -312,32 +306,65 @@ val LocalPlaceDetailRetry = staticCompositionLocalOf<(() -> Unit)?> { null }
 /** Opens the verify sheet: the tap for a locked section's "Verify address" (null where no flow is wired). */
 val LocalPlaceDetailVerify = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** The proof a fast check doesn't give: the mailed code or, while no postcard can be sent, a document a person checks. */
+class PlaceNeededProof(
+    val method: PlaceVerifyMethod,
+    val open: () -> Unit,
+)
+
 /**
- * Opens the postcard page for a person verified by a fast check (FASTVERIFY SPEC sections 1 and 2): residency letters
- * and passes, Block founders, the fridge card and the rate watch need the mailed code. Null for everyone else, and
- * while the server doesn't offer the verify options: the cards are then today's.
+ * The way to that proof for a person verified by a fast check (FASTVERIFY) at [homeId]: the mail-level cards offer it in
+ * place of their forms. Null when none is needed, when neither way is on offer, and with no [homeId] or no flows to open.
  */
-val LocalPlaceDetailMailCode = staticCompositionLocalOf<(() -> Unit)?> { null }
+@Composable
+private fun rememberNeededProof(
+    homeId: String?,
+    onStartVerify: ((PlaceVerifyMethod) -> Unit)?,
+): PlaceNeededProof? {
+    val options = rememberVerifyOptions(homeId.takeIf { onStartVerify != null })?.takeIf { it.isFast }
+    val method =
+        when {
+            options?.available("mail") != null -> PlaceVerifyMethod.MAIL
+            options?.available("document") != null -> PlaceVerifyMethod.DOCUMENT
+            else -> null
+        }
+    return remember(method, onStartVerify) {
+        if (method == null || onStartVerify == null) null else PlaceNeededProof(method) { onStartVerify(method) }
+    }
+}
+
+/**
+ * What a person verified by a fast check still needs (FASTVERIFY SPEC sections 1 and 2) for residency letters and
+ * passes, Block founders, the fridge card and the rate watch. Null for everyone else, and while the server doesn't
+ * offer the verify options: the cards are then today's.
+ */
+val LocalPlaceDetailNeededProof = staticCompositionLocalOf<PlaceNeededProof?> { null }
 
 /** The detail pages that hold a mail-level card: only they read the verify options. */
 private val MAIL_LEVEL_GROUPS = setOf(PlaceDetailGroup.IDENTITY, PlaceDetailGroup.BLOCK, PlaceDetailGroup.RISK, PlaceDetailGroup.MONEY)
 
 /**
  * A mail-level card for a person verified by a fast check: the server refuses it (`MAIL_PROOF_REQUIRED`), so the card
- * says so and offers the postcard, in place of a form or a "Try again" that can't work (SPEC section 6 words).
+ * says so and offers the proof, in place of a form or a "Try again" that can't work (SPEC section 6 words).
  */
 @Composable
-internal fun PlaceMailCodeCard(
+internal fun PlaceNeededProofCard(
     title: String,
     icon: PantopusIcon,
-    onMailCode: () -> Unit,
+    proof: PlaceNeededProof,
 ) {
+    val byMail = proof.method == PlaceVerifyMethod.MAIL
     PlaceLockedCard(
         title = title,
-        reason = "This needs a mailed code. Ask for the postcard in Place.",
-        cta = "Mail me a code",
+        reason =
+            if (byMail) {
+                "This needs a mailed code. Ask for the postcard in Place."
+            } else {
+                "This opens once a person at Pantopus has checked a document with your name and this address."
+            },
+        cta = if (byMail) "Mail me a code" else "Add a document",
         icon = icon,
-        onTap = onMailCode,
+        onTap = proof.open,
     )
 }
 

@@ -158,8 +158,8 @@ final class PlaceBlockFoundersViewModel {
 
 struct PlaceBlockFoundersSection: View {
     let vm: PlaceBlockFoundersViewModel
-    /// Opens the postcard screen for someone verified by a fast check (block invites need a mailed code).
-    var onMailCode: (() -> Void)?
+    /// The proof someone verified by a fast check still needs for block founders.
+    var neededProof: PlaceNeededProof?
 
     var body: some View {
         switch vm.state {
@@ -173,7 +173,7 @@ struct PlaceBlockFoundersSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    PlaceMailCodeRetry(homeId: vm.homeId, onMailCode: onMailCode) { await vm.load() }
+                    PlaceProofRetry(proof: neededProof) { await vm.load() }
                 }
             }
             .accessibilityIdentifier("place.blockFounders.error")
