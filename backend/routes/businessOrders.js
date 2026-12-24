@@ -13,7 +13,7 @@
  *   POST  /:businessId/orders/:orderId/accept         { prep_minutes? }
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
- *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id } (finance.manage)
+ *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
@@ -81,7 +81,7 @@ async function refusedHelp(res, err, view) {
   if (!known) logger.error('Order help error', { error: err?.message });
   const order = await view().catch(() => null);
   return res.status(known ? err.statusCode : 503).json({ error: known ? err.message : "That didn't send. Try again.",
-    code: known ? err.code : 'HELP_UNAVAILABLE', ...(order ? { order } : {}) });
+    code: known ? err.code : 'HELP_UNAVAILABLE', ...(err?.confirm ? { confirm: err.confirm } : {}), ...(order ? { order } : {}) });
 }
 
 /** A sign-in that couldn't be checked is never taken for "signed out": the buyer would be treated as a guest. */
@@ -277,8 +277,15 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
     const order = await teamOrder(req, res);
     if (!order) return;
     const amount = req.body?.amount_cents;
-    const done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
-      note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, ...(await giftView(req)) });
+    let done;
+    try {
+      done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
+        note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null, ...(await giftView(req)) });
+    } catch (err) {
+      // The request it started from is gone, or was answered: the order as it stands goes along.
+      if (!req.body?.ask_id || !['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS'].includes(err.code)) throw err;
+      return await refusedHelp(res, err, async () => orders.viewForBusiness(order, await permsOf(req), await giftView(req)));
+    }
     res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });
   } catch (err) {
     sendError(res, err, 'Order refund error');

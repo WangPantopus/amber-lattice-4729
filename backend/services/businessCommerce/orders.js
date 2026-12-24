@@ -999,10 +999,28 @@ async function cancelRefunded(order) {
 
 /**
  * The business refunds a card order (wire contract 5.4): all of it, or a part. Delegates to the money engine
- * (businessMoney/refunds), whose rules and refusals are its own. Answers { order, refund }.
+ * (businessMoney/refunds), whose rules and refusals are its own. `askId`: the customer's request it answers, when it starts
+ * from one. Answers { order, refund }.
  */
-async function refund(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false }) {
-  if (!UUID.test(String(clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
+async function refund(order, { askId = null, ...asked }) {
+  if (!UUID.test(String(asked.clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
+  if (!askId) return refundOnce(order, asked);
+  // Started from what the customer asked for (orderHelp.js): only while they still ask for it.
+  const key = String(asked.clientRequestId).toLowerCase();
+  const help = require('./orderHelp');
+  await help.startRefund(order, { askId: String(askId), key, actorId: asked.actorId });
+  try {
+    const done = await refundOnce(order, asked);
+    await require('./orderEvents').helpChanged(done.order).catch(() => null);
+    return done;
+  } catch (err) {
+    // A refusal: nothing went back. After anything else it may have, and the money itself says so.
+    if (err?.statusCode && err.statusCode < 500) await help.stopRefund(order, key);
+    throw err;
+  }
+}
+
+async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false }) {
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
   if (order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0) {
     return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards });

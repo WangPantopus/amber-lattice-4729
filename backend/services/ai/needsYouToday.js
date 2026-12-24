@@ -282,15 +282,16 @@ async function refundAskItems(read) {
 }
 
 const REFUND_ANSWERS = {
-  said_no: (name) => `${name} said no to a refund`, no_answer: (name) => `${name} didn't answer about a refund`, sent_back: () => "Your bank didn't take a refund",
+  said_no: (name) => `${name} said no to a refund`, no_answer: (name) => `${name} didn't answer about a refund`, sent_back: () => 'Your bank sent a refund back',
+  cant_refund: (name, why) => (why === 'dispute' ? 'Your bank is looking at a payment' : `${name} can't refund it any more`),
 };
 
 /** What became of a refund the person asked for, for a day: a no, no answer, or money the bank sent back. */
 async function refundAnswerItems(read) {
-  return (await orderHelp.answersFor(read.userId, read.now.toMillis())).map(({ order, name, state, cents, at }) => {
+  return (await orderHelp.answersFor(read.userId, read.now.toMillis())).map(({ order, name, state, cents, at, why }) => {
     const link = `pantopus://order/${order.id}`;
     return {
-      id: `order_help:${order.id}`, type: 'order_help', step: STEP.waiting, title: REFUND_ANSWERS[state](name), subtitle: money(cents), line: null,
+      id: `order_help:${order.id}`, type: 'order_help', step: STEP.waiting, title: REFUND_ANSWERS[state](name, why), subtitle: money(cents), line: null,
       deadline: null, hideAfter: inZone(at, read.timeZone).plus({ days: 1 }), link, subject: { type: 'order', id: order.id }, actions: [open('See the order', link)],
     };
   });

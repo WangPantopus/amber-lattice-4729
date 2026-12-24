@@ -528,32 +528,64 @@ async function notifyReportToReview({ kind, reason, reportId }) {
   return deliver({ to, subject, text, html, label: 'report-to-review', meta: { kind, reportId } });
 }
 
+/** What the customer has been told by Pantopus of a refund that came back, in a sentence. Never throws. */
+async function toldOfReturned(paymentId) {
+  try {
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('payer_id, sold_type').eq('id', paymentId).maybeSingle();
+    if (error || !payment) throw new Error(error?.message || 'no payment');
+    if (payment.sold_type !== 'catalog_order') return "Pantopus hasn't told them: only their receipt says that it came back.";
+    const on = (name) => require('./featureFlagService').isFeatureEnabled(name, String(payment.payer_id));
+    const helped = payment.payer_id && await on('order_help') && await on('taken_care_of');
+    return `They got no notice from Pantopus, but their order${helped ? ', and their Today for a day,' : ''} says that their bank sent it back and that Pantopus has to look at it.`;
+  } catch (err) {
+    logger.warn('adminAlerts: could not tell what the customer knows of a returned refund', { paymentId, error: err.message });
+    return 'Look at what Pantopus tells them before you write to them.';
+  }
+}
+
 /**
  * A refund that had gone through was sent back by the customer's bank (services/paymentRefundService): the money is in
- * Pantopus's own Stripe balance, and the customer still has to get it. It carries the amount and the two ids that find
- * it: never who paid, whom, or what for.
+ * Pantopus's own Stripe balance, and the customer still has to get it. It carries the amounts and the ids that find
+ * them: never who paid, whom, or what for. Sent again, with the same ids, whenever what to do has changed.
  *
  * @param {object} params
  * @param {string} params.paymentId
  * @param {string} params.refundId     Stripe's id of the refund.
- * @param {string|null} [params.againId]  The one made by hand in its place, when that didn't go through either.
- * @param {number} params.amountCents
+ * @param {string} params.refundRowId  Its row in Pantopus, for the page where it is marked as settled.
+ * @param {{ cents: number, made: number, again: number, owed: number }} params.stand  How it stands (services/returnedRefunds.js).
+ * @param {string[]} [params.failed]   Those made by hand in its place that didn't go through either.
+ * @param {{ id: string, cents: number }[]} [params.since]  Other refunds of the same payment made since.
+ * @param {{ id: string, cents: number }[]} [params.extra]  What was refunded at Stripe beyond what was owed.
+ * @param {boolean} [params.stuck]     Something at Stripe can't be recorded.
+ * @param {boolean} [params.first]     Whether they hear of this one for the first time.
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
-async function notifyRefundSentBack({ paymentId, refundId, againId = null, amountCents }) {
+async function notifyRefundSentBack({ paymentId, refundId, refundRowId, stand, failed = [], since = [], extra = [], stuck = false, first = true }) {
   const to = await recipients();
   if (!to.length) return false;
-  const amount = `$${(amountCents / 100).toFixed(2)}`;
-  const subject = `[Pantopus] A refund of ${amount} was sent back by the bank`;
+  const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
+  const amount = usd(stand.cents);
+  const total = (list) => usd(list.reduce((sum, one) => sum + one.cents, 0));
+  const page = `${appBaseUrl()}/app/admin/refunds?refund=${encodeURIComponent(refundRowId)}`;
+  const subject = `[Pantopus] ${since.length ? 'Check before you repay: a' : stand.owed > 0 || first ? 'A' : 'More was refunded than was owed: a'} refund of ${amount} was sent back by the bank`;
   const words = [
-    `A refund of ${amount} that had gone through was sent back by the customer's bank. ${againId ? "The one made in its place didn't go through either. " : ''}The money is in the Pantopus balance at Stripe, and the customer still has to get it. Pantopus has not told them.`,
-    'Find the refund at Stripe and see why it failed. If the customer disputed the charge with their bank, answer the dispute there instead, so they are not paid twice.',
-    `Otherwise repay them. If Stripe lets you refund the payment again, do it at Stripe, not in Pantopus, as one refund of exactly ${amount}. Any other amount counts as another refund, and whoever was paid gives that back too. If Stripe doesn't let you, pay them another way.`,
+    ...(since.length ? [`Since the bank sent it back, the same payment was refunded again: ${total(since)}. That may have been meant to make it good. Check before you repay, or the customer is paid twice.`] : []),
+    ...(extra.length ? [`${total(extra)} more was refunded at Stripe than was owed. Pantopus can't count that part: whoever was paid still gets it. Look at the payment at Stripe.`] : []),
+    ...(stuck ? ["Something refunded at Stripe can't be recorded in Pantopus. Compare the payment at Stripe with what Pantopus shows."] : []),
+    ...(stand.owed > 0 ? [
+      `A refund of ${amount} that had gone through was sent back by the customer's bank. ${failed.length ? "What was made in its place didn't go through either. " : ''}${stand.made + stand.again > 0 ? `${usd(stand.made + stand.again)} of it was refunded again at Stripe. ` : ''}The money is in the Pantopus balance at Stripe, and the customer still has to get ${stand.owed === stand.cents ? 'it' : usd(stand.owed)}.`,
+      await toldOfReturned(paymentId),
+      'Find the refund at Stripe and see why it failed. If the customer disputed the charge with their bank, answer the dispute there instead, so they are not paid twice.',
+      `Otherwise repay them ${usd(stand.owed)}. If Stripe lets you refund the payment again, do it at Stripe, not in Pantopus: in one refund or in parts, but not more than ${usd(stand.owed)}. Anything beyond that counts as another refund, and whoever was paid gives that back too.`,
+      'If Stripe doesn\'t let you, pay them another way. Then say so on this page, so that their order stops saying that something is owed:',
+      page,
+    ] : []),
   ];
-  const ids = [['Refund at Stripe', refundId], ...(againId ? [['Made in its place', againId]] : []), ['Payment in Pantopus', paymentId]];
+  const ids = [['Refund at Stripe', refundId], ...failed.map((id) => ['Made in its place, failed', id]), ...since.map((one) => [`Refunded since, ${usd(one.cents)}`, one.id]),
+    ...extra.map((one) => [`More than was owed, ${usd(one.cents)}`, one.id]), ['Payment in Pantopus', paymentId]];
   const text = [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n');
-  const html = `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
-<ul>${ids.map(([name, id]) => `<li>${name}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`;
+  const html = `${words.map((one) => (one === page ? `<p><a href="${escapeHtml(page)}">Settled another way</a></p>` : `<p>${escapeHtml(one)}</p>`)).join('\n')}
+<ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`;
   return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId, refundId } });
 }
 
