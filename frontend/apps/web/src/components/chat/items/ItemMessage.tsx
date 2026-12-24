@@ -7,7 +7,7 @@ import { apiError } from '@/components/money/money';
 import { chatPersonName } from '../../../hooks/useChatMessages';
 import type { ChatMessageView } from '../messages/types';
 import ItemCard, { itemIcon } from './ItemCard';
-import { putCard, useItemCard } from './itemCards';
+import { putCard, readCard, useItemCard } from './itemCards';
 import { ChatDialog, HomeChoice, ItemSearch, SmallForm, TimeField, firstTime, timeZone } from './ItemPickers';
 
 type Action = chatItems.ChatItemAction;
@@ -54,6 +54,8 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
       setAsking(null);
     } catch (error) {
       setProblem(apiError(error).message);
+      // Answered, taken back or closed meanwhile: the card says how it stands now.
+      if ((error as { statusCode?: number } | null)?.statusCode === 409) readCard(msg.id);
     } finally {
       setBusy(null);
     }

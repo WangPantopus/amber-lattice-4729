@@ -53,6 +53,7 @@ import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.rememberShareTextWithCompletion
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.autopilot.ideas.RightNowCard
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.place.components.placeCard
@@ -156,6 +157,8 @@ internal data class MagazineHostUi(
     val onSetMutedTopics: (Set<String>) -> Unit = {},
     val topicsOpen: Boolean = false,
     val onDismissTopics: () -> Unit = {},
+    /** One good idea for this moment, over the news (`finding_things`); null: just the news. */
+    val rightNow: RightNowCard? = null,
 )
 
 /**
@@ -212,6 +215,7 @@ internal fun TodayAroundYouHost(
                 pendingMuted = magazineUi.pendingMuted,
                 selectedStoryId = magazineUi.selectedStoryId,
                 listState = magazineListState,
+                rightNow = magazineUi.rightNow,
                 actions =
                     magazineActions(
                         magazine = magazine,

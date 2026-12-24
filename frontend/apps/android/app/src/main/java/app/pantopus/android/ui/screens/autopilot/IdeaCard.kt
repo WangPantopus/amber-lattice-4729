@@ -37,6 +37,10 @@ data class IdeaUi(
     val second: DecisionButton? = null,
     /** Two outlined-and-filled buttons one under another, where the words are too long to stand side by side. */
     val stacked: Boolean = false,
+    /** What is known of it, with where that comes from: "Open until 3 PM". */
+    val known: KnownFacts = KnownFacts(),
+    /** What a tap on its words opens. */
+    val onOpen: (() -> Unit)? = null,
 )
 
 /**
@@ -49,12 +53,17 @@ fun IdeaSection(
     onButton: (DecisionButton) -> Unit,
     modifier: Modifier = Modifier,
     heading: String? = "Right now",
+    /** Between the words and the buttons: looking for the next one, or why that didn't work. */
+    status: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         heading?.let { CareSectionTitle(it) }
         CareCard(Modifier.testTag("idea.card")) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(13.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    modifier = Modifier.opens(ui.onOpen).semantics(mergeDescendants = true) {},
+                ) {
                     if (!largestText) CareTile(ui.icon, ui.tone, size = 46.dp)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -67,8 +76,10 @@ fun IdeaSection(
                             modifier = Modifier.testTag("idea.title"),
                         )
                         ui.lines.forEach { Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appTextSecondary) }
+                        KnownFactsLines(ui.known)
                     }
                 }
+                status?.invoke()
                 IdeaButtons(ui, onButton)
             }
         }
@@ -88,6 +99,7 @@ private fun IdeaButtons(
                     { onButton(button) },
                     place.testTag("idea.${button.key}"),
                     CareButtonKind.Filled,
+                    enabled = button.enabled,
                     busy = button.busy,
                 )
             }
@@ -96,7 +108,7 @@ private fun IdeaButtons(
         ui.second?.let { button ->
             { place ->
                 val kind = if (ui.stacked) CareButtonKind.Outlined else CareButtonKind.Quiet
-                CareButton(button.label, { onButton(button) }, place.testTag("idea.${button.key}"), kind)
+                CareButton(button.label, { onButton(button) }, place.testTag("idea.${button.key}"), kind, enabled = button.enabled)
             }
         }
     val buttons = listOfNotNull(first, second)

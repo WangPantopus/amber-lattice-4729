@@ -14,84 +14,6 @@
 
 import SwiftUI
 
-/// What an Ask button opens the assistant about.
-public struct AIAskTopic: Identifiable, Hashable, Sendable {
-    public let id = UUID()
-    public let context: AIChatContext
-    /// Shown as "About: Pickup game".
-    public let about: String
-    /// The surface's starter prompts. One ending in "…" goes into the
-    /// composer for the person to finish; the others ask at once.
-    public let starters: [String]
-
-    var starterChips: [ChatPromptChip] {
-        starters.enumerated().map { ChatPromptChip(id: "starter_\($0.offset)", label: $0.element, icon: .sparkles) }
-    }
-
-    /// The box at the top of Today, about the home Today shows (none for a saved place).
-    static func today(homeId: String?) -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "today", homeId: homeId),
-            about: "Today",
-            starters: ["What do I need to know today?", "Is it a good day to\u{2026}", "Set my pickup days"]
-        )
-    }
-
-    /// Place, or one of its section pages.
-    static func place(homeId: String, section: PlaceDetailGroup? = nil) -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "place", homeId: homeId, section: section?.rawValue),
-            about: section?.title ?? "Your Place",
-            starters: ["What does this mean for us?", "What should we do this season?", "Remind us\u{2026}"]
-        )
-    }
-
-    /// Place for an address saved without a Home: the server reads that saved place's public facts.
-    static func savedPlace(id: String) -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "place", savedPlaceId: id),
-            about: "Your Place",
-            starters: ["What does this mean for me?", "What should I do this season?", "Remind me\u{2026}"]
-        )
-    }
-
-    static func nearby() -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "nearby"),
-            about: "Nearby",
-            starters: ["What did I miss this week?", "Help me post something", "Who do people near me recommend\u{2026}"]
-        )
-    }
-
-    static func plans() -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "plans"),
-            about: "Plans",
-            starters: ["Find something this weekend", "Host a plan", "What's coming up for me?"]
-        )
-    }
-
-    static func plan(id: String, title: String, isHost: Bool) -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "plan", id: id),
-            about: title,
-            starters: isHost
-                ? ["Who wants to join?", "Message everyone", "Move it"]
-                : ["Ask to join", "What should I bring?"]
-        )
-    }
-
-    /// A post's page. An event that hasn't ended also offers making a plan
-    /// of it (`makesPlan`, for people with Plans).
-    static func post(id: String, title: String, makesPlan: Bool = false) -> AIAskTopic {
-        AIAskTopic(
-            context: AIChatContext(surface: "post", id: id),
-            about: title,
-            starters: (makesPlan ? ["Make this a plan"] : []) + ["Draft a reply", "Sum up the replies"]
-        )
-    }
-}
-
 // MARK: - The thread over a screen
 
 extension View {
@@ -176,11 +98,23 @@ private final class AskPantopusThreads {
     }
 
     private var kept: Kept?
+    /// The topic whose words the box has been given.
+    private var wordsGiven: UUID?
     private var listening: ChatConversationViewModel?
     /// How many views draw the thread: two for a moment while a tab gives its sheet new content.
     var onScreen = 0
 
     func model(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
+        let model = thread(for: topic, userId: userId)
+        // Once each time it opens with some, and never over words of the person's own.
+        if let words = topic.words, wordsGiven != topic.id {
+            wordsGiven = topic.id
+            if model.composerText.isEmpty { model.composerText = words }
+        }
+        return model
+    }
+
+    private func thread(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
         if let kept, kept.context == topic.context, kept.userId == userId { return kept.model }
         let model = ChatConversationViewModel(
             mode: .ai,

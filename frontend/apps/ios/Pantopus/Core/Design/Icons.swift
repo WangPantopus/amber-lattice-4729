@@ -476,6 +476,12 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
     /// Moments: a video's sound on, and off.
     case volume2 = "volume-2"
     case volumeX = "volume-x"
+    /// Voice calls: hang up, the microphone off, and a call that came in, went out or was missed.
+    case phoneOff = "phone-off"
+    case micOff = "mic-off"
+    case phoneIncoming = "phone-incoming"
+    case phoneOutgoing = "phone-outgoing"
+    case phoneMissed = "phone-missed"
     /// Moments' camera: the front or back camera.
     case switchCamera = "switch-camera"
     /// Plans for the holidays: the Birthday and New Year's Eve occasions.
@@ -871,6 +877,12 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
         case .circleDashed: "circle.dashed"
         case .volume2: "speaker.wave.2"
         case .volumeX: "speaker.slash"
+        case .phoneOff: "phone.down.fill"
+        case .micOff: "mic.slash"
+        case .phoneIncoming: "phone.arrow.down.left"
+        case .phoneOutgoing: "phone.arrow.up.right"
+        // No crossed-out handset in SF Symbols: the one that came in, in the missed line's red.
+        case .phoneMissed: "phone.arrow.down.left.fill"
         case .switchCamera: "arrow.triangle.2.circlepath.camera"
         case .cake: "birthday.cake"
         case .sparkle: "sparkle"

@@ -35,6 +35,8 @@ struct TodayAroundYouPage: View {
     /// The open post shows beside this page (the open iPhone Duo held sideways), where everywhere else it is
     /// pushed over it.
     var postBeside = false
+    /// One good idea for this moment (`finding_things`), over the news or below its first section.
+    var pick: AroundPick?
     let onRefresh: () async -> Void
     @State private var opened: OpenedStory?
     /// The post whose page is pushed on Today's stack: the open post, where it isn't beside the page.
@@ -63,6 +65,7 @@ struct TodayAroundYouPage: View {
                         }
                     }
                     if model.list == AroundYouListDTO.all {
+                        if let pick, pick.place == .over { AroundPickCard(pick: pick) }
                         ForEach(page.sections) { section in
                             if page.hasPosts {
                                 postSection(section)
@@ -70,6 +73,7 @@ struct TodayAroundYouPage: View {
                                 sectionCard(section)
                                     .padding(.horizontal, Spacing.s4)
                             }
+                            if let pick, pick.place == .below, section.id == page.sections.first?.id { AroundPickCard(pick: pick) }
                         }
                     }
                     // The list behind the first page: the earlier stories under All, or the chosen chip's own.

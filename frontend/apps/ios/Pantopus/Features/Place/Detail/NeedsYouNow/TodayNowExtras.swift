@@ -1,0 +1,221 @@
+//
+//  TodayNowExtras.swift
+//  Pantopus
+//
+//  What the simpler Today does (`taken_care_of`, founder 2026-12-24): where each row and button leads, the pages it opens
+//  over itself, and when its list is read. Everything opens over Today or comes back to it.
+//
+
+import SwiftUI
+
+/// A page the simpler Today opens over itself.
+enum TodayNowPage: Hashable {
+    /// Everything that needs the person.
+    case needsYou
+    /// "Taken care of", with one thing on it open already.
+    case takenCareOf(String?)
+    /// A household task, as "Coming up at home" opens one.
+    case task(NeedsYouThing.TaskRef)
+}
+
+@MainActor
+struct TodayNowExtras {
+    let model: NeedsYouNowModel
+    @Binding var page: TodayNowPage?
+    /// The home Today shows, whose pickup days it can show.
+    let homeId: String?
+    let tabs: RootTabModel
+    /// The pickup days are on Today itself: a page over it makes way.
+    let onShowToday: () -> Void
+
+    init(
+        model: NeedsYouNowModel,
+        page: Binding<TodayNowPage?>,
+        homeId: String?,
+        tabs: RootTabModel,
+        onShowToday: @escaping () -> Void = {}
+    ) {
+        self.model = model
+        _page = page
+        self.homeId = homeId
+        self.tabs = tabs
+        self.onShowToday = onShowToday
+    }
+
+    /// A task opens over Today; everything else through its link, and Back comes back here.
+    func open(_ thing: NeedsYouThing) {
+        guard !model.hasJustChanged else { return }
+        if let task = thing.task {
+            page = .task(task)
+        } else if let link = thing.link, !link.isEmpty {
+            tabs.openLink(link)
+        } else if let first = thing.acts.first {
+            // Nothing to open (tomorrow's pickup): its own button.
+            act(thing, first)
+        }
+    }
+
+    /// A page over Today, from a line or a row under what needs the person.
+    func show(_ next: TodayNowPage) {
+        guard !model.hasJustChanged else { return }
+        page = next
+    }
+
+    /// Nothing for half a second after the list moved: the second of two quick taps was meant for what was there before.
+    func act(_ thing: NeedsYouThing, _ act: NeedsYouAct) {
+        guard !model.hasJustChanged else { return }
+        switch act.kind {
+        case let .open(link):
+            if let task = thing.task, link == thing.link { page = .task(task) } else { tabs.openLink(link) }
+        case let .markDone(task):
+            model.markDone(thing, task)
+        case let .stillComing(planId, coming):
+            if coming {
+                Task { await model.answerStillComing(thing, act, planId: planId, coming: true) }
+            } else {
+                // It takes the person out of the plan, so it is asked first, as on the plan's own page.
+                model.leaving = NeedsYouNowModel.Leaving(thing: thing, act: act, planId: planId)
+            }
+        case .showPickupDays:
+            // "Coming up at home" scrolls into view with the next pickup lit, as after setting the days.
+            page = nil
+            onShowToday()
+            tabs.todayPickupLitHomeId = homeId
+        }
+    }
+}
+
+/// What needs the person, and under it what Pantopus is taking care of.
+struct TodayNowSection: View {
+    let now: TodayNowExtras
+    var saysAllSet = true
+    @Environment(\.placeColumnsSplit) private var twoColumns
+    @Environment(\.todayScreenSpace) private var screenSpace
+    @State private var care = TakenCareOfViewModel()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
+            if let answer = now.model.answer, let words = answer.takingCare {
+                if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
+                    TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
+                        now.show(.takenCareOf(row))
+                    }
+                    .modifier(TakenCareQuestions(viewModel: care, showsToast: false))
+                    .onChange(of: care.toast) { _, toast in
+                        guard let toast else { return }
+                        now.model.toast = toast
+                        care.toast = nil
+                    }
+                    // The line, the menu's number and the rows say the same.
+                    .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
+                } else {
+                    TakingCareLine(words: words, isPaused: answer.isPaused) { now.show(.takenCareOf(nil)) }
+                        .padding(.top, Spacing.s2)
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the simpler Today's list: read each time Today shows and whenever something changes, and a task marked done is
+/// told to the server when the person leaves. Nothing of it runs while the switch is off.
+struct TodayNowUpdates: ViewModifier {
+    let model: NeedsYouNowModel
+    @Binding var page: TodayNowPage?
+    let account: String?
+    let homeId: String?
+    /// Today knows which place it shows.
+    let isKnown: Bool
+    @Environment(RootTabModel.self) private var tabs
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isOn: Bool {
+        TakenCareOfFlags.shared.isOn
+    }
+
+    /// Read again when Today shows, for another account or home, and when the switch goes on.
+    private var showing: String {
+        "\(tabs.selected == .today)|\(isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: showing) {
+                model.signedIn(account: account)
+                model.homeId = homeId
+                guard isOn, isKnown, tabs.selected == .today else { return }
+                await model.load(.shown)
+            }
+            // A notice, a change on another screen or device: an order, a bill, a booking, a letter, a task, a plan.
+            .refreshesOnStoreChange {
+                guard isOn, tabs.selected == .today else { return }
+                await model.load(.changed)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
+                guard isOn, tabs.selected == .today else { return }
+                Task { await model.load(.changed) }
+            }
+            // Back from a page over Today, where anything may have been done.
+            .onChange(of: page) { before, after in
+                model.settle()
+                guard isOn, before != nil, after == nil else { return }
+                Task { await model.load(.shown) }
+            }
+            .onChange(of: tabs.selected) { _, tab in
+                if tab != .today { model.settle() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background: model.settle()
+                // Coming back; not the app's first moment, when the list is being read already.
+                case .active where isOn && isKnown && tabs.selected == .today && !model.isRecent:
+                    Task { await model.load(.shown) }
+                default: break
+                }
+            }
+            .onDisappear { model.settle() }
+            .onChange(of: isOn) { _, on in
+                if !on { page = nil }
+            }
+            .needsYouToasts(model, isOnTop: page == nil)
+            .navigationDestination(item: $page) { page in
+                TodayNowDestination(page: page, model: model, homeId: homeId) { self.page = nil }
+            }
+    }
+}
+
+/// The page itself, on Today's stack.
+private struct TodayNowDestination: View {
+    let page: TodayNowPage
+    let model: NeedsYouNowModel
+    let homeId: String?
+    let onBack: () -> Void
+    @Environment(RootTabModel.self) private var tabs
+    /// A page opened from "Needs you" lies over it, so Back goes back to the list.
+    @State private var over: TodayNowPage?
+
+    var body: some View {
+        switch page {
+        case .needsYou:
+            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, onShowToday: onBack)
+            NeedsYouPage(model: model, isOnTop: over == nil, onBack: onBack, onOpen: now.open, onAct: now.act)
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(item: $over) { page in
+                    if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
+                }
+                .onChange(of: over) { before, after in
+                    model.settle()
+                    if before != nil, after == nil { Task { await model.load(.shown) } }
+                }
+                .onDisappear { model.settle() }
+        case let .takenCareOf(row):
+            TakenCareOfView(opens: row, onBack: onBack)
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+        case let .task(task):
+            TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
+        }
+    }
+}

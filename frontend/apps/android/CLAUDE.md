@@ -49,7 +49,8 @@ All of it goes in the `:data` module (`data/src/main/java/app/pantopus/android/â
 3. Wrap call sites in a `<Feature>Repository` under `data/<feature>/` that
    uses `safeApiCall { api.â€¦() }` to map throwables into the
    `NetworkResult<T>` taxonomy (`Success / Failure(NetworkError)`).
-4. Register the API in `di/NetworkModule.kt`:
+4. Register the API in `di/NetworkModule.kt`, or in `di/ChatNetworkModule.kt` if it carries messages or calls. detekt limits a
+   module's size: when one is full, give an area a module of its own, as chat has:
    ```kotlin
    @Provides @Singleton
    fun provideXApi(retrofit: Retrofit): XApi = retrofit.create(XApi::class.java)

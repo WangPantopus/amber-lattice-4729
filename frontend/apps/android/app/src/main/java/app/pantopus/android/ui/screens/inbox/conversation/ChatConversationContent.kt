@@ -8,6 +8,7 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
 import app.pantopus.android.data.api.models.chats.ChatItemCardDto
+import app.pantopus.android.ui.screens.calls.ChatCallLine
 import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.io.File
@@ -558,6 +559,16 @@ sealed interface ChatTimelineRow {
 
     /** A business's quote, drawn as its live card (Wave C). */
     data class QuoteCard(override val messageId: String, val card: BusinessQuoteCardDto) : ChatTimelineRow {
+        override val rowId: String = "system_$messageId"
+    }
+
+    /** A voice call, written by the server and changed in place as it goes. */
+    data class VoiceCall(
+        override val messageId: String,
+        val line: ChatCallLine,
+        val isMine: Boolean,
+        val time: String?,
+    ) : ChatTimelineRow {
         override val rowId: String = "system_$messageId"
     }
 }

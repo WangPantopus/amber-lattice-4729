@@ -27,6 +27,10 @@ struct PantopusApp: App {
             // Every window is this same root: the first one, and on an iPad any other the person opens (a chat, a
             // post or a plan in a window of its own, `AppWindowLink`), so every screen works in every window.
             RootView()
+            #if DEBUG
+                // `PANTOPUS_DESIGNED=<number>` opens one designed screen, with made-up content.
+                .opensDesignedScreen()
+            #endif
                 // A tap outside the text being typed closes the keyboard, on every screen.
                 .dismissesKeyboardOnTapOutside()
                 // A window opened for a chat, a post or a plan goes straight to it.
@@ -86,7 +90,10 @@ struct PantopusApp: App {
                 // The network is back: reconnect now rather than at the end of
                 // a long backoff, so open threads catch up at once.
                 .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
-                    if online { SocketClient.shared.reconnectNowIfWaiting() }
+                    if online {
+                        SocketClient.shared.reconnectNowIfWaiting()
+                        CallCenter.shared.networkChanged()
+                    }
                 }
                 // A link from outside (a URL, a universal link, a push) goes to a window that is already open; it
                 // never makes a new one.

@@ -249,6 +249,7 @@ final class PlanComposerModel {
             privacy.noteInvites(reply)
             posted = reply.plan
             PlansStoreReads.changed(planId: reply.plan.id)
+            if body.repeatPattern != nil, !isBusiness { TakenCareResume.askAfterRepeating() }
             return true
         } catch {
             postError = PlanErrors.sentence(for: error)

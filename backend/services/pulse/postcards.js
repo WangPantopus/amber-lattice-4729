@@ -165,16 +165,15 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
       const opened = new Set((views.data || []).map((v) => v.post_id));
       // Could see it while it was live: the audience and mutes as then, not its having ended.
       const missed = candidates.filter((row) => !opened.has(row.id) && !reported.has(row.id) && store.canSee(row, ctx)).slice(0, PER_MORNING);
-      // One delivery: all of this morning's postcards arrive in the same round, under today's mail notice.
-      // eslint-disable-next-line global-require
-      const round = (await require('../mailDelivery').deliveryFor({ recipient_user_id: reader }, { now: new Date(now) })).delivered_at;
       for (const row of missed) {
         const name = authors.get(String(row.user_id))?.name || 'Someone';
         const letterKey = `morning:${reader}:${row.id}`;
         // Sent on an earlier run: nothing to do, and the picture isn't copied into mail storage a second time.
         if (await letters().wasMade(letterKey)) continue;
         const result = await letters().sendSafe(letterKey, {
-          recipient_user_id: reader, from_user: { id: row.user_id, name }, delivered_at: round, ...(await postcardOf(row, name)),
+          recipient_user_id: reader, from_user: { id: row.user_id, name },
+          // One delivery: all of this morning's postcards arrive in the same round, under today's mail notice.
+          round_from: new Date(now), ...(await postcardOf(row, name)),
         });
         if (result?.created) sent += 1;
       }

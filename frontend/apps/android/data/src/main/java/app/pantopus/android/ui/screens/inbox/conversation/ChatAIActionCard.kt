@@ -186,4 +186,6 @@ class ChatAIReplyActions(
     val momentsOn: Boolean = true,
     /** Christmas cards are over for the year: a drafted one says so in place of its button. */
     val christmasOver: Boolean = false,
+    /** An idea's "Change my ask": these words go back in the box, or with none the question the card answers. */
+    val onChangeAsk: (cardId: String, words: String?) -> Unit = { _, _ -> },
 )

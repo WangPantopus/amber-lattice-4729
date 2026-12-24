@@ -16,6 +16,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
 import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
 import app.pantopus.android.ui.screens.plans.PlansRoutes
@@ -114,6 +115,12 @@ private fun simplerTodayRoutes(nav: NavHostController) =
         onOpenNeeds = { nav.openOnce(TakenCarePages.NEEDS_YOU) },
         onOpenTakenCare = { nav.openOnce(TakenCarePages.LIST) },
         onOpenLink = nav::openLink,
+        ideas =
+            IdeaRoutes(
+                onOpenLink = nav::openLink,
+                onStartPlan = { nav.openOnce(PlansRoutes.host()) },
+                onAsk = { nav.navigate(askInOwnWordsRoute()) },
+            ),
     )
 
 /** Taken care of at Settings' own address, the page about one thing, Earlier, and Needs you's list. */

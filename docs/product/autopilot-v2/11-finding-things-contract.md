@@ -448,7 +448,7 @@ Thursday, January 14, 2027. The places, people and small town are made up.
 
 Each has a default, so building can start.
 
-1. **May we suggest a place by hours nobody has confirmed for us,** if the card always says where they come from and that they may have changed? Without it there is almost nothing to suggest for lunch today. *Default: yes, with that line.*
+1. **May we suggest a place by hours nobody has confirmed for us,** if the card always says where they come from and that they may have changed? **Answered by the founder on December 24, 2026: yes, always with that note.**
 2. **May "Lunch nearby" say "Breakfast nearby" in the morning and "Dinner nearby" in the evening?** The drawing has only lunch. *Default: yes.*
 3. **Should people without an account get this, and on which page?** No page shows it to them today. *Default: the server can answer them, and no page asks until there is a decision.*
 

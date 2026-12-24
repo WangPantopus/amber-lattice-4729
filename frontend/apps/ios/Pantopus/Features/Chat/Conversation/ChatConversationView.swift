@@ -194,7 +194,9 @@ public struct ChatConversationView: View {
                 onDeleteAIChat: { aiDeleteConfirmPresented = true },
                 isDeletingAIChat: viewModel.isDeletingAIConversation,
                 onOpenProfile: headerProfileTap,
-                momentsUserId: mode == .dm ? viewModel.profileUserId : nil
+                momentsUserId: mode == .dm ? viewModel.profileUserId : nil,
+                // People call as themselves, so not from a business's inbox.
+                callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil
             )
             if isSelecting {
                 ChatSelectionTopBar(count: selectedMessageIds.count, onCancel: exitSelection)
@@ -361,7 +363,8 @@ public struct ChatConversationView: View {
             run: { [weak viewModel] cardId, itemId, actionId in
                 Task { await viewModel?.runAIAction(cardId: cardId, itemId: itemId, actionId: actionId) }
             },
-            dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) }
+            dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) },
+            changeAsk: { [weak viewModel] words in viewModel?.changeAsk(words) }
         ))
         .task { await viewModel.load() }
         .onChange(of: hasLoadedContent, initial: true) { _, loaded in

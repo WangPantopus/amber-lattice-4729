@@ -57,6 +57,7 @@ router.post('/:userId/block', verifyToken, async (req, res) => {
     // first, so a failure (503) records nothing and Block is still offered for a
     // retry, and again once the block is recorded, for a follow added in between.
     await removeFollowsBetween(blockerId, blockedId);
+    await require('../services/mailVacation').settleForBlock(blockerId, blockedId);
 
     const { error } = await supabaseAdmin
       .from('UserBlock')
