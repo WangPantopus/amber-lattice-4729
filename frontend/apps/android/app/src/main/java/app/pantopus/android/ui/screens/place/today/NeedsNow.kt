@@ -13,6 +13,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.data.week.YourWeekRepository
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +94,7 @@ class NeedsNow
         private val repo: AITakenCareRepository,
         private val tasks: HomeTasksRepository,
         private val plans: PlansRepository,
+        private val week: YourWeekRepository,
         private val feature: TakenCareFeature,
         auth: AuthRepository,
     ) {
@@ -109,6 +111,9 @@ class NeedsNow
 
         private var pending: PendingDone? = null
         private var homeId: String? = null
+
+        /** The home Today shows: Your week is for the same one. */
+        val shownHome: String? get() = homeId
         private var reading: Job? = null
         private var overTimer: Job? = null
 
@@ -313,12 +318,21 @@ class NeedsNow
         ) {
             val plan = action.planId ?: return
             val coming = action.coming ?: return
+            answer(item, action) { plans.stillComing(plan, coming) }
+        }
+
+        /** Sent now, with the button at work; once the server has it, the item goes. */
+        private fun answer(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+            send: suspend () -> NetworkResult<Unit>,
+        ) {
             if (_state.value.busy != null || item.id in _state.value.hidden) return
             val asked = account
             _state.update { it.copy(busy = busyKey(item, action), message = null) }
             changed()
             scope.launch {
-                val result = plans.stillComing(plan, coming)
+                val result = send()
                 if (asked != account) return@launch
                 val failed = result is NetworkResult.Failure
                 _state.update { it.copy(busy = null, message = if (failed) NEEDS_NOT_SAVED else null) }
@@ -329,6 +343,15 @@ class NeedsNow
                 mayMove = true
                 read(force = true)
             }
+        }
+
+        /** "Not now" on Your week: it leaves this list for the week. The page itself stays. */
+        fun notThisWeek(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+        ) {
+            val id = action.weekId ?: return
+            answer(item, action) { week.notNow(id) }
         }
 
         fun askPickupDays() = _state.update { it.copy(pickupDaysAsked = true) }
@@ -367,6 +390,7 @@ class NeedsNow
                     "invoice" to "pantopus://invoice/$ID",
                     "activity" to "pantopus://activity?tab=active",
                     "mailbox" to "pantopus://mailbox",
+                    "week" to "pantopus://week",
                 )
 
             /** What this build really opens, by its own router: nothing it can't open may lead. */

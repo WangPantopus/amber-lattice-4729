@@ -3748,6 +3748,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.SETTINGS_RULES)
                 DeepLinkRouter.consume()
             }
+            // Your week, over Today: the page itself leaves when its switch is off.
+            DeepLinkRouter.Destination.YourWeek -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(TakenCarePages.WEEK) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
             // A brief or a nudge (push or notification row): the assistant thread over Messages, where its row is, so
             // Back lands on the conversation list. Messages opens fresh, so an earlier assistant thread isn't kept under it.
             // In Business Mode it opens over the business's tab, as any chat (lead ruling L18, 2026-12-21).
