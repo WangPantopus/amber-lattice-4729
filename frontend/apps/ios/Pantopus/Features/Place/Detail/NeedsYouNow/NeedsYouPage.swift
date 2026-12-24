@@ -36,7 +36,9 @@ struct NeedsYouPage: View {
             detail: { id in pane(id) },
             placeholder: {
                 BesideListNote(
-                    icon: .listChecks, title: NeedsYouSentences.title, line: NeedsYouSentences.pickOne,
+                    icon: .listChecks,
+                    title: NeedsYouSentences.title,
+                    line: NeedsYouSentences.pickOne,
                     identifier: "needsYou.besidePlaceholder"
                 )
             }

@@ -75,7 +75,7 @@ final class TakenCareOfViewModel {
     /// Pause all, or Resume in its place; neither with nothing to pause.
     var canTurn: Bool {
         guard let page else { return false }
-        return isPaused || page.count > 0
+        return isPaused || !page.comingUp.isEmpty
     }
 
     // MARK: Reading
