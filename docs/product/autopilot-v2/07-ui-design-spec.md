@@ -121,6 +121,8 @@ A regular thing is one sentence the person can edit, not a form:
 
 Tapping a bold word changes it. Under it: the next time, "Skip tomorrow", "Pause", "Stop for good", and what happened lately.
 
+**Skip by 7:25 is a promise, not a wall** (decided by the founder on December 24). Until 7:25 a skip always works. After that it still works until the café accepts, and we never promise that it will.
+
 **Keep the three times apart.** Skip by 7:25, ordered at 7:30, pickup at 7:42. Never write a bare "at 7:42" beside an order.
 
 "Change" opens the choices and two buttons, "Just today" and "Every weekday". It says what is ordered if they leave without choosing.
@@ -252,9 +254,8 @@ Every message answers three questions: did it happen, was I charged, and what ca
 | When | What it says |
 |---|---|
 | The skip didn't reach us | "Not skipped yet." Say "Skipped" only when the server confirms it. |
-| 7:25 to 7:30 | "Skipping closed at 7:25. Your coffee will be ordered at 7:30." |
-| Sent, not accepted | "Mill Café hasn't accepted it yet, so you can still cancel." |
-| Accepted | "It's too late to cancel. Mill Café accepted your coffee and charged your Visa $6.25." |
+| After 7:25, until the café accepts | The same card with the same "Skip today". Only its line changes: "Ordering at 7:30. You can still skip.", then "Sent. You can skip until the café accepts." A skip that works says what it always says, plus "You weren't charged." |
+| Accepted | "It's too late to skip today. Mill Café accepted your coffee and charged your Visa $6.25." This is the only "too late" screen. |
 | We couldn't tell them first | "No coffee ordered today. You weren't charged." Send an allowed email too, since a notification can't reach them. Name notifications as the cause only when that is known. |
 | The café says no, is closed, or costs too much | An alert before the person sets out: "No coffee this morning. You weren't charged." |
 | A held table falls through | "Your 6 friends think you're meeting there." Offer to tell them, with the words shown first. |
