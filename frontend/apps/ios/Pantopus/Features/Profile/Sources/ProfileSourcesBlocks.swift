@@ -51,6 +51,8 @@ struct ProfileBlockContext {
 struct ProfileBlockList: View {
     let blocks: [ProfilePageBlockDTO]
     let context: ProfileBlockContext
+    /// The page whose opened month goes beside the Record chart (two columns); nil opens it in a card.
+    var monthBeside: ProfilePageModel?
 
     private enum Group: Identifiable {
         case single(ProfilePageBlockDTO)
@@ -71,6 +73,10 @@ struct ProfileBlockList: View {
             switch group {
             case let .single(block):
                 ProfileBlockView(block: block, context: context, inSharedCard: false)
+                if case .recordChart = block.content, let monthBeside, monthBeside.openedMonth != nil {
+                    ProfileMonthPanel(model: monthBeside, onOpenLink: context.openLink)
+                        .besideBlockBefore()
+                }
             case let .saysAndKnownFor(says, knownFor):
                 ProfileBlockCard {
                     ProfileBlockView(block: says, context: context, inSharedCard: true)
@@ -308,6 +314,7 @@ struct ProfileMoreLink: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
             } else {
                 Text(more.text)
                     .scaledFont(13, weight: .semibold)
@@ -376,6 +383,7 @@ struct ProfileWrittenLineView: View {
         if let link = line.link {
             Button { context.openLink(link) } label: { text.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityLabel(ProfileSourceLine.spokenJoin(line.text, source.ink.word))
                 .accessibilityHint(link.isGig ? "Opens the job" : "")
         } else {
@@ -410,6 +418,7 @@ struct ProfileWrittenLineView: View {
                 row.frame(minHeight: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel(source.source)
             .accessibilityHint("Opens \(who.name ?? "their") profile")
             .accessibilityIdentifier("profileWriter_\(target)")

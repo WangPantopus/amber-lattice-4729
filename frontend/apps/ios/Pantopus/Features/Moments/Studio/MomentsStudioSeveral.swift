@@ -51,6 +51,8 @@ extension MomentsComposerModel {
     /// all goes, as they ask for marks. Never in today's composer, which asks exactly as before.
     var studioHoldsWork: Bool {
         guard let tools = marking.studio else { return false }
+        // Words of an item half made, waiting in the tray on a big screen.
+        if marking.begun.play.holdsWords { return true }
         if !waiting.isEmpty || !studioStamps.isEmpty || !tools.play.isEmpty || !tools.dots.isEmpty || !tools.cutouts.isEmpty {
             return true
         }
@@ -103,6 +105,7 @@ struct MomentsStudioSeveralRow: View {
     private func waiting(_ asset: PHAsset, next: Bool) -> some View {
         Button { model.studioMakeNext(asset) } label: {
             MomentsStudioSeveralThumb(asset: asset, badge: next ? "Next" : nil)
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .contextMenu {

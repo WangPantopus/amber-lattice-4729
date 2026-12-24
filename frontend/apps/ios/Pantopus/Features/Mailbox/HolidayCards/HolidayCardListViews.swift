@@ -40,6 +40,8 @@ struct HolidayCardListChips: View {
                             .background(MailPaper.cardField, in: Capsule())
                             .overlay(Capsule().strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
                             .contentShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: Spacing.s1)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Take \(entry.name) off the list")
@@ -74,6 +76,7 @@ struct HolidayCardListContinueBar: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity)
+            .besideFold()
             .background(HolidayCardDesk.background(scheme).ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .top) {
                 Rectangle().fill(MailPaper.cardRowLine).frame(height: 1)
@@ -95,8 +98,8 @@ struct HolidayCardListLookStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s6) {
             if let preview = look.look, let first = viewModel.listFirst {
-                if WideLayout.isPad {
-                    // On an iPad the lines and the end go at the foot of the first card's second column when it has two.
+                if WideLayout.mayBeBigScreen {
+                    // The lines and the end go at the foot of the first card's second column when it has two.
                     HolidayCardLookStep(
                         viewModel: viewModel,
                         cards: cards,
@@ -239,6 +242,9 @@ struct HolidayCardListSentView: View {
     let onDone: () -> Void
     /// "See them in Sent".
     var onSeeInSent: (() -> Void)?
+    /// "Send another card" and "Send this card to someone else", in the second column where there are two (the flow puts
+    /// them under the list in one).
+    var sendAnother: HolidayCardSendAnother?
     @State private var confirming: SentHolidayCard?
     @Environment(\.colorScheme) private var scheme
 
@@ -250,66 +256,81 @@ struct HolidayCardListSentView: View {
         let stayed = results.filter { $0.status == "not_sent" }
         let onTheirWay = went.filter { !viewModel.listTakenBack.contains($0.id) }.count
         let again = stayed.contains { Self.sendAgain.contains($0.code ?? "") }
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(onTheirWay == 1 ? "1 card is on its way." : "\(onTheirWay) cards are on their way.")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(HolidayCardDesk.text(scheme))
-                .accessibilityIdentifier("sendCardListSentCount")
-            ForEach(went) { card in
-                row(card)
-            }
-            if !stayed.isEmpty {
-                Text("Not sent")
-                    .font(.system(size: 15, weight: .semibold))
+        // In two columns on an iPad window wide enough (the flow's `twoColumns`): the cards that went in one, what to do
+        // next in the other. One column in this order everywhere else, as before.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(onTheirWay == 1 ? "1 card is on its way." : "\(onTheirWay) cards are on their way.")
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(HolidayCardDesk.text(scheme))
-                    .padding(.top, Spacing.s1)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(stayed, id: \.requestId) { result in
-                    notSent(result)
+                    .accessibilityIdentifier("sendCardListSentCount")
+                ForEach(went) { card in
+                    row(card)
+                }
+                if !stayed.isEmpty {
+                    Text("Not sent")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(HolidayCardDesk.text(scheme))
+                        .padding(.top, Spacing.s1)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(stayed, id: \.requestId) { result in
+                        notSent(result)
+                    }
                 }
             }
-            if let error = viewModel.sendError {
-                Text(error)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(HolidayCardDesk.error(scheme))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if let error = viewModel.sendError {
+                    Text(error)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(HolidayCardDesk.error(scheme))
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                }
+                VStack(spacing: 10) {
+                    if again {
+                        HolidayCardWaxButton(title: "Send the rest", isLoading: viewModel.sending) {
+                            Task { await viewModel.sendList() }
+                        }
+                        .accessibilityIdentifier("sendCardSendRest")
+                        HolidayCardPaperButton(title: "Back to your mail", fullWidth: true, action: onDone)
+                            .accessibilityIdentifier("sendCardBackToMail")
+                    } else {
+                        HolidayCardWaxButton(title: "Back to your mail", action: onDone)
+                            .accessibilityIdentifier("sendCardBackToMail")
+                    }
+                    if let onSeeInSent {
+                        Button(action: onSeeInSent) {
+                            HStack(spacing: 6) {
+                                Icon(.send, size: 16, color: HolidayCardDesk.link(scheme))
+                                Text("See them in Sent")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(HolidayCardDesk.link(scheme))
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("sendCardSeeInSent")
+                    }
+                }
+                .padding(.top, Spacing.s1)
+                Text("One digital stamp per card. Receiving and replies are free.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(HolidayCardDesk.muted(scheme))
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
-            }
-            VStack(spacing: 10) {
-                if again {
-                    HolidayCardWaxButton(title: "Send the rest", isLoading: viewModel.sending) {
-                        Task { await viewModel.sendList() }
-                    }
-                    .accessibilityIdentifier("sendCardSendRest")
-                    HolidayCardPaperButton(title: "Back to your mail", fullWidth: true, action: onDone)
-                        .accessibilityIdentifier("sendCardBackToMail")
-                } else {
-                    HolidayCardWaxButton(title: "Back to your mail", action: onDone)
-                        .accessibilityIdentifier("sendCardBackToMail")
-                }
-                if let onSeeInSent {
-                    Button(action: onSeeInSent) {
-                        HStack(spacing: 6) {
-                            Icon(.send, size: 16, color: HolidayCardDesk.link(scheme))
-                            Text("See them in Sent")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(HolidayCardDesk.link(scheme))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("sendCardSeeInSent")
+                if let sendAnother {
+                    sendAnother
                 }
             }
-            .padding(.top, Spacing.s1)
-            Text("One digital stamp per card. Receiving and replies are free.")
-                .font(.system(size: 13))
-                .foregroundStyle(HolidayCardDesk.muted(scheme))
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, Spacing.s3)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
         .confirmationDialog(
             "Take your card back?",

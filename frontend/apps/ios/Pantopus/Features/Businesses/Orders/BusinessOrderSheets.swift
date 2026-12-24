@@ -28,6 +28,16 @@ struct BusinessOrderDeclineSheet: View {
         return order.items.filter { $0.catalogItemId.map { seen.insert($0).inserted } ?? false }
     }
 
+    /// The iPad card's height at the default text size: the reasons, the note and the button, and a row for each item to
+    /// stop selling. The same whichever reason is picked, so the card doesn't move while picking one.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 510
+    @ScaledMetric(relativeTo: .body) private var itemsTitleHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var itemHeight: CGFloat = 56
+
+    private var cardHeight: CGFloat {
+        items.isEmpty ? formHeight : formHeight + itemsTitleHeight + itemHeight * CGFloat(items.count)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -87,10 +97,13 @@ struct BusinessOrderDeclineSheet: View {
             }
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
-        .interactiveDismissDisabled(isSending)
-        .presentationDetents([.large])
+        .keepsTypedWords(!note.isEmpty, isBusy: isSending)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.declineSheet")
+        // No key declines or refunds an order: only the button does.
+        .closesOnEscape("Back", enabled: !isSending && note.isEmpty) { dismiss() }
     }
 
     private var money: String {
@@ -135,6 +148,9 @@ struct BusinessOrderRefundSheet: View {
     private var canSend: Bool {
         !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
     }
+
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 540
 
     var body: some View {
         NavigationStack {
@@ -194,9 +210,12 @@ struct BusinessOrderRefundSheet: View {
         // Another amount is another refund.
         .onChange(of: isPart) { _, _ in requestId = UUID().uuidString.lowercased() }
         .onChange(of: amount) { _, _ in requestId = UUID().uuidString.lowercased() }
-        .interactiveDismissDisabled(isSending)
+        .keepsTypedWords(!amount.isEmpty || !note.isEmpty, isBusy: isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
+        .closesOnEscape("Cancel", enabled: !isSending && amount.isEmpty && note.isEmpty) { dismiss() }
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private var whereItGoes: String {
@@ -244,6 +263,7 @@ struct StorefrontChoiceRow: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

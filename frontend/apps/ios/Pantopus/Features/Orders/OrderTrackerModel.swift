@@ -28,6 +28,8 @@ final class OrderTrackerModel {
     var review: BusinessReviewModel?
     /// It was reviewed here: the question isn't asked again.
     private(set) var reviewed = false
+    /// Open beside My orders while another segment shows: the server's word still comes in, the asking rests.
+    @ObservationIgnored var isHidden = false
     private let api: APIClient
 
     init(orderId: String, seed: StorefrontOrderDTO? = nil, api: APIClient = .shared) {
@@ -65,7 +67,7 @@ final class OrderTrackerModel {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : 12))
             guard !Task.isCancelled else { return }
-            if order?.status.isOpen ?? true { await read() }
+            if !isHidden, order?.status.isOpen ?? true { await read() }
         }
     }
 

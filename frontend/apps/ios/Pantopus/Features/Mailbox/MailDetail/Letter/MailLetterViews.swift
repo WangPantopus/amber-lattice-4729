@@ -28,6 +28,7 @@ struct MailEnvelopeButton: View {
                 .foregroundStyle(Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .mailPaperHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -45,6 +46,13 @@ struct MailReadForYouNote: View {
     let isBill: Bool
     /// It shows two lines and "More" until opened, so the letter has the screen (plan Part 10).
     @State private var isOpen = false
+    @Environment(\.mailItemReadingArea) private var readingArea
+    @Environment(\.mailReadingPlace) private var place
+
+    /// On a big screen's page this tall and wide all of it shows from the start, with the letter still in view under it.
+    private var hasRoom: Bool {
+        WideLayout.isBigScreen && readingArea.size.width >= 420 && readingArea.size.height >= 700
+    }
 
     /// More than two lines' worth: the key facts, or a long summary.
     private var folds: Bool {
@@ -70,12 +78,14 @@ struct MailReadForYouNote: View {
             if folds, !isOpen {
                 Button {
                     isOpen = true
+                    place?.noteIsOpen = true
                 } label: {
                     Text("More")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.info)
                         .frame(minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
+                        .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Shows all of what Pantopus read")
@@ -122,8 +132,13 @@ struct MailReadForYouNote: View {
                 .accessibilityHidden(true)
         }
         .rotationEffect(.degrees(-0.8))
+        // Open once, it stays open in a smaller window.
+        .onChange(of: hasRoom, initial: true) { _, roomy in
+            if roomy { isOpen = true }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailLetterNote")
+        .onAppear { if place?.noteIsOpen == true { isOpen = true } }
     }
 }
 
@@ -270,6 +285,7 @@ struct MailEnclosureSlip: View {
             .background(MailPaper.slip, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).strokeBorder(MailPaper.sheetEdge, lineWidth: 1))
             .contentShape(Rectangle())
+            .mailPaperHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isOpening)
@@ -347,6 +363,7 @@ struct MailBundleContents: View {
                     Button("Try again", action: onRetry)
                         .font(.system(size: 14, weight: .semibold))
                         .frame(minHeight: 44)
+                        .mailWordHighlight()
                         .accessibilityIdentifier("mailBundleRetry")
                 }
             } else if pieces.isEmpty {
@@ -363,6 +380,7 @@ struct MailBundleContents: View {
                                 .foregroundStyle(Theme.Color.appTextMuted)
                         }
                         .contentShape(Rectangle())
+                        .mailPaperHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)

@@ -110,9 +110,10 @@ final class GoodsItemActions {
 
     // MARK: - The other person
 
-    func offer(amountCents: Int?, window: DispatchWindowDTO, days: Int? = nil) async {
+    /// True once it went out, also when the owner isn't taking offers at that price.
+    func offer(amountCents: Int?, window: DispatchWindowDTO, days: Int? = nil) async -> Bool {
         let body = GoodsOfferBody(amountCents: amountCents, window: window, days: days, clientRequestId: UUID().uuidString.lowercased())
-        guard working == nil else { return }
+        guard working == nil else { return false }
         working = "offer"
         problem = nil
         defer { working = nil }
@@ -124,8 +125,10 @@ final class GoodsItemActions {
             } else {
                 toast(ToastMessage(text: "Offer sent. You'll hear when they answer.", kind: .success))
             }
+            return true
         } catch {
             problem = DispatchFailure.message(error, fallback: "Couldn't send the offer. Try again.")
+            return false
         }
     }
 
@@ -168,9 +171,10 @@ final class GoodsItemActions {
         }
     }
 
-    func ask(_ question: String) async {
+    /// True once it was asked.
+    func ask(_ question: String) async -> Bool {
         let words = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, working == nil else { return }
+        guard !words.isEmpty, working == nil else { return false }
         working = "ask"
         defer { working = nil }
         let reply: GoodsQuestionAnswer? = try? await api.request(DispatchGoodsEndpoints.ask(
@@ -178,6 +182,7 @@ final class GoodsItemActions {
             question: String(words.prefix(300))
         ))
         answer = reply?.answer ?? "The owner hasn't said. You can still make an offer."
+        return true
     }
 
     func pickupRun() async {

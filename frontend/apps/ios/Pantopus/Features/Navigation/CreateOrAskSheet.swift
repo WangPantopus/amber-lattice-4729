@@ -107,6 +107,12 @@ struct CreateOrAskSheet: View {
         return tiles
     }
 
+    /// A tile's least height without its padding, so a row's two are as tall as each other. In a wide sheet (the open
+    /// iPhone Duo's, the card on an iPad) a tile's words take three rows at most, and it needs less.
+    private var tileHeight: CGFloat {
+        WideLayout.isBigScreen && typeSize <= .large ? 84 : 104
+    }
+
     /// Two tiles a row, the last of an odd number alone in its own; one a row at the largest text sizes, where half a phone
     /// breaks words apart.
     private var rows: [[Tile]] {
@@ -122,6 +128,7 @@ struct CreateOrAskSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
         .accessibilityIdentifier("createOrAsk")
     }
@@ -163,6 +170,7 @@ struct CreateOrAskSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createOrAsk.business")
@@ -188,11 +196,12 @@ struct CreateOrAskSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: .infinity, alignment: .topLeading)
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -261,6 +270,7 @@ struct TopActionButtons: View {
                     Circle().fill(Theme.Color.appSurfaceSunken)
                 }
             }
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(width: floating ? 40 : 38, height: 44)
             .hitArea(horizontal: floating ? 2 : 3)
         }

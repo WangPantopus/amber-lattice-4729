@@ -102,6 +102,9 @@ struct ProfileLeaveCardSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.appBg)
+        // "Not now", or Close and Done once there is nothing left to say.
+        .mailClosesOnEscape(dropsWords: isReady && (model.sending || !model.text.isEmpty), perform: onClose)
+        .keepsTypedWords(isReady && (model.sending || !model.text.isEmpty))
         .task { await model.load() }
         .accessibilityIdentifier("profileLeaveCardSheet")
     }
@@ -134,9 +137,9 @@ struct ProfileLeaveCardSheet: View {
             buttons {
                 GhostButton(title: "Not now") { onClose() }
                 PrimaryButton(title: model.sending ? "Leaving…" : "Leave card", isLoading: model.sending, isEnabled: isReady) {
-                    focused = false
-                    await model.leave()
+                    await leave()
                 }
+                .sendsOnCommandReturn("Leave card", enabled: isReady, isSending: model.sending) { Task { await leave() } }
                 .accessibilityIdentifier("profileLeaveCardSend")
             }
             Text("Pantopus never shows who looked at a profile. A card is the only way to say you stopped by.")
@@ -151,6 +154,11 @@ struct ProfileLeaveCardSheet: View {
     private var isReady: Bool {
         if case .ready = model.state { return true }
         return false
+    }
+
+    private func leave() async {
+        focused = false
+        await model.leave()
     }
 
     private func sentence(_ text: String) -> some View {
@@ -431,6 +439,7 @@ private struct ProfileCardActions: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(working)
                 .accessibilityIdentifier("profileCardBlock")
             }

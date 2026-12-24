@@ -101,6 +101,7 @@ extension MomentsViewer {
                     Capsule().fill(inactive ? Color.black.opacity(0.55) : Theme.Color.businessSolid.opacity(0.92))
                 )
                 .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(inactive)
@@ -162,7 +163,8 @@ extension MomentsViewer {
         // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
         case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
             model.close()
-            MailboxRootViewModel.pendingShowOffers = true
+            // In the window in use, which opens the link below.
+            MailboxRootViewModel.pendingShowOffers = MailboxAsk(sceneID: AppScenes.current?.session.persistentIdentifier)
             NotificationCenter.default.post(name: .mailboxShowOffers, object: nil)
             DeepLinkRouter.shared.handle(path: "/mailbox")
         default:
@@ -182,9 +184,11 @@ extension View {
     func momentsProfileSheet(_ profile: Binding<MomentsViewerProfile?>, systemScheme: ColorScheme) -> some View {
         sheet(item: profile) { shown in
             MomentsProfilePage(profile: shown) { profile.wrappedValue = nil }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Theme.Color.appBg)
+                // Over a post opened beside a list, this sheet is a screen of its own: what it opens keeps its Back.
+                .environment(\.isOpenedBesideList, false)
                 .environment(\.colorScheme, systemScheme)
                 .preferredColorScheme(systemScheme)
         }
@@ -193,13 +197,7 @@ extension View {
     func momentsViewerProfile(session: MomentsWatchSession, systemScheme: ColorScheme) -> some View {
         momentsProfileSheet(Binding(get: { session.profile }, set: { session.profile = $0 }), systemScheme: systemScheme)
             .momentsPurchaseSheet(session: session, systemScheme: systemScheme)
-            .onChange(of: DeepLinkRouter.shared.pending) { _, link in
-                // A link opened from what is over the Moment ("Verify my home" in a checkout) would open under it.
-                guard link != nil, session.buying != nil || session.profile != nil else { return }
-                session.buying = nil
-                session.profile = nil
-                session.model.close()
-            }
+            .modifier(MomentsViewerMakesWay(session: session))
     }
 
     /// Buying what the Moment sells (Wave D), in the phone's own light or dark.
@@ -241,12 +239,15 @@ struct MomentsProfilePage: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            // A page-sized sheet on an iPad: each page in the reading column, as in a tab's stack.
             page(profile.initialChat.map(Step.chat) ?? (profile.isBusiness ? .business(profile.id) : .person(profile.id)))
-                .navigationDestination(for: Step.self) { page($0) }
+                .readableColumn()
+                .navigationDestination(for: Step.self) { page($0).readableColumn() }
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)
-        .sheet(item: $shared) { SystemShareSheet(items: [$0.link]) }
+        .systemShareSheet(item: $shared) { [$0.link] }
+        .mailClosesOnEscape("Back", dropsWords: !path.isEmpty, perform: onClose)
         .accessibilityIdentifier("moments.viewer.profile")
     }
 
@@ -295,6 +296,22 @@ struct MomentsProfilePage: View {
                 onBack: back
             )
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+}
+
+/// A link opened from what is over the Moment ("Verify my home" in a checkout) would open under it: the viewer closes,
+/// in the window that opens the link.
+private struct MomentsViewerMakesWay: ViewModifier {
+    let session: MomentsWatchSession
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content.onChange(of: DeepLinkRouter.shared.pending(in: sceneID)) { _, link in
+            guard link != nil, session.buying != nil || session.profile != nil else { return }
+            session.buying = nil
+            session.profile = nil
+            session.model.close()
         }
     }
 }

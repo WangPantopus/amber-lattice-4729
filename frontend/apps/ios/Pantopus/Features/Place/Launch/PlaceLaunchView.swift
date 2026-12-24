@@ -29,6 +29,7 @@ struct PlaceLaunchHost: View {
 
     @State private var authEntry: AuthEntry?
     @State private var deepLink = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         PlaceLaunchView(
@@ -57,15 +58,20 @@ struct PlaceLaunchHost: View {
             _ = PlacePendingStore.read()
             presentLoginIfRequested()
         }
-        .onChange(of: deepLink.prefersLoginPresentation) { _, _ in
+        .onChange(of: loginIsAskedHere) { _, _ in
             presentLoginIfRequested()
         }
         // A link opened on the web before the install, copied there, is offered back here.
         .refreshesInstallLinkPaste(true)
     }
 
+    /// With two windows, a link opens Sign in in the one in use.
+    private var loginIsAskedHere: Bool {
+        deepLink.prefersLoginPresentation && AppScenes.shared.takesLinks(in: sceneID)
+    }
+
     private func presentLoginIfRequested() {
-        guard deepLink.prefersLoginPresentation else { return }
+        guard loginIsAskedHere else { return }
         openAuth(.logIn)
         deepLink.acknowledgeLoginPresentation()
     }
@@ -103,6 +109,18 @@ struct PlaceLaunchView: View {
     /// "This home's record" over the lookup result.
     @State private var record: HomeRecordLookup?
     @FocusState private var addressFocused: Bool
+    @Environment(\.readableColumnWidth) private var columnWidth
+    /// The page's room on a big screen; a phone's isn't read.
+    @State private var width: CGFloat = 0
+
+    /// The narrowest screen that holds the form and its example side by side inside the page's margins.
+    private static let twoColumns = PlaceColumnsSplit.minimumWidth + 2 * margin
+    private static let margin: CGFloat = 24
+
+    /// Place's narrower margins where only they leave room for both: an iPad mini held upright (744 pt).
+    private var margin: CGFloat {
+        width >= PlaceColumnsSplit.minimumScreenWidth && width < Self.twoColumns ? Spacing.s4 : Self.margin
+    }
 
     var body: some View {
         ZStack {
@@ -110,6 +128,9 @@ struct PlaceLaunchView: View {
             switch viewModel.step {
             case .hero:
                 hero
+                    // An iPad's reading column holds both; the open iPhone Duo's is too narrow, so there they ask for the
+                    // screen's width, one each side of its fold.
+                    .readableColumnWidens(from: columnWidth < Self.twoColumns ? Self.twoColumns : .infinity)
             case let .preview(preview):
                 PlacePreviewBody(
                     preview: preview,
@@ -139,10 +160,12 @@ struct PlaceLaunchView: View {
                 ) {
                     viewModel.backToHero()
                 }
+                // One column: half folded like a book it keeps to one page, not across the crease.
+                .readableColumnBesideFold()
             }
         }
-        // Half folded like a book, the funnel keeps to one page instead of running its buttons across the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the form and its example, and the facts, have a side of the fold each.
+        .placeKeepsBesideFoldInOneColumn()
         .homeRecordCover($record, onLink: openRecordLink)
         // The guidance reminder "Add your address" (Place's first-run root): its button puts the cursor in the box.
         .guidanceAction(.nextAddAddress, active: embedded != nil) {
@@ -204,9 +227,11 @@ struct PlaceLaunchView: View {
                         Icon(.menu, size: 20, color: Theme.Color.appText)
                             .frame(width: Spacing.s12, height: Spacing.s12)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Menu")
+                    .menuButtonHint()
                     .accessibilityIdentifier("place.menu")
                     .guidanceAnchor(.tipMenu)
                     Spacer()
@@ -234,15 +259,18 @@ struct PlaceLaunchView: View {
 
             ScrollView(showsIndicators: false) {
                 heroBody
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, margin)
                     .padding(.top, embedded == nil ? Spacing.s8 : Spacing.s4)
                     .padding(.bottom, Spacing.s6)
             }
+            .onGeometryChange(for: CGFloat.self) { [isBig = WideLayout.isBigScreen] room in
+                isBig ? room.size.width : 0
+            } action: { width = $0 }
             .scrollDismissesKeyboard(.interactively)
         }
     }
 
-    private var heroBody: some View {
+    private var heroForm: some View {
         VStack(alignment: .leading, spacing: 16) {
             installLinkCard
             if let message = viewModel.errorMessage {
@@ -271,18 +299,6 @@ struct PlaceLaunchView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
                     privacyProof
-                }
-                exampleOrSunCard
-                    .padding(.top, Spacing.s2)
-                // Launch cut #1 (Beacon): hidden for the first launch.
-                if LaunchFeatures.beacon {
-                    Button(action: browseBeacons) {
-                        Text("Explore Beacon without an address")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
                 }
             }
         }
@@ -414,6 +430,7 @@ struct PlaceLaunchView: View {
                     }
                     .padding(.vertical, 11)
                     .padding(.horizontal, 14)
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.launch.suggestion.\(s.id)")
@@ -458,6 +475,10 @@ private extension PlaceLaunchView {
                 Button { viewModel.query = "" } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        // Around the glyph, as wide as what is tapped.
+                        .padding(Spacing.s2)
+                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .padding(-Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear address")
@@ -498,6 +519,51 @@ private extension PlaceLaunchView {
     @ViewBuilder var installLinkCard: some View {
         if embedded == nil, !signedInEntry, InstallLinkPaste.shared.isOffered {
             InstallLinkPasteCard()
+        }
+    }
+}
+
+extension PlaceLaunchView {
+    /// One column on a phone; where two fit (an iPad's column), the address form on the left and the example of what
+    /// comes back on the right, kept in view while suggestions show under the field.
+    var heroBody: some View {
+        PlaceColumns {
+            heroForm
+                .placeColumn(.leading, order: 0)
+            PlaceLaunchExample(hidesInOneColumn: viewModel.isTyping && !viewModel.suggestions.isEmpty) {
+                VStack(alignment: .leading, spacing: 16) {
+                    exampleOrSunCard
+                    // Launch cut #1 (Beacon): hidden for the first launch.
+                    if LaunchFeatures.beacon {
+                        Button(action: browseBeacons) {
+                            Text("Explore Beacon without an address")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(Theme.Color.appTextMuted)
+                                .pointerHighlight(outset: Spacing.s2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+                    }
+                }
+            }
+            .placeColumn(.trailing, order: 1)
+        }
+    }
+}
+
+/// The front door's example beside the address form. In one column (a phone) it shows only when no suggestions are
+/// listed under the field, as before; beside the form it stays.
+private struct PlaceLaunchExample<Content: View>: View {
+    let hidesInOneColumn: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.placeColumnsSplit) private var split
+
+    var body: some View {
+        if split || !hidesInOneColumn {
+            content()
+                // Under the privacy line in one column, as before; level with the form's top beside it. Hidden with the
+                // example, so the suggestions keep the end they had.
+                .padding(.top, split ? 0 : 16 + Spacing.s2)
         }
     }
 }

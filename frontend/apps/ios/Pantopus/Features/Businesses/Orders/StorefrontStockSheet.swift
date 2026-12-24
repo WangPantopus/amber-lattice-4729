@@ -93,6 +93,9 @@ struct StorefrontStockSheet: View {
     @State private var model: StorefrontStockModel
     @State private var words = ""
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width: on a wide sheet the items sit side by side.
+    @State private var width: CGFloat = 0
 
     init(businessId: String) {
         _model = State(initialValue: StorefrontStockModel(businessId: businessId))
@@ -117,15 +120,24 @@ struct StorefrontStockSheet: View {
                 }
         }
         .task { await model.load() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.stockSheet")
+        .closesOnEscape("Done") { dismiss() }
+        .presentationSizingPageOnIPad()
     }
 
     @ViewBuilder private var content: some View {
         switch model.state {
         case .loading:
             VStack(spacing: Spacing.s3) {
-                ForEach(0..<5, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+                if wide {
+                    LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
+                        ForEach(0..<6, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+                    }
+                } else {
+                    ForEach(0..<5, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+                }
                 Spacer()
             }
             .padding(Spacing.s4)
@@ -145,27 +157,47 @@ struct StorefrontStockSheet: View {
             )
             .frame(maxHeight: .infinity)
         case .loaded:
+            let shown = found
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if let error = model.error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
                     if model.items.count > 12 {
                         PantopusTextField("Find an item", text: $words, placeholder: "Sourdough", identifier: "businessOrders.stock.search")
+                            .frame(maxWidth: WideLayout.isBigScreen ? 480 : .infinity)
                     }
-                    VStack(spacing: Spacing.s0) {
-                        ForEach(found) { item in
-                            row(item)
-                            if item.id != found.last?.id {
-                                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, 14)
+                    if wide, shown.count > 1 {
+                        // A wide sheet: each item its own card, side by side, so a long menu is seen at a glance.
+                        LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
+                            ForEach(shown) { item in
+                                row(item)
+                                    // Cards in a row end level.
+                                    .frame(maxHeight: .infinity)
+                                    .stockCard()
                             }
                         }
+                    } else {
+                        VStack(spacing: Spacing.s0) {
+                            ForEach(shown) { item in
+                                row(item)
+                                if item.id != shown.last?.id {
+                                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, 14)
+                                }
+                            }
+                        }
+                        .stockCard()
                     }
-                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 }
                 .padding(Spacing.s4)
             }
         }
     }
+
+    /// The sheet's width allows the items side by side.
+    private var wide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    private static let cardColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)]
 
     private func row(_ item: StorefrontStockModel.Item) -> some View {
         Toggle(isOn: Binding(
@@ -188,5 +220,13 @@ struct StorefrontStockSheet: View {
         .padding(.vertical, Spacing.s2)
         .frame(minHeight: 56)
         .accessibilityIdentifier("businessOrders.stock.\(item.id)")
+    }
+}
+
+private extension View {
+    /// The sheet's card: its surface with a hairline border.
+    func stockCard() -> some View {
+        background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
     }
 }

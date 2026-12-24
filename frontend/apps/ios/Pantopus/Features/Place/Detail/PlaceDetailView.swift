@@ -60,8 +60,6 @@ struct PlaceDetailView: View {
                         }
                     }
                 )
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
             }
     }
 
@@ -121,6 +119,9 @@ struct PlaceDetailView: View {
                     .padding(.bottom, Spacing.s10)
                 }
                 .refreshable { await viewModel.refresh() }
+                // Each page lays its sections out in two columns where two fit (`PlaceColumns`), as Your Place does:
+                // there the reading column leaves it the screen's width.
+                .placeColumnsWiden()
             }
         case let .error(message):
             if viewModel.accessDenied {
@@ -176,6 +177,26 @@ struct PlaceDetailView: View {
 struct PlaceDetailSkeleton: View {
     var body: some View {
         ScrollView {
+            // In two columns where the loaded page has two, so it doesn't jump from one to two.
+            PlaceColumns {
+                PlaceDetailSkeletonColumn().placeColumn(.leading, order: 0)
+                PlaceDetailSkeletonColumn(onlyBeside: true).placeColumn(.trailing, order: 1)
+            }
+            .padding(.horizontal, 16)
+        }
+        .placeColumnsWiden()
+        .accessibilityLabel("Loading section details")
+    }
+}
+
+/// A column of the loading page: a label and three cards. `onlyBeside`: the second column, drawn only where there are
+/// two (a phone's page shows one).
+private struct PlaceDetailSkeletonColumn: View {
+    var onlyBeside = false
+    @Environment(\.placeColumnsSplit) private var split
+
+    var body: some View {
+        if !onlyBeside || split {
             VStack(alignment: .leading, spacing: 10) {
                 PlaceSkeleton(width: 96, height: 11)
                     .padding(.top, 26)
@@ -183,9 +204,7 @@ struct PlaceDetailSkeleton: View {
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                 }
             }
-            .padding(.horizontal, 16)
         }
-        .accessibilityLabel("Loading section details")
     }
 }
 

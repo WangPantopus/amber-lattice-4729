@@ -31,6 +31,8 @@ struct GigQuestionsSection: View {
         .padding(.horizontal, Spacing.s5)
         .padding(.top, 22)
         .accessibilityIdentifier("gigQuestionsSection")
+        // Beside the Tasks list, another row asks before it throws away a question or an answer that wasn't sent.
+        .hasUnsavedChanges(viewModel.holdsUnsentWords)
         .confirmationDialog(
             "Delete question",
             isPresented: Binding(
@@ -118,14 +120,7 @@ struct GigQuestionsSection: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .allowsHitTesting(false)
                 Spacer()
-                Button {
-                    Keyboard.close()
-                    Task {
-                        if let message = await viewModel.submitQuestion() {
-                            onError?(message)
-                        }
-                    }
-                } label: {
+                Button(action: ask) {
                     Text(viewModel.questionSubmitting ? "Posting…" : "Ask Question")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextInverse)
@@ -133,6 +128,7 @@ struct GigQuestionsSection: View {
                         .padding(.vertical, 8)
                         .background(canSubmitQuestion ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .disabled(!canSubmitQuestion || viewModel.questionSubmitting)
                 .buttonStyle(.plain)
@@ -150,6 +146,16 @@ struct GigQuestionsSection: View {
         .onChange(of: viewModel.newQuestionText) { _, newValue in
             if newValue.count > maxQuestionLength {
                 viewModel.newQuestionText = String(newValue.prefix(maxQuestionLength))
+            }
+        }
+        .sendsOnCommandReturn("Ask Question", enabled: canSubmitQuestion, isSending: viewModel.questionSubmitting, perform: ask)
+    }
+
+    private func ask() {
+        Keyboard.close()
+        Task {
+            if let message = await viewModel.submitQuestion() {
+                onError?(message)
             }
         }
     }
@@ -174,10 +180,12 @@ struct GigQuestionsSection: View {
                 Text("Couldn't load questions.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                Button("Try again") { Task { await viewModel.loadQuestions() } }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .accessibilityIdentifier("gigQuestionsRetry")
+                Button { Task { await viewModel.loadQuestions() } } label: {
+                    Text("Try again").pointerHighlight(outset: Spacing.s2)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
+                .accessibilityIdentifier("gigQuestionsRetry")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s4)
@@ -293,6 +301,7 @@ struct GigQuestionsSection: View {
             }
             .frame(minWidth: 28)
             .contentShape(Rectangle())
+            .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .disabled(!viewModel.canUpvoteQuestion || viewModel.questionActionInFlight != nil)
@@ -349,6 +358,7 @@ struct GigQuestionsSection: View {
                 .foregroundStyle(enabled ? tint : Theme.Color.appTextMuted)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -357,10 +367,10 @@ struct GigQuestionsSection: View {
 
     private func metaRow(_ question: GigQuestionDTO) -> some View {
         HStack(spacing: 6) {
-            Text(askerDisplayName(question.asker))
+            Text(GigQuestionWords.asker(question.asker))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            if let when = questionRelativeTime(question.createdAt) {
+            if let when = GigQuestionWords.when(question.createdAt) {
                 Text("·")
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Text(when)
@@ -385,7 +395,7 @@ struct GigQuestionsSection: View {
 
     private func answerBlock(_ question: GigQuestionDTO, answer: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(answererDisplayName(question)) answered:")
+            Text("\(GigQuestionWords.answerer(question)) answered:")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.success)
             Text(answer)
@@ -401,6 +411,18 @@ struct GigQuestionsSection: View {
                 .frame(width: 2)
         }
         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+    }
+
+    private var canAnswer: Bool {
+        !viewModel.answerDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func answer(_ question: GigQuestionDTO) {
+        Task {
+            if let message = await viewModel.submitAnswer(questionId: question.id) {
+                onError?(message)
+            }
+        }
     }
 
     @ViewBuilder private func ownerAnswerControls(_ question: GigQuestionDTO) -> some View {
@@ -420,78 +442,37 @@ struct GigQuestionsSection: View {
                         }
                     }
                 HStack {
-                    Button("Cancel") { viewModel.cancelAnswering() }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .buttonStyle(.plain)
+                    Button { viewModel.cancelAnswering() } label: {
+                        Text("Cancel").pointerHighlight(outset: Spacing.s2)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .buttonStyle(.plain)
                     Spacer()
-                    Button {
-                        Task {
-                            if let message = await viewModel.submitAnswer(questionId: question.id) {
-                                onError?(message)
-                            }
-                        }
-                    } label: {
+                    Button { answer(question) } label: {
                         Text(viewModel.answerSubmitting ? "Posting…" : "Post Answer")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.Color.appTextInverse)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(
-                                viewModel.answerDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? Theme.Color.appSurfaceSunken
-                                    : Theme.Color.success
-                            )
+                            .background(canAnswer ? Theme.Color.success : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
-                    .disabled(
-                        viewModel.answerDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || viewModel.answerSubmitting
-                    )
+                    .disabled(!canAnswer || viewModel.answerSubmitting)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigQuestionsAnswerSubmit")
                 }
             }
+            .sendsOnCommandReturn("Post Answer", enabled: canAnswer, isSending: viewModel.answerSubmitting) { answer(question) }
         } else {
-            Button("Answer") { viewModel.beginAnswering(question.id) }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("gigQuestionsAnswerButton")
+            Button { viewModel.beginAnswering(question.id) } label: {
+                Text("Answer").pointerHighlight(outset: Spacing.s2)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gigQuestionsAnswerButton")
         }
     }
-}
-
-private func askerDisplayName(_ user: GigQuestionUser?) -> String {
-    // No asker means the person has deleted their account; their question stays.
-    guard let user else { return "Former member" }
-    if let display = user.displayName, !display.isEmpty { return display }
-    if let name = user.name, !name.isEmpty { return name }
-    let parts = [user.firstName, user.lastName].compactMap { $0 }.filter { !$0.isEmpty }
-    if !parts.isEmpty { return parts.joined(separator: " ") }
-    return user.username ?? "Someone nearby"
-}
-
-private func answererDisplayName(_ question: GigQuestionDTO) -> String {
-    if let display = question.answererDisplayName, !display.isEmpty { return display }
-    if let answerer = question.answerer {
-        if let display = answerer.displayName, !display.isEmpty { return display }
-        if let name = answerer.name, !name.isEmpty { return name }
-        if let username = answerer.username, !username.isEmpty { return username }
-    }
-    return "Poster"
-}
-
-private func questionRelativeTime(_ iso: String?) -> String? {
-    guard let iso else { return nil }
-    let parser = ISO8601DateFormatter()
-    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-    guard let date else { return nil }
-    let interval = Date().timeIntervalSince(date)
-    if interval < 60 { return "now" }
-    if interval < 3600 { return "\(Int(interval / 60))m ago" }
-    if interval < 86400 { return "\(Int(interval / 3600))h ago" }
-    if interval < 604_800 { return "\(Int(interval / 86400))d ago" }
-    return "\(Int(interval / 604_800))w ago"
 }

@@ -214,6 +214,8 @@ extension PlanRowModel {
 // MARK: - The list pulled up (F2)
 
 struct PlansListSheet: View {
+    private typealias PlansDay = (title: String, cards: [PlanCardDTO])
+
     let viewModel: PlansMapViewModel
     let actions: PlansMapActions
     let onStop: (PlansSheetStop) -> Void
@@ -221,36 +223,71 @@ struct PlansListSheet: View {
     var showsMapButton = true
     /// The venues whose later plans are unfolded (board P3).
     @State private var openFolds: Set<String> = []
+    /// The plan an iPad's arrow keys are on.
+    @State private var highlighted: String?
 
     var body: some View {
+        let days = plansByDay
+        let yours = viewModel.visibleYourPlans
         VStack(spacing: 0) {
             // The header never scrolls: a drag on it moves the sheet at every stop.
             header.plansSheetDragArea()
-            PlansSheetScroll {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if !viewModel.visibleYourPlans.isEmpty {
-                        section(PlansListSection.yoursTitle, cards: viewModel.visibleYourPlans, mine: true)
+            ScrollViewReader { proxy in
+                list(yours: yours, days: days)
+                    // ↑ ↓ go through the plans, ↩ opens the one they are on.
+                    .arrowKeysMove(
+                        selection: $highlighted,
+                        through: keyOrder(yours + days.flatMap(\.cards)),
+                        scrollingWith: proxy
+                    ) { id in
+                        actions.openPlan((yours + days.flatMap(\.cards)).first { $0.id == id }, id, .view)
                     }
-                    ForEach(days, id: \.title) { day in
-                        section(day.title, cards: day.cards, mine: false)
+                    .onChange(of: highlighted) { _, id in
+                        // The first of a day goes up with its heading: a day further down isn't drawn yet, and only its
+                        // heading can be scrolled to.
+                        guard let day = days.first(where: { $0.cards.first?.id == id }) else { return }
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(day.title, anchor: .top) }
                     }
-                    if days.isEmpty, viewModel.shownHostFilter == .businesses {
-                        PlansBusinessesEmpty(window: viewModel.window) { viewModel.setHostFilter(.all) }
-                            .padding(.top, Spacing.s4)
-                            .hiddenUnderPlansTabBar()
-                    } else if days.isEmpty {
-                        Text(PlanKindsMore.noneNearby(viewModel.kindFilter))
-                            .planFont(.small)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .padding(.top, Spacing.s4)
-                            .hiddenUnderPlansTabBar()
-                    }
-                    if let openPulse = actions.openPulse, let openConnections = actions.openConnections {
-                        moreNearby(openPulse: openPulse, openConnections: openConnections).hiddenUnderPlansTabBar()
-                    }
-                }
-                .padding(.bottom, Spacing.s6)
             }
+        }
+    }
+
+    /// The plans as they lie on the page: each, then its place's later ones while those are unfolded. A plan listed twice
+    /// (yours, and a later one at its place) counts where it comes first, or the keys would go round between the two.
+    private func keyOrder(_ cards: [PlanCardDTO]) -> [String] {
+        var seen: Set<String> = []
+        return cards
+            .flatMap { card in
+                [card.id] + (openFolds.contains(card.id) ? viewModel.laterPlans(of: card)?.items.map(\.id) ?? [] : [])
+            }
+            .filter { seen.insert($0).inserted }
+    }
+
+    private func list(yours: [PlanCardDTO], days: [PlansDay]) -> some View {
+        PlansSheetScroll {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !yours.isEmpty {
+                    section(PlansListSection.yoursTitle, cards: yours, mine: true)
+                }
+                ForEach(days, id: \.title) { day in
+                    section(day.title, cards: day.cards, mine: false)
+                }
+                if days.isEmpty, viewModel.shownHostFilter == .businesses {
+                    PlansBusinessesEmpty(window: viewModel.window) { viewModel.setHostFilter(.all) }
+                        .padding(.top, Spacing.s4)
+                        .hiddenUnderPlansTabBar()
+                } else if days.isEmpty {
+                    Text(PlanKindsMore.noneNearby(viewModel.kindFilter))
+                        .planFont(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .padding(.top, Spacing.s4)
+                        .hiddenUnderPlansTabBar()
+                }
+                if let openPulse = actions.openPulse, let openConnections = actions.openConnections {
+                    moreNearby(openPulse: openPulse, openConnections: openConnections).hiddenUnderPlansTabBar()
+                }
+            }
+            .padding(.bottom, Spacing.s6)
         }
     }
 
@@ -283,6 +320,7 @@ struct PlansListSheet: View {
                     Icon(.map, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to the map")
@@ -301,7 +339,7 @@ struct PlansListSheet: View {
     }
 
     /// The plans near you that aren't yours, by day.
-    private var days: [(title: String, cards: [PlanCardDTO])] {
+    private var plansByDay: [PlansDay] {
         let mine = Set(viewModel.yourPlans.map(\.id))
         var order: [String] = []
         var grouped: [String: [PlanCardDTO]] = [:]
@@ -318,7 +356,15 @@ struct PlansListSheet: View {
     }
 
     private func section(_ title: String, cards: [PlanCardDTO], mine: Bool) -> some View {
-        PlansListSection(title: title, cards: cards, mine: mine, viewModel: viewModel, actions: actions, openFolds: $openFolds)
+        PlansListSection(
+            title: title,
+            cards: cards,
+            mine: mine,
+            viewModel: viewModel,
+            actions: actions,
+            openFolds: $openFolds,
+            highlighted: highlighted
+        )
     }
 
     private func moreNearby(
@@ -367,6 +413,7 @@ struct PlansListSheet: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

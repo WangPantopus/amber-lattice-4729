@@ -6,12 +6,22 @@
 //  category chips, gradient-placeholder listing cards, and a
 //  business-violet FAB.
 //
+//  On an iPad and the open iPhone Duo the listings take the window's width,
+//  as many across as fit and on each side of the Duo's fold, with the search
+//  and the chips in one row over them.
+//
 
 import SwiftUI
 
 public struct MarketplaceView: View {
     @State private var viewModel: MarketplaceViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
+    /// The room the search and the chips are offered, and the Duo's fold where it runs down them.
+    @State private var barsWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    /// How many of the cards lie side by side, for the arrow keys.
+    @State private var cardsAcross = 2
     private let onOpenListing: @MainActor (String) -> Void
     private let onCompose: @MainActor () -> Void
     private let onBack: (@MainActor () -> Void)?
@@ -40,12 +50,7 @@ public struct MarketplaceView: View {
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: Spacing.s0) {
                 topBar
-                if isInitialLoading {
-                    MarketplaceChromeSkeleton()
-                } else {
-                    searchBar
-                    categoryChipRow
-                }
+                bars
                 content
             }
             .background(Theme.Color.appBg)
@@ -53,6 +58,10 @@ public struct MarketplaceView: View {
                 .padding(.trailing, Spacing.s4)
                 .padding(.bottom, Spacing.s10)
         }
+        // The listings take the window's width, not the reading column's.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .onAppear {
@@ -61,6 +70,10 @@ public struct MarketplaceView: View {
             Task { await viewModel.refreshOnReturn() }
         }
         .accessibilityIdentifier("marketplace")
+        .offersKeys(
+            search: isInitialLoading ? nil : AppCommandAction(title: "Search Marketplace") { searchFocused = true },
+            create: AppCommandAction(title: "Snap & Sell") { onCompose() }
+        )
     }
 
     // MARK: - Top bar
@@ -71,6 +84,8 @@ public struct MarketplaceView: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -91,6 +106,28 @@ public struct MarketplaceView: View {
 
     // MARK: - Search
 
+    /// The search and the chips stand beside each other.
+    private var barsInRow: Bool {
+        FoldClearRowRoom.fits(width: barsWidth, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    private var bars: some View {
+        Group {
+            if isInitialLoading {
+                MarketplaceChromeSkeleton(inRow: barsInRow, hinge: hinge)
+            } else {
+                FoldClearRow(inRow: barsInRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
+                    searchBar
+                } trailing: {
+                    categoryChipRow
+                }
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barsWidth = $0 }
+        .readsPlaceHinge($hinge)
+    }
+
     private var searchBar: some View {
         HStack(spacing: 10) {
             Icon(.search, size: 17, color: Theme.Color.appTextSecondary)
@@ -107,6 +144,7 @@ public struct MarketplaceView: View {
                     Task { await viewModel.submitSearch() }
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -119,7 +157,8 @@ public struct MarketplaceView: View {
         .background(Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
+        // Level with the chips beside it.
+        .padding(.top, barsInRow ? Spacing.s0 : Spacing.s2)
         .accessibilityIdentifier("marketplaceSearchBar")
     }
 
@@ -144,6 +183,7 @@ public struct MarketplaceView: View {
                                     .stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(category.label)
@@ -166,6 +206,7 @@ public struct MarketplaceView: View {
                 .background(Theme.Color.businessSolid)
                 .clipShape(Circle())
                 .shadow(color: Theme.Color.business.opacity(0.36), radius: 12, x: 0, y: 8)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Snap & sell")
@@ -185,9 +226,9 @@ public struct MarketplaceView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 10) {
-                ForEach(0..<6, id: \.self) { _ in
-                    ListingSkeletonCard()
+            FoldClearGrid(phone: 2, minimum: Self.narrowestCard, spacing: 10, alignment: .center) {
+                ForEach(0..<(WideLayout.isBigScreen ? 12 : 6), id: \.self) { _ in
+                    ListingSkeletonCard(photoHeight: photoHeight)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -223,6 +264,7 @@ public struct MarketplaceView: View {
                 .frame(height: 44)
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marketplaceEmptySnap")
@@ -231,7 +273,7 @@ public struct MarketplaceView: View {
             Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("marketplaceEmpty")
     }
 
@@ -243,22 +285,32 @@ public struct MarketplaceView: View {
 
     private func populatedFrame(_ rows: [MarketplaceCardContent]) -> some View {
         ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 10) {
+            FoldClearGrid(phone: 2, minimum: Self.narrowestCard, spacing: 10, alignment: .center, cardsAcross: $cardsAcross) {
                 ForEach(rows) { row in
                     Button {
                         onOpenListing(row.id)
                     } label: {
-                        ListingCard(content: row)
+                        ListingCard(content: row, photoHeight: photoHeight)
+                            .pointerCardHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
+                    .listKeyHighlight(row.id, cornerRadius: 14)
                     .accessibilityIdentifier("marketplaceCard_\(row.id)")
                     .onAppear {
                         Task { await viewModel.loadMoreIfNeeded(currentId: row.id) }
                     }
                 }
                 if viewModel.isLoadingMore {
-                    ListingSkeletonCard()
-                    ListingSkeletonCard()
+                    ListingSkeletonCard(photoHeight: photoHeight)
+                    ListingSkeletonCard(photoHeight: photoHeight)
+                }
+                // A big screen may show the last cards the whole time: after a refresh they don't appear again.
+                if WideLayout.isBigScreen, let last = rows.last {
+                    Color.clear
+                        .frame(height: 1)
+                        .id("more-\(viewModel.pagesTaken)")
+                        .onAppear { Task { await viewModel.loadMoreIfNeeded(currentId: last.id) } }
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -267,13 +319,21 @@ public struct MarketplaceView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("marketplaceGrid")
+        .listKeys(rows, across: cardsAcross) { onOpenListing($0.id) }
     }
 
-    private var gridColumns: [GridItem] {
-        [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
-    }
+    /// The narrowest a card gets on a big screen, a little wider than on a phone. A phone, a side of the Duo's fold and the
+    /// accessibility text sizes keep two across.
+    private static let narrowestCard: CGFloat = 190
 
-    private func errorFrame(message: String) -> some View {
+    /// A phone's photo is 104 pt tall; a big screen's wider cards keep about its shape.
+    private var photoHeight: CGFloat {
+        WideLayout.isBigScreen ? 132 : 104
+    }
+}
+
+private extension MarketplaceView {
+    func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
             Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
@@ -294,13 +354,14 @@ public struct MarketplaceView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marketplaceRetry")
             Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("marketplaceError")
     }
 }
@@ -310,11 +371,15 @@ public struct MarketplaceView: View {
 /// Cold-load stand-ins for the search bar + chip row — the design's
 /// loading frame shimmers all three bands, not just the grid.
 private struct MarketplaceChromeSkeleton: View {
+    let inRow: Bool
+    let hinge: PlaceHinge?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
+        FoldClearRow(inRow: inRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
             Shimmer(height: 44, cornerRadius: Radii.lg)
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                .padding(.top, inRow ? Spacing.s0 : Spacing.s2)
+        } trailing: {
             HStack(spacing: Spacing.s2) {
                 ForEach(Array([50, 64, 76, 60, 84].enumerated()), id: \.offset) { _, width in
                     Shimmer(width: CGFloat(width), height: 28, cornerRadius: Radii.pill)
@@ -361,6 +426,7 @@ private struct MarketplaceRadiusHint: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!canWiden)
@@ -378,92 +444,14 @@ private struct MarketplaceRadiusHint: View {
     }
 }
 
-// MARK: - Card
-
-private struct ListingCard: View {
-    let content: MarketplaceCardContent
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            ListingImage(content: content)
-                .frame(maxWidth: .infinity)
-                .frame(height: 104)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(content.title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(minHeight: 28, alignment: .top)
-                Text(content.price)
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(content.isFree ? Theme.Color.success : Theme.Color.primaryInk)
-                Text(content.metaLine)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, Spacing.s2)
-            .padding(.bottom, 10)
-        }
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-private struct ListingImage: View {
-    let content: MarketplaceCardContent
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(
-                colors: [content.placeholderGradient.start, content.placeholderGradient.end],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            if let url = content.imageUrl {
-                CachedAsyncImage(url: url) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    default:
-                        Icon(content.placeholderIcon, size: 34, strokeWidth: 1.6, color: .white.opacity(0.85))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Icon(content.placeholderIcon, size: 34, strokeWidth: 1.6, color: .white.opacity(0.85))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if let badge = content.conditionBadge {
-                Text(badge.uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.78))
-                    .clipShape(Capsule())
-                    .padding(.top, 6)
-                    .padding(.leading, 6)
-                    .accessibilityLabel("Condition: \(badge)")
-            }
-        }
-        .clipped()
-    }
-}
+// MARK: - Skeleton card
 
 private struct ListingSkeletonCard: View {
+    let photoHeight: CGFloat
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Shimmer(height: 104, cornerRadius: 0)
+            Shimmer(height: photoHeight, cornerRadius: 0)
             VStack(alignment: .leading, spacing: 5) {
                 Shimmer(height: 9, cornerRadius: Radii.xs)
                     .frame(maxWidth: .infinity)

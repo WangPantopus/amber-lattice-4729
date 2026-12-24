@@ -30,6 +30,13 @@ enum CardShareMode: String, CaseIterable, Identifiable {
         case .video: "Video"
         }
     }
+
+    /// How tall the picture and the film stand: they share the sheet's height with what is under them on a phone; beside
+    /// it, on a big screen, they get a little more.
+    @MainActor static func previewHeight(_ typeSize: DynamicTypeSize) -> CGFloat {
+        let window = AppWindow.height ?? .infinity
+        return WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? min(window * 0.55, 480) : min(window * 0.46, 430)
+    }
 }
 
 /// The Picture | Video choice, drawn like the sheet's size choice.
@@ -52,6 +59,8 @@ struct CardShareModeChoice: View {
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: 9)
+                        .mailTapReach(vertical: Spacing.s1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(each == mode ? [.isButton, .isSelected] : .isButton)
@@ -73,9 +82,12 @@ struct CardShareVideoSection: View {
 
     /// The video on this phone, once fetched for sharing.
     @State private var file: URL?
+    /// The button that asked for a share: its list opens there on an iPad.
+    @State private var asked = ""
     @State private var failed = false
     @ScaledMetric(relativeTo: .caption) private var noteSize: CGFloat = 12.5
     @ScaledMetric(relativeTo: .caption2) private var tileLabel: CGFloat = 11.5
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
 
     /// The picture's video in public storage, or nil while the server has none. A sealed card never asks.
@@ -87,17 +99,21 @@ struct CardShareVideoSection: View {
         return answer.flatMap { URL(string: $0.url) }
     }
 
+    /// The film, then its words and buttons: two sections of the sheet's columns.
     var body: some View {
+        CardShareFilmView(url: file ?? filmURL)
+            .aspectRatio(9 / 16, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .shadow(color: .black.opacity(0.5), radius: 13, x: 0, y: 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: CardShareMode.previewHeight(dynamicTypeSize))
+            .accessibilityElement()
+            .accessibilityLabel("The video to share: the card arriving and opening, with no note or name in it.")
+            .accessibilityIdentifier("cardShareVideoPreview")
+            .task { await fetch() }
+            .padding(.top, 12)
+            .placeColumn(.leading, order: 1)
         VStack(spacing: 12) {
-            CardShareFilmView(url: file ?? filmURL)
-                .aspectRatio(9 / 16, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .shadow(color: .black.opacity(0.5), radius: 13, x: 0, y: 8)
-                .frame(maxWidth: .infinity)
-                .frame(height: min((AppWindow.height ?? .infinity) * 0.46, 430))
-                .accessibilityElement()
-                .accessibilityLabel("The video to share: the card arriving and opening, with no note or name in it.")
-                .accessibilityIdentifier("cardShareVideoPreview")
             Text("The card arriving and opening, with the paper sounds. Nobody’s note or name is in it.")
                 .font(.system(size: noteSize))
                 .multilineTextAlignment(.center)
@@ -111,7 +127,8 @@ struct CardShareVideoSection: View {
                 tile("Copy link", "link", icon(.link)) { copyLink() }
             }
         }
-        .task { await fetch() }
+        .padding(.top, 12)
+        .placeColumn(.trailing, order: 2)
     }
 
     private func icon(_ name: PantopusIcon) -> AnyView {
@@ -120,7 +137,10 @@ struct CardShareVideoSection: View {
 
     private func tile(_ title: String, _ identifier: String, _ glyph: AnyView, perform: @escaping () -> Void) -> some View {
         let usable = identifier == "link" || file != nil
-        return Button(action: perform) {
+        return Button {
+            asked = identifier
+            perform()
+        } label: {
             VStack(spacing: 6) {
                 glyph
                     .frame(width: 44, height: 44)
@@ -133,10 +153,12 @@ struct CardShareVideoSection: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(!usable)
         .opacity(usable ? 1 : 0.45)
+        .cardShareAtButton($request, asked: asked == identifier)
         .accessibilityIdentifier("cardShareAction.\(identifier)")
     }
 
@@ -217,7 +239,7 @@ extension CardShareStories {
             }
             return "Saved to your photos."
         } catch {
-            let device = await DeviceWords.plainName
+            let device = DeviceWords.plainName
             return "We couldn’t save it to your photos. Check that there’s room on your \(device), then try again."
         }
     }

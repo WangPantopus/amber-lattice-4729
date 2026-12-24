@@ -11,6 +11,13 @@ import SwiftUI
 @MainActor
 struct PunchCardSetupView: View {
     @State private var model: PunchCardSetupModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The screen's width, for the side-by-side layout on a wide window.
+    @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the screen (held sideways): the card ends at it, its settings start past it.
+    @State private var hinge: PlaceHinge?
+    @State private var asksToDiscard = false
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
     init(businessId: String, onBack: @escaping @MainActor () -> Void) {
@@ -20,7 +27,7 @@ struct PunchCardSetupView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Punch card", onBack: onBack, action: nil)
+            ContentDetailTopBar(title: "Punch card", onBack: { if holdsChanges { asksToDiscard = true } else { onBack() } }, action: nil)
             content
         }
         .background(Theme.Color.appBg)
@@ -35,18 +42,42 @@ struct PunchCardSetupView: View {
         }
         .task { await model.load() }
         .toolbar(.hidden, for: .navigationBar)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        // Where the card stands beside its settings (an iPad window, the open Duo held sideways) the screen takes the
+        // window's whole width.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
+        .swipeBackDisabled(holdsChanges)
+        // Beside the rows of Loyalty & Offers: its row says how the card stands.
+        .hasUnsavedChanges(holdsChanges)
+        .onChange(of: model.saves) { _, _ in besideList?.itemChanged() }
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
+    }
+
+    /// On a big screen the menu is one tap away: it, and Back, ask before changes are dropped. A phone is as before.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isDirty
     }
 
     @ViewBuilder private var content: some View {
         switch model.state {
         case .loading:
-            VStack(spacing: Spacing.s4) {
+            sides {
                 Shimmer(height: 150, cornerRadius: Radii.xl)
-                Shimmer(height: 260, cornerRadius: Radii.lg)
-                Spacer()
+                    .frame(maxWidth: 440)
+                    .padding(Spacing.s5)
+            } settings: {
+                VStack(spacing: Spacing.s4) {
+                    if !isWide { Shimmer(height: 150, cornerRadius: Radii.xl) }
+                    Shimmer(height: 260, cornerRadius: Radii.lg)
+                    Spacer()
+                }
+                .padding(Spacing.s4)
             }
-            .padding(Spacing.s4)
             .accessibilityIdentifier("punchCardSetup.loading")
         case let .failed(message):
             EmptyState(
@@ -57,24 +88,85 @@ struct PunchCardSetupView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
-            .frame(maxHeight: .infinity)
+            .centeredClearOfFold()
         case .loaded:
-            form
+            sides { previewPane } settings: { form(showsPreview: !isWide) }
         }
     }
 
-    private var form: some View {
-        Form {
-            Section {
-                PunchCardView(card: model.preview)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            } header: {
+    /// The window holds the card beside its settings (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    /// The card's side: up to the Duo's fold, else two fifths of the window, and what the settings don't need in a very
+    /// wide one.
+    private var cardWidth: CGFloat {
+        foldGap > 0
+            ? ListBesideDetailWidth.list(in: width, hinge: hinge)
+            : max(380, (width * 0.42).rounded(), width - 701)
+    }
+
+    /// Between the two sides: the Duo's fold; none elsewhere.
+    private var foldGap: CGFloat {
+        ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
+    }
+
+    /// A wide window: the card as customers see it stays in view on the left while its settings change on the right, each
+    /// on its own side of the Duo's fold. The settings keep their place either way, so turning, folding or resizing the
+    /// window keeps where they were scrolled to and the field being typed in; only the card's pane comes and goes.
+    private func sides(@ViewBuilder card: () -> some View, @ViewBuilder settings: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s0) {
+            if isWide {
+                card().frame(width: cardWidth)
+                if foldGap > 0 { Color.clear.frame(width: foldGap) }
+                Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
+            }
+            settings()
+        }
+    }
+
+    /// The live card beside the settings on a wide window.
+    private var previewPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("How customers see it")
-            } footer: {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    if let stats = model.stats, stats.enrolled > 0 { Text(words(stats)) }
-                    if !model.canEdit { Text("Only people who can edit the catalog can change it.") }
+                    .font(.footnote)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                PunchCardView(card: model.preview)
+                previewNotes
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var previewNotes: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            if let stats = model.stats, stats.enrolled > 0 { Text(words(stats)) }
+            if !model.canEdit { Text("Only people who can edit the catalog can change it.") }
+        }
+    }
+
+    private func form(showsPreview: Bool) -> some View {
+        Form {
+            if showsPreview {
+                Section {
+                    // No wider than beside the settings; every phone is narrower.
+                    PunchCardView(card: model.preview)
+                        .frame(maxWidth: 440)
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text("How customers see it")
+                } footer: {
+                    previewNotes
                 }
             }
             Group {
@@ -178,10 +270,10 @@ struct PunchCardSetupView: View {
             }
             .accessibilityIdentifier("punchCardSetup.save")
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .besideFold()
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }

@@ -52,14 +52,6 @@ final class OAuthWebAuthenticationCoordinator: NSObject, ASWebAuthenticationPres
     }
 
     func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        if let window = activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first {
-            return window
-        }
-        if let activeScene {
-            return ASPresentationAnchor(windowScene: activeScene)
-        }
-        return UIWindow()
+        AppScenes.currentWindow ?? AppScenes.current.map { ASPresentationAnchor(windowScene: $0) } ?? UIWindow()
     }
 }

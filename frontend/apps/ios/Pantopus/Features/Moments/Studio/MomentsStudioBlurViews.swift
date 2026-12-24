@@ -31,6 +31,7 @@ struct MomentsStudioBlurOffer: View {
                 .padding(.vertical, Spacing.s2)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.55)))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: 14)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("moments.studio.blurOffer")
@@ -95,6 +96,7 @@ struct MomentsStudioBlurSheet: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .background(Capsule().fill(Theme.Color.primarySolid))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(working || !(model.studioBlur?.spots.contains(where: \.blur) ?? false))
@@ -154,6 +156,7 @@ struct MomentsStudioBlurSheet: View {
         .frame(height: 38)
         .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }
@@ -295,7 +298,8 @@ struct MomentsStudioBlurSheetHost: ViewModifier {
     @Binding var byHand: Bool
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $shows) {
+        // A sheet on phones, a panel beside the picture on big screens: the spots it lists stay in view.
+        content.studioToolSheet(isPresented: $shows) {
             // Closed by a swipe with a hand-drawn box not blurred in yet: it is blurred in (never while going to draw one).
             guard !byHand else { return }
             Task { await model.blurWhatWaits() }
@@ -306,10 +310,6 @@ struct MomentsStudioBlurSheetHost: ViewModifier {
             } onDone: {
                 shows = false
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
         }
     }
 }

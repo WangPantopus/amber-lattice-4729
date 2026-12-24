@@ -52,6 +52,7 @@ public struct NewItemsPill: View {
             .background(Theme.Color.appText)
             .clipShape(Capsule())
             .shadow(color: Theme.Color.appText.opacity(0.25), radius: 8, x: 0, y: 4)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(text)

@@ -3,7 +3,9 @@
 //  Pantopus
 //
 //  Everything the import found, on one screen (Wave D): what to keep, each price to correct in place, how customers
-//  will get each one, and the button that puts it live. Then what went live, and the one thing still to set up.
+//  will get each one, and the button that puts it live. Then what went live, and the one thing still to set up. The
+//  rest of an item is edited in `CatalogImportLineEditor`: beside the list on a wide sheet, in a card elsewhere. While
+//  none is open there, that side says what goes live (`CatalogImportOutlook`).
 //
 
 import SwiftUI
@@ -11,25 +13,27 @@ import SwiftUI
 @MainActor
 struct CatalogImportReview: View {
     @Bindable var model: CatalogImportModel
+    /// The item in a card over the list.
     @State private var editing: String?
+    /// The item open beside the list, on a wide sheet.
+    @State private var opened: String?
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s4) {
-                heading
-                ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
-                    self.section(section.id, name: section.name)
-                }
-                toggles
+        ListBesideDetail(opened: $opened, hasRows: !model.lines.isEmpty) { beside in
+            list(beside: beside)
+        } detail: { id in
+            if let index = model.lines.firstIndex(where: { $0.id == id }) {
+                CatalogImportLineFields(line: $model.lines[index], categories: model.job?.categories ?? [])
             }
-            .padding(Spacing.s4)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
+        } placeholder: {
+            CatalogImportOutlook(model: model) { opened = $0 } toggles: { toggles }
         }
-        .scrollDismissesKeyboard(.interactively)
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             // A price is typed over, not into: a tap left of its digits would put the cursor in front of them.
             guard let field = note.object as? UITextField, field.keyboardType == .decimalPad else { return }
+            // Another window of the app hears of every box too; an amount typed there is none of this list's.
+            if let sceneID, let window = field.window?.windowScene, window.session.persistentIdentifier != sceneID { return }
             Task { @MainActor in field.selectAll(nil) }
         }
         .disabled(model.phase == .publishing)
@@ -47,6 +51,33 @@ struct CatalogImportReview: View {
 
     private struct EditedLine: Identifiable {
         let id: String
+    }
+
+    /// `beside`: a tap on an item opens it beside the list.
+    private func list(beside: Bool) -> some View {
+        ScrollView {
+            ListKeySections(spacing: Spacing.s4) {
+                heading
+                ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
+                    self.section(section.id, name: section.name, beside: beside)
+                }
+                // Beside the list while no item is open; one place at a time.
+                if !beside || opened != nil { toggles }
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .listKeys(
+            opened: opened,
+            lines: { _ in model.sections.flatMap { model.lines(in: $0.id) }.map { [$0.id] } },
+            open: { open($0, beside: beside) }
+        )
+    }
+
+    private func open(_ id: String, beside: Bool) {
+        if beside { opened = id } else { editing = id }
     }
 
     private var heading: some View {
@@ -73,7 +104,7 @@ struct CatalogImportReview: View {
 
     // MARK: - A category
 
-    private func section(_ id: String?, name: String) -> some View {
+    private func section(_ id: String?, name: String, beside: Bool) -> some View {
         let lines = model.lines(in: id)
         let allKept = lines.allSatisfy(\.isKept)
         return VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -83,23 +114,43 @@ struct CatalogImportReview: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Spacing.s2)
-                Button(allKept ? "Leave all out" : "Keep all") { model.keep(!allKept, all: lines.map(\.id)) }
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 36)
+                Button { model.keep(!allKept, all: lines.map(\.id)) } label: {
+                    Text(allKept ? "Leave all out" : "Keep all")
+                        .frame(minHeight: 36)
+                        .pointerClickArea()
+                        .pointerHighlightsWords()
+                }
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
             }
-            VStack(spacing: Spacing.s0) {
-                ForEach(lines) { line in
-                    if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
-                        CatalogImportRow(line: $model.lines[index]) { editing = line.id }
-                    }
-                    if line.id != lines.last?.id {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
-                    }
+            Group {
+                // Lazy where the page around the categories isn't.
+                if WideLayout.mayBeBigScreen {
+                    LazyVStack(spacing: Spacing.s0) { rows(lines, beside: beside) }
+                } else {
+                    VStack(spacing: Spacing.s0) { rows(lines, beside: beside) }
                 }
             }
-            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        }
+    }
+
+    private func rows(_ lines: [CatalogImportLine], beside: Bool) -> some View {
+        ForEach(lines) { line in
+            // One view an item: the arrow keys scroll to the item, not to the line under it.
+            VStack(spacing: Spacing.s0) {
+                if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
+                    CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
+                        open(line.id, beside: beside)
+                    }
+                    .listKeyHighlight(line.id, cornerRadius: 0)
+                }
+                if line.id != lines.last?.id {
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
+                }
+            }
         }
     }
 
@@ -160,6 +211,7 @@ struct CatalogImportReview: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
+        .padBottomActionWidth()
         .padding(Spacing.s4)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
@@ -173,6 +225,8 @@ struct CatalogImportReview: View {
 @MainActor
 struct CatalogImportRow: View {
     @Binding var line: CatalogImportLine
+    /// Its fields are open beside the list.
+    var isOpen = false
     let onEdit: @MainActor () -> Void
     @FocusState private var typing: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -189,15 +243,17 @@ struct CatalogImportRow: View {
                         size: 20,
                         color: line.isKept ? Theme.Color.business : Theme.Color.appTextMuted
                     )
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 12, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Keep \(line.name)")
                 .accessibilityAddTraits(line.isKept ? .isSelected : [])
                 .accessibilityIdentifier("catalogImport.keep.\(line.id)")
-                Button { onEdit() } label: { words.contentShape(Rectangle()) }
+                Button { onEdit() } label: { words.contentShape(Rectangle()).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Edits this item")
+                    .accessibilityAddTraits(isOpen ? .isSelected : [])
                     .accessibilityIdentifier("catalogImport.edit.\(line.id)")
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
@@ -206,6 +262,7 @@ struct CatalogImportRow: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
         .opacity(line.isKept ? 1 : 0.5)
+        .background(isOpen ? Theme.Color.businessBg : Color.clear)
     }
 
     private var words: some View {
@@ -318,87 +375,6 @@ struct CatalogImportModePill: View {
     }
 }
 
-/// The rest of a line: its name, what it is, how long it takes, where it goes.
-@MainActor
-struct CatalogImportLineEditor: View {
-    @Binding var line: CatalogImportLine
-    let categories: [CatalogImportCategoryDTO]
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    PantopusTextField("Name", text: $line.name, placeholder: "Country sourdough", identifier: "catalogImport.editor.name")
-                    label("What is it?")
-                    ChipPicker(
-                        options: BusinessCatalogKind.allCases.filter { $0 != .donation || line.kind == .donation }.map {
-                            ChipPicker.Option(id: $0.rawValue, label: $0.label, icon: $0.icon)
-                        },
-                        selection: Binding<String?>(
-                            get: { line.kind.rawValue },
-                            set: { line.kind = BusinessCatalogKind.from($0) }
-                        ),
-                        style: .tinted,
-                        identifier: "catalogImport.editor.kind"
-                    )
-                    PantopusTextField(
-                        "Price",
-                        text: $line.price,
-                        placeholder: "9.00",
-                        state: CatalogPrice.error(line.price, label: "price").map { .error($0) } ?? .default,
-                        keyboardType: .decimalPad,
-                        identifier: "catalogImport.editor.price",
-                        leadingText: "$"
-                    )
-                    if [.service, .classSession, .rental].contains(line.kind) {
-                        PantopusTextField(
-                            "How long it takes (minutes)",
-                            text: $line.minutes,
-                            placeholder: "60",
-                            keyboardType: .numberPad,
-                            identifier: "catalogImport.editor.minutes"
-                        )
-                    }
-                    if !categories.isEmpty {
-                        label("Category")
-                        ChipPicker(
-                            options: categories.map { ChipPicker.Option(id: $0.tempId, label: $0.name) },
-                            selection: $line.categoryId,
-                            style: .tinted,
-                            identifier: "catalogImport.editor.category"
-                        )
-                    }
-                    if let detail = line.detail, !detail.isEmpty {
-                        Text(detail)
-                            .scaledFont(13.5)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(Spacing.s4)
-            }
-            .background(Theme.Color.appBg)
-            .navigationTitle("Edit item")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("catalogImport.editor.done")
-                }
-            }
-        }
-        .dismissesKeyboardOnTapOutside()
-        .accessibilityIdentifier("catalogImport.editor")
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .pantopusTextStyle(.caption)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-    }
-}
-
 // MARK: - Live
 
 @MainActor
@@ -410,6 +386,8 @@ struct CatalogImportDone: View {
     let result: CatalogImportPublishedDTO
     let onDone: @MainActor () -> Void
     let onFix: @MainActor (Fix) -> Void
+    /// The page-sized sheet's height: on a big screen the news sits in its middle, not over a blank half.
+    @State private var height: CGFloat = 0
 
     private var live: Int {
         result.createdCount + result.updatedCount
@@ -450,8 +428,9 @@ struct CatalogImportDone: View {
             }
             .padding(Spacing.s4)
             .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? height : nil)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .accessibilityIdentifier("catalogImport.published")
     }
 

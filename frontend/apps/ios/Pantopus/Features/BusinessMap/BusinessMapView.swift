@@ -7,8 +7,9 @@
 //  and the search box on one line at the top, one row of chips under it, the list as the Pulse sheet with its three
 //  rests (peek, half, full) that moves only by its header (`ReinventedPulseSheet`, reused as it is), locate and zoom
 //  at the right edge, and at peek the deck of cards, one per business. A pin's card opens in the sheet. From 700 pt
-//  wide the list is a panel at the left, 380 pt wide, that folds away. Opened from the side menu's "Discover
-//  businesses" while the server switch `business_map` is on.
+//  wide the list is a panel at the left, 380 pt wide (on the open Duo as wide as its side of the fold), that folds away
+//  (`BusinessMapView+Beside`). Opened from the side menu's "Discover businesses" while the server switch
+//  `business_map` is on.
 //
 
 import MapKit
@@ -31,9 +32,13 @@ struct BusinessMapView: View {
     @State var height: Height = .half
     /// Whose card the sheet shows (nil: the list).
     @State var card: BusinessMapCardTarget?
-    /// 700 pt wide or more: the panel is put away at the left edge.
-    @State private var folded = false
-    /// Opened on a place, the map is drawn once it knows how much of it the sheet leaves open.
+    /// "Suggest it" is open. Kept here: past 700 pt the list is another one, and what was typed would go with the first.
+    @State private var suggestingBusiness = false
+    /// The open Duo's fold, down this view.
+    @State private var hinge: PlaceHinge?
+    /// How high the window is above the keyboard, for the suggestions of a big screen.
+    @State var roomAboveKeyboard: CGFloat?
+    /// Opened on a place, the map is drawn once it knows how much of it the list leaves open.
     @State var aimed: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The map's rest count when the search was made: "Search this area" shows only once the person has moved the map
@@ -57,44 +62,40 @@ struct BusinessMapView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = ReinventedPulseColumns.fits(width: geo.size.width)
+            let sides = ReinventedPulseColumns.fits(width: geo.size.width)
+                ? BusinessMapSides(size: geo.size, insets: geo.safeAreaInsets, hinge: hinge)
+                : nil
             ZStack(alignment: .top) {
                 if aimed {
                     BusinessMapMap(map: map, onPick: pick)
                         .ignoresSafeArea()
                 }
-                if wide {
-                    BusinessMapPanel(
-                        folded: $folded,
-                        size: geo.size,
-                        top: topHeight + Spacing.s1,
-                        line: sheetLine,
-                        accessory: accessory,
-                        content: listContent,
-                        header: header
-                    )
-                    rail
-                        .padding(.top, topHeight)
-                        .padding(.trailing, Spacing.s2)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    sources
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                if let sides {
+                    besideMap(sides)
                 } else {
                     overMap(in: geo)
                 }
             }
-            // Opened on a place: its pin is above the sheet from the first frame.
-            .onAppear { aim(in: geo, wide: wide) }
-            .onChange(of: map.chosen?.id) { _, _ in glide(to: map.chosen?.coordinate, in: geo, wide: wide) }
+            .onChange(of: sides, initial: true) { before, now in sidesChanged(from: before, to: now, in: geo) }
+            .onChange(of: map.mapSize) { before, _ in resized(from: before, in: geo, beside: sides) }
+            // Opened on a place: its pin is in the part the list leaves open from the first frame.
+            .onAppear { aim(in: geo, beside: sides) }
+            .onChange(of: map.chosen?.id) { _, _ in glide(to: map.chosen?.coordinate, in: geo, beside: sides) }
             .onChange(of: map.searchedAddress) { _, now in
-                if let now, now.isAddress { glide(to: now.coordinate, in: geo, wide: wide) }
+                if let now, now.isAddress { glide(to: now.coordinate, in: geo, beside: sides) }
             }
-            .onChange(of: map.arrivals) { _, _ in keepInSight(in: geo, wide: wide) }
-            .onChange(of: list.expandedNonce) { _, _ in flyToClosest(in: geo, wide: wide) }
+            .onChange(of: map.arrivals) { _, _ in keepInSight(in: geo, beside: sides) }
+            .onChange(of: list.expandedNonce) { _, _ in flyToClosest(in: geo, beside: sides) }
+            // What was in the middle would stand under the list, which is on another side now.
+            .onChange(of: map.stops) { _, _ in map.bringBack() }
         }
+        .readsPlaceHinge($hinge)
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        // Around that, the window ends at the keyboard.
+        .background {
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { roomAboveKeyboard = $0 }
+        }
         .task { await openAsAsked() }
         .onChange(of: map.rests) { _, _ in
             followMap()
@@ -114,6 +115,7 @@ struct BusinessMapView: View {
                 BusinessBeacon.send(.mapCardOpen, businessId: marker.businessUserId, source: .businessMap)
             }
         }
+        .sheet(isPresented: $suggestingBusiness) { BusinessMapSuggestSheet(initialName: list.searched, near: map.regionCenter) }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("businessMap")
     }
@@ -152,12 +154,13 @@ struct BusinessMapView: View {
             accessory: accessory.padding(.trailing, height == .full ? Spacing.s3 : 0),
             content: listContent
         ) { _ in EmptyView() }
-        header
+        header()
             .background(height == .full ? Theme.Color.appBg : Color.clear)
     }
 
-    /// The top line, the chips under it, optional located-address pill, autocomplete overlay, and "Search this area".
-    private var header: some View {
+    /// The top line, the chips under it, optional located-address pill, autocomplete overlay, and "Search this area"
+    /// (beside the list it stands over the map: `besideMap`).
+    func header(beside sides: BusinessMapSides? = nil) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             BusinessMapTopLine(
                 list: list,
@@ -168,29 +171,29 @@ struct BusinessMapView: View {
                 onTextChange: handleSuggestText,
                 onBack: onBack
             )
+            .frame(maxWidth: sides?.line, alignment: .leading)
             BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
+                .frame(maxWidth: sides?.chips, alignment: .leading)
             if let addr = map.searchedAddress, !suggest.isOpen {
                 BusinessMapAddressPill(address: addr) { map.clearSearchedAddress() }
                     .padding(.horizontal, Spacing.s3)
+                    .frame(maxWidth: sides?.line, alignment: .leading)
             }
         }
         // Grows with the person's text size, but leaves the map most of the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
-        // Measured, so the sheet's full rest and the rail follow the person's text size.
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { headerHeight = geo.size.height }
-                    .onChange(of: geo.size.height) { _, now in headerHeight = now }
-            }
-        }
-        .overlay(alignment: .top) { suggestOverlay }
+        // Measured, so the sheet's full rest and the rail follow the person's text size. The bar over the map leaves as the
+        // one beside the list comes (an iPad's first moments): its last word is a height of nothing, which put the list's
+        // own top line under the search box.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if $0 > 0 { headerHeight = $0 } }
+        // From the top: the card first asks for more height than it takes, and a frame would centre it in that.
+        .overlay(alignment: .topLeading) { suggestOverlay.frame(maxWidth: sides?.line, alignment: .top) }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
             // content (as `ReinventedPulseSheet` notes).
-            if !suggest.isOpen, list.isSearching, map.rests != searchedAtRest, list.movedAway(from: map.restedBox) {
+            if sides == nil, isAwayFromSearch {
                 BusinessMapSearchThisArea(action: search)
                     .offset(y: 44 + Spacing.s1)
                     .transition(.opacity)
@@ -198,17 +201,22 @@ struct BusinessMapView: View {
         }
     }
 
+    /// A search's results are shown and the person has moved the map off the area searched.
+    var isAwayFromSearch: Bool {
+        !suggest.isOpen && list.isSearching && map.rests != searchedAtRest && list.movedAway(from: map.restedBox)
+    }
+
     /// Under the top line and the chips: where the sheet's top stops at full.
-    private var topHeight: CGFloat {
+    var topHeight: CGFloat {
         headerHeight
     }
 
-    private var rail: some View {
+    var rail: some View {
         BusinessMapRail(map: map)
     }
 
     /// The sources line, small, over the map.
-    @ViewBuilder private var sources: some View {
+    @ViewBuilder var sources: some View {
         if let attribution = map.attribution, map.mode == .pins || map.mode == .cells {
             Text(attribution)
                 .pulseFont(sized: 10)
@@ -227,7 +235,7 @@ struct BusinessMapView: View {
     // MARK: - The sheet's header and contents
 
     /// "214 businesses here · 9 on Pantopus".
-    private var sheetLine: String {
+    var sheetLine: String {
         if list.findsItems, let searched = list.searched, !list.items.isEmpty {
             return "\(BusinessMapWords.count(list.itemsTotal)) to buy or book for \u{201C}\(searched)\u{201D}"
         }
@@ -255,7 +263,7 @@ struct BusinessMapView: View {
     }
 
     /// Beside the line: back to the list from a card, or "Couldn’t refresh · Try again".
-    @ViewBuilder private var accessory: some View {
+    @ViewBuilder var accessory: some View {
         if card != nil {
             Button {
                 list.forgetPicked()
@@ -275,6 +283,7 @@ struct BusinessMapView: View {
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to all businesses")
@@ -286,13 +295,14 @@ struct BusinessMapView: View {
                     .foregroundStyle(Theme.Color.primaryTint)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.retry")
         }
     }
 
-    private var listContent: some View {
+    var listContent: some View {
         BusinessMapListContent(
             map: map,
             list: list,
@@ -305,7 +315,8 @@ struct BusinessMapView: View {
                 case let .listing(ref): map.chosen = map.items.first { $0.id == "listing-\(ref.id)" }
                 }
             },
-            onClearFilters: { apply(BusinessMapEndpoints.Filters()) }
+            onClearFilters: { apply(BusinessMapEndpoints.Filters()) },
+            onSuggest: { suggestingBusiness = true }
         )
     }
 
@@ -321,25 +332,19 @@ struct BusinessMapView: View {
     func open(_ item: BusinessMapItem) {
         if item.name != list.pickedName { list.forgetPicked() }
         withAnimation(.snappy(duration: 0.2)) { card = BusinessMapCardTarget(item) }
-        raise()
+        raiseList()
     }
 
-    /// There is something to read: the sheet comes up from its peek, or the panel put away comes back.
-    func raise() {
-        guard folded || height == .peek else { return }
-        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) {
-            folded = false
-            if height == .peek { height = .half }
-        }
-    }
-
-    /// The part of the map left open, above the sheet or the deck, as fractions of its height.
-    func openPart(in geo: GeometryProxy, wide: Bool) -> (top: CGFloat, bottom: CGFloat) {
+    /// The part of the map left open, above the sheet or the deck, or under the top line beside the list, as fractions of
+    /// its height.
+    func openPart(in geo: GeometryProxy, beside sides: BusinessMapSides?) -> (top: CGFloat, bottom: CGFloat) {
         let total = geo.size.height
         let top = topHeight / total
         let bottom: CGFloat
-        if wide {
-            bottom = 1
+        if let sides {
+            // The map runs on under the window's own margins.
+            let inset = geo.safeAreaInsets
+            return (sides.isClearOnTop ? 0 : (inset.top + topHeight) / (total + inset.top + inset.bottom), 1)
         } else if height == .peek {
             let peek = ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.peekHeight
             bottom = (total - peek - BusinessMapDeck.height - Spacing.s4) / total
@@ -359,8 +364,9 @@ struct BusinessMapView: View {
         card = nil
         map.chosen = nil
         list.forgetPicked()
+        // First, so what is looked for is in the part of the map the list leaves.
+        if on { raiseList() }
         list.setFindsItems(on, in: map.box)
-        if on { raise() }
     }
 
     /// The map rested on another area: the list follows it (not zoomed out, where there is no list to read).

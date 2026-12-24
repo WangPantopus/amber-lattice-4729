@@ -223,6 +223,11 @@ struct ClaimPageDraft: Equatable {
         [city, state].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// Hours belong to a location: the page has one, or the owner gives a street.
+    var hoursCanSave: Bool {
+        hasLocation || (servesAtAddress && street.trimmingCharacters(in: .whitespaces).count >= 3)
+    }
+
     func text(_ field: ClaimTextField) -> String {
         switch field {
         case .name: name

@@ -29,8 +29,9 @@ struct MomentsStudioRail: View {
     var openLoop: (() -> Void)?
     /// Sound (phase 2): Voice Spark or place sound (`MomentsStudioSoundSheet`).
     var openSound: (() -> Void)?
-    /// Trim (phase 5 A2, `MomentsStudioTrimSheet`): opened from the rail itself.
-    @State private var showsTrim = false
+    /// Trim (phase 5 A2, `MomentsStudioTrimSheet`): the stage's, so its panel on a big screen is drawn over the
+    /// controls.
+    var openTrim: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Spacing.s3) {
@@ -63,7 +64,7 @@ struct MomentsStudioRail: View {
             if model.offersTrim {
                 tool(model.studioTrim == nil ? "Trim" : "Trimmed", id: "moments.studio.rail.trim") {
                     Icon(.scissors, size: 19, strokeWidth: 2.2, color: .white)
-                } action: { showsTrim = true }
+                } action: { openTrim?() }
             }
             if let openLoop, model.offersLoop {
                 tool(model.studioLoop == nil ? "Loop" : "Loop on", id: "moments.studio.rail.loop") {
@@ -110,13 +111,6 @@ struct MomentsStudioRail: View {
         .opacity(model.isPosting ? 0.5 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tools")
-        .sheet(isPresented: $showsTrim) {
-            MomentsStudioTrimSheet(model: model) { showsTrim = false }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
-        }
     }
 
     private func tool(
@@ -138,6 +132,7 @@ struct MomentsStudioRail: View {
                     .frame(width: 44, height: 44)
             }
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -221,6 +216,7 @@ struct MomentsStudioBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Capsule().fill(Color.white.opacity(0.08)))
             .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -281,23 +277,13 @@ struct MomentsStudioBar: View {
     // MARK: Post
 
     private var postButton: some View {
-        Button {
-            Keyboard.close()
-            // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
-            if let blocker = model.studioKindBlocker {
-                model.error = blocker.message
-                model.countStudioBlocker()
-                if blocker.inDrawer { openDrawer() }
-                return
-            }
-            // Pantopus AI wrote parts of the words: "Post this?" first, once (`MomentsStudioWriteAI`).
-            if MomentsStudioWriteAI.shared.asksFirst(model, then: send) { return }
-            send()
-        } label: {
+        Button(action: submit) {
             postLabel
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
-        .disabled(!model.canPost || blocksPost || model.studioBlurring)
+        .disabled(!mayPost)
+        .sendsOnCommandReturn("Post", enabled: mayPost, isSending: model.isPosting, perform: submit)
         .accessibilityLabel(spokenPost)
         .accessibilityIdentifier("moments.studio.post")
     }
@@ -306,6 +292,24 @@ struct MomentsStudioBar: View {
     private var spokenPost: String {
         guard model.studioPostKind != nil else { return model.postLabel }
         return "Post \u{00B7} \(pillTitle.prefix(1).lowercased())\(pillTitle.dropFirst())"
+    }
+
+    private var mayPost: Bool {
+        model.canPost && !blocksPost && !model.studioBlurring
+    }
+
+    private func submit() {
+        Keyboard.close()
+        // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
+        if let blocker = model.studioKindBlocker {
+            model.error = blocker.message
+            model.countStudioBlocker()
+            if blocker.inDrawer { openDrawer() }
+            return
+        }
+        // Pantopus AI wrote parts of the words: "Post this?" first, once (`MomentsStudioWriteAI`).
+        if MomentsStudioWriteAI.shared.asksFirst(model, then: send) { return }
+        send()
     }
 
     private func send() {
@@ -339,7 +343,7 @@ struct MomentsStudioBar: View {
         .padding(.horizontal, 18)
         .frame(minHeight: 44)
         .background(Capsule().fill(Theme.Color.primarySolid))
-        .opacity(model.canPost && !blocksPost && !model.studioBlurring ? 1 : 0.5)
+        .opacity(mayPost ? 1 : 0.5)
         .contentShape(Capsule())
     }
 
@@ -395,6 +399,7 @@ struct MomentsStudioAudienceRow: View {
             .frame(height: 28)
             .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
             .overlay(Capsule().stroke(Color.white.opacity(selected ? 0 : 0.22), lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }

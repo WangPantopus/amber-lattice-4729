@@ -586,8 +586,13 @@ public struct ChatConversationView: View {
     /// Counts the scroll views this timeline has had: a new one replaces one that came to rest with none of its rows
     /// laid out (`ChatTimelinePlace.onLostRows`).
     @State private var timelineGeneration = 0
+    /// Brings a conversation that was at its latest message back to its end after its width changed.
+    @State private var widthChange: Task<Void, Never>?
     /// Debug builds note missed frames while the thread is on screen.
     @State private var frameGapMonitor = ChatFrameGapMonitor()
+    /// Photos dropped on the conversation are on their way in: Send waits for them.
+    @State private var isAddingDrops = false
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -600,11 +605,20 @@ public struct ChatConversationView: View {
     /// A Christmas card can go to this chat's person now.
     @State private var canSendCard = false
     /// Invoices and requests: the send sheet, the toast, the cards' Pay.
-    @State private var money = ChatMoneyPresenter()
+    private var money: ChatMoneyPresenter {
+        viewModel.money
+    }
+
     /// Quotes: the quote sheet, the whole quote, the final bill.
-    @State private var quoting = ChatQuotePresenter()
+    private var quoting: ChatQuotePresenter {
+        viewModel.quoting
+    }
+
     /// "How was it?" under a paid bill.
-    @State private var reviewing = ChatReviewPresenter()
+    private var reviewing: ChatReviewPresenter {
+        viewModel.reviewing
+    }
+
     @Environment(\.openMoneyInvoice) private var openMoneyInvoice
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.
@@ -723,6 +737,7 @@ public struct ChatConversationView: View {
                         hasLandedAtLatest = false
                         Task { await viewModel.returnToLatest() }
                     }
+                    .pointerHighlightsWords()
                 }
                 .font(.footnote)
                 .padding(.horizontal, Spacing.s4)
@@ -765,7 +780,7 @@ public struct ChatConversationView: View {
                     ChatComposer(
                         text: text,
                         placeholder: composerPlaceholder,
-                        canSend: canSend && !isCreatorQuotaLocked,
+                        canSend: canSend && !isCreatorQuotaLocked && !isAddingDrops,
                         // The "−1" send-cost badge is a claim about the fan's
                         // quota — only shown once the allowance is known.
                         showsSendCost: mode == .fanThread && viewModel.fanEntitlement != nil && !isFanReplyLocked,
@@ -842,6 +857,7 @@ public struct ChatConversationView: View {
         .onAppear {
             frameGapMonitor.start()
             viewModel.presentationDidAppear()
+            viewModel.isInWindow(sceneID)
         }
         .onDisappear {
             frameGapMonitor.stop()
@@ -882,6 +898,8 @@ public struct ChatConversationView: View {
                 chatMediaPickerPresented = false
             }
             .interactiveDismissDisabled()
+            // Pictures to choose from: page-sized on an iPad, so more of them show.
+            .presentationSizingPageOnIPad()
         }
         .photosPicker(
             isPresented: $photosPickerPresented,
@@ -906,20 +924,31 @@ public struct ChatConversationView: View {
         .sheet(isPresented: $upgradePromptPresented) {
             if let entitlement = viewModel.fanEntitlement {
                 FanTierUpgradePromptSheet(entitlement: entitlement)
-                    .presentationDetents([.medium])
+                    .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
-        .sheet(isPresented: $viewModel.isShowingDetails) {
+        .modifier(ChatWindowInput(viewModel: viewModel, escape: escape, takesPhotos: takesPhotos, isAddingDrops: $isAddingDrops))
+        // Over the conversation, not across it and the details beside it.
+        .refreshFailureToast($viewModel.actionFailure)
+        // Where the conversation has room for both (as much as a page opened beside a list needs for its panel) the
+        // details open as a panel beside it, which stays readable and in use. On a big screen with less, they open at
+        // the header's info button, as tall as their rows; on every phone they are the same sheet as before.
+        .panelBesideOrSheet(
+            isPresented: $viewModel.isShowingDetails,
+            idealWidth: 360,
+            popoverBelow: ListBesideDetailWidth.minimumDetailWithPanel
+        ) { inPanel in
             ChatConversationDetailsSheet(
                 viewModel: viewModel,
                 onBlocked: {
-                    // Blocked — close the drawer and pop the thread.
+                    // Blocked — close the drawer and pop the thread. Beside the conversation the details leave Back in
+                    // use, so the person may have left the thread before the answer came: then nothing more is popped.
                     viewModel.isShowingDetails = false
-                    onBack()
+                    if viewModel.isOnScreen { onBack() }
                 },
                 onSendCard: sendCardAction
             )
-            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+            .modifier(DetailsSheetSizing(inPanel: inPanel))
         }
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
         .task(id: "\(cardRecipientId ?? "")|\(HolidayCardDoors.shared.isOpen)") {
@@ -982,7 +1011,6 @@ public struct ChatConversationView: View {
             viewerPhotos = nil
             viewModel.previewFileURL = nil
         }
-        .refreshFailureToast($viewModel.actionFailure)
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
         .modifier(ChatReviewSheets(presenter: reviewing, target: viewModel.reviewTarget))
         .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
@@ -1050,6 +1078,7 @@ public struct ChatConversationView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s2)
             .accessibilityLabel("Gig: \(context.title)")
@@ -1075,13 +1104,15 @@ public struct ChatConversationView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Dismiss notice")
             }
             .padding(.leading, Spacing.s3)
             .frame(minHeight: 44)
-            .background(Theme.Color.warningBg)
+            // Into the reading column's margins too, as the message box under it.
+            .background { Theme.Color.warningBg.ignoresSafeArea(edges: .horizontal).startsAtPanelEdge() }
             .overlay(alignment: .top) {
-                Rectangle().fill(Theme.Color.warningLight).frame(height: 1)
+                Rectangle().fill(Theme.Color.warningLight).frame(height: 1).startsAtPanelEdge()
             }
             .accessibilityIdentifier("chatSendLimitNotice")
         }
@@ -1148,6 +1179,28 @@ public struct ChatConversationView: View {
 
     private var isCreatorQuotaLocked: Bool {
         mode == .creatorThread && (resolvedCreatorContext.quota?.isMaxed ?? false)
+    }
+
+    /// What Esc puts away here, one thing at a time: the emoji, the messages picked, the reply or the edit (its words stay
+    /// in the box), then the details beside the conversation (not while a block is on its way: only they say when it
+    /// failed) or the Ask panel or sheet this is.
+    private var escape: ChatEscape? {
+        if emojiPickerPresented { return ChatEscape(title: "Close", whileTyping: true, perform: dismissComposerInput) }
+        if isSelecting { return ChatEscape(title: "Cancel", whileTyping: true, perform: exitSelection) }
+        if viewModel.replyingTo != nil || viewModel.editingMessageId != nil {
+            return ChatEscape(title: "Cancel", whileTyping: true) { viewModel.cancelMessageAction() }
+        }
+        if viewModel.isShowingDetails, !viewModel.isBlocking {
+            return ChatEscape(title: "Close") { viewModel.isShowingDetails = false }
+        }
+        if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
+        return nil
+    }
+
+    /// The composer is up and open, so a photo dropped on the conversation can go with the next message.
+    private var takesPhotos: Bool {
+        !isSelecting && planContext?.closedNote == nil && viewModel.roomClosedNote == nil
+            && !isFanReplyLocked && !isCreatorQuotaLocked
     }
 
     @ViewBuilder private var actionBanner: some View {
@@ -1323,9 +1376,17 @@ public struct ChatConversationView: View {
         returnsToComposer = false
         for delayMs: UInt64 in [80, 250] {
             try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-            guard !Task.isCancelled, !composerFocused else { return }
+            guard !Task.isCancelled, !composerFocused else { break }
             composerFocused = true
         }
+        // The Duo opened or folded with the keyboard up: a screen made meanwhile may never hear of it and leave its composer
+        // underneath. Put away and called again, the keyboard is known to it.
+        guard WideLayout.mayBeBigScreen else { return }
+        try? await Task.sleep(for: .milliseconds(700))
+        guard !Task.isCancelled, composerFocused, FirstResponder.isUnderKeyboard else { return }
+        composerFocused = false
+        try? await Task.sleep(for: .milliseconds(150))
+        composerFocused = true
     }
 
     private var emojiDismissGesture: some Gesture {
@@ -1511,6 +1572,7 @@ public struct ChatConversationView: View {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .accessibilityIdentifier("chatQuickChip_\(chip.id)")
             }
         }
@@ -1623,6 +1685,7 @@ extension ChatConversationView {
             .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: 14)
         .accessibilityLabel(card.question)
         .accessibilityIdentifier("chatAIPromptCard_\(card.id)")
     }
@@ -1656,6 +1719,7 @@ extension ChatConversationView {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .accessibilityIdentifier("chatAIStarter_\(chip.id)")
             }
         }
@@ -2113,6 +2177,7 @@ extension ChatConversationView {
     private func scrollToBottomAfterLayout(_ proxy: ScrollViewProxy) async {
         for delayMs: UInt64 in [16, 120] {
             try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+            guard !Task.isCancelled else { return }
             proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
         }
         // The lazy stack's height can still lag its newest rows: the end itself.
@@ -2248,8 +2313,16 @@ extension ChatConversationView {
     /// view settling its columns): the rows re-wrap while the offset stays, so a
     /// reader away from the latest message would drift. Back to their row.
     private func keepReadingPlace(rows: [ChatTimelineRow], proxy: ScrollViewProxy) {
-        guard !viewModel.isReadingLatest, !viewModel.hasPendingSearchTarget, let place = viewModel.readingPlace,
-              rows.contains(where: { $0.id == place.rowId }) else { return }
+        guard !viewModel.hasPendingSearchTarget else { return }
+        if viewModel.isReadingLatest {
+            // At the latest message: its end again, once the rows have wrapped anew. The scroll for the new height runs
+            // in the same pass and stopped short of it, with the newest message partly under the message box.
+            guard !viewModel.isViewingEarlierHistory else { return }
+            widthChange?.cancel()
+            widthChange = Task { await scrollToBottomAfterLayout(proxy) }
+            return
+        }
+        guard let place = viewModel.readingPlace, rows.contains(where: { $0.id == place.rowId }) else { return }
         Task { await returnToReadingPlace(place, proxy: proxy) }
     }
 
@@ -2365,6 +2438,7 @@ extension ChatConversationView {
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md, when: selectable)
             .onTapGesture {
                 guard selectable else { return }
                 if isSelected {
@@ -2451,6 +2525,7 @@ extension ChatConversationView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             Spacer()
         }
         .padding(.horizontal, Spacing.s6)
@@ -2559,6 +2634,7 @@ private struct FanMembershipStripe: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatFanManageMembership")
         }
         .padding(.leading, 14)
@@ -2610,6 +2686,7 @@ private struct FanQuotaGate: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatFanQuotaUpgrade")
         }
         .padding(.leading, 14)
@@ -2721,6 +2798,7 @@ private struct FanOpeners: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.lg)
                 .accessibilityIdentifier("chatFanOpener_\(opener.id)")
             }
         }
@@ -2777,6 +2855,7 @@ struct FanTierUpgradePromptSheet: View {
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s6)
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape()
         .accessibilityIdentifier("chatFanUpgradePromptSheet")
     }
 }
@@ -2804,7 +2883,10 @@ private struct ChatConversationHeader: View {
     /// A Nearby Plan's chat counts "people" (board A4).
     @Environment(\.chatPlanContext) private var planContext
     /// Beside the chat list on a wide screen the list is the way back, so Back stays out.
-    @Environment(\.chatConversationShowsBack) private var showsBack
+    @Environment(\.chatConversationShowsBack) private var isTheWayBack
+    /// A panel beside a screen came from the window's edge and has nowhere to go back to: it closes with an X at its
+    /// end, as the details beside a conversation do.
+    @Environment(\.isInPanel) private var isInPanel
     let mode: ChatConversationMode
     let counterparty: ChatCounterparty
     /// The other person's photo in a person DM.
@@ -2833,11 +2915,23 @@ private struct ChatConversationHeader: View {
                         .hitArea(horizontal: 6, vertical: 6)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
             }
             identity
             Spacer(minLength: Spacing.s0)
             trailingActions
+            if isInPanel {
+                Button(action: onBack) {
+                    Icon(.x, size: 18, color: Theme.Color.appTextStrong)
+                        .frame(width: 34, height: 34)
+                        .hitArea(horizontal: 5, vertical: 5)
+                }
+                .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("chatPanelClose")
+            }
         }
         .padding(.leading, showsBack ? 10 : Spacing.s4)
         .padding(.trailing, 10)
@@ -2845,11 +2939,15 @@ private struct ChatConversationHeader: View {
         .frame(height: mode == .creatorThread ? 64 : 56)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         // On an iPad the bar runs the window's width: Back in its top-left corner, the actions in its top-right.
         .topBarSpansWindow()
         .accessibilityIdentifier("chatConversationHeader")
+    }
+
+    private var showsBack: Bool {
+        isTheWayBack && !isInPanel
     }
 
     /// Avatar, name and presence; a button to the profile when there is one.
@@ -2857,6 +2955,7 @@ private struct ChatConversationHeader: View {
         if let onOpenProfile {
             Button(action: onOpenProfile) { identityContent }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHint("Opens their profile")
         } else {
             identityContent
@@ -2873,6 +2972,7 @@ private struct ChatConversationHeader: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(1)
+                        .titlesPanel()
                     if mode == .aiAssistant { aiBadge }
                     if mode == .fanThread { personaPill }
                     if mode == .creatorThread {
@@ -2887,15 +2987,27 @@ private struct ChatConversationHeader: View {
                         if presenceOnline {
                             Circle().fill(Theme.Color.successSolid).frame(width: 6, height: 6)
                         }
-                        // A15 `.chat-id .sub` — 11pt regular.
-                        Text(presence)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
+                        if mode == .aiAssistant, WideLayout.isBigScreen {
+                            // Beside its screen the thread is as narrow as a phone's: whole words, not a cut line.
+                            ViewThatFits(in: .horizontal) {
+                                presenceLine(presence)
+                                presenceLine("Replies in seconds")
+                            }
+                        } else {
+                            presenceLine(presence)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A15 `.chat-id .sub` — 11pt regular.
+    private func presenceLine(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .lineLimit(1)
     }
 
     @ViewBuilder private var avatar: some View {
@@ -2928,8 +3040,12 @@ private struct ChatConversationHeader: View {
         } else {
             switch counterparty {
             case let .person(_, initials, _, verified, online):
-                ChatPersonAvatar(initials: initials, verified: verified, online: online, size: 36, imageURL: avatarURL)
-                    .momentsRing(of: momentsUserId)
+                // Its two rings reach up to 58 pt around a photo of 36, and the bar is 56: the open Duo held sideways has
+                // no status bar above it, so they stood at the glass. On a big screen the photo is a little smaller and
+                // the Moments ring finer, clear of both edges; the name stays level with the list's title.
+                let isBig = WideLayout.isBigScreen
+                ChatPersonAvatar(initials: initials, verified: verified, online: online, size: isBig ? 32 : 36, imageURL: avatarURL)
+                    .momentsRing(of: momentsUserId, lineWidth: isBig ? 1.5 : 2, gap: isBig ? 1.5 : 2)
             case let .group(name, _):
                 ChatPersonAvatar(initials: groupInitials(name), verified: false, online: false, size: 36)
             case .ai:
@@ -2963,6 +3079,8 @@ private struct ChatConversationHeader: View {
                         .hitArea(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .opensPanelHere()
                 .accessibilityLabel("Conversation details")
             case .ai:
                 // A15.3 header actions: square-pen "New chat" then
@@ -2976,6 +3094,7 @@ private struct ChatConversationHeader: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .accessibilityLabel("New chat")
                     .accessibilityIdentifier("chatAINewChat")
                     Menu {
@@ -2989,6 +3108,7 @@ private struct ChatConversationHeader: View {
                         Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextStrong)
                             .frame(width: 34, height: 34)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .disabled(isDeletingAIChat)
                     .accessibilityLabel("More options")
@@ -3122,6 +3242,7 @@ private struct ChatCreatorAudienceStrip: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .padding(.horizontal, Spacing.s3)
         .padding(.top, 10)
         .accessibilityLabel("Open audience profile")
@@ -3310,6 +3431,7 @@ private struct CreatorUpgradeFanCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("chatCreatorUpgradeFanDismiss")
             // Enabled only once a creator→fan upgrade-offer endpoint
             // exists; there is none on the wire today.
@@ -3327,6 +3449,7 @@ private struct CreatorUpgradeFanCard: View {
                 .opacity(offer.canSendOffer ? 1 : 0.6)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .disabled(!offer.canSendOffer)
             .accessibilityIdentifier("chatCreatorUpgradeFanSend")
         }
@@ -3576,6 +3699,7 @@ private struct ChatSelectionTopBar: View {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatSelectionCancel")
         }
         .padding(.horizontal, Spacing.s4)
@@ -3613,6 +3737,7 @@ private struct ChatSelectionDeleteBar: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(selectedCount == 0)
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
@@ -3710,6 +3835,7 @@ private struct ChatLinkPreviewCard: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityLabel("Link preview: \(metadata.title ?? metadata.description ?? metadata.site)")
         .accessibilityIdentifier("chatLinkPreview_\(metadata.url.absoluteString)")
     }
@@ -3723,9 +3849,13 @@ private struct ChatBubbleRow: View {
     // fixed cap. AI replies stretch to 82% per `.bubble.ai`.
     private static let fallbackBubbleMaxWidth: CGFloat = 260
     private static let bubbleHorizontalPadding: CGFloat = 12
+    /// In a wide window a bubble stops here, and an answer of Pantopus AI at the reading width: lines stay easy to
+    /// read. No phone is wide enough to reach either.
+    private static let widestBubble: CGFloat = 560
+    private static let widestAIReply: CGFloat = 672
     private var bubbleMaxWidth: CGFloat {
-        let fraction: CGFloat = isAIReplyBody ? 0.82 : 0.78
-        return rowWidth > 0 ? rowWidth * fraction : Self.fallbackBubbleMaxWidth
+        guard rowWidth > 0 else { return Self.fallbackBubbleMaxWidth }
+        return isAIReplyBody ? min(rowWidth * 0.82, Self.widestAIReply) : min(rowWidth * 0.78, Self.widestBubble)
     }
 
     private var bubbleTextMaxWidth: CGFloat {
@@ -3780,6 +3910,7 @@ private struct ChatBubbleRow: View {
                     // A tap, not a button: the row stays one VoiceOver element, with the profile as a named action.
                     if let onOpenSender, !content.isContinuation {
                         ChatMiniAvatar(initials: initials, imageURL: content.senderAvatarURL)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(horizontal: 4, vertical: 11)
                             .onTapGesture(perform: onOpenSender)
                             .accessibilityIdentifier("chatSenderAvatar_\(content.id)")
@@ -3882,6 +4013,7 @@ private struct ChatBubbleRow: View {
                     .lineLimit(1)
                 if let onOpenSender {
                     label
+                        .pointerHighlightsWords()
                         .hitArea(vertical: 8)
                         .onTapGesture(perform: onOpenSender)
                         .padding(.bottom, 2)
@@ -4197,6 +4329,7 @@ private struct ChatBubbleRow: View {
                     photoBubble(url, moreCount: moreURLs.count)
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 18)
                 .accessibilityHint("Opens the photo full screen")
             } else {
                 photoBubble(url, moreCount: moreURLs.count)
@@ -4289,6 +4422,7 @@ private struct ChatBubbleRow: View {
                     attachmentFileRow(filename: filename, sizeLabel: sizeLabel)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHint("Opens the file")
                 .accessibilityIdentifier("chatAttachmentOpen_\(content.id)")
             } else {
@@ -4368,6 +4502,7 @@ private struct ChatBubbleRow: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityLabel("Upgrade to \(tier) to read")
             .accessibilityIdentifier("chatLockedUpgrade_\(content.id)")
         }
@@ -4423,6 +4558,7 @@ private struct ChatBubbleRow: View {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
             }
         }
         .accessibilityIdentifier("chatReactions_\(content.id)")
@@ -4515,7 +4651,7 @@ private struct ChatBubbleRow: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                     .lineLimit(titleLines)
-                    .fixedSize(horizontal: false, vertical: draft.opens != nil)
+                    .fixedSize(horizontal: false, vertical: draft.opens != nil || WideLayout.isBigScreen)
                 if let summary = draft.summary, summary != draft.title {
                     // In the scrolling thread SwiftUI otherwise settles on one line.
                     Text(summary)
@@ -4557,6 +4693,7 @@ private struct ChatBubbleRow: View {
                         .frame(minHeight: 34)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .disabled(draft.pickup?.save == .saving)
                     .accessibilityIdentifier("chatAIDraftUse_\(draft.type)")
                 }
@@ -4589,9 +4726,10 @@ private struct ChatBubbleRow: View {
             }
         }
 
-        /// A Moment's words are the card itself (up to 200 characters): all of them show.
+        /// A Moment's words are the card itself (up to 200 characters): all of them show. So do every draft's on a big
+        /// screen, which has the room: they are what the person is about to use.
         private var titleLines: Int? {
-            if case .moment = draft.opens { nil } else { 2 }
+            if case .moment = draft.opens { nil } else { WideLayout.isBigScreen ? nil : 2 }
         }
 
         /// A card's note (up to 300 characters) shows whole; a letter shows how it starts.
@@ -4599,7 +4737,7 @@ private struct ChatBubbleRow: View {
             switch draft.opens {
             case .christmasCard: nil
             case .letter: 6
-            default: draft.pickup == nil ? 3 : nil
+            default: draft.pickup == nil && !WideLayout.isBigScreen ? 3 : nil
             }
         }
 
@@ -4707,6 +4845,7 @@ private struct ChatBubbleRow: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("chatRetry_\(content.id)")
                     case .refused:
                         Icon(.alertCircle, size: 11, color: Theme.Color.error)
@@ -4964,7 +5103,7 @@ private struct AttachmentStripView: View {
         }
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityIdentifier("chatAttachmentStrip")
     }
@@ -4996,6 +5135,7 @@ private struct AttachmentTile: View {
                         .frame(width: 18, height: 18)
                     Icon(.x, size: 11, strokeWidth: 3, color: Theme.Color.appTextInverse)
                 }
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44, alignment: .topTrailing)
                 .padding(.top, 3)
                 .padding(.trailing, 3)
@@ -5070,6 +5210,7 @@ private struct ChatComposer<AttachActions: View>: View {
     var onStop: @MainActor () -> Void = {}
     /// The keyboard's Send, held only weakly by the field's `.onSubmit`.
     @State private var returnKey = ChatComposerReturnKey()
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // A15 `.composer` — [+ disc] → [input pill with trailing smile]
@@ -5079,6 +5220,7 @@ private struct ChatComposer<AttachActions: View>: View {
                 Icon(.plus, size: 19, strokeWidth: 2, color: Theme.Color.appTextStrong)
                     .frame(width: 36, height: 36)
                     .background(Theme.Color.appSurfaceSunken, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -5108,6 +5250,7 @@ private struct ChatComposer<AttachActions: View>: View {
                 Button(action: onEmoji) {
                     Icon(isEmojiPickerPresented ? .keyboard : .smile, size: 17, color: Theme.Color.appTextMuted)
                         .frame(width: 24, height: 20)
+                        .pointerHighlightsIcon(reach: 6)
                         .hitArea(horizontal: 10, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -5136,8 +5279,14 @@ private struct ChatComposer<AttachActions: View>: View {
         .padding(.bottom, Spacing.s4)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
+        .sendsOnCommandReturn(enabled: canSend && !isStreaming && takesCommandReturn, perform: onSend)
+    }
+
+    /// Not while another box is typed in: beside a post, the reply's is up with the Ask panel's, and either may have words.
+    private var takesCommandReturn: Bool {
+        composerFocused.wrappedValue || !TextEditingState.shared.isEditing(in: sceneID)
     }
 
     private var sendButton: some View {
@@ -5157,6 +5306,7 @@ private struct ChatComposer<AttachActions: View>: View {
                     radius: 8,
                     y: 3
                 )
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 if showsSendCost && canSend {
                     Text("-1")
@@ -5194,6 +5344,7 @@ private struct ChatComposer<AttachActions: View>: View {
                     .fill(Theme.Color.errorSolid)
                     .frame(width: 11, height: 11)
             }
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
@@ -5223,7 +5374,7 @@ private final class ChatComposerReturnKey {
     /// after Send, as it always has.
     func submit() {
         send()
-        guard UIDevice.current.userInterfaceIdiom == .pad || GCKeyboard.coalesced != nil else { return }
+        guard WideLayout.isPad || GCKeyboard.coalesced != nil else { return }
         // After the field has let the cursor go (and focus reads false), or setting it again changes nothing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.keepTyping() }
     }
@@ -5270,14 +5421,16 @@ private struct ChatComposerContextBanner: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Cancel message action")
         }
         .padding(.leading, Spacing.s3)
         .padding(.trailing, Spacing.s1)
         .frame(height: 50)
-        .background(barBackground)
+        // Into the reading column's margins too, as the message box under it.
+        .background { barBackground.ignoresSafeArea(edges: .horizontal).startsAtPanelEdge() }
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityIdentifier("chatComposerContext")
     }
@@ -5328,6 +5481,7 @@ private struct ChatTopicStrip: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private func icon(for type: String) -> PantopusIcon {
@@ -5350,5 +5504,69 @@ enum ChatImageSniffer {
         if head.count >= 4, head[0] == 0x89, head[1] == 0x50, head[2] == 0x4E, head[3] == 0x47 { return ("image/png", "png") }
         if head.count >= 12, head[8] == 0x57, head[9] == 0x45, head[10] == 0x42, head[11] == 0x50 { return ("image/webp", "webp") }
         return nil
+    }
+}
+
+/// What Esc does in a conversation now.
+private struct ChatEscape {
+    let title: String
+    /// Also while words are typed. Else the first Esc leaves the text box.
+    var whileTyping = false
+    let perform: @MainActor () -> Void
+}
+
+/// What a conversation gets from the window it is in: which window that is, Esc from its keyboard, and the photos
+/// dropped on it from another app or window of an iPad, which go with the next message as ones from the + menu do.
+private struct ChatWindowInput: ViewModifier {
+    let viewModel: ChatConversationViewModel
+    let escape: ChatEscape?
+    let takesPhotos: Bool
+    @Binding var isAddingDrops: Bool
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            // Five to a message.
+            .addsDroppedPhotos(
+                limit: max(0, 5 - viewModel.queuedAttachments.count),
+                enabled: takesPhotos,
+                isAdding: $isAddingDrops,
+                add: add
+            )
+            .closesOnEscape(escape?.title ?? "Done", enabled: escape != nil || TextEditingState.shared.isEditing(in: sceneID)) {
+                if let escape, escape.whileTyping || !TextEditingState.shared.isEditing(in: sceneID) {
+                    escape.perform()
+                } else {
+                    Keyboard.close()
+                }
+            }
+            // The window wasn't known yet when the conversation came up.
+            .onChange(of: sceneID) { _, id in viewModel.isInWindow(id) }
+    }
+
+    private func add(_ photos: [PulseComposePhoto], someFailed: Bool) {
+        for photo in photos {
+            viewModel.queueAttachment(
+                kind: .image,
+                filename: photo.filename ?? "photo.jpg",
+                mimeType: photo.mimeType ?? "image/jpeg",
+                data: photo.data
+            )
+        }
+        if someFailed { viewModel.actionFailure = "Couldn't load some photos. Choose photos under 10 MB, then try again." }
+    }
+}
+
+/// The details' sheet keeps its sizes as before (a card sized to it on an iPad, half or full height on a phone); the
+/// panel beside the conversation needs none.
+private struct DetailsSheetSizing: ViewModifier {
+    let inPanel: Bool
+
+    func body(content: Content) -> some View {
+        if inPanel {
+            content
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        }
     }
 }

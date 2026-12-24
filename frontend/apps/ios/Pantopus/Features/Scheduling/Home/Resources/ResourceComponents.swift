@@ -98,6 +98,7 @@ struct HomePrimaryButton: View {
             .background(isEnabled ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .shadow(color: isEnabled ? Theme.Color.home.opacity(0.28) : .clear, radius: 8, y: 4)
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -135,6 +136,8 @@ struct InlineHomeButton: View {
                     .stroke(filled ? .clear : Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+            .pointerLift(cornerRadius: Radii.sm)
+            .hitAreaOnBigScreens(vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -169,6 +172,7 @@ struct HomeSecondaryButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

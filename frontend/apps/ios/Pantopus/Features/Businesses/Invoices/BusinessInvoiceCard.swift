@@ -5,7 +5,9 @@
 //  One invoice, pay-link or counter payment on the owner Invoices screen and
 //  the Money hub: who · dates · total · kind badge · status pill · line
 //  items · platform fee. An open pay-link offers Copy link / Share; a paid
-//  one opens its payment (and refund); an open one can be voided.
+//  one opens its payment (and refund); an open one can be voided. In the
+//  list beside an opened one (a big screen) it is just the who and how much:
+//  the rest is in the one opened.
 //
 
 import SwiftUI
@@ -20,15 +22,48 @@ struct BusinessInvoiceCard: View {
     var showsExtras = false
     /// Nil hides Void (no finance.manage).
     var onVoid: (@MainActor (BusinessInvoiceRow) -> Void)?
+    /// What Void asks first: on a big screen it hangs on the button.
+    var voidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)?
     /// Opens the payment detail sheet for a paid row.
     var onOpenPayment: (@MainActor (String) -> Void)?
     var onCopied: @MainActor () -> Void = {}
-    var onShare: @MainActor (MoneyShareItem) -> Void = { _ in }
+    /// Opens it beside the list: the whole card is the button, and its lines and actions are in what it opens.
+    var onOpen: (@MainActor () -> Void)?
+    /// It is the one open beside the list.
+    var isOpen = false
 
     var body: some View {
+        Group {
+            if let onOpen {
+                Button(action: onOpen) {
+                    summary(opens: true)
+                        .padding(14)
+                        .contentShape(Rectangle())
+                        .pointerCardHover()
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+                .accessibilityIdentifier("businessInvoices.open.\(row.id)")
+            } else {
+                everything
+                    .padding(14)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessInvoices.row.\(row.id)")
+    }
+
+    private var everything: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let paymentId = row.paymentId, let onOpenPayment {
-                Button { onOpenPayment(paymentId) } label: { summary(opens: true) }
+                Button { onOpenPayment(paymentId) } label: { summary(opens: true).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the payment")
                     .accessibilityIdentifier("businessInvoices.open.\(row.id)")
@@ -42,7 +77,7 @@ struct BusinessInvoiceCard: View {
             }
 
             if showsPayLinks, let url = row.payLinkURL {
-                MoneyLinkActions(url: url, onCopied: onCopied, onShare: onShare)
+                MoneyLinkActions(url: url, onCopied: onCopied)
                     .padding(.top, Spacing.s1)
             }
 
@@ -51,22 +86,16 @@ struct BusinessInvoiceCard: View {
                     Text(row.kind == "pay_link" ? "Void link" : "Void invoice")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.error)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
+                .dialogsOpenHere { dialogs in
+                    if let voidQuestion { dialogs.modifier(voidQuestion(.button(row.id))) }
+                }
                 .padding(.top, Spacing.s1)
                 .accessibilityIdentifier("businessInvoices.void.\(row.id)")
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("businessInvoices.row.\(row.id)")
     }
 
     private func summary(opens: Bool) -> some View {
@@ -77,7 +106,7 @@ struct BusinessInvoiceCard: View {
                         Text(row.recipientName)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         if showsPayLinks {
                             kindBadge
                         }

@@ -59,6 +59,25 @@ private struct PulsePostOverride {
     var commentCount: Int?
 }
 
+/// What the viewer did to a post on its card (`PulseFeedViewModel.cardActions(on:)`).
+struct PulseCardActions: Equatable {
+    /// Deleted, closed, hidden or muted here: the card left the list. Not a post that its own page found gone.
+    var isTakenOff = false
+    /// A reaction, a save or a repost is on its way.
+    var isSending = false
+    var isSolved = false
+    var isKeptOpen = false
+    /// The viewer's own reaction, save and repost, as the card shows them. One that couldn't be sent puts them back.
+    var own = Own()
+
+    struct Own: Equatable {
+        var hasReacted = false
+        var reactions: PostReactions?
+        var isSaved = false
+        var isReposted = false
+    }
+}
+
 /// One card's values after the viewer's own taps, ahead of the next read.
 /// The feed and a person's profile (`ProfilePostCardsModel`) build the same
 /// card from a row plus these.
@@ -338,6 +357,8 @@ public final class PulseFeedViewModel {
     /// deleted post is gone from Connections too, and Nearby keeps it gone
     /// after a trip there. Hides live in `moderation` instead — they are app-wide.
     private var removedPostIds: Set<String> = []
+    /// Those whose own page took them out: it closes itself, or says that the post is gone.
+    private var goneOnOwnPage: Set<String> = []
     /// Each post hidden here, where it was and in which list, so Undo puts it back in its place even after a
     /// read dropped it.
     private var hiddenRows: [String: HiddenRow] = [:]
@@ -747,7 +768,10 @@ public final class PulseFeedViewModel {
     /// is, or leaves; the rest of the list and the reader's place stay. A read
     /// that started before the change can't put the old values back.
     func apply(_ change: PulsePostChange) {
-        if change.removed { removedPostIds.insert(change.postId) }
+        if change.removed {
+            removedPostIds.insert(change.postId)
+            goneOnOwnPage.insert(change.postId)
+        }
         var value = overrides[change.postId, default: PulsePostOverride()]
         if let isGoing = change.isGoing { value.hasReacted = isGoing }
         if let goingCount = change.goingCount { value.likeCount = goingCount }
@@ -759,6 +783,24 @@ public final class PulseFeedViewModel {
         overrides[change.postId] = value
         actionRevision += 1
         rebuildLoadedState()
+    }
+
+    /// What was done to a post on its card here, for the same post open beside the list (`FeedBesidePost`).
+    func cardActions(on postId: String) -> PulseCardActions {
+        let value = overrides[postId]
+        let item = loadedItems.first { $0.id == postId }
+        return PulseCardActions(
+            isTakenOff: !goneOnOwnPage.contains(postId) && item.map { !isVisible($0) } == true,
+            isSending: !pendingActions[postId, default: []].isEmpty,
+            isSolved: value?.isSolved == true,
+            isKeptOpen: value?.keptOpen == true,
+            own: PulseCardActions.Own(
+                hasReacted: value?.hasReacted ?? item?.userHasLiked ?? false,
+                reactions: value?.reactions ?? item?.emojiReactions,
+                isSaved: value?.isSaved ?? item?.userHasSaved ?? false,
+                isReposted: value?.isReposted ?? item?.userHasReposted ?? false
+            )
+        )
     }
 
     /// Records the external share once the system sheet was used —

@@ -57,6 +57,7 @@ struct TodayLocalBriefRows: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

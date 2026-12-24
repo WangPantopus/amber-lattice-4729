@@ -16,6 +16,7 @@ import SwiftUI
 struct ManualBookingView: View {
     @State private var viewModel: ManualBookingViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(viewModel: ManualBookingViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -29,6 +30,9 @@ struct ManualBookingView: View {
         WizardShell(model: viewModel, identity: viewModel.identity) {
             stepContent
         }
+        .livePreview { ManualBookingLivePreview(viewModel: viewModel) }
+        // The question drawn over the form has the keys while it is up.
+        .keysRest(while: viewModel.showDoubleBook)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
@@ -104,18 +108,30 @@ struct ManualBookingView: View {
         stepTitle("Pick an event type")
         switch viewModel.eventTypesPhase {
         case .loading:
-            VStack(spacing: Spacing.s2 + 1) {
+            choiceGrid(spacing: Spacing.s2 + 1) {
                 ForEach(0..<4, id: \.self) { _ in Shimmer(height: 62, cornerRadius: Radii.lg + 2) }
             }
         case let .error(message):
             retryBlock(message) { await viewModel.load() }
         case .loaded:
-            VStack(spacing: Spacing.s2 + 1) {
+            choiceGrid(spacing: Spacing.s2 + 1) {
                 ForEach(viewModel.eventTypes) { eventType in
                     eventTypeTile(eventType)
                 }
             }
         }
+    }
+
+    /// A step's choices, or their places while they load: one under another on phones and at the accessibility text
+    /// sizes; on a big screen as many side by side as the step holds.
+    private func choiceGrid(spacing: CGFloat, @ViewBuilder choices: () -> some View) -> some View {
+        LazyVGrid(
+            columns: dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible(), spacing: spacing)]
+                : WideLayout.gridColumns(phone: 1, minimum: 240, spacing: spacing),
+            spacing: spacing,
+            content: choices
+        )
     }
 
     private func eventTypeTile(_ eventType: EventTypeDTO) -> some View {
@@ -149,6 +165,7 @@ struct ManualBookingView: View {
                     .strokeBorder(selected ? theme.accent : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
     }
@@ -167,7 +184,7 @@ struct ManualBookingView: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(0..<5, id: \.self) { _ in Shimmer(width: 48, height: 58, cornerRadius: Radii.lg) }
             }
-            VStack(spacing: Spacing.s2) {
+            choiceGrid(spacing: Spacing.s2) {
                 ForEach(0..<4, id: \.self) { _ in Shimmer(height: 46, cornerRadius: Radii.lg) }
             }
         case let .error(message):
@@ -195,7 +212,7 @@ struct ManualBookingView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.vertical, Spacing.s4)
             } else {
-                VStack(spacing: Spacing.s2) {
+                choiceGrid(spacing: Spacing.s2) {
                     ForEach(slots, id: \.start) { slot in
                         SchedulingSlotRow(
                             time: viewModel.slotTimeLabel(slot),
@@ -250,6 +267,7 @@ struct ManualBookingView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
@@ -439,6 +457,8 @@ struct ManualBookingView: View {
                     .strokeBorder(isSelected ? theme.accent : Theme.Color.appBorder, lineWidth: isSelected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -629,6 +649,9 @@ struct ManualBookingView: View {
             onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: { viewModel.dismissSlotTaken() }
         )
+        .dismissesOnEscape()
+        // A card sized to what it says on iPad; the phone keeps its full-height sheet.
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     @ViewBuilder private var doubleBookOverlay: some View {

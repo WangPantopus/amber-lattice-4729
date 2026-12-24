@@ -16,13 +16,31 @@ struct MailComposerAudienceStep: View {
 
     var body: some View {
         if viewModel.isNote {
-            MailComposerNoteAudienceCard(viewModel: viewModel)
+            WideColumns {
+                MailComposerNoteBeside(viewModel: viewModel)
+                    .placeColumn(.leading, order: 0)
+                MailComposerNoteAudienceCard(viewModel: viewModel)
+                    .placeColumn(.trailing, order: 1)
+            }
         } else {
-            areaCard
-            if showsSegments { segmentCard }
-            MailComposerReachCard(viewModel: viewModel)
-            if let estimate = viewModel.estimate, !estimate.belowFloor, !viewModel.isEstimating {
-                MailComposerPaperCard(estimate: estimate, showsBudget: false)
+            // On a wide sheet: the area and who in it on the left, how many homes that is and what paper would cost on
+            // the right, so the answer stays in view as the ring moves. Elsewhere one column, in this order.
+            WideColumns {
+                areaCard
+                    .placeColumn(.leading, order: 0)
+                if showsSegments {
+                    segmentCard
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
+                }
+                MailComposerReachCard(viewModel: viewModel)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+                if let estimate = viewModel.estimate, !estimate.belowFloor, !viewModel.isEstimating {
+                    MailComposerPaperCard(estimate: estimate, showsBudget: false)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
+                }
             }
         }
     }
@@ -246,11 +264,12 @@ struct MailComposerReachCard: View {
     private func retryLine(_ error: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             MailOffersNoteLine(icon: .alertCircle, text: error, color: Theme.Color.error)
-            Button("Try again") { viewModel.scheduleEstimate(immediately: true) }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.business)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("mailOffers.composer.reachRetry")
+            Button { viewModel.scheduleEstimate(immediately: true) } label: {
+                Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Theme.Color.business)
+            .accessibilityIdentifier("mailOffers.composer.reachRetry")
         }
     }
 }
@@ -335,6 +354,21 @@ struct MailComposerPaperCard: View {
 
 // MARK: - A customer note's audience
 
+/// The note as people will get it, beside who gets it on a wide sheet. Elsewhere the steps before and after this one have
+/// it.
+@MainActor
+private struct MailComposerNoteBeside: View {
+    let viewModel: MailCampaignComposerViewModel
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            LocalOfferTicket(model: viewModel.previewTicket)
+                .accessibilityIdentifier("mailOffers.composer.preview")
+        }
+    }
+}
+
 @MainActor
 struct MailComposerNoteAudienceCard: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
@@ -374,11 +408,12 @@ struct MailComposerNoteAudienceCard: View {
                     text: viewModel.estimateError ?? "Couldn\u{2019}t check who gets it just now.",
                     color: Theme.Color.error
                 )
-                Button("Try again") { viewModel.scheduleEstimate(immediately: true) }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("mailOffers.composer.reachRetry")
+                Button { viewModel.scheduleEstimate(immediately: true) } label: {
+                    Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.business)
+                .accessibilityIdentifier("mailOffers.composer.reachRetry")
             }
         }
     }

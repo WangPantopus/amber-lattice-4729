@@ -30,9 +30,13 @@ struct ProfilePieceEditor: View {
     @State private var pastedLink = ""
     @State var newSkill = ""
     @State private var confirmingDiscard = false
-    @State private var confirmingRemove = false
-    @State private var proving: ProfilePieceEditorModel.Link?
+    @State var confirmingRemove = false
+    @State private var proving: ProfileLinkProving?
     @State private var addingCredit = false
+    /// Photos dropped in are still loading: Save waits for them.
+    @State private var isAddingDrops = false
+    /// The form's width inside the reading column: where it holds two columns the preview stands beside it.
+    @State private var editorWidth: CGFloat = 0
     @FocusState private var linkFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -45,9 +49,13 @@ struct ProfilePieceEditor: View {
         ScrollView {
             if model.loading {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Shimmer(height: 52, cornerRadius: Radii.md)
-                    Shimmer(height: 52, cornerRadius: Radii.md)
-                    Shimmer(height: 120, cornerRadius: Radii.md)
+                    ProfileHalves(spacing: Spacing.s3) {
+                        Shimmer(height: 52, cornerRadius: Radii.md)
+                        Shimmer(height: 52, cornerRadius: Radii.md)
+                        Shimmer(height: 120, cornerRadius: Radii.md)
+                    } trailing: {
+                        if previewBeside { Shimmer(height: 240, cornerRadius: 20) }
+                    }
                 }
                 .padding(Spacing.s4)
                 .accessibilityHidden(true)
@@ -61,18 +69,25 @@ struct ProfilePieceEditor: View {
                 form
             }
         }
+        // The width the reading column leaves the form (its side padding taken off): an iPad window it widens on,
+        // the open Duo's whole screen once its two columns ask for it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
+            editorWidth = $0
+        }
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
+        // On a wide iPad window the form and "How this piece will show" side by side, at the window's width.
+        .padSectionScreen()
+        // Half folded like a book, the form and its preview stand on the iPhone Duo's two pages; one column keeps to one.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize || model.loadFailed)
         .profileColumn()
         .navigationTitle(model.isNew ? "New piece" : "Change piece")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty { confirmingDiscard = true } else { onFinished(.cancelled) }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
@@ -82,28 +97,26 @@ struct ProfilePieceEditor: View {
                     Button("Save draft") {
                         Task { if await model.save(draft: true) { onFinished(.saved) } }
                     }
-                    .disabled(!model.canSave)
+                    .disabled(!canSave)
                 }
             }
         }
-        .navigationDestination(item: $proving) { link in
-            ProfileLinkProofView(model: model, link: link)
-        }
+        .closesOnEscape(enabled: !model.saving, perform: close)
+        // In a piece's own sheet a tap beside it would drop the changes without the question the X asks.
+        .keepsTypedWords(model.isDirty || model.saving)
+        .addsDroppedPhotos(
+            limit: room,
+            enabled: !model.loading && !model.loadFailed && !model.saving,
+            isAdding: $isAddingDrops,
+            add: attach
+        )
+        .provesLink($proving, model: model)
         .navigationDestination(isPresented: $addingCredit) {
             ProfileCreditAdder(model: model)
+                .profileColumn()
         }
-        .confirmationDialog("Leave without saving?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Leave without saving", role: .destructive) { onFinished(.cancelled) }
-            Button("Keep changing", role: .cancel) {}
-        }
-        .confirmationDialog("Remove this piece?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove piece", role: .destructive) {
-                Task { if await model.remove() { onFinished(.removed) } }
-            }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("It goes from your Work, and the files only it holds go with it.")
-        }
+        .leaveQuestion(isPresented: $confirmingDiscard) { onFinished(.cancelled) }
+        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)
         .photosPicker(isPresented: $pickingVideo, selection: $videoItem, maxSelectionCount: 1, matching: .videos)
         .fileImporter(isPresented: $pickingDocument, allowedContentTypes: allowedUploadTypes) { result in
@@ -125,84 +138,43 @@ struct ProfilePieceEditor: View {
         .accessibilityIdentifier("profilePieceEditor")
     }
 
+    /// The form's two columns: the same rule the screen widens by, so the preview's column is never left empty.
+    var previewBeside: Bool {
+        WideLayout.splits(width: editorWidth, dynamicTypeSize: typeSize)
+    }
+
     private var room: Int {
         ProfilePieceEditorModel.attachmentsMost - model.count
     }
 
-    // MARK: The form
-
-    private var form: some View {
-        VStack(alignment: .leading, spacing: Spacing.s5) {
-            if let offer = model.offer {
-                ProfileOfferBanner(offer: offer)
-            }
-            field("What did you do or build?", counter: "\(model.title.count) of \(ProfilePieceEditorModel.titleMost)") {
-                TextField("Rebuilt a 1912 porch", text: $model.title)
-                    .textInputAutocapitalization(.sentences)
-                    .submitLabel(.done)
-                    .onChange(of: model.title) { _, value in
-                        if value.count > ProfilePieceEditorModel.titleMost {
-                            model.title = String(value.prefix(ProfilePieceEditorModel.titleMost))
-                        }
-                        model.refreshPreview()
-                    }
-                    .profileEditorBox()
-            }
-            field("Kind") {
-                Picker("Kind", selection: $model.kind) {
-                    Text("Did").tag(String?.some("did"))
-                    Text("Built").tag(String?.some("built"))
-                    Text("Owns").tag(String?.some("owns"))
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: model.kind) { _, _ in model.refreshPreview() }
-            }
-            ProfileWhenWhere(model: model)
-            showIt
-            if ProfileTies.isOn == true {
-                ProfileEditorCredits(model: model) { addingCredit = true }
-            }
-            skills
-            field("In your words", counter: "\(model.words.count) of \(ProfilePieceEditorModel.wordsMost)") {
-                TextField("What you did, how, and what it took", text: $model.words, axis: .vertical)
-                    .lineLimit(4...10)
-                    .profileSaidFont()
-                    .onChange(of: model.words) { _, value in
-                        if value.count > ProfilePieceEditorModel.wordsMost {
-                            model.words = String(value.prefix(ProfilePieceEditorModel.wordsMost))
-                        }
-                        model.refreshPreview()
-                    }
-                    .profileEditorBox()
-            }
-            whoSees
-            if !model.howItWillShow.isEmpty {
-                ProfileHowItWillShow(lines: model.howItWillShow)
-            }
-            if let problem = model.problem {
-                Text(problem)
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-            if !model.isNew {
-                PantopusButton(title: "Remove piece", kind: .destructive, isLoading: model.removing) {
-                    confirmingRemove = true
-                }
-            }
-        }
-        .padding(Spacing.s4)
+    private var canSave: Bool {
+        model.canSave && !isAddingDrops
     }
+
+    private func close() {
+        if model.isDirty { confirmingDiscard = true } else { onFinished(.cancelled) }
+    }
+
+    // MARK: The bottom bar (the form is in the extension below)
 
     private var bottomBar: some View {
         PrimaryButton(
             title: model.isNew || model.isDraft ? "Add to Work" : "Save changes",
             isLoading: model.saving,
-            isEnabled: model.canSave
+            isEnabled: canSave
         ) {
             if await model.save(draft: false) { onFinished(.saved) }
         }
+        .sendsOnCommandReturn(
+            model.isNew || model.isDraft ? "Add to Work" : "Save changes",
+            enabled: canSave,
+            isSending: model.saving
+        ) {
+            Task { if await model.save(draft: false) { onFinished(.saved) } }
+        }
+        // The screen takes a wide iPad window's width: the button keeps a phone bar's width in its middle.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
@@ -247,10 +219,15 @@ struct ProfilePieceEditor: View {
                         Button("Add", action: addLink)
                             .scaledFont(15, weight: .semibold)
                             .frame(minWidth: 44, minHeight: 44)
+                            .pointerHighlightsWords()
                     }
                 }
                 ForEach(model.links) { link in
-                    ProfileEditorLinkCard(link: link, onProve: { proving = link }, onRemove: { model.remove(link) })
+                    ProfileEditorLinkCard(
+                        link: link,
+                        onProve: { proving = ProfileLinkProving(link: link) },
+                        onRemove: { model.remove(link) }
+                    )
                 }
             }
         }
@@ -267,6 +244,7 @@ struct ProfilePieceEditor: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 12)
         .disabled(room <= 0)
         .accessibilityLabel("Add \(title.lowercased())")
     }
@@ -295,6 +273,21 @@ struct ProfilePieceEditor: View {
                 picture: picture
             )
         }
+    }
+
+    /// Photos dropped here from another app or window.
+    private func attach(_ dropped: [PulseComposePhoto], someFailed: Bool) {
+        for photo in dropped {
+            let ext = photo.filename.map { ($0 as NSString).pathExtension } ?? "jpg"
+            model.attach(
+                kind: "photo",
+                data: photo.data,
+                filename: "photo-\(UUID().uuidString.prefix(8)).\(ext)",
+                mimeType: photo.mimeType ?? "image/jpeg",
+                picture: UIImage(data: photo.data)
+            )
+        }
+        if someFailed { model.problem = "Couldn't read some photos. Try them again." }
     }
 
     private func attachDocument(_ url: URL) {
@@ -347,6 +340,7 @@ extension ProfilePieceEditor {
                                 .background(Theme.Color.businessBg, in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .accessibilityLabel("\(skill). Remove")
                         }
                     }
@@ -394,5 +388,102 @@ extension ProfilePieceEditor {
                 .frame(minHeight: 44)
                 .onChange(of: model.hidden) { _, _ in model.refreshPreview() }
         }
+    }
+}
+
+// MARK: The form
+
+extension ProfilePieceEditor {
+    /// The fields one under another; on a wide iPad window "How this piece will show" stands beside them, so the
+    /// preview is in view while the title, kind and words change. A phone and the closed iPhone Duo keep the one stack,
+    /// 20 pt between fields (each carries it as top padding).
+    var form: some View {
+        PadSectionStack {
+            if let offer = model.offer {
+                ProfileOfferBanner(offer: offer)
+                    .padSectionColumn(.leading, order: 0)
+            }
+            field("What did you do or build?", counter: "\(model.title.count) of \(ProfilePieceEditorModel.titleMost)") {
+                TextField("Rebuilt a 1912 porch", text: $model.title)
+                    .textInputAutocapitalization(.sentences)
+                    .submitLabel(.done)
+                    .onChange(of: model.title) { _, value in
+                        if value.count > ProfilePieceEditorModel.titleMost {
+                            model.title = String(value.prefix(ProfilePieceEditorModel.titleMost))
+                        }
+                        model.refreshPreview()
+                    }
+                    .profileEditorBox()
+            }
+            .padding(.top, model.offer == nil ? Spacing.s0 : Spacing.s5)
+            .padSectionColumn(.leading, order: 1, trimsTop: model.offer == nil ? Spacing.s0 : Spacing.s5)
+            field("Kind") {
+                Picker("Kind", selection: $model.kind) {
+                    Text("Did").tag(String?.some("did"))
+                    Text("Built").tag(String?.some("built"))
+                    Text("Owns").tag(String?.some("owns"))
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: model.kind) { _, _ in model.refreshPreview() }
+            }
+            .gapAbove(order: 2)
+            ProfileWhenWhere(model: model)
+                .gapAbove(order: 3)
+            showIt
+                .gapAbove(order: 4)
+            if ProfileTies.isOn == true {
+                ProfileEditorCredits(model: model) { addingCredit = true }
+                    .gapAbove(order: 5)
+            }
+            skills
+                .gapAbove(order: 6)
+            field("In your words", counter: "\(model.words.count) of \(ProfilePieceEditorModel.wordsMost)") {
+                TextField("What you did, how, and what it took", text: $model.words, axis: .vertical)
+                    .lineLimit(4...10)
+                    .profileSaidFont()
+                    .onChange(of: model.words) { _, value in
+                        if value.count > ProfilePieceEditorModel.wordsMost {
+                            model.words = String(value.prefix(ProfilePieceEditorModel.wordsMost))
+                        }
+                        model.refreshPreview()
+                    }
+                    .profileEditorBox()
+            }
+            .gapAbove(order: 7)
+            whoSees
+                .gapAbove(order: 8)
+            // Beside the form it holds its place before the first preview arrives (a new piece).
+            if !model.howItWillShow.isEmpty || previewBeside {
+                ProfileHowItWillShow(
+                    lines: model.howItWillShow.isEmpty ? ["Add a title to see how this piece will show."] : model.howItWillShow
+                )
+                .gapAbove(order: 9, column: .trailing)
+            }
+            if let problem = model.problem {
+                Text(problem)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .gapAbove(order: 10)
+            }
+            if !model.isNew {
+                PantopusButton(title: "Remove piece", kind: .destructive, isLoading: model.removing) {
+                    confirmingRemove = true
+                }
+                .dialogsOpenHere { removeDialog($0, at: .itsButton) }
+                .gapAbove(order: 11)
+            }
+        }
+        .padding(Spacing.s4)
+    }
+}
+
+private extension View {
+    /// A field after the first: the form's 20 pt gap above it (left out where it starts a column on a wide iPad), in
+    /// `column` there.
+    @MainActor func gapAbove(order: Int, column: PlaceColumn = .leading) -> some View {
+        padding(.top, Spacing.s5)
+            .padSectionColumn(column, order: order, trimsTop: Spacing.s5)
     }
 }

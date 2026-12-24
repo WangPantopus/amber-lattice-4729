@@ -74,6 +74,8 @@ final class PlanComposerModel {
     var postError: String?
     private(set) var posted: PlanDetailDTO?
     private(set) var previewArea: String?
+    /// The place `previewArea` was read for.
+    private var previewAreaPlace: String?
     private(set) var hostName = "You"
     var hostedAgainFrom: String?
     /// "Pulse, reinvented" "Want to come?": the person's own Moment the plan starts from; it posts on the Moment's route.
@@ -206,12 +208,24 @@ final class PlanComposerModel {
     }
 
     func loadPreviewArea() async {
-        guard let point = placePoint else { return }
+        guard let point = placePoint else {
+            // No place yet, or not any more: no area either.
+            previewArea = nil
+            previewAreaPlace = nil
+            return
+        }
+        // Another place's area never stands in for this one's.
+        let place = "\(point.latitude),\(point.longitude)"
+        if previewAreaPlace != place {
+            previewAreaPlace = place
+            previewArea = nil
+        }
         if let reply: GeoReverseResponse = try? await api.request(GeoEndpoints.reverse(
             latitude: point.latitude,
             longitude: point.longitude
         )),
-            let city = reply.normalized.city, !city.isEmpty {
+            // Another place may have been picked while this one's area was read.
+            previewAreaPlace == place, let city = reply.normalized.city, !city.isEmpty {
             previewArea = "Near \(city)"
         }
     }

@@ -65,6 +65,8 @@ final class HolidayCardAttachments {
 
     private(set) var photo: Photo?
     private(set) var voice: Voice?
+    /// A photo was dropped on the card and is being read: it isn't here yet, and Seal it waits for it.
+    var isAddingDropped = false
     /// Records the greeting; what it records goes up at once.
     let recorder = HolidayCardVoiceRecorder()
     /// "Describe the photo (optional, for screen readers)", up to 200 letters.
@@ -105,6 +107,7 @@ final class HolidayCardAttachments {
 
     /// Why Seal it waits, or nil when it can go.
     var wait: String? {
+        if isAddingDropped { return "Adding your photo…" }
         switch photo?.status {
         case .uploading: return "Waiting for the photo to finish uploading."
         case .failed: return "The photo didn’t upload. Try again, or remove it."

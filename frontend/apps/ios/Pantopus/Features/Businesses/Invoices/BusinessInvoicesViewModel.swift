@@ -323,8 +323,8 @@ public final class BusinessInvoicesViewModel {
 
     /// `PATCH …/invoices/:id { status: 'void' }`. The confirm lives in the
     /// view (RN: "Void Invoice · Are you sure? This cannot be undone.").
-    public func voidInvoice(id: String) async {
-        guard seededRows == nil else { return }
+    @discardableResult public func voidInvoice(id: String) async -> Bool {
+        guard seededRows == nil else { return false }
         action = .working
         do {
             _ = try await api.request(
@@ -333,10 +333,12 @@ public final class BusinessInvoicesViewModel {
             )
             action = .succeeded(message: "Invoice voided.")
             await refresh()
+            return true
         } catch {
             // "This was just paid, so it can't be voided. Refund it instead."
             action = .failed(message: MoneyErrorBody.message(for: error, fallback: "Couldn't void the invoice."))
             await refresh()
+            return false
         }
     }
 

@@ -18,7 +18,6 @@ struct SchedulingHubScreen: View {
     @State private var model: SchedulingHubModel
     @State private var didLoad = false
     @State private var showCopyToast = false
-    @State private var shareURL: ShareURLItem?
 
     init(owner: SchedulingOwner, push: @escaping @MainActor (SchedulingRoute) -> Void) {
         _model = State(wrappedValue: SchedulingHubModel(owner: owner, push: push))
@@ -45,12 +44,11 @@ struct SchedulingHubScreen: View {
             }
             content
         }
+        // On the whole screen, loading too, so the pills keep their place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { copyToast }
-        .sheet(item: $shareURL) { item in
-            HubShareSheet(items: [item.url])
-        }
         .onAppear {
             if didLoad {
                 Task { await model.refresh() }
@@ -71,7 +69,7 @@ struct SchedulingHubScreen: View {
                 if model.canEdit {
                     HubEmptyState(owner: model.owner) { model.startSetup() }
                 } else {
-                    viewOnlyBanner
+                    viewOnlyBanner.readableWidth().wideColumnsMargins()
                     Text("No event types yet. Ask an owner to set up scheduling.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -92,28 +90,36 @@ struct SchedulingHubScreen: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(spacing: Spacing.s0) {
-                    if !model.canEdit {
-                        viewOnlyBanner
+                    // Where the window holds two phone-wide columns: the summary and booking link on the left, the agenda
+                    // and the rows to manage on the right; elsewhere one column in this order.
+                    WideColumns {
+                        if !model.canEdit {
+                            viewOnlyBanner.schedulingSection(.leading, order: 0, spacing: Spacing.s0)
+                        }
+                        summaryCard.schedulingSection(.leading, order: 1, spacing: Spacing.s0)
+                        if !model.owner.isPersonal {
+                            HubComposedNote(owner: model.owner, members: composedMembers)
+                                .padding(.top, 14)
+                                .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
+                        }
+                        HubLinkCard(
+                            owner: model.owner,
+                            handle: model.bookingHandle,
+                            name: model.displayName,
+                            role: model.displayRole,
+                            paused: model.isPaused,
+                            readOnly: !model.canEdit,
+                            previewTimes: model.previewTimes,
+                            onCopy: copyLink,
+                            shareURL: shareURL
+                        )
+                        .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
+                        statusRow.schedulingSection(.leading, order: 4, spacing: Spacing.s0)
+                        // A Group, so each of the agenda's headers and days is a card of its own.
+                        Group { agenda }.schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
+                        manageSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
                     }
-                    summaryCard
-                    if !model.owner.isPersonal {
-                        HubComposedNote(owner: model.owner, members: composedMembers)
-                            .padding(.top, 14)
-                    }
-                    HubLinkCard(
-                        owner: model.owner,
-                        handle: model.bookingHandle,
-                        name: model.displayName,
-                        role: model.displayRole,
-                        paused: model.isPaused,
-                        readOnly: !model.canEdit,
-                        previewTimes: model.previewTimes,
-                        onCopy: copyLink,
-                        onShare: shareLink
-                    )
-                    statusRow
-                    agenda
-                    manageSection
+                    .wideColumnsMargins()
                     Color.clear.frame(height: (model.canEdit ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
                 }
             }
@@ -132,7 +138,7 @@ struct SchedulingHubScreen: View {
             content: summaryContent,
             owner: model.owner,
             nameFor: { model.eventTypeName(for: $0) },
-            onShare: shareLink,
+            shareURL: shareURL,
             onRetry: { Task { await model.retrySummary() } },
             onInsights: { model.openInsights() },
             readOnly: !model.canEdit
@@ -172,7 +178,6 @@ struct SchedulingHubScreen: View {
         .padding(.vertical, 11)
         .background(Theme.Color.infoBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 
@@ -186,7 +191,6 @@ struct SchedulingHubScreen: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 11)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
     }
 
     @ViewBuilder
@@ -309,6 +313,7 @@ struct SchedulingHubScreen: View {
                 .environment(\.colorScheme, .light)
                 .pantopusShadow(.lg)
                 .padding(.top, Spacing.s3)
+                .besideFold()
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -325,18 +330,10 @@ struct SchedulingHubScreen: View {
         }
     }
 
-    private func shareLink() {
-        guard let url = URL(string: model.bookingShareURL.isEmpty ? "https://\(model.bookingHandle)" : model.bookingShareURL)
-        else { return }
-        shareURL = ShareURLItem(url: url)
-    }
-
-    private func footerAction() {
-        if model.isPaused {
-            Task { await model.setPaused(false) }
-        } else {
-            shareLink()
-        }
+    /// What the Share buttons share; they open the share sheet from themselves (on an iPad a popover pointing at the
+    /// button) and do nothing without it.
+    private var shareURL: URL? {
+        URL(string: model.bookingShareURL.isEmpty ? "https://\(model.bookingHandle)" : model.bookingShareURL)
     }
 }
 
@@ -347,26 +344,37 @@ private struct SchedulingHubSkeleton: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                Shimmer(height: 252, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4).padding(.top, 14)
-                Shimmer(height: 60, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4).padding(.top, Spacing.s3)
-                Shimmer(width: 130, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s4).padding(.top, Spacing.s5).padding(
-                    .bottom,
-                    Spacing.s2
-                )
+            // In the loaded page's columns: the summary and booking link on the left, the agenda and the rows to manage on
+            // the right.
+            WideColumns {
+                SchedulingSplitOnly {
+                    Shimmer(height: 190, cornerRadius: Radii.lg).padding(.top, Spacing.s4)
+                }
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s0)
+                Shimmer(height: 252, cornerRadius: Radii.lg)
+                    .padding(.top, 14)
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s0)
+                Shimmer(height: 60, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
+                skeletonHeader(width: 130).schedulingSection(.trailing, order: 3, spacing: Spacing.s0)
                 VStack(spacing: Spacing.s2) {
                     ForEach(0..<2, id: \.self) { _ in skeletonBookingRow }
                 }
-                .padding(.horizontal, Spacing.s4)
-                Shimmer(width: 80, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s4).padding(.top, Spacing.s5).padding(
-                    .bottom,
-                    Spacing.s2
-                )
-                skeletonManage.padding(.horizontal, Spacing.s4)
+                .schedulingSection(.trailing, order: 4, spacing: Spacing.s0)
+                skeletonHeader(width: 80).schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
+                skeletonManage.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
             }
+            .wideColumnsMargins()
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("schedulingHubSkeleton")
+    }
+
+    private func skeletonHeader(width: CGFloat) -> some View {
+        Shimmer(width: width, height: 11, cornerRadius: Radii.xs)
+            .padding(.top, Spacing.s5)
+            .padding(.bottom, Spacing.s2)
     }
 
     private var skeletonBookingRow: some View {
@@ -403,25 +411,6 @@ private struct SchedulingHubSkeleton: View {
     }
 }
 
-// MARK: - Share sheet
-
-private struct ShareURLItem: Identifiable {
-    let url: URL
-    var id: String {
-        url.absoluteString
-    }
-}
-
-private struct HubShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
-}
-
 private extension SchedulingHubScreen {
     // MARK: Error
 
@@ -447,11 +436,13 @@ private extension SchedulingHubScreen {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .accessibilityIdentifier("schedulingHubRetry")
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }
@@ -460,12 +451,14 @@ private extension SchedulingHubScreen {
         VStack(spacing: Spacing.s0) {
             if let message = model.pauseError {
                 ExtrasInlineError(message: message)
-                    .padding(.horizontal, Spacing.s4)
+                    .dockedAction(margin: Spacing.s4)
                     .padding(.bottom, Spacing.s2)
                     .accessibilityIdentifier("schedulingPauseError")
             }
             if model.canEdit {
-                HubFooterCTA(owner: model.owner, isPaused: model.isPaused, action: footerAction)
+                HubFooterCTA(owner: model.owner, isPaused: model.isPaused, shareURL: shareURL) {
+                    Task { await model.setPaused(false) }
+                }
             }
         }
     }

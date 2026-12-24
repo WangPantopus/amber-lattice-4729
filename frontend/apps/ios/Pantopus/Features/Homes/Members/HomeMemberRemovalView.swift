@@ -13,6 +13,8 @@ struct HomeMemberRemovalView: View {
     @State private var confirmation: Confirmation?
     private let onClose: (PendingHomeMemberRemoval?) -> Void
     private let onTransfer: (() -> Void)?
+    /// A page of its own (Leave this Home), a card in the middle of a big screen; in a sheet it is a card already.
+    private let isPage: Bool
     private struct Confirmation: Identifiable {
         let id = UUID()
         let token: String
@@ -28,9 +30,10 @@ struct HomeMemberRemovalView: View {
         _model = State(initialValue: HomeMemberRemovalViewModel(target: target))
         self.onClose = onClose
         onTransfer = nil
+        isPage = false
     }
 
-    /// `onTransfer` opens Owners when a primary owner tries to leave before transferring ownership.
+    /// The page Leave this Home shows. `onTransfer` opens Owners when a primary owner tries to leave before transferring ownership.
     init(
         model: HomeMemberRemovalViewModel,
         onTransfer: (() -> Void)? = nil,
@@ -39,6 +42,7 @@ struct HomeMemberRemovalView: View {
         _model = State(initialValue: model)
         self.onClose = onClose
         self.onTransfer = onTransfer
+        isPage = true
     }
 
     var body: some View {
@@ -73,9 +77,13 @@ struct HomeMemberRemovalView: View {
                     control("Reload", "homeMemberRemovalReopen") { await model.open() }
                 }
                 Button("Close") { onClose(nil) }.frame(minHeight: 44).accessibilityIdentifier("homeMemberRemovalClose")
-            }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .shortPageCard(isOn: isPage)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(enabled: !isPage) { onClose(nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeMemberRemoval")
         .task { visible = true

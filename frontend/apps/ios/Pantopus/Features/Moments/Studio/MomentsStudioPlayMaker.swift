@@ -8,6 +8,27 @@
 
 import SwiftUI
 
+/// An item half made in the Play maker: its kind and what was written or picked for it.
+struct MomentsStudioPlayDraft {
+    var making: MomentsStudioPlayMaker.Making?
+    var words = ["", "", "", "", "", ""]
+    var options = ["", ""]
+    var right = 0
+    var byNumber = false
+    var ends = Date().addingTimeInterval(86400)
+    var swatches: Set<Int> = [0, 1]
+    var movingText = ""
+    var movingLettering = "classic"
+    var movingMotion = "drift"
+    var movingColor = MomentMovingWordsColor.white
+    var lifted: [String] = []
+
+    /// Something was written for it.
+    var holdsWords: Bool {
+        making != nil && !(words + options + [movingText]).allSatisfy(\.isEmpty)
+    }
+}
+
 struct MomentsStudioPlayMaker: View {
     enum Making: String, CaseIterable, Identifiable {
         case poll, slider, dial, board, question, guess, countdown, quote, fog, swatch, movingWords
@@ -34,19 +55,9 @@ struct MomentsStudioPlayMaker: View {
     }
 
     let model: MomentsComposerModel
+    /// Held outside this view (`MomentsStudioBegun`), so a fold keeps it.
+    @Binding var draft: MomentsStudioPlayDraft
     let onDone: () -> Void
-    @State private var making: Making?
-    @State private var words = ["", "", "", "", "", ""]
-    @State private var options = ["", ""]
-    @State private var right = 0
-    @State private var byNumber = false
-    @State private var ends = Date().addingTimeInterval(86400)
-    @State private var swatches: Set<Int> = [0, 1]
-    @State private var movingText = ""
-    @State private var movingLettering = "classic"
-    @State private var movingMotion = "drift"
-    @State private var movingColor = MomentMovingWordsColor.white
-    @State private var lifted: [String] = []
 
     private var kinds: [Making] {
         Making.allCases.filter { kind in
@@ -72,33 +83,40 @@ struct MomentsStudioPlayMaker: View {
             } else {
                 MomentsStudioTrayFlow(spacing: Spacing.s2) {
                     ForEach(kinds) { kind in
-                        Button { start(kind) } label: { chip(kind.title, on: making == kind) }
+                        Button { start(kind) } label: { chip(kind.title, on: draft.making == kind) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("moments.studio.play.make.\(kind.rawValue)")
                     }
                 }
-                if let making { form(making) }
+                // One kept from before may be of a kind that this picture, a video by now, no longer takes.
+                if let making = draft.making, kinds.contains(making) { form(making) }
             }
         }
-        .onAppear(perform: takeSuggestion)
+        .onAppear {
+            // With nothing half made, a countdown starts at a day from now.
+            if draft.making == nil { draft.ends = Date().addingTimeInterval(86400) }
+            takeSuggestion()
+        }
+        // On a big screen the item waits in the tray, so Escape may close it.
+        .studioToolHolds(draft.holdsWords && !WideLayout.isBigScreen)
     }
 
     /// Illuminate's suggestion opened this maker (CONTRACT 7i): its kind, filled only with what the caption says.
     private func takeSuggestion() {
         guard let fill = MomentsStudioSuggestState.shared.prefill else { return }
         MomentsStudioSuggestState.shared.prefill = nil
-        making = nil
+        draft.making = nil
         start(fill.kind)
-        words[0] = fill.prompt
-        if !fill.options.isEmpty { options = fill.options.map { $0.studioCut(40) } }
-        byNumber = fill.kind == .guess
+        draft.words[0] = fill.prompt
+        if !fill.options.isEmpty { draft.options = fill.options.map { $0.studioCut(40) } }
+        draft.byNumber = fill.kind == .guess
     }
 
     private func start(_ kind: Making) {
-        making = making == kind ? nil : kind
-        words = ["", "", "", "", "", ""]
-        options = ["", ""]
-        (right, byNumber, lifted) = (0, false, [])
+        draft.making = draft.making == kind ? nil : kind
+        draft.words = ["", "", "", "", "", ""]
+        draft.options = ["", ""]
+        (draft.right, draft.byNumber, draft.lifted) = (0, false, [])
     }
 
     @ViewBuilder
@@ -127,12 +145,12 @@ struct MomentsStudioPlayMaker: View {
             hint("Answers come to you alone.")
         case .guess:
             field("What to guess", 0, limit: 100)
-            Picker("", selection: $byNumber) {
+            Picker("", selection: $draft.byNumber) {
                 Text("Choices").tag(false)
                 Text("A number").tag(true)
             }
             .pickerStyle(.segmented)
-            if byNumber {
+            if draft.byNumber {
                 HStack { field("From", 1, limit: 9)
                     field("To", 2, limit: 9)
                     field("Unit", 3, limit: 12)
@@ -144,7 +162,7 @@ struct MomentsStudioPlayMaker: View {
         case .countdown:
             field("What it counts down to", 0, limit: 60)
             // A little short of the server's thirty days, which it counts on its own clock when the post arrives.
-            DatePicker("Ends", selection: $ends, in: Date().addingTimeInterval(120)...Date().addingTimeInterval(30 * 86400 - 600))
+            DatePicker("Ends", selection: $draft.ends, in: Date().addingTimeInterval(120)...Date().addingTimeInterval(30 * 86400 - 600))
                 .foregroundStyle(Theme.Color.appText)
         case .quote:
             quoteForm
@@ -153,7 +171,12 @@ struct MomentsStudioPlayMaker: View {
         case .swatch:
             swatchForm
         case .movingWords:
-            MomentsStudioMovingWordsForm(words: $movingText, lettering: $movingLettering, motion: $movingMotion, color: $movingColor)
+            MomentsStudioMovingWordsForm(
+                words: $draft.movingText,
+                lettering: $draft.movingLettering,
+                motion: $draft.movingMotion,
+                color: $draft.movingColor
+            )
         }
         Button { put(kind) } label: {
             Text("Put it on the picture")
@@ -162,6 +185,7 @@ struct MomentsStudioPlayMaker: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(item(kind) == nil)
@@ -174,14 +198,18 @@ struct MomentsStudioPlayMaker: View {
             field("The words", 0, limit: 280)
             field("Where they're from (optional)", 1, limit: 80)
             if case let .photo(image) = model.draft {
-                Button { Task { lifted = await MomentsQuoteLifter.lines(in: model.marking.base ?? image) } } label: {
+                Button { Task { draft.lifted = await MomentsQuoteLifter.lines(in: model.marking.base ?? image) } } label: {
                     chip("Lift words from this photo", on: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.studio.play.lift")
-                ForEach(Array(lifted.prefix(8).enumerated()), id: \.offset) { _, line in
-                    Button { words[0] = (words[0].isEmpty ? line : words[0] + " " + line).studioCut(280) } label: {
-                        Text(line).font(.system(size: 14)).foregroundStyle(Theme.Color.appText).multilineTextAlignment(.leading)
+                ForEach(Array(draft.lifted.prefix(8).enumerated()), id: \.offset) { _, line in
+                    Button { draft.words[0] = (draft.words[0].isEmpty ? line : draft.words[0] + " " + line).studioCut(280) } label: {
+                        Text(line)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.leading)
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                 }
@@ -195,16 +223,17 @@ struct MomentsStudioPlayMaker: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(Array(MomentsSwatchPaints.all.enumerated()), id: \.offset) { index, paint in
                     Button {
-                        if swatches.contains(index) { swatches.remove(index) } else { swatches.insert(index) }
+                        if draft.swatches.contains(index) { draft.swatches.remove(index) } else { draft.swatches.insert(index) }
                     } label: {
                         Circle()
                             .fill(paint.color)
                             .frame(width: 32, height: 32)
-                            .overlay(Circle().stroke(Theme.Color.appText, lineWidth: swatches.contains(index) ? 3 : 0))
+                            .overlay(Circle().stroke(Theme.Color.appText, lineWidth: draft.swatches.contains(index) ? 3 : 0))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(paint.name)
-                    .accessibilityAddTraits(swatches.contains(index) ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAddTraits(draft.swatches.contains(index) ? [.isButton, .isSelected] : .isButton)
                 }
             }
         }
@@ -212,34 +241,43 @@ struct MomentsStudioPlayMaker: View {
 
     private func optionFields(withRight: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(options.indices, id: \.self) { index in
+            ForEach(draft.options.indices, id: \.self) { index in
                 HStack(spacing: Spacing.s2) {
                     if withRight {
-                        Button { right = index } label: {
-                            Icon(right == index ? .check : .circleDot, size: 18, strokeWidth: 2.2, color: Theme.Color.primaryTint)
+                        Button { draft.right = index } label: {
+                            Icon(draft.right == index ? .check : .circleDot, size: 18, strokeWidth: 2.2, color: Theme.Color.primaryTint)
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Option \(index + 1) is the answer")
                     }
                     TextField(
                         "",
-                        text: Binding(get: { options[index] }, set: { options[index] = $0.studioCut(40) }),
+                        text: option(index),
                         prompt: Text("Option \(index + 1)").foregroundColor(Theme.Color.appTextSecondary)
                     )
                     .modifier(MomentsStudioFieldLook())
                 }
             }
-            if options.count < 4 {
-                Button { options.append("") } label: { chip("Add an option", on: false) }.buttonStyle(.plain)
+            if draft.options.count < 4 {
+                Button { draft.options.append("") } label: { chip("Add an option", on: false) }.buttonStyle(.plain)
             }
         }
+    }
+
+    /// An option's words. One taken out of the form while its field still has the keyboard has none.
+    private func option(_ index: Int) -> Binding<String> {
+        Binding(
+            get: { draft.options[safeAt: index] ?? "" },
+            set: { if draft.options.indices.contains(index) { draft.options[index] = $0.studioCut(40) } }
+        )
     }
 
     /// `limit` is counted as the server counts it (`studioCut`); `letters` holds the emoji field to a few emoji as well.
     private func field(_ prompt: String, _ index: Int, limit: Int, letters: Int = .max) -> some View {
         TextField(
             "",
-            text: Binding(get: { words[index] }, set: { words[index] = String($0.prefix(letters)).studioCut(limit) }),
+            text: Binding(get: { draft.words[index] }, set: { draft.words[index] = String($0.prefix(letters)).studioCut(limit) }),
             prompt: Text(prompt).foregroundColor(Theme.Color.appTextSecondary)
         )
         .modifier(MomentsStudioFieldLook())
@@ -249,12 +287,12 @@ struct MomentsStudioPlayMaker: View {
     private func put(_ kind: Making) {
         guard let made = item(kind) else { return }
         model.addStudioPlay(made)
-        making = nil
+        draft = MomentsStudioPlayDraft()
         onDone()
     }
 
     private func trimmed(_ index: Int) -> String {
-        words[index].trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.words[index].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The item the form makes, or nil while something it needs is missing.
@@ -271,13 +309,13 @@ struct MomentsStudioPlayMaker: View {
 
     /// Moving words (CONTRACT 7k): one line of the author's own words, a lettering, a motion and a colour.
     private func movingWordsItem() -> MomentPlayItem? {
-        let words = movingText.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = draft.movingText.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return nil }
         var item = MomentPlayItem(id: model.playId(.movingWords), kind: .movingWords)
         item.text = MomentsMovingWords.cut(words)
-        item.lettering = movingLettering
-        item.motion = movingMotion
-        item.color = movingColor
+        item.lettering = draft.movingLettering
+        item.motion = draft.movingMotion
+        item.color = draft.movingColor
         return item
     }
 
@@ -293,6 +331,7 @@ struct MomentsStudioPlayMaker: View {
             .frame(height: 28)
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+            .pointerLift(cornerRadius: Radii.pill)
             // One step smaller to the eye (PHASE-6 C), 44 pt to the finger.
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -301,7 +340,7 @@ struct MomentsStudioPlayMaker: View {
 
 extension MomentsStudioPlayMaker {
     private var filledOptions: [String] {
-        options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        draft.options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     private func choiceItem(_ kind: Making) -> MomentPlayItem? {
@@ -316,7 +355,7 @@ extension MomentsStudioPlayMaker {
         }
         var item = MomentPlayItem(id: model.playId(.guess), kind: .guess)
         item.prompt = first
-        if byNumber {
+        if draft.byNumber {
             // Numbers a person can guess between (I-M10): "inf" and "nan" read as numbers too, and made a range no
             // slider can draw.
             guard let low = Double(trimmed(1)), let high = Double(trimmed(2)), let answer = Double(trimmed(4)),
@@ -325,7 +364,7 @@ extension MomentsStudioPlayMaker {
             item.answer = answer
             return item
         }
-        let rightWords = options.indices.contains(right) ? options[right].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let rightWords = (draft.options[safeAt: draft.right] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard filledOptions.count >= 2, let index = filledOptions.firstIndex(of: rightWords) else { return nil }
         item.options = filledOptions
         item.answer = Double(index)
@@ -361,10 +400,10 @@ extension MomentsStudioPlayMaker {
             item.prompt = first
             return item
         case .countdown:
-            guard ends > Date() else { return nil }
+            guard draft.ends > Date() else { return nil }
             var item = MomentPlayItem(id: model.playId(.countdown), kind: .countdown)
             item.title = first
-            item.endsAt = MomentTime.string(ends)
+            item.endsAt = MomentTime.string(draft.ends)
             return item
         default:
             var item = MomentPlayItem(id: model.playId(.quote), kind: .quote)
@@ -375,7 +414,7 @@ extension MomentsStudioPlayMaker {
     }
 
     private func swatchItem() -> MomentPlayItem? {
-        let picked = swatches.sorted().compactMap { MomentsSwatchPaints.all[safeAt: $0]?.hex }
+        let picked = draft.swatches.sorted().compactMap { MomentsSwatchPaints.all[safeAt: $0]?.hex }
         guard !picked.isEmpty else { return nil }
         var item = MomentPlayItem(id: model.playId(.swatch), kind: .swatch)
         item.colors = picked

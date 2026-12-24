@@ -31,7 +31,7 @@ struct PlaceVerifyStatusView: View {
                     case .failed: failed
                     }
                 }
-                .padding(.horizontal, 16)
+                .placeWideSections()
                 .padding(.top, 18)
                 .padding(.bottom, Spacing.s10)
             }
@@ -41,91 +41,115 @@ struct PlaceVerifyStatusView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    /// Where it stands on the left and what comes next on the right on an iPad window that holds two columns; one
+    /// column, `spacing` apart, everywhere else. Each side centered, as the one-column stack centers them.
+    private func columns(spacing: CGFloat, status: some View, next: some View) -> some View {
+        WideColumns {
+            status
+                .frame(maxWidth: .infinity)
+                .placeColumn(.leading, order: 0)
+            next
+                .frame(maxWidth: .infinity)
+                .placeSection(.trailing, order: 1, gapAbove: spacing)
+        }
+    }
+
     /// B2
     private var pending: some View {
-        VStack(spacing: 16) {
-            statusMark(icon: method == .mail ? .clock : .refreshCw, tone: .home)
-            VStack(spacing: 6) {
-                Text(method == .mail ? "Your code is on the way" : "Checking property records…")
-                    .font(.system(size: 22, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.Color.appText)
-                Text(pendingCopy)
-                    .pantopusTextStyle(.small)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+        columns(
+            spacing: Spacing.s4,
+            status: VStack(spacing: Spacing.s4) {
+                statusMark(icon: method == .mail ? .clock : .refreshCw, tone: .home)
+                VStack(spacing: 6) {
+                    Text(method == .mail ? "Your code is on the way" : "Checking property records…")
+                        .font(.system(size: 22, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(pendingCopy)
+                        .pantopusTextStyle(.small)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(2)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            },
+            next: VStack(spacing: Spacing.s4) {
+                reassurance
+                // Self-contained flow: the real result lands async (postcard /
+                // records). These let the resident continue or preview the
+                // terminal states.
+                PrimaryButton(title: "Go to your dashboard") { onDone() }
+                HStack(spacing: 12) {
+                    Button("Simulate verified") { withAnimation { stage = .success } }
+                    Button("Simulate failed") { stage = .failed }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.Color.appTextMuted)
             }
-            reassurance
-            // Self-contained flow: the real result lands async (postcard /
-            // records). These let the resident continue or preview the
-            // terminal states.
-            PrimaryButton(title: "Go to your dashboard") { onDone() }
-            HStack(spacing: 12) {
-                Button("Simulate verified") { withAnimation { stage = .success } }
-                Button("Simulate failed") { stage = .failed }
-            }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Theme.Color.appTextMuted)
-        }
+        )
     }
 
     /// B3
     private var success: some View {
-        VStack(spacing: 18) {
-            seal
-            VStack(spacing: 6) {
-                Text("Your address is verified.")
-                    .font(.system(size: 24, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.Color.appText)
-                Text("You're now an address-proven resident at \(address).")
-                    .pantopusTextStyle(.small)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            VStack(alignment: .leading, spacing: 9) {
-                PlaceDetailSectionLabel(text: "Now available")
-                VStack(spacing: 8) {
-                    ForEach(Array(placeVerifyBenefits.enumerated()), id: \.offset) { index, b in
-                        availableRow(b)
-                            .opacity(revealed ? 1 : 0)
-                            .offset(y: revealed ? 0 : 8)
-                            .animation(.spring(response: 0.4, dampingFraction: 0.8).delay(Double(index) * 0.08), value: revealed)
+        columns(
+            spacing: 18,
+            status: VStack(spacing: 18) {
+                seal
+                VStack(spacing: 6) {
+                    Text("Your address is verified.")
+                        .font(.system(size: 24, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("You're now an address-proven resident at \(address).")
+                        .pantopusTextStyle(.small)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            },
+            next: VStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 9) {
+                    PlaceDetailSectionLabel(text: "Now available")
+                    VStack(spacing: 8) {
+                        ForEach(Array(placeVerifyBenefits.enumerated()), id: \.offset) { index, b in
+                            availableRow(b)
+                                .opacity(revealed ? 1 : 0)
+                                .offset(y: revealed ? 0 : 8)
+                                .animation(.spring(response: 0.4, dampingFraction: 0.8).delay(Double(index) * 0.08), value: revealed)
+                        }
                     }
                 }
+                PrimaryButton(title: "Go to your place") { onDone() }
             }
-            PrimaryButton(title: "Go to your place") { onDone() }
-        }
+        )
         .onAppear { revealed = true }
     }
 
     /// B4
     private var failed: some View {
-        VStack(spacing: 16) {
-            statusMark(icon: .triangleAlert, tone: .muted)
-            VStack(spacing: 8) {
-                Text("We couldn't verify that yet.")
-                    .font(.system(size: 22, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.Color.appText)
-                PlaceChip(model: PlaceChipModel(tone: .warning, text: method == .mail ? "Code expired" : "No record match"))
-                Text("This happens to plenty of people. Try one of the other ways below — nothing on your dashboard changed.")
-                    .pantopusTextStyle(.small)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            VStack(alignment: .leading, spacing: 9) {
-                PlaceDetailSectionLabel(text: "Other ways to verify")
+        columns(
+            spacing: Spacing.s4,
+            status: VStack(spacing: Spacing.s4) {
+                statusMark(icon: .triangleAlert, tone: .muted)
                 VStack(spacing: 8) {
-                    ForEach(PlaceVerifyMethod.todayDoors.filter { $0 != method }, id: \.self) { m in
-                        Button { stage = .pending } label: { methodRetryRow(m) }.buttonStyle(.plain)
+                    Text("We couldn't verify that yet.")
+                        .font(.system(size: 22, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Theme.Color.appText)
+                    PlaceChip(model: PlaceChipModel(tone: .warning, text: method == .mail ? "Code expired" : "No record match"))
+                    PlaceVerifyFailedNote()
+                }
+            },
+            next: VStack(spacing: Spacing.s4) {
+                VStack(alignment: .leading, spacing: 9) {
+                    PlaceDetailSectionLabel(text: "Other ways to verify")
+                    VStack(spacing: 8) {
+                        ForEach(PlaceVerifyMethod.todayDoors.filter { $0 != method }, id: \.self) { m in
+                            Button { stage = .pending } label: { methodRetryRow(m) }.buttonStyle(.plain)
+                        }
                     }
                 }
+                reassurance
             }
-            reassurance
-        }
+        )
     }
 
     // MARK: - Pieces
@@ -173,6 +197,7 @@ struct PlaceVerifyStatusView: View {
                 PlaceChevron()
             }
         }
+        .pointerCardHover(cornerRadius: Radii.xl)
     }
 
     private var reassurance: some View {
@@ -194,5 +219,19 @@ struct PlaceVerifyStatusView: View {
         case .phone: "We're checking your phone number against this address."
         case .location: "We're checking your \(DeviceWords.plainName)'s location against this address."
         }
+    }
+}
+
+/// B4's words: the other ways are below them in one column, beside them in two (`WideColumns`).
+private struct PlaceVerifyFailedNote: View {
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        let ways = split ? "beside this" : "below"
+        Text("This happens to plenty of people. Try one of the other ways \(ways) — nothing on your dashboard changed.")
+            .pantopusTextStyle(.small)
+            .multilineTextAlignment(.center)
+            .lineSpacing(2)
+            .foregroundStyle(Theme.Color.appTextSecondary)
     }
 }

@@ -14,6 +14,10 @@ import SwiftUI
 public struct PrivacyHandshakeWizardView: View {
     @State private var viewModel: PrivacyHandshakeViewModel
     @Environment(\.openURL) private var systemOpenURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The width the tiers share, for cards side by side on a big screen.
+    @State private var tiersWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
     public init(viewModel: PrivacyHandshakeViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -29,7 +33,13 @@ public struct PrivacyHandshakeWizardView: View {
                 systemOpenURL(resolved)
             }
         }
+        // Half folded like a book, the steps keep to one page of the iPhone Duo.
+        .readableColumnBesideFold()
         .accessibilityIdentifier("privacyHandshake")
+        // On an iPad a card, one height for every step so Continue stays put; grows with the text size. Said here for
+        // both places that open it (a profile, a Beacon). Phones ignore it.
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     /// `nil` everywhere except when the wizard has just transitioned
@@ -193,6 +203,7 @@ public struct PrivacyHandshakeWizardView: View {
             Spacer(minLength: Spacing.s0)
         }
         .contentShape(Rectangle())
+        .pointerRowHoverPastEdges(vertical: 6)
         .onTapGesture {
             viewModel.setAcknowledgedUsingUsername(!content.handle.acknowledgedUsingUsername)
         }
@@ -225,48 +236,57 @@ public struct PrivacyHandshakeWizardView: View {
             Text("You can change or cancel any time.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            VStack(spacing: 10) {
-                ForEach(content.tierOptions) { tier in
-                    tierRow(tier, isSelected: content.selectedTierRank == tier.rank)
-                }
-            }
+            tierPicker(content)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tiersWidth = $0 }
             handleEchoCard(content)
         }
     }
 
-    private func tierRow(_ tier: HandshakeTierOption, isSelected: Bool) -> some View {
+    /// The tiers one under the other; on a big screen side by side, as many as fit in full rows (four across or two by
+    /// two, never three and one).
+    @ViewBuilder
+    private func tierPicker(_ content: HandshakeReadyContent) -> some View {
+        let tiers = content.tierOptions
+        let across = tiersAcross(tiers.count)
+        VStack(spacing: 10) {
+            if across == 1 {
+                ForEach(tiers) { tier in
+                    tierButton(tier, isSelected: content.selectedTierRank == tier.rank, asCard: false)
+                }
+            } else {
+                ForEach(Array(stride(from: 0, to: tiers.count, by: across)), id: \.self) { start in
+                    HStack(spacing: 10) {
+                        ForEach(tiers[start..<min(start + across, tiers.count)]) { tier in
+                            tierButton(tier, isSelected: content.selectedTierRank == tier.rank, asCard: true)
+                        }
+                    }
+                    // As tall as the row's tallest card.
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func tiersAcross(_ count: Int) -> Int {
+        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize, count > 1 else { return 1 }
+        let fitting = max(1, min(count, Int((tiersWidth + 10) / 200)))
+        return (1...fitting).last { count.isMultiple(of: $0) } ?? 1
+    }
+
+    private func tierButton(_ tier: HandshakeTierOption, isSelected: Bool, asCard: Bool) -> some View {
         Button {
             viewModel.selectTier(rank: tier.rank)
         } label: {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: 2)
-                        .frame(width: 22, height: 22)
-                    if isSelected {
-                        Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
-                    }
-                }
-                .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(tier.name)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                        Spacer()
-                        Text(tier.priceLabel)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(tier.isFree ? Theme.Color.success : Theme.Color.appText)
-                    }
-                    if let desc = tier.description, !desc.isEmpty {
-                        Text(desc)
-                            .pantopusTextStyle(.caption)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
+            Group {
+                if asCard {
+                    tierCardLabel(tier, isSelected: isSelected)
+                } else {
+                    tierRowLabel(tier, isSelected: isSelected)
                 }
             }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: asCard ? .infinity : nil, alignment: asCard ? .topLeading : .leading)
             .background(isSelected ? Theme.Color.primary50 : Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
@@ -278,8 +298,67 @@ public struct PrivacyHandshakeWizardView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityIdentifier("privacyHandshakeTier_\(tier.rank)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func tierRowLabel(_ tier: HandshakeTierOption, isSelected: Bool) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            tierRadio(isSelected: isSelected)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(tier.name)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Spacer()
+                    Text(tier.priceLabel)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(tier.isFree ? Theme.Color.success : Theme.Color.appText)
+                }
+                tierDescription(tier)
+            }
+        }
+    }
+
+    /// The same words in a narrow card: the price under the name.
+    private func tierCardLabel(_ tier: HandshakeTierOption, isSelected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                Text(tier.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: Spacing.s0)
+                tierRadio(isSelected: isSelected)
+            }
+            Text(tier.priceLabel)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(tier.isFree ? Theme.Color.success : Theme.Color.appText)
+            tierDescription(tier)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    private func tierRadio(isSelected: Bool) -> some View {
+        ZStack {
+            Circle()
+                .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: 2)
+                .frame(width: 22, height: 22)
+            if isSelected {
+                Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tierDescription(_ tier: HandshakeTierOption) -> some View {
+        if let desc = tier.description, !desc.isEmpty {
+            Text(desc)
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
     }
 
     private func handleEchoCard(_ content: HandshakeReadyContent) -> some View {
@@ -389,6 +468,7 @@ public struct PrivacyHandshakeWizardView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("privacyHandshakeRetry")
         }
         .frame(maxWidth: .infinity)

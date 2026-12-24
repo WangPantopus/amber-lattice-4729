@@ -40,6 +40,8 @@ public struct CameraScanner: View {
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var captureToken = 0
     @State private var scanPhase: CGFloat = 0
+    /// The viewfinder's width, for its height on a big screen.
+    @State private var feedWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameters:
@@ -117,8 +119,11 @@ public struct CameraScanner: View {
                 topPills
             }
         }
-        .frame(height: 208)
+        // Taller where a big screen gives it a wide window (an iPad, the open Duo), where a phone's 208 pt strip would
+        // run across as a slot; a narrow window keeps the phone's.
+        .frame(height: WideLayout.isBigScreen && feedWidth >= 500 ? 320 : 208)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { feedWidth = $0 }
         .background(Color(white: 0.07))
         .clipped()
     }
@@ -228,6 +233,7 @@ public struct CameraScanner: View {
                         .fill(.white.opacity(isLive ? 1 : 0.3))
                         .frame(width: 44, height: 44)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!isLive)
@@ -247,6 +253,7 @@ public struct CameraScanner: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(.white.opacity(0.14), lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(action == nil)
@@ -357,6 +364,8 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer.frame = view.bounds
+        // Laid out again when the screen turns (an iPad, the open iPhone Duo): the picture turns with it.
+        previewLayer.turnsWithScreen(of: view)
     }
 
     deinit {
@@ -368,8 +377,13 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
     func captureIfNeeded(token: Int) {
         guard token != lastToken, token != 0 else { return }
         lastToken = token
+        // The still turns as the preview does (`turnsWithScreen`), so it comes out the way it was framed.
+        let angle = previewLayer.connection?.videoRotationAngle
         sessionQueue.async { [weak self] in
             guard let self, session.isRunning else { return }
+            if let angle, let connection = photoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
             photoOutput.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
         }
     }
@@ -399,6 +413,11 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
             session.commitConfiguration()
             isConfigured = true
             session.startRunning()
+            // The preview's connection exists now: turn it to the screen as it is.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                previewLayer.turnsWithScreen(of: view)
+            }
         }
     }
 
@@ -566,6 +585,7 @@ private struct AddTile: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(accent.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
             )
+            .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a shot")
@@ -588,4 +608,26 @@ private struct AddTile: View {
     }
     .padding(Spacing.s4)
     .background(Theme.Color.appBg)
+}
+
+// MARK: - Turning with the screen
+
+extension AVCaptureVideoPreviewLayer {
+    /// Turns a back camera's live picture to the way the screen around `view` is turned, so it stays upright on an
+    /// iPad, and on the open iPhone Duo, held sideways. A preview's connection is upright by default, which is right
+    /// on an iPhone: the app stays upright there, so nothing changes. Call it from the preview's layout (a turn lays the
+    /// screen out again) and once its session has started.
+    @MainActor
+    func turnsWithScreen(of view: UIView) {
+        guard let connection, let scene = view.window?.windowScene else { return }
+        let angle: CGFloat? = switch scene.effectiveGeometry.interfaceOrientation {
+        case .portrait: 90
+        case .landscapeRight: 0
+        case .landscapeLeft: 180
+        case .portraitUpsideDown: 270
+        default: nil
+        }
+        guard let angle, connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle else { return }
+        connection.videoRotationAngle = angle
+    }
 }

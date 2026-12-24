@@ -28,6 +28,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// ⋯: follow, block, report and the rest, as today.
     let onMore: (@MainActor () -> Void)?
     let moreLabel: String
+    /// What Share and ⋯ open, drawn behind them: a bubble at the button on an iPad. Nil where the page has it.
+    var shareSheet: AnyView?
+    var moreDialog: AnyView?
     /// "Shake hands" in the top bar, while the server offers it (a verified home, the switch on); nil otherwise.
     var onShakeHands: (@MainActor () -> Void)?
     var shakeHandsLabel = "Shake hands"
@@ -45,13 +48,21 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     @State private var headerGone = false
     /// The tabs have scrolled up under the top bar: a copy stays drawn there.
     @State private var tabsPinned = false
+    /// The blocks have scrolled up under the tabs, their first card's title with them.
+    @State private var blocksTopGone = false
     /// The status bar's height: the page runs up under it, and so does the sky.
     @State private var topInset: CGFloat = 0
     /// The top bar's own height, below the status bar.
     @State private var barHeight: CGFloat = 52
     /// Where the header's top is now in the scroll view (0 at rest, negative as the page scrolls up).
     @State private var headerTop: CGFloat = 0
+    /// The page's width, for whether its blocks go in two columns, and the open Duo's fold where it runs down it.
+    @State private var pageWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    /// The profile's reading width, grown with the text size as the profile's column is: the tabs keep it.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = ProfileWidth.reading
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private static var tabsAnchor: String {
@@ -122,6 +133,26 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         sky == nil || headerTop < -(ProfileSourcesHeader<Actions>.skyBelowBar - 24)
     }
 
+    /// On a window that holds two phone-wide columns (an iPad, the open Duo held sideways), the page takes the whole
+    /// width and its blocks go in two columns under the header; one column everywhere else, as before.
+    private var blocksSplit: Bool {
+        WideLayout.splits(width: pageWidth, dynamicTypeSize: typeSize)
+    }
+
+    /// The work pieces as tiles: on a big screen, from a page that shows three across (the open Duo upright).
+    private var piecesAsTiles: Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && pageWidth >= 600
+    }
+
+    /// The Record chart is on the page, and in two columns a month opened from it goes beside it, not in a card.
+    private var showsChart: Bool {
+        selected?.blocks.contains { if case .recordChart = $0.content { true } else { false } } ?? false
+    }
+
+    private var monthBeside: Bool {
+        blocksSplit && showsChart
+    }
+
     /// The first tab (or the only content) is showing: it opens with the lead blocks and your tips.
     private var onFirstTab: Bool {
         selected == nil || selected?.key == content.tabs.first?.key
@@ -161,23 +192,47 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                             tabBar(scroller)
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: {
                                     tabsPinned = $0 < topRoom
+                                    blocksTopGone = $0 < topRoom - (Spacing.s3 + Spacing.s4)
                                 }
                         }
-                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                        // Two columns on a wide window, the blocks dealt in turn; a stack everywhere else.
+                        let blocksLayout = blocksSplit
+                            ? AnyLayout(ProfileBlockColumns(spacing: Spacing.s3, hinge: hinge))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
+                        blocksLayout {
                             if onFirstTab {
                                 ProfileBlockList(blocks: leadBlocks, context: context)
                                     .padding(.horizontal, Spacing.s4)
                                 // The tips keep today's own inset (20 pt); the page's cards sit 16 pt in.
                                 ownerTop()
                                     .padding(.horizontal, Spacing.s4 - Spacing.s5)
+                                    // In two columns they start level with the card beside them, without their room above.
+                                    .padding(.top, blocksSplit ? -Spacing.s4 : Spacing.s0)
                             }
                             tabContent
                         }
+                        .environment(\.profilePiecesAsTiles, piecesAsTiles)
+                        .animation(
+                            reduceMotion ? nil : .snappy(duration: 0.25),
+                            value: model.monthIsBesideChart && model.openedMonth != nil
+                        )
                         .padding(.top, opensWithWall ? Spacing.s0 : Spacing.s3)
-                        .padding(.bottom, Spacing.s10)
+                        .padding(.bottom, footerText == nil ? Spacing.s10 : Spacing.s0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.Color.appBg)
+                        // A link's footer, under both columns on a wide window.
+                        if let footerText {
+                            Text(footerText)
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, Spacing.s4 + Spacing.s3)
+                                .padding(.bottom, Spacing.s10)
+                                .background(Theme.Color.appBg)
+                        }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+                    .background { Color.clear.readsPlaceHinge($hinge) }
                 }
                 .ignoresSafeArea(edges: hasBar ? .top : [])
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
@@ -195,6 +250,16 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                     await Task.yield()
                     scroller.scrollTo(Self.tabsAnchor, anchor: .top)
                 }
+                .onChange(of: monthBeside, initial: true) { wasBeside, isBeside in
+                    // Leaving the chart closes its month; a page that gets too narrow goes on in the card.
+                    if wasBeside, !isBeside, !showsChart { model.closeMonth() }
+                    model.monthIsBesideChart = isBeside
+                }
+                // A month opened from further down the page: up to the chart, where it is.
+                .onChange(of: model.openedMonth) { _, month in
+                    guard month != nil, monthBeside, blocksTopGone else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { scroller.scrollTo(Self.tabsAnchor, anchor: .top) }
+                }
 
                 VStack(spacing: Spacing.s0) {
                     if hasBar {
@@ -206,7 +271,12 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                     }
                 }
             }
+            // Beside a list the sky ends at the page's own top, or it runs up under the list's bar and its title.
+            .modifier(ProfilePageStaysUnderListBar())
         }
+        // On a window wide enough for two columns (an iPad, the open Duo held sideways) the page takes the whole width
+        // (the header and tabs keep the profile's reading width inside it); else the profile's column.
+        .readableColumnWidens(from: WideLayout.isBigScreen ? WideLayout.minimumScreenWidth : .infinity)
         .profileColumn()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("profileSourcesPage")
@@ -226,7 +296,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 ProfileOwnerWorkCard(mine: mine) { onEditPiece($0) }
                     .padding(.horizontal, Spacing.s4)
             }
-            ProfileBlockList(blocks: tabBlocks(selected), context: context)
+            ProfileBlockList(blocks: tabBlocks(selected), context: context, monthBeside: monthBeside ? model : nil)
                 .padding(.horizontal, Spacing.s4)
             if selected.key == .work, let editRole = context.editRole, !selected.blocks.contains(where: { $0.id == "worked_learned" }) {
                 ProfileOwnerRolesBlock(title: nil, lines: [], onEdit: editRole)
@@ -253,13 +323,11 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         ownerBottom()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
-        if let footer = content.page.footer {
-            Text(footer.text)
-                .scaledFont(13)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.top, Spacing.s4)
-        }
+    }
+
+    /// A link's footer, under the page's blocks.
+    private var footerText: String? {
+        content.page.footer?.text
     }
 
     // MARK: - Tabs
@@ -281,10 +349,14 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 .accessibilityIdentifier("profileSourcesTab_\(tab.key.rawValue)")
             }
         }
+        // The tabs keep the profile's reading width on a page as wide as the window; the bar runs across it.
+        .frame(maxWidth: readingWidth)
+        .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -318,6 +390,7 @@ extension ProfileSourcesPage {
                 barButton(leading == .back ? .chevronLeft : .x, size: 24, solid: solid, action: onBack)
                     .accessibilityLabel(leading == .back ? "Back" : "Close")
                     .accessibilityIdentifier("publicProfileBack")
+                    .backHiddenBesideList(when: leading == .back)
             } else {
                 Color.clear.frame(width: 44, height: 44)
             }
@@ -348,11 +421,13 @@ extension ProfileSourcesPage {
             }
             if let onShare {
                 barButton(.share, size: 20, solid: solid, action: onShare)
+                    .background { shareSheet }
                     .accessibilityLabel(content.isOwner ? "Share your profile" : "Share \(content.header.firstName)'s profile")
                     .accessibilityIdentifier("profileSourcesShare")
             }
             if let onMore {
                 barButton(.moreHorizontal, size: 20, solid: solid, action: onMore)
+                    .background { moreDialog }
                     .accessibilityLabel(moreLabel)
                     .accessibilityIdentifier("publicProfileMore")
             }
@@ -370,6 +445,8 @@ extension ProfileSourcesPage {
         }
         .animation(.easeOut(duration: 0.15), value: headerGone)
         .animation(.easeOut(duration: 0.15), value: solid)
+        // A month open beside its chart closes first (`ProfileMonthHeader`).
+        .closesOnEscape(enabled: leading == .close && !(model.monthIsBesideChart && model.openedMonth != nil), perform: onBack)
         .topBarSpansWindow()
     }
 
@@ -379,18 +456,41 @@ extension ProfileSourcesPage {
                 Icon(icon, size: size, strokeWidth: icon == .chevronLeft || icon == .x ? 2.25 : 2, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             } else {
                 PictureBarButtonFace(icon: icon, iconSize: min(size, 20))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
         }
         .buttonStyle(.plain)
     }
 }
 
+/// Beside a list, cuts the page at its own top: only the top, and only there (a page never moves in or out of a list).
+private struct ProfilePageStaysUnderListBar: ViewModifier {
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        if isOpenedBesideList { content.clipShape(TopEdge()) } else { content }
+    }
+
+    private struct TopEdge: Shape {
+        func path(in rect: CGRect) -> Path {
+            let room: CGFloat = 2000
+            return Path(CGRect(x: rect.minX - room, y: rect.minY, width: rect.width + 2 * room, height: rect.height + room))
+        }
+    }
+}
+
+enum ProfileWidth {
+    /// The profile's column: Apple's reading width, as the web holds its profile.
+    static let reading: CGFloat = 672
+}
+
 extension View {
     /// The profile's screens on a wide screen (an iPad, the open iPhone Duo): one centred column of Apple's reading
     /// width, as the web holds its profile, instead of the app's wider iPad column. On a phone nothing changes.
     @MainActor func profileColumn() -> some View {
-        readableColumn(width: 672)
+        readableColumn(width: ProfileWidth.reading)
     }
 }

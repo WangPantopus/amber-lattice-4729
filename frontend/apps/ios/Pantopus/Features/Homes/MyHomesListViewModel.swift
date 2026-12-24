@@ -57,6 +57,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     private var generation = 0
     private var visible = false
     private var entries: [MyHome] = []
+    /// The Homes whose row opened their overview when last read: one open beside the list stays while the list, put away
+    /// under another screen, is empty.
+    @ObservationIgnored private var overviewIds: Set<String> = []
     private var requests: [PersonalHomeResidencyRequest] = []
     private var nextCursor: String?
     private var homesError: String?
@@ -149,7 +152,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         requests = page?.requests ?? []
         claims = claimsCopy?.claims ?? []
         nextCursor = page?.nextCursor
-        if homes != nil || page != nil || claimsCopy != nil {
+        // The store holds the Homes back when one of them is a guest's or ends on a date. Drawn without them, the list on
+        // a big screen would close the Home open beside it; it stays loading until they are read.
+        if homes != nil || (!WideLayout.isBigScreen && (page != nil || claimsCopy != nil)) {
             render(revision: revision)
         }
         do {
@@ -272,6 +277,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     }
 
     private func row(for entry: MyHome, revision: Int) -> RowModel {
+        if entry.accessKind == "shared" { overviewIds.insert(entry.id) } else { overviewIds.remove(entry.id) }
         let home = entry.home
         let personal = Self.pendingVerification(for: entry) == .residency ? requests.first { $0.homeId == entry.id } : nil
         let fallback = Self.pendingVerification(for: entry) == .residency ? "Residency request · \(entry.id.suffix(8))" : "Home"
@@ -373,6 +379,11 @@ extension MyHomesListViewModel {
 // MARK: - Row footers
 
 extension MyHomesListViewModel {
+    /// The row opens a Home's overview, not its tasks or a step of its verification.
+    func opensOverview(_ rowId: String) -> Bool {
+        overviewIds.contains(rowId)
+    }
+
     /// A claim (ownership, or a renter's residency document) is already filed
     /// for this Home. Its status lives in the Waiting Room (which also offers
     /// "Update evidence"), not a blank upload.
@@ -452,6 +463,22 @@ extension MyHomesListViewModel {
 }
 
 private extension MyHomesListViewModel {
+    static let checkingRequests = "Checking residency requests…"
+
+    /// On a big screen the note that the requests are being read is a line under the Homes, not a row: with a second row
+    /// the list would have more than one to pick from, and someone's only Home wouldn't open beside it by itself.
+    var checksRequestsUnderHomes: Bool {
+        loadingHistory && WideLayout.isBigScreen && !entries.isEmpty
+    }
+
+    func homesSection(revision: Int) -> RowSection {
+        RowSection(
+            id: "homes",
+            footer: checksRequestsUnderHomes ? Self.checkingRequests : nil,
+            rows: entries.map { row(for: $0, revision: revision) }
+        )
+    }
+
     func render(revision: Int) {
         guard current(revision) else { return }
         if homesError != nil, historyError != nil, entries.isEmpty, requests.isEmpty, shownClaims.isEmpty {
@@ -460,7 +487,7 @@ private extension MyHomesListViewModel {
         }
         var sections = claimSections(revision: revision)
         if !entries.isEmpty {
-            sections.append(RowSection(id: "homes", rows: entries.map { row(for: $0, revision: revision) }))
+            sections.append(homesSection(revision: revision))
         }
         if let homesError {
             sections.append(RowSection(id: "homes-error", rows: [
@@ -505,7 +532,9 @@ private extension MyHomesListViewModel {
             )
         }
         if loadingHistory {
-            history.append(RowModel(id: "residency-loading", title: "Checking residency requests…", template: .avatarKebab))
+            if !checksRequestsUnderHomes {
+                history.append(RowModel(id: "residency-loading", title: Self.checkingRequests, template: .avatarKebab))
+            }
         } else if let historyError {
             history.append(recoveryRow(id: "residency-retry", message: historyError, title: "Retry residency requests", revision: revision))
         } else if nextCursor != nil {

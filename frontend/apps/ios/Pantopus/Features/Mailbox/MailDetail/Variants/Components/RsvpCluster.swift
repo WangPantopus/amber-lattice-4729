@@ -72,6 +72,7 @@ struct RsvpCluster: View {
                 .background(Theme.Color.categoryParty)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .shadow(color: Theme.Color.categoryParty.opacity(0.28), radius: 12, x: 0, y: 6)
+                .pointerLift(cornerRadius: 14)
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("partyRsvpCluster_directions")
@@ -123,6 +124,7 @@ struct RsvpCluster: View {
                 y: primary ? 6 : 0
             )
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift()
         })
         .buttonStyle(.plain)
         .disabled(inFlight)
@@ -149,6 +151,7 @@ struct RsvpCluster: View {
                     .stroke(Theme.Color.primary200, lineWidth: 1.5)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("partyRsvpCluster_addToCalendar")
@@ -185,6 +188,7 @@ struct RsvpCluster: View {
                     .stroke(border, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         })
         .buttonStyle(.plain)
     }
@@ -257,6 +261,8 @@ private struct StepperButton: View {
                     Circle().stroke(primary ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(horizontal: 10, vertical: 10)
         })
         .buttonStyle(.plain)
     }

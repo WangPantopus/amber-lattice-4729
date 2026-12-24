@@ -68,10 +68,14 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 // a rest, never while the sheet moves.
                 .safeAreaPadding(.bottom, restTop(fitted ?? rest) - fullTop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // A row that scrolls sideways ends with the sheet. In one half of the open Duo, where the tab bar stands beside
+                // it, such a row ran on into the bar's room, over the map (the closed Duo stays as it was, for now).
+                .clipShape(ReinventedSheetSides(cuts: WideLayout.isBigScreen))
                 // Keep list rows hidden at peek so nothing bleeds visibly behind the translucent tab bar.
                 .opacity(visibility)
                 .allowsHitTesting(visibility > 0.05)
                 .accessibilityHidden(rest == .peek)
+                .keysRest(while: rest == .peek)
         }
         .frame(maxWidth: .infinity)
         .frame(height: max(height - fullTop, Self.peekHeight))
@@ -247,6 +251,16 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         case .half: "Half the screen"
         case .full: "The whole screen"
         }
+    }
+}
+
+/// Between the sheet's two sides, with no top or bottom of its own: under the tab bar below it the list shows as before.
+/// Nothing is cut unless `cuts`: one view either way, so a fold keeps the list where it was.
+private struct ReinventedSheetSides: Shape {
+    let cuts: Bool
+
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: cuts ? 0 : -10000, dy: -10000))
     }
 }
 

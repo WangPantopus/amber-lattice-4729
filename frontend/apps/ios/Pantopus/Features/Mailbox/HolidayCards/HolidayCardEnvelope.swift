@@ -29,7 +29,8 @@ struct HolidayCardEnvelopePiece: View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    Text(model.from).lineLimit(1)
+                    // A long name takes a second line on a big screen, as on a letter, rather than losing its end.
+                    Text(model.from).lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     if let line = model.fromLine { Text(line).lineLimit(1) }
                 }
                 .font(.system(size: 13, design: .serif).italic())
@@ -300,7 +301,9 @@ struct HolidayCardTakenOut: View {
         }
         .padding(.leading, 158)
         .padding(.trailing, Spacing.s3)
-        .padding(.top, 18)
+        // Beside another piece on a big screen the caption takes two lines: a little higher, so the reply's slip doesn't
+        // lie on the day under it.
+        .padding(.top, WideLayout.isBigScreen && model.replySlip != nil ? Spacing.s2 : 18)
     }
 
     /// The card's paper with its picture over the top 86%, 125 by 150 (5:6); a photo card's own photo in its frame when

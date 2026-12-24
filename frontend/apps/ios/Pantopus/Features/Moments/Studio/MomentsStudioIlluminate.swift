@@ -12,8 +12,11 @@ import SwiftUI
 struct MomentsStudioIlluminate: View {
     let model: MomentsComposerModel
     let onDone: () -> Void
-    @State private var whisperRecorder = MomentsSoundRecorder()
-    @State private var recordingKind: MomentsSoundRecorder.Kind?
+
+    /// Held outside this view (`MomentsStudioBegun`), as Sound's.
+    private var whisperRecorder: MomentsSoundRecorder {
+        model.marking.begun.recorder
+    }
 
     private var kinds: [MomentDotDTO.Kind] {
         var kinds: [MomentDotDTO.Kind] = model.postsUnderMadeUpName ? [.note, .rating] : [.note, .rating, .link]
@@ -60,10 +63,10 @@ struct MomentsStudioIlluminate: View {
             .padding(.bottom, Spacing.s4)
         }
         .task { await MomentsStudioAI.shared.read() }
-        // Another dot picked, or the sheet closed (a swipe down included), while a whisper is being recorded: the
-        // recording is let go. It used to finish under the dot picked next, and to keep the microphone on after closing.
+        // Another dot picked while a whisper is being recorded: the recording is let go. It used to finish under the dot
+        // picked next. So it is when the sheet closes (`studioToolClosed`), where the microphone used to stay on.
         .onChange(of: model.marking.studio?.pickedDot) { whisperRecorder.cancel() }
-        .onDisappear { whisperRecorder.cancel() }
+        .studioToolHolds(whisperRecorder.state == .recording || whisperRecorder.state == .hearing)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.illuminate")
         // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
@@ -131,7 +134,7 @@ struct MomentsStudioIlluminate: View {
                     recorder: whisperRecorder,
                     kind: .whisper,
                     kept: model.marking.studio?.whispers[dot.id],
-                    recordingKind: $recordingKind
+                    recordingKind: Bindable(model.marking).begun.recordingKind
                 ) { model.setWhisper($0, dot: dot.id) }
                 hint("Three seconds of your voice, heard when someone taps the dot.")
             case .unknown:
@@ -192,6 +195,7 @@ struct MomentsStudioIlluminate: View {
                     )
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(count) of 5")
@@ -234,6 +238,7 @@ struct MomentsStudioIlluminate: View {
         .frame(height: 38)
         .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }

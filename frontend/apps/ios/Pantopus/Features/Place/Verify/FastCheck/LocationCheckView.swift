@@ -48,12 +48,15 @@ struct LocationCheckView: View {
                 VStack(spacing: 0) {
                     FastCheckTopBar(title: "Location check", onBack: onBack)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            intro
-                            if case let .missed(words) = viewModel.stage { missed(words) }
-                            if showsOtherWays { otherWays }
+                        // What is checked and the picture on the left, how it works, a miss and the other ways on the
+                        // right on an iPad window that holds two columns; one column in this order everywhere else.
+                        WideColumns {
+                            intro.placeColumn(.leading, order: 0)
+                            points.placeSection(.trailing, order: 1)
+                            if case let .missed(words) = viewModel.stage { missed(words).placeSection(.trailing, order: 2) }
+                            if showsOtherWays { otherWays.placeSection(.trailing, order: 3) }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .placeWideSections()
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, Spacing.s5)
                     }
@@ -80,14 +83,17 @@ struct LocationCheckView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             LocationCheckPicture()
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
-                point("We keep match or no match and the date. Never where you were.")
-                point(
-                    "We check once more on another day when you open Pantopus at home.",
-                    detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
-                )
-            }
+        }
+    }
+
+    private var points: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
+            point("We keep match or no match and the date. Never where you were.")
+            point(
+                "We check once more on another day when you open Pantopus at home.",
+                detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
+            )
         }
     }
 
@@ -131,6 +137,7 @@ struct LocationCheckView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("locationCheck.settings")
@@ -165,6 +172,7 @@ struct LocationCheckView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("locationCheck.otherWays")

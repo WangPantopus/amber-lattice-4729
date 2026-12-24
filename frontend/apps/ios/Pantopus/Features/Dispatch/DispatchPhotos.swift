@@ -31,8 +31,15 @@ final class DispatchPhotoTray {
     }
 
     private(set) var photos: [Photo] = []
-    private(set) var isSending = false
+    private var isUploading = false
+    /// Photos dropped in are on their way here (`takesDroppedPhotos(into:)`).
+    fileprivate var isReceiving = false
     var problem: String?
+
+    /// Photos are on their way: what sends the ids waits for them.
+    var isSending: Bool {
+        isUploading || isReceiving
+    }
 
     /// The ids of the photos that went up, in order.
     var fileIds: [String] {
@@ -45,11 +52,22 @@ final class DispatchPhotoTray {
 
     func add(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty, !isSending else { return }
-        isSending = true
-        defer { isSending = false }
+        isUploading = true
+        await send(items.count) { try? await items[$0].loadTransferable(type: Data.self) }
+    }
+
+    fileprivate func add(dropped: [DroppedPhoto]) {
+        guard !dropped.isEmpty, !isUploading else { return }
+        isUploading = true
+        Task { await send(dropped.count) { dropped[$0].data } }
+    }
+
+    /// Picked or dropped, each photo goes the same way: small enough to send, up, and in the tray.
+    private func send(_ count: Int, _ read: (Int) async -> Data?) async {
+        defer { isUploading = false }
         problem = nil
-        for item in items.prefix(room) {
-            guard let data = try? await item.loadTransferable(type: Data.self),
+        for index in 0..<min(count, room) {
+            guard let data = await read(index),
                   let jpeg = PlanPhotoPrep.jpeg(from: data), let preview = UIImage(data: jpeg) else {
                 problem = "That picture couldn't be read."
                 continue
@@ -73,6 +91,17 @@ final class DispatchPhotoTray {
     }
 }
 
+extension View {
+    /// Photos dragged onto this page go into its tray, as picked ones do. On the whole sheet or panel the tray is in.
+    func takesDroppedPhotos(into tray: DispatchPhotoTray, enabled: Bool = true) -> some View {
+        acceptsDroppedPhotos(
+            limit: tray.room,
+            enabled: enabled && !tray.isSending,
+            isLoading: Binding(get: { tray.isReceiving }, set: { tray.isReceiving = $0 })
+        ) { tray.add(dropped: $0) }
+    }
+}
+
 /// The tray: the pictures picked so far, each with its remove button, and "Add photos".
 struct DispatchPhotoTrayView: View {
     let tray: DispatchPhotoTray
@@ -82,10 +111,23 @@ struct DispatchPhotoTrayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if !tray.photos.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.s2) {
+                if WideLayout.isBigScreen {
+                    // Large enough to see what each shows, all of them at once.
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 104), spacing: Spacing.s2)],
+                        alignment: .leading,
+                        spacing: Spacing.s2
+                    ) {
                         ForEach(tray.photos) { photo in
-                            thumbnail(photo)
+                            thumbnail(photo, size: nil)
+                        }
+                    }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.s2) {
+                            ForEach(tray.photos) { photo in
+                                thumbnail(photo, size: 72)
+                            }
                         }
                     }
                 }
@@ -111,11 +153,13 @@ struct DispatchPhotoTrayView: View {
         }
     }
 
-    private func thumbnail(_ photo: DispatchPhotoTray.Photo) -> some View {
-        Image(uiImage: photo.preview)
-            .resizable()
-            .scaledToFill()
-            .frame(width: 72, height: 72)
+    /// `size`: a phone's fixed tile; nil fills its place in the grid.
+    private func thumbnail(_ photo: DispatchPhotoTray.Photo, size: CGFloat?) -> some View {
+        Color.clear
+            .frame(width: size, height: size)
+            .aspectRatio(1, contentMode: .fit)
+            // What fills past the tile isn't there to tap: it would cover the next one's remove button.
+            .overlay { Image(uiImage: photo.preview).resizable().scaledToFill().allowsHitTesting(false) }
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay {
                 if photo.fileId == nil { ProgressView() }
@@ -127,6 +171,7 @@ struct DispatchPhotoTrayView: View {
                     Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Theme.Color.appText.opacity(0.7)))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(horizontal: 11, vertical: 11)
                 }
                 .buttonStyle(.plain)
@@ -145,24 +190,38 @@ struct DispatchDoneSheet: View {
     @State private var tray = DispatchPhotoTray()
     @FocusState private var typing: Bool
 
+    /// What the sheet holds is this tall: an iPad's card is as tall. Its usual height until it is measured.
+    @State private var height: CGFloat = 300
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                DispatchPanel(identifier: "dispatch.done") {
-                    Text("They'll be asked to confirm it's complete.")
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    TextField("What you did (optional)", text: $note, axis: .vertical)
-                        .scaledFont(15)
-                        .lineLimit(2...6)
-                        .focused($typing)
-                        .padding(Spacing.s3)
-                        .typesInFieldOnTap($typing)
-                        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityIdentifier("dispatch.done.note")
-                    DispatchPhotoTrayView(tray: tray, label: "Add photos of the work")
+                Group {
+                    // The note and the photos are the sheet's own, so folding or opening a Duo keeps them.
+                    if WideLayout.isBigScreen {
+                        // The photos stand beside the words about them where the card is wide.
+                        WideColumns {
+                            DispatchPanel(identifier: "dispatch.done") {
+                                askedToConfirm
+                                noteField
+                            }
+                            .placeColumn(.leading, order: 0)
+                            DispatchPanel(identifier: "dispatch.done.photos") {
+                                DispatchPhotoTrayView(tray: tray, label: "Add photos of the work")
+                            }
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        }
+                    } else {
+                        DispatchPanel(identifier: "dispatch.done") {
+                            askedToConfirm
+                            noteField
+                            DispatchPhotoTrayView(tray: tray, label: "Add photos of the work")
+                        }
+                    }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Done with the job?")
@@ -172,18 +231,48 @@ struct DispatchDoneSheet: View {
                     Button("Not yet", action: onClose)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Send") {
-                        Task {
-                            await model.reportDone(notes: note, mediaFileIds: tray.fileIds)
-                            onClose()
-                        }
-                    }
-                    .disabled(tray.isSending || model.working != nil)
-                    .accessibilityIdentifier("dispatch.done.send")
+                    Button("Send", action: send)
+                        .disabled(tray.isSending || model.working != nil)
+                        .accessibilityIdentifier("dispatch.done.send")
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        .quoteCardHeight(height)
+        // Page-wide on an iPad and only as tall as its two parts. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        // "Not yet" drops the note and the photos without asking, so Esc does it only while there are none.
+        .closesOnEscape(
+            "Not yet",
+            enabled: note.isEmpty && tray.photos.isEmpty && !tray.isSending && model.working == nil,
+            perform: onClose
+        )
+        .keepsTypedWords(!note.isEmpty || !tray.photos.isEmpty || tray.isSending || model.working != nil)
+        .sendsOnCommandReturn(enabled: !tray.isSending, isSending: model.working != nil, perform: send)
+        .takesDroppedPhotos(into: tray, enabled: model.working == nil)
+    }
+
+    private func send() {
+        Task {
+            await model.reportDone(notes: note, mediaFileIds: tray.fileIds)
+            onClose()
+        }
+    }
+
+    private var askedToConfirm: some View {
+        Text("They'll be asked to confirm it's complete.")
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+    }
+
+    private var noteField: some View {
+        TextField("What you did (optional)", text: $note, axis: .vertical)
+            .scaledFont(15)
+            .lineLimit(WideLayout.isBigScreen ? 5...12 : 2...6)
+            .focused($typing)
+            .padding(Spacing.s3)
+            .typesInFieldOnTap($typing)
+            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .accessibilityIdentifier("dispatch.done.note")
     }
 }
 
@@ -200,5 +289,6 @@ private struct DispatchAddPhotosLabel: View {
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .pointerHighlightsWords()
     }
 }

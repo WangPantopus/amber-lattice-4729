@@ -100,6 +100,9 @@ struct PickupTimeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 560
+
     var body: some View {
         NavigationStack {
             content
@@ -113,10 +116,11 @@ struct PickupTimeSheet: View {
                     }
                 }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }
         .accessibilityIdentifier("pickupTime")
+        .closesOnEscape("Cancel") { dismiss() }
     }
 
     @ViewBuilder private var content: some View {
@@ -183,6 +187,7 @@ struct PickupTimeSheet: View {
                                 .frame(minHeight: 40)
                                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .hitArea(vertical: 2)
                         }
                         .buttonStyle(.plain)
@@ -226,6 +231,7 @@ struct PickupTimeSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: on ? 2 : 1)
             )
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

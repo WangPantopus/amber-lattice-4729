@@ -73,6 +73,13 @@ final class ServiceBookingModel {
         saved?.canChange == true
     }
 
+    /// Nothing here differs from what is saved: closing loses nothing.
+    var isUntouched: Bool {
+        guard let saved else { return true }
+        return isOn == saved.on && pay == saved.pay && depositText == saved.depositCents.map(QuoteDraft.typed) ?? ""
+            && requiresApproval == saved.requiresApproval && place == saved.place && cancel == saved.cancel
+    }
+
     /// Why customers can't book it: it can't be switched on yet, or it is on and the booking page is paused or off.
     var blocked: ServiceBookingDTO.Blocked? {
         saved?.blocked
@@ -180,6 +187,9 @@ struct ServiceBookingSheet: View {
     let onClose: @MainActor () -> Void
 
     @State private var model: ServiceBookingModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the settings in two columns on a wide sheet.
+    @State private var width: CGFloat = 0
 
     init(businessId: String, itemId: String, serviceName: String, onClose: @escaping @MainActor () -> Void) {
         self.serviceName = serviceName
@@ -201,9 +211,12 @@ struct ServiceBookingSheet: View {
                     }
                 }
         }
-        .interactiveDismissDisabled(model.isSaving)
+        .keepsTypedWords(!model.isUntouched, isBusy: model.isSaving)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("serviceBookingSheet")
+        .closesOnEscape("Cancel", enabled: !model.isSaving && model.isUntouched, perform: onClose)
         .task { await model.load() }
         .alert(
             "Saved",
@@ -217,12 +230,22 @@ struct ServiceBookingSheet: View {
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            VStack(spacing: Spacing.s4) {
-                Shimmer(height: 64, cornerRadius: Radii.lg)
-                Shimmer(height: 180, cornerRadius: Radii.lg)
-                Spacer()
+            VStack(spacing: Spacing.s0) {
+                // Where the form of a service that takes bookings will be: its switch, and payment beside it on a wide
+                // sheet, else under it in the form's 640 pt column.
+                WideColumns {
+                    Shimmer(height: 64, cornerRadius: Radii.lg)
+                        .placeColumn(.leading, order: 0)
+                    Shimmer(height: 180, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                }
+                Spacer(minLength: Spacing.s0)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+            .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading online booking")
         case let .failed(message):
@@ -235,28 +258,40 @@ struct ServiceBookingSheet: View {
 
     private var form: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text(serviceName)
-                    .scaledFont(17, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                onSwitch
-                if let blocked = model.blocked {
-                    blockedNote(blocked)
-                }
-                if model.isOn {
-                    if let choices = model.saved?.placeChoices, !choices.isEmpty {
+            // On a wide sheet: the service, its switch and where it's done in one column, payment, cancelling and
+            // approval beside them. Elsewhere one column, in this order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(serviceName)
+                        .scaledFont(17, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    onSwitch
+                    if let blocked = model.blocked {
+                        blockedNote(blocked)
+                    }
+                    if model.isOn, let choices = model.saved?.placeChoices, !choices.isEmpty {
                         list("Where it's done", choices, picked: $model.place, group: "where")
                     }
-                    payment
-                    if !model.cancelChoices.isEmpty {
-                        list("If they cancel", model.cancelChoices, picked: $model.cancel, group: "cancel")
+                }
+                .placeColumn(.leading, order: 0)
+                if model.isOn {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        payment
+                        if !model.cancelChoices.isEmpty {
+                            list("If they cancel", model.cancelChoices, picked: $model.cancel, group: "cancel")
+                        }
+                        approval
                     }
-                    approval
+                    // In one column the stack's gap; beside the other column it is left out.
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 }
             }
             .disabled(!model.canChange)
-            .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+            // Two columns only with booking on; off (or blocked), the switch alone keeps the 640 pt column.
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) && model.isOn ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -348,6 +383,7 @@ struct ServiceBookingSheet: View {
                     Text(label)
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.business)
+                        .pointerHighlight(outset: Spacing.s1)
                         .hitArea(horizontal: 4, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -391,6 +427,7 @@ struct ServiceBookingSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .disabled(!choice.available)

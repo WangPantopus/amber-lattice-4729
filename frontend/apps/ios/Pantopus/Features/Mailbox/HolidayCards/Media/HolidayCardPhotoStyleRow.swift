@@ -113,6 +113,7 @@ struct HolidayCardPhotoStyleRow: View {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .strokeBorder(chosen ? MailPaper.cardNote : Color.clear, lineWidth: 2)
                     )
+                    .pointerLift(cornerRadius: 5)
                 Text(look.title)
                     .font(.system(size: 12, weight: chosen ? .semibold : .medium))
                     .foregroundStyle(chosen ? HolidayCardDesk.text(.dark) : HolidayCardDesk.muted(.dark))

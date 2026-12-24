@@ -25,9 +25,9 @@ struct ReinventedNearMeChip: View {
 
     /// Offered on Around me to a person with no Home (as this phone last read it) whose location isn't shared yet, and
     /// no place searched in the lens.
-    static func offered(reach: String) -> Bool {
+    static func offered(reach: String, searched: ReinventedSearchedPlace.Place?) -> Bool {
         reach == "around" && RootTabOrder.knownNoHome() && !DeviceLocationProvider.shared.isAuthorized
-            && ReinventedSearchedPlace.shared.place == nil
+            && searched == nil
     }
 
     var body: some View {
@@ -67,7 +67,7 @@ struct ReinventedNearMeChip: View {
         found = true
         map.lookMoved()
         onFound()
-        if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
+        if let open = map.searched.lastOpen, map.shownRegion != nil {
             map.flyTown(to: coordinate, into: open)
         } else {
             map.fly(ReinventedMapModel.townRegion(around: coordinate), seconds: 0.5)
@@ -89,6 +89,7 @@ private struct ReinventedLocateChipLabel: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
         .background(Capsule().fill(Theme.Color.primary50))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }
@@ -125,7 +126,7 @@ extension ReinventedMapModel {
     func goToPhone() {
         let location = DeviceLocationProvider.shared
         if location.isAuthorized, let here = location.lastKnown() {
-            flyTown(to: here, into: ReinventedSearchedPlace.shared.lastOpen)
+            flyTown(to: here, into: searched.lastOpen)
             return
         }
         Task {
@@ -137,7 +138,7 @@ extension ReinventedMapModel {
             lookMoved()
             if let here {
                 let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
-                flyTown(to: coordinate, into: ReinventedSearchedPlace.shared.lastOpen)
+                flyTown(to: coordinate, into: searched.lastOpen)
             } else {
                 // Allowed, but no fix yet: the map follows the phone once it has one and stays where it is until then
                 // (never `.automatic`, which frames the map's own pins: `ReinventedMapStart`).
@@ -152,10 +153,12 @@ extension ReinventedMapModel {
 /// The chip's own alert, for the rail's "Back to where I am" and ✕ on a searched place.
 struct ReinventedLocationOffAlert: ViewModifier {
     @State private var off = ReinventedLocationOff.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
-        content.alert("Location is off for Pantopus", isPresented: $off.said) {
+        let said = AppScenes.shared.oneWindow($off.said, "pulse.locationOff", in: sceneID)
+        content.alert("Location is off for Pantopus", isPresented: said) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }

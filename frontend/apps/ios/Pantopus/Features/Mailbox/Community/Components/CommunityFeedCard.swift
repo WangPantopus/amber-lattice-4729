@@ -20,15 +20,19 @@ struct CommunityFeedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            header
-            senderRow
-            if let body = item.body {
-                Text(body)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(3)
-                    .accessibilityIdentifier("communityMail_card_body_\(item.id)")
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                header
+                senderRow
+                if let body = item.body {
+                    Text(body)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .lineLimit(3)
+                        .accessibilityIdentifier("communityMail_card_body_\(item.id)")
+                }
             }
+            // Two across on a big screen, both cards of a row are as tall as the taller one, what can be done at the foot.
+            .frame(maxHeight: WideLayout.mayBeBigScreen ? .infinity : nil, alignment: .top)
             statsRow
             reactionBar
             if item.offersRsvp {
@@ -79,6 +83,7 @@ struct CommunityFeedCard: View {
                 Icon(.flag, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Flag for review")
@@ -116,7 +121,7 @@ struct CommunityFeedCard: View {
     }
 
     private func stat(icon: PantopusIcon, text: String) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: WideLayout.isBigScreen ? 5 : 3) {
             Icon(icon, size: 13, color: Theme.Color.appTextMuted)
             Text(text)
                 .font(.system(size: 11))
@@ -132,7 +137,7 @@ struct CommunityFeedCard: View {
                 let active = item.isReacted(reaction)
                 let count = item.count(for: reaction)
                 Button(action: { onReact(reaction) }, label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: WideLayout.isBigScreen ? Spacing.s1 : 3) {
                         Icon(
                             reaction.icon,
                             size: 13,
@@ -146,8 +151,12 @@ struct CommunityFeedCard: View {
                     }
                     .padding(.horizontal, Spacing.s2)
                     .padding(.vertical, 5)
+                    // Read and hit from farther away on a big screen: taller there, and everywhere 44 points to the touch.
+                    .frame(minHeight: WideLayout.isBigScreen ? 32 : nil)
                     .background(active ? Theme.Color.primary50 : Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .hitArea(vertical: WideLayout.isBigScreen ? 6 : 10)
                 })
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(reaction.label), \(count)")
@@ -167,6 +176,7 @@ struct CommunityFeedCard: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("communityMail_rsvp_\(item.id)")

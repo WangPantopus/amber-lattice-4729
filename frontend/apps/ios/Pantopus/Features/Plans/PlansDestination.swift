@@ -23,14 +23,19 @@ struct PlansDestination: View {
                     // plan's own screen is left.
                     .onDisappear { if !path.contains(route) { PlanBringHostClaim.shared.left(planId: id) } }
             case let .requests(planId):
-                PlanRequestsScreen(planId: planId, onOpenProfile: { path.append(.profile(userId: $0)) }, onBack: { pop() })
+                PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
+                    PlanRequestsScreen(planId: planId, onOpenProfile: openProfile, onPersonLeft: personLeft) { pop() }
+                }
             case let .whosComing(planId):
-                PlanWhosComingScreen(
-                    planId: planId,
-                    onOpenProfile: { path.append(.profile(userId: $0)) },
-                    onOpenRequests: { path.append(.requests(planId: planId)) },
-                    onBack: { pop() }
-                )
+                PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
+                    PlanWhosComingScreen(
+                        planId: planId,
+                        onOpenProfile: openProfile,
+                        onPersonLeft: personLeft,
+                        onOpenRequests: { path.append(.requests(planId: planId)) },
+                        onBack: { pop() }
+                    )
+                }
             case let .bringList(planId):
                 PlanBringListRoute(planId: planId) { pop() }
             case let .change(planId):
@@ -38,14 +43,7 @@ struct PlansDestination: View {
             case let .pickDate(planId):
                 PlanPickDateScreen(planId: planId) { pop() }
             case let .profile(userId):
-                PublicProfileView(
-                    userId: userId,
-                    onBack: { pop() },
-                    onOpenMessages: { profile in path.append(.chat(.directMessage(with: profile))) },
-                    onOpenProfile: { otherId in path.append(.profile(userId: otherId)) },
-                    onOpenPost: { postId in path.append(.post(postId: postId)) }
-                )
-                .toolbar(.hidden, for: .navigationBar)
+                PlanPersonProfile(userId: userId, path: $path) { pop() }
             case let .post(postId):
                 PulsePostDetailView(
                     postId: postId,
@@ -70,6 +68,8 @@ struct PlansDestination: View {
                 PlanCheckScreen(planId: planId, onBack: { pop() }, onOpenChat: { path.append(.chatAbout($0, firstLine: $1)) })
             case let .checks(planId):
                 PlanChecksScreen(planId: planId) { pop() }
+            case let .planChat(chat):
+                PlanChatScreen(route: chat) { pop() }
             case let .chat(dest), let .chatAbout(dest, _):
                 ChatConversationView(
                     viewModel: ChatConversationViewModel(
@@ -104,8 +104,10 @@ struct PlansDestination: View {
         return nil
     }
 
+    /// Takes this screen off the stack, wherever it is by now, and nothing else: a save can end after another page was
+    /// opened beside the plan, or after the person went back.
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if let index = path.lastIndex(of: route) { path.remove(at: index) }
     }
 }
 
@@ -133,12 +135,20 @@ struct PlanChatRoute: Hashable, Identifiable {
 /// plan, with the plan above the messages.
 struct PlanChatScreen: View {
     let route: PlanChatRoute
-    @Environment(\.dismiss) private var dismiss
+    /// Back to the plan, or, open beside the plan, to the map.
+    let onBack: @MainActor () -> Void
     /// A sender's profile, opened from their name or photo, on top of the chat.
     @State private var profileUserId: String?
     /// A conversation with them, from their profile's Message.
     @State private var directMessage: InboxConversationDestination?
     @Environment(\.plansListBesideMap) private var besideMap
+    @Environment(\.planPageNextTo) private var nextTo
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
+
+    /// The strip above the messages opens the plan; beside its plan there is nothing to open.
+    private var openPlan: (@MainActor () -> Void)? {
+        nextTo == .itsPlan ? nil : onBack
+    }
 
     var body: some View {
         ChatConversationView(
@@ -149,18 +159,21 @@ struct PlanChatScreen: View {
             ),
             mode: .dm,
             onOpenProfile: { profileUserId = $0 },
-            onBack: { dismiss() }
+            onBack: { onBack() }
         )
         .environment(\.chatPlanContext, ChatPlanContext(
             kind: route.kind,
             when: route.when,
             place: route.place,
-            closedNote: route.closedNote
-        ) { dismiss() })
+            closedNote: route.closedNote,
+            onOpenPlan: openPlan
+        ))
         .toolbar(.hidden, for: .navigationBar)
         .hidesTabBar(!besideMap)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planChat")
+        // Asked for by "Message guests" while it is open: what was opened from it closes.
+        .onChange(of: pages?.chatCalls) { (profileUserId, directMessage) = (nil, nil) }
         .navigationDestination(item: $profileUserId) { userId in
             PublicProfileView(
                 userId: userId,
@@ -169,6 +182,8 @@ struct PlanChatScreen: View {
                 onOpenProfile: { profileUserId = $0 }
             )
             .toolbar(.hidden, for: .navigationBar)
+            .readableColumn()
+            .modifier(PlanChatEscape { profileUserId = nil })
             .navigationDestination(item: $directMessage) { dest in
                 ChatConversationView(
                     viewModel: ChatConversationViewModel(
@@ -182,7 +197,25 @@ struct PlanChatScreen: View {
                 ) { directMessage = nil }
                     .toolbar(.hidden, for: .navigationBar)
                     .hidesTabBar(!besideMap)
+                    .readableColumn()
+                    .modifier(PlanChatEscape { directMessage = nil })
             }
+        }
+    }
+}
+
+/// VoiceOver's two-finger scrub on a screen opened from the chat goes back to what is under it. Beside a plan it would
+/// close the whole page otherwise (`PlansPageBeside`); on a phone the stack does it by itself.
+private struct PlanChatEscape: ViewModifier {
+    let close: () -> Void
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(.escape) { close() }
+        } else {
+            content
         }
     }
 }

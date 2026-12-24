@@ -45,6 +45,14 @@ struct MomentsComposerChoice: View {
         }
         // The file handed to this composer waits for its gate: the sweep the composer runs as it opens leaves it.
         .onAppear { MomentsDraftFiles.awaitsComposer(request.shared?.file) }
+        .restsWithItsWindow {
+            request.model.camera.rest()
+        } wakes: {
+            // Brought to another window meanwhile: the camera is that one's now.
+            let open = ReinventedStudioPresenter.shared.composing
+            if let open, open.model === request.model, open.id != request.id { return }
+            if request.model.wantsCamera { Task { await request.model.camera.wake() } }
+        }
         // Today's composer starts a photo from the album or another app whole (`placeWholeByDefault`); the Studio shows
         // every photo whole on its first screen already.
         .onChange(of: request.studio && reinvented.isOn, initial: true) { _, studio in
@@ -84,6 +92,8 @@ struct MomentsComposerChoice: View {
 
     /// Today's composer takes the draft: what only the Studio makes goes, or is drawn into the picture.
     private func leaveStudio() {
+        // What phase 3 chose in the Studio, or opened it for, goes with it.
+        TogetherStudio.shared.release(request.model)
         // Today's composer knows nothing of a made-up name: going back, the Moment is the person's own again.
         request.model.postsUnderMadeUpName = false
         // Nor stamps: today's server refuses them while the switch is off.
@@ -125,6 +135,7 @@ struct MomentsStudioComposer: View {
     /// How the iPhone Duo is held, as this cover reads it; until then, as the Moments tab read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    @Environment(\.appSceneID) private var sceneID
 
     private var duo: MomentsDuoScreen {
         ownScreen ?? openerScreen
@@ -143,6 +154,8 @@ struct MomentsStudioComposer: View {
                 if duo.pose == .phone || duo.pose == .closed || duo.pose.isWide {
                     MomentsStudioStage(model: model, onPosted: posted)
                         .environment(\.colorScheme, .dark)
+                        // The Studio closed, or the Duo was turned upright, with a tool still open beside the picture.
+                        .onDisappear(perform: model.studioToolClosed)
                 } else {
                     MomentsPostStage(model: model, onPosted: posted)
                 }
@@ -160,17 +173,21 @@ struct MomentsStudioComposer: View {
                     case .text: MomentsTextCardEditor(model: model, onClose: close)
                     }
                 }
+                .takesDroppedPhoto(model)
                 // Moment | Post (the new Pulse's +): one capsule under Library · Camera · Text. A Moment is made here
                 // and fades in 24 hours; Post opens today's Pulse composer, where a post stays.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if model.offersPost {
-                        ReinventedMomentPostCapsule { switchToPost() }
+                    if model.offersPost, !switchUnderTabs {
+                        ReinventedMomentPostCapsule { ReinventedCreateSwitch.shared.openPost(from: model) }
                             .padding(.top, Spacing.s1)
                             .padding(.bottom, Spacing.s2)
                             .frame(maxWidth: .infinity)
+                            // Half folded like a book it stands past the fold, as the tabs over it do.
+                            .padding(.leading, duo.pastFold)
                             .background(Color.black)
                     }
                 }
+                .environment(\.momentOrPostUnderTabs, switchUnderTabs)
                 .environment(\.colorScheme, .dark)
             }
         }
@@ -194,9 +211,13 @@ struct MomentsStudioComposer: View {
                 model.camera.stop()
             }
         }
-        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
+        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { asks in
+            // Gone with its window, it is asked again where the Moment goes on.
+            if ReinventedStudioPresenter.shared.goesOn(model, elsewhereThan: sceneID) { return }
+            model.asksAdult = asks
+        })) {
             MomentsAdultSheet(model: model, onDecline: close)
-                .presentationDetents([.height(300)])
+                .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()
         }
         .alert(
@@ -239,11 +260,21 @@ struct MomentsStudioComposer: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) { ownScreen = screen }
         }))
-        // The Studio closed, or handed its draft back to today's composer: what phase 3 chose in it, or opened it for,
-        // goes then, and not whenever the picture's screen leaves for the camera, Text or Draw.
-        .onDisappear { TogetherStudio.shared.release(model) }
+        // The Studio closed: what phase 3 chose in it, or opened it for, goes then, and not whenever the picture's screen
+        // leaves for the camera, Text or Draw. Nor when only its window went: the next one shows the same Moment, and one
+        // sealed for later would have gone out for everyone to see.
+        .onDisappear {
+            if ReinventedStudioPresenter.shared.composing?.model !== model { TogetherStudio.shared.release(model) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.compose")
+    }
+
+    /// The camera and the text card in two halves (a big screen held sideways) or half folded on a table are laid out
+    /// over the whole screen: a bar across the bottom lay over the foot of the picture there, or over the tabs, and
+    /// across the fold. The tabs carry Moment | Post themselves then. The library ends above the bar in every pose.
+    private var switchUnderTabs: Bool {
+        model.offersPost && model.mode != .library && (duo.pose.isWide || duo.pose == .table)
     }
 
     private func posted() {
@@ -269,13 +300,5 @@ struct MomentsStudioComposer: View {
     private func leave() {
         model.abandon()
         onClose()
-    }
-
-    /// "Post · stays": the words of a card being written go with the person to the composer.
-    private func switchToPost() {
-        Task {
-            let draft = await ReinventedPostDraft.from(studio: model)
-            ReinventedCreateSwitch.shared.openPost(draft)
-        }
     }
 }

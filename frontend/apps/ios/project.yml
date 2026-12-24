@@ -153,8 +153,11 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # More than one window on iPad only. With one key for every device the open Duo would have several too.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        UIApplicationSceneManifest~ipad:
+          UIApplicationSupportsMultipleScenes: true
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: "Pantopus uses your location to help find your address and show nearby activity."
         NSCameraUsageDescription: "Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands."
@@ -180,6 +183,8 @@ targets:
         # top row (ShareSuggestions.swift donates them; PantopusShare takes the tap).
         NSUserActivityTypes:
           - INSendMessageIntent
+          # A chat, a post or a plan opened in a window of its own on an iPad (AppWindowLink).
+          - app.pantopus.window
     entitlements:
       path: Pantopus/Resources/Pantopus.entitlements
       properties:
@@ -414,6 +419,8 @@ targets:
         buildPhase: resources
       # Shared contract: the extension writes the share, the app reads it.
       - path: Pantopus/Core/ShareIn/ShareInbox.swift
+      # Off the half-folded iPhone Duo's fold, as the app's own placeholders.
+      - path: Pantopus/Core/Design/Components/CenteredClearOfFold.swift
     entitlements:
       path: PantopusShare/PantopusShare.entitlements
       properties:

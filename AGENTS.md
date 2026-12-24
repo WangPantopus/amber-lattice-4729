@@ -105,6 +105,14 @@ PRs, screenshots and chat. Preserve unrelated local work.
   switch.
   On December 23 the founder put "Send a card" under `+` (Create or ask, and the new Pulse's own), and said a day's cards
   come down when it's over, as Christmas cards do after December 31.
+  On December 20 the founder also asked that every iOS screen use the big screens of the open iPhone Duo and of every
+  iPad window, upright and sideways, "not the same as iPhone simply" (what was built:
+  [docs/product/big-screens](docs/product/big-screens/README.md)). The open Duo turns both ways; iPhones and the closed
+  Duo stay upright and look as before. On iPad windows of 1,024 pt and wider the side menu is a sidebar, which in
+  Business Mode also lists the sub-tabs; the bottom bar keeps its tabs and their order at every size. A new or changed
+  iOS screen is made for these sizes in the same PR, with the shared helpers and no device check of its own
+  ([frontend/apps/ios/CLAUDE.md](frontend/apps/ios/CLAUDE.md), "Big screens"), and is looked at on an iPad and the open
+  Duo besides an iPhone. None of it is behind a switch.
   On December 21 the founder approved step 1 of "Pulse, made simple" for the new Pulse on iOS, Android and web (what
   was built: [docs/product/pulse-made-simple-2026-12-21](docs/product/pulse-made-simple-2026-12-21/README.md)). Two
   parts change the November 28 design: a swipe up in the small list opens it, and the small list has the whole list's

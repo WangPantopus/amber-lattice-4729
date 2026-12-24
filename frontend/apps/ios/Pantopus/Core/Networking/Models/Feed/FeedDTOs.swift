@@ -465,17 +465,6 @@ public extension FeedPostDTO {
     /// (it stands in for "Visitor"), with the day it was taken once that's
     /// more than a week ago. Nil for every other post.
     func photoProvenanceLabel(now: Date = Date()) -> String? {
-        guard locationBasis == "photo" else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let raw = photoTakenAt,
-              let taken = parser.date(from: raw) ?? ISO8601DateFormatter().date(from: raw),
-              now.timeIntervalSince(taken) > 7 * 86400
-        else { return "Photo taken here" }
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        let sameYear = Calendar.current.isDate(taken, equalTo: now, toGranularity: .year)
-        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMMd" : "MMMyyyy")
-        return "Photo taken here \(sameYear ? "on" : "in") \(formatter.string(from: taken))"
+        PostPhotoMark.label(basis: locationBasis, takenAt: photoTakenAt, now: now)
     }
 }

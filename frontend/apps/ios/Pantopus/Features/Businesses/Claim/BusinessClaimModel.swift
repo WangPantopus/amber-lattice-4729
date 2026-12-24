@@ -48,9 +48,13 @@ final class BusinessClaimModel: WizardModel {
     /// reads differently (K2 asks first).
     private(set) var existingName: String?
     private(set) var nameConfirmedFor: String?
+    /// Claim mode: the page that exists, for the preview beside the steps on a big screen.
+    private(set) var existing: BusinessDetailResponse?
 
-    // The business being proved: the draft made on "This is my business", or the existing one.
+    /// The business being proved: the draft made on "This is my business", or the existing one.
     private(set) var businessId: String?
+    /// The draft's own username, for the preview: it was picked from the record's name and can't change later.
+    private(set) var draftUsername: String?
     private var createdLocationId: String?
     /// Create mode: the result the draft was made for. Its username comes from that name and can't change later.
     private var draftFor: String?
@@ -123,7 +127,8 @@ final class BusinessClaimModel: WizardModel {
         let api = api
         async let detail: BusinessDetailResponse? = try? api.request(BusinessesEndpoints.business(businessId: existingBusinessId))
         async let status: ClaimStatusResponse? = try? api.request(BusinessClaimEndpoints.status(businessId: existingBusinessId))
-        existingName = await detail?.business.name?.claimTrimmed
+        existing = await detail
+        existingName = existing?.business.name?.claimTrimmed
         pendingPostcard = await status?.pending.first { $0.method == ClaimProof.mailCode.rawValue }
     }
 
@@ -471,6 +476,7 @@ final class BusinessClaimModel: WizardModel {
                 response = try await api.request(BusinessesEndpoints.createBusinessFull(request(nil)))
             }
             businessId = response.business.id
+            draftUsername = response.business.username ?? username
             createdLocationId = response.locationId
             draftFor = candidate.candidateId
             // The draft is made with the person's sign-in email (the account needs one); the server puts it on the
@@ -497,6 +503,7 @@ final class BusinessClaimModel: WizardModel {
             return false
         }
         businessId = nil
+        draftUsername = nil
         createdLocationId = nil
         draftFor = nil
         codesLimitedUntil = nil
@@ -836,6 +843,7 @@ final class BusinessClaimModel: WizardModel {
         filled.hasLocation = createdLocationId != nil
         if let existingBusinessId,
            let detail: BusinessDetailResponse = try? await api.request(BusinessesEndpoints.business(businessId: existingBusinessId)) {
+            existing = detail
             ClaimPagePrefill.keepExisting(&filled, detail: detail)
             filled.hasLocation = detail.profile?.primaryLocation != nil || !detail.locations.isEmpty
             let locationId = detail.profile?.primaryLocation?.id

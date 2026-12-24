@@ -78,9 +78,10 @@ struct ReinventedMomentPicture: View {
 
     /// Width over height.
     static let shape: CGFloat = 3.0 / 4.0
+    static let radius = Radii.xl
 
     private var outline: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
     }
 
     var body: some View {
@@ -219,7 +220,7 @@ struct ReinventedMomentAuthor<Label: View>: View {
 
     var body: some View {
         if let onAuthor {
-            Button(action: onAuthor) { label().contentShape(Rectangle()) }
+            Button(action: onAuthor) { label().contentShape(Rectangle()).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(moment.author.name)'s profile")
                 .accessibilityHint("Opens their profile")
@@ -268,10 +269,12 @@ struct ReinventedMomentTile: View {
             Button(action: onOpen) {
                 ReinventedMomentPicture(moment: moment, stackCount: cell.count)
                     .contentShape(Rectangle())
+                    .pointerCardHover(cornerRadius: ReinventedMomentPicture.radius)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false, stackCount: cell.count))
             .accessibilityHint("Opens the Moment")
+            .modifier(ReinventedOpenTrait())
             .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
             // The words under the picture open the Moment too, but for the face and the name.
             VStack(alignment: .leading, spacing: 4) {
@@ -285,6 +288,7 @@ struct ReinventedMomentTile: View {
                 byline
             }
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.sm)
             .onTapGesture(perform: onOpen)
             if let why = cell.why { ReinventedWhyLine(why: why) }
         }
@@ -341,10 +345,12 @@ struct ReinventedMomentLead: View {
                     ReinventedMomentPicture(moment: moment, stackCount: kept ? 1 : cell.count)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: ReinventedMomentPicture.radius)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, stackCount: kept ? 1 : cell.count, distance: distance))
                 .accessibilityHint("Opens the Moment")
+                .modifier(ReinventedOpenTrait())
                 .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
                 // The words beside the picture open the Moment too, but for the face and the name.
                 words
@@ -352,6 +358,7 @@ struct ReinventedMomentLead: View {
                     .padding(.top, Spacing.s1)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                     .onTapGesture(perform: onOpen)
             }
             if let why = cell.why { ReinventedWhyLine(why: why) }

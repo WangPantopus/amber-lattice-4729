@@ -6,8 +6,10 @@
 //  O10, U1): the strip of faces becomes one glass pill at the bottom left,
 //  "9 new near you · Play all"; Show my location and + stay at the bottom
 //  right. Nothing in view, the phone's empty card takes the pill's place,
-//  358 pt wide, as do the location and load-failed cards. While a card is
-//  open beside the map, they all step aside (board O2).
+//  358 pt wide, as do the location and load-failed cards, and the phone's
+//  row for what the map can't hold: your Moments set to share later, and the
+//  ones with no location. While a card is open beside the map, they all step
+//  aside (board O2).
 //
 
 import SwiftUI
@@ -15,6 +17,7 @@ import SwiftUI
 struct MomentsMapOpenBottom: View {
     let viewModel: MomentsMapViewModel
     let postings: [MomentPosting]
+    let me: MomentAuthorDTO?
     let actions: MomentsMapActions
     /// A card is open beside the map.
     let hidden: Bool
@@ -51,16 +54,34 @@ struct MomentsMapOpenBottom: View {
         case .ready:
             if viewModel.loadFailed, !viewModel.loaded, postings.isEmpty {
                 MomentsLoadFailedCard { Task { await viewModel.load() } }
-            } else if viewModel.isEmpty, postings.isEmpty {
+            } else if viewModel.isEmpty, postings.isEmpty, !MomentsScheduled.shared.waiting {
                 if viewModel.tooWide {
                     MomentsZoomInCard { Task { await viewModel.locate() } }
                 } else {
                     MomentsEmptyCard(line: viewModel.emptyLine, onAdd: actions.compose)
                 }
+            } else if showsRow {
+                MomentsStrip(
+                    viewModel: viewModel,
+                    postings: postings,
+                    me: me,
+                    actions: actions,
+                    onRetry: MomentsUploader.shared.retry,
+                    onDiscard: MomentsUploader.shared.discard
+                )
             } else {
                 MomentsNewPill(viewModel: viewModel, actions: actions)
             }
         }
+    }
+
+    /// The phone's row in the pill's place, only for what has no pin to tap: a Moment waiting to share, which can be
+    /// deleted from it, and one with no location, yours while it posts too. Never by the spot that is open: the row and
+    /// the pill differ in height, and the map's bottom margin with them (`openMapBottomPadding`).
+    private var showsRow: Bool {
+        MomentsScheduled.shared.waiting
+            || viewModel.visibleRings.contains(where: \.noLocation)
+            || postings.contains(where: \.noLocation)
     }
 }
 
@@ -98,6 +119,7 @@ struct MomentsNewPill: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.newPill.playAll")
@@ -135,7 +157,7 @@ struct MomentsPostingPinButton: View {
 
     var body: some View {
         if case let .failed(message) = posting.phase {
-            Button { asking = true } label: { MomentsPostingPin(posting: posting, me: me) }
+            Button { asking = true } label: { MomentsPostingPin(posting: posting, me: me).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityHint("Try again or discard")
                 .confirmationDialog("Your Moment didn't post", isPresented: $asking, titleVisibility: .visible) {
@@ -148,5 +170,43 @@ struct MomentsPostingPinButton: View {
         } else {
             MomentsPostingPin(posting: posting, me: me)
         }
+    }
+}
+
+// MARK: - The rings couldn't be read
+
+/// The first read of the rings failed (offline, the server busy).
+struct MomentsLoadFailedCard: View {
+    let onRetry: @MainActor () -> Void
+
+    var body: some View {
+        MomentsMapCard(
+            icon: .wifiOff,
+            title: "Couldn't load Moments",
+            line: "Check your connection and try again.",
+            button: "Try again",
+            buttonIcon: nil,
+            buttonId: "moments.retry",
+            action: onRetry
+        )
+        .accessibilityIdentifier("moments.loadFailed")
+    }
+}
+
+// MARK: - The map's notice and its key
+
+extension MomentsMapView {
+    /// The uploader's notice, in the window the person is using.
+    var saysNotice: Binding<Bool> {
+        AppScenes.shared.oneWindow(
+            Binding(get: { uploads.notice != nil }, set: { if !$0 { uploads.notice = nil } }),
+            "moments.notice",
+            in: sceneID
+        )
+    }
+
+    /// ⌘N while the map's + shows.
+    var newMomentKey: AppCommandAction? {
+        viewModel.phase == .ready ? AppCommandAction(title: "New Moment", perform: actions.compose) : nil
     }
 }

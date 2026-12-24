@@ -71,24 +71,64 @@ size. **No device checks in `Features/`:** no `userInterfaceIdiom`, `UIDevice`
 model checks, `UIScreen.main` or size class used as "is this an iPad". Need a
 rule the helpers don't give? Add it to the helpers.
 
+**The two gates.** `WideLayout.isBigScreen` is true in every iPad window and on
+the open Duo (and flips when the Duo folds); `WideLayout.mayBeBigScreen` is true
+on an iPad or a Duo, folded or open (it never flips). `WideLayout.isPad` only
+means "an iPad" (column width, wording): don't lay out by it. Pick a different
+view *tree* by `mayBeBigScreen` and decide the split inside it by
+`isBigScreen` and the room it has, or switch by value (`AnyLayout`, a modifier's
+argument). `if isBigScreen { A } else { B }` rebuilds A or B on every fold, so
+scroll, focus and typed text are lost; so does the width form,
+`GeometryReader { if width >= X { A } else { B } }`, on every turn, resize or
+fold. Keep each part in one slot and change only its frame or arguments.
+
+**Measuring a width.** Measure the room a layout is offered, never the parts
+that width sizes: a row whose columns get their widths from its own
+`.onGeometryChange` can grow but not shrink, so it is cut off when an iPad turns
+upright. Put `.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)`
+right before the `.onGeometryChange`; `maxWidth: .infinity` alone isn't enough.
+
 | You are drawing | Use |
 |---|---|
 | Any screen in a stack | `.readableColumn()` on the stack's first screen and on every `navigationDestination` (inside the stack: outside it has no effect). A cover or sheet with its own `NavigationStack` puts it on the stack's root. |
-| A screen of sections | `WideColumns { … }` in the scroll view, `placeColumn(.leading/.trailing, order:)` on each section, `wideColumnsScreen()` + `wideColumnsMargins()` on the screen: two columns where they fit (one each side of the Duo's fold), one column in the written order elsewhere. |
-| A list that opens items | `ListOfRowsView`, or `SideBySideSplit` for a tab: the list and the opened item side by side on a wide screen. |
-| A form or wizard | `FormShell` / `WizardShell` (they lay out wide themselves). A hand-made one-column form adds `readableColumnBesideFold()`. |
-| A short sheet | `presentationDetentsFittingContentOnIPad([...])` in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on big screens, the same detents on phones. **No raw `.presentationDetents(`** in `Features/`. |
-| A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). |
+| A screen of sections | `WideColumns { … }` in the scroll view, `placeColumn(.leading/.trailing, order:)` on each section, `wideColumnsScreen()` + `wideColumnsMargins()` on the screen: two columns from 738 pt (one each side of the Duo's fold), one column in the written order elsewhere. Without `wideColumnsScreen()` an iPad keeps the page in its reading column. A section that draws differently there reads `\.wideColumnsSplit`; a bar outside the columns takes their margin from `WideLayout.margin(in: width)`. **The Duo trap:** `wideColumnsScreen()` asks for the window on an iPad only; on the open Duo `WideColumns` asks by itself. So a page with panes of its own and no `WideColumns` stays a phone column there: it asks with `readableColumnWidens(from: WideLayout.columnsWidenFrom(…))`, in every state of the page so nothing moves between loading and loaded, and puts its panes on either side of the hinge (`readsPlaceHinge`), never at a fixed width across it. |
+| Short fields or tiles that share a row | `FittingColumns(minimum:most:spacing:)`: as many across as fit, one under the other where they don't. |
+| A list that opens items | `ListOfRowsView.opensBeside(placeholder:_:)`, `SearchListShell`'s `opensBeside(onItemChanged:_:)` for search results (a `ListRowCard` row opens beside by itself; a row of your own asks first: `@Environment(\.searchResultOpener) var opener`, then `if opener?(result) != true { push(result) }`; without that the rows still push and the place beside the list stays empty), or `ListBesideDetail` for a hand-made list: the list and the opened item side by side from 700 pt, a push elsewhere. The placeholder is a `BesideListNote` (an icon, what the page is, up to three counts the list already has, its main button), never a grey "Pick a …" alone; a `ListOfRows` screen fills it in by itself. A queue whose only row may open by itself passes `opensOnlyRow: true`: never a library, nor a list whose rows are marked read by opening them or hold a secret. The opened view runs inside the list screen (beside it, or over it after narrowing), so under `\.isOpenedBesideList` it hides its own Back (the shells' bars do it with `backHiddenBesideList()`; so does a hand-made bar) and sets no `.navigationTitle`, `.toolbar` items or tab-bar hiding. It also gets `\.besideList`: `close()` where it would pop itself (its item was deleted) and `itemChanged()` when the list should read its rows again; for a screen that only takes `onBack` and `onChanged`, `OpenedBesideList { list in … }` hands them over. A sheet or cover it presents inherits both values: the sheet helpers clear them, and a plain `.sheet` or `.fullScreenCover` puts `.sheetLeavesScreenColumn()` on its content. A direct `ListBesideDetail` passes `hasRows: false` once its list is empty or couldn't be read, so nothing asks to pick a row that isn't there. `SideBySideSplit` is for a whole tab. |
+| A hub that keeps pages alive behind the one shown | `readableColumnPreferencesHidden(hidden)` on each kept page, so a hidden page doesn't widen the reading column for the one shown. |
+| A map with its list | `MapListHybridShell`: from 720 pt the list is a panel beside the map, and `\.mapListShowsPanel` tells its slots (mark a tapped pin's item in the list rather than snapping to a card rail). |
+| A form | `FormShell`: its `FormFieldGroup`s flow into two columns on big screens by themselves, and `livePreview(_:)` puts what is being made beside the fields. A custom group card joins the columns with `formColumnGroup()`. The preview starts at 690 pt. A hand-made one-column form adds `readableColumnBesideFold()`, or `readableColumnBesideFoldWhereAlone()` where something may stand beside it. |
+| A wizard | `WizardShell`; `livePreview(contentWidth:_:)` puts what is being made beside the step from 690 pt (a card's width; a page that is read passes `.infinity`), `WizardStepNaming` lists the steps on the left from 1,000 pt (its `uncountedStep` keeps them beside a last screen without a count), and `stepMaxWidth(_:)` lets a step of two sides be wider beside that list. The open Duo is narrower than that: there the step ends at the fold and the preview takes the other side, and half folded a step alone keeps to one page. |
+| A detail page | `ContentDetailShell` (`headerBeside()` puts the header and button in a side panel) or `TransactionalDetailShell` (facts and buttons in a side panel by itself). Beside its list a page splits from 840 pt of its own width: ask `\.contentDetailIsBeside`, never work it out from a width. |
+| A short sheet | `presentationDetentsFittingContentOnIPad([...])` (with `selection:` if the screen follows the detent) in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on an iPad, the same detents on phones. A `.large`-only sheet with short content is `presentationDetentsFittingContentOnIPad([.large])`. A `NavigationStack`, `List` or `Form` in a sheet sized to its content needs `.frame(idealHeight:)`, or the sheet collapses; the height counts only where the sheet is sized to its content. The helper's rules sit behind the content, so what is typed stays when an iPad window is resized; the handle is the helper's to say, so don't set your own inside it. **No raw `.presentationDetents(`** in `Features/`. |
+| A panel beside a screen (Ask Pantopus, a conversation's details) | `panelBesideOrSheet(isPresented:idealWidth:panel:)`: a column at the window's trailing edge where both fit, a sheet elsewhere. What the panel opens goes in a sheet or a cover. **No `.inspector(`** anywhere: given a binding made in a `body` it lays the screen out again without end, even while closed, and froze the app at launch. |
+| A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). A short sheet laid out in two columns: `presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)`, given the phone's own detents and handle: page-wide and as tall as its content in a regular-width iPad window, those detents everywhere else. With no arguments a phone gets the default full-height sheet. |
+| A sheet in which someone types, draws, picks or changes something | `.keepsTypedWords(holdsWork, isBusy: isSending)` in place of `.interactiveDismissDisabled`, never beside one. On a big screen a tap beside a sheet closes it, and half a review would go with it: while the sheet holds work it stays, and its Cancel closes it (so give it one). Empty, or once sent, a tap beside it closes it. Phones and the closed Duo stay as they are. Say `closesOnEscape(enabled:)` with the same condition turned round. Where the page behind keeps the words and the sheet opens with them again, nothing is lost: hold that sheet only while it sends, since a lock would leave only a Cancel that empties it. `FormShell` and `WizardShell` do all this themselves. |
 | Your own top bar (Back, Close, ☰) | `topBarSpansWindow()` on the bar, so its buttons sit in the window's corners. |
-| A bottom button or dock | `padBottomActionWidth()` (capped width) and `besideFold()` (off the half-folded Duo's crease). |
+| A bottom button or dock | `padBottomActionWidth()`: capped width, and off the half-folded Duo's crease. A bar that isn't capped adds `besideFold()` itself (`besideFold(false)` where a layout already keeps off it). |
 | A placeholder, empty state or short centered note | `centeredClearOfFold()` (or `centeredClearOfFold(minHeight:)` in a scroll view) in place of `.frame(maxWidth: .infinity, maxHeight: .infinity)`. |
-| A grid or carousel | `GridItem(.adaptive(minimum:))`, not a fixed column count; cards and loading frames follow the width, not fixed 200–400 pt. |
-| Share, web page, camera | `ShareLink` or `SystemShareSheet` (a popover from its button on iPad); `SFSafariViewController` page-sized; the shared scanners turn with the iPad. |
+| A grid or carousel | `WideLayout.gridColumns(phone:minimum:spacing:)` (a phone's fixed count, adaptive on big screens) or `GridItem(.adaptive(minimum:))`; cards and loading frames follow the width, not fixed 200–400 pt. |
+| A sidebar | `WideLayout.showsSidebar(width:dynamicTypeSize:)` (1,024 pt and up): one rule for every sidebar. |
+| Share, web page, camera | `ShareLink`, or `systemShareSheet(isPresented:/item:)` on the Share button itself (a popover from it on iPad); where a shell draws the button, `mainButtonShares(item:items:)` on a wizard, `TopBarAction(dialogs:)` in a list's bar and `buttonDialogs(glass:secondary:)` on a `TransactionalDetailShell`; `presentationSizingPageOnIPad()` on an in-app Safari page; `AVCaptureVideoPreviewLayer.turnsWithScreen(of:)` in a camera preview. |
+| A button, chip or row of your own | For an iPad's pointer, in the button's label: `pointerHighlight` on an icon or outline, `pointerLift` on a small filled control or tile, `pointerRowHover` on a row, `pointerCardHover` on a card. The shared buttons, chips and `ListOfRows` rows have theirs. |
+| Search results drawn as tiles | `SearchListShell(resultColumns: WideLayout.gridColumns(…))`: a grid on an iPad and the Duo, the list on phones. |
+| Keys (an iPad's keyboard) | `sendsOnCommandReturn` on a Send or Post button (with `isSending:` where the page stays open after it has sent, so a held key sends once), `closesOnEscape` on a Close, Cancel or Done button (its own function, "Discard changes?" included), `arrowKeysMove` on a list that opens rows, by its lines where it lies in columns (`ListOfRows` has the arrows, Return and Command-F by itself). A page kept alive behind another, or under a cover, is `keysRest(while:)`. A page's own search box or + is `offersKeys(search:create:)` on the page. Never `appTabCommands`, `appSearchCommand` or `appNewPostCommand` on a screen: they stay in the menus after the person has left it. |
 | The fold itself | `readsPlaceHinge` / `readsActiveFold` (Core) or `MomentsDuoScreen` (Moments); never a width guess. |
 
-The shells' wide modes and the share sheet's popover land during the big
-screens build (December 2026): build on the shell anyway and the screen gets
-them when they land.
+**More than one window:** on for iPads; iPhones and the Duo keep one. Two windows
+run the same screens on the same shared state. Never pick a window with
+`connectedScenes … first`: use the view's own (`@Environment(\.appSceneID)`,
+`AppScenes.scene(withID:)`) or `AppScenes.current`, the one in use. A sheet or
+alert opened by state the whole app shares wraps its binding in
+`AppScenes.shared.oneWindow(_:_:in:)`, or it would open in every window; what
+waits to be picked up is read through `AppScenes.shared.waiting(_:in:)`, a link
+through `DeepLinkRouter.shared.pending(in:)`. "Is a text box being typed in" is
+asked per window: `TextEditingState.shared.isEditing(in: appSceneID)`. A size or a
+place on the screen is the screen's own `@State`, never shared.
+
+Switch points measured on the devices (December 2026): the open Duo is 867 pt
+wide sideways (beside its 84 pt strip, fold at x ≈ 475) and 669 pt upright;
+the iPad mini is 744 upright, iPad halves run 375–683, the narrowest window is
+375.
 
 Check every changed screen on the iPad (13" sideways at least) and the open
 Duo (sideways, upright, half folded like a book), and on an iPhone to confirm it

@@ -36,6 +36,7 @@ struct GigsCategoryChipRow: View {
                                     .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(category.label)

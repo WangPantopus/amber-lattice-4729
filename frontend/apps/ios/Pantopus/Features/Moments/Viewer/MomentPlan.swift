@@ -118,6 +118,7 @@ struct MomentPlanPill: View {
             .padding(.vertical, 7)
             .background(Capsule().fill(Theme.Color.primarySolid.opacity(0.92)))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

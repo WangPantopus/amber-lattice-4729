@@ -50,16 +50,19 @@ struct AuthErrorView: View {
                 if let onRetry, viewModel.isRetryable(error) {
                     Button("Try again", action: onRetry)
                         .buttonStyle(AuthPrimaryButtonStyle())
+                        .pointerLift(cornerRadius: Radii.lg)
                         .accessibilityIdentifier("authErrorRetryButton")
                 }
                 Button("Go back", action: onBack)
                     .buttonStyle(AuthGhostButtonStyle())
+                    .pointerLift(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("authErrorBackButton")
             }
             .padding(.horizontal, Spacing.s5)
             .padding(.bottom, Spacing.s5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fillsRoomBesideAuthBrand(centred: false)
         .background(Theme.Color.appSurface)
         .navigationBarHidden(true)
         // Half folded like a book, the screen keeps to one page instead of running its buttons across the crease.

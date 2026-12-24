@@ -75,6 +75,8 @@ private struct ListingComposeCameraStep: View {
                     Icon(.arrowRight, size: 14, color: Theme.Color.appTextSecondary)
                 }
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .pointerHighlight(cornerRadius: Radii.sm)
+                .hitArea(horizontal: WideLayout.isBigScreen ? 8 : 0, vertical: WideLayout.isBigScreen ? 13 : 0)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("listingComposeSkipManual")
@@ -104,8 +106,9 @@ private struct ListingComposeCameraStep: View {
             maxSelectionCount: max(1, remainingCaptureSlots),
             matching: .images
         )
-        .onChange(of: photosPickerSelection) { _, newItems in
-            handleLibraryPicks(newItems)
+        .onChange(of: photosPickerSelection) { lastItems, newItems in
+            // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+            handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         .onAppear {
             guard viewModel.form.photos.isEmpty, !didAutoOpenCamera, canUseCamera else { return }
@@ -137,6 +140,7 @@ private struct ListingComposeCameraStep: View {
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             var loaded: [Data] = []
             for item in items.prefix(remainingCaptureSlots) {
@@ -148,6 +152,7 @@ private struct ListingComposeCameraStep: View {
             let images = loaded
             await MainActor.run {
                 viewModel.addLibraryPhotos(images)
+                viewModel.picksLoading -= 1
                 photosPickerSelection = []
             }
         }
@@ -192,10 +197,10 @@ private struct ListingComposePhotoGridEditor: View {
     @State private var showsPhotosPicker = false
     @State private var photosPickerSelection: [PhotosPickerItem] = []
 
-    private let columns: [GridItem] = [
-        GridItem(.flexible(), spacing: Spacing.s3),
-        GridItem(.flexible(), spacing: Spacing.s3)
-    ]
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s3)
+    }
 
     private var remainingSlots: Int {
         max(0, ListingComposeFormState.maxPhotos - viewModel.form.photos.count)
@@ -223,20 +228,24 @@ private struct ListingComposePhotoGridEditor: View {
                 AddPhotoTile { showsPhotosPicker = true }
             }
         }
+        // Half folded like a book, the tiles keep to the larger side of the fold instead of one on the crease.
+        .besideFold()
         .photosPicker(
             isPresented: $showsPhotosPicker,
             selection: $photosPickerSelection,
             maxSelectionCount: max(1, remainingSlots),
             matching: .images
         )
-        .onChange(of: photosPickerSelection) { _, newItems in
-            handleLibraryPicks(newItems)
+        .onChange(of: photosPickerSelection) { lastItems, newItems in
+            // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+            handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         PhotoCountLabel(count: viewModel.form.photos.count)
     }
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             var loaded: [Data] = []
             for item in items.prefix(remainingSlots) {
@@ -248,6 +257,7 @@ private struct ListingComposePhotoGridEditor: View {
             let images = loaded
             await MainActor.run {
                 viewModel.addLibraryPhotos(images)
+                viewModel.picksLoading -= 1
                 photosPickerSelection = []
             }
         }
@@ -378,6 +388,7 @@ private struct PhotoTile: View {
                         .padding(Spacing.s2)
                 }
             }
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingCompose_photo_\(index)")
@@ -434,6 +445,7 @@ private struct AddPhotoTile: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 )
+                .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingCompose_addPhoto")

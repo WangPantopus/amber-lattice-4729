@@ -21,19 +21,28 @@ public struct NewMessageView: View {
     private let emptyBody: String?
     /// Messages' own picker: a search that finds nobody offers to invite a business.
     private let invitesBusinesses: Bool
+    /// The top bar's way out: "Done" where a picked chat opens beside the picker.
+    private let cancelTitle: String
+    /// What "Invite someone to Pantopus" shares from its own button; without it the screen's host invites.
+    private let inviteItems: (@MainActor () -> [Any])?
+    @State private var isInviting = false
 
     public init(
         viewModel: NewMessageViewModel,
         title: String = "New message",
         emptyHeadline: String? = nil,
         emptyBody: String? = nil,
-        invitesBusinesses: Bool = false
+        invitesBusinesses: Bool = false,
+        cancelTitle: String = "Cancel",
+        inviteItems: (@MainActor () -> [Any])? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.title = title
         self.emptyHeadline = emptyHeadline
         self.emptyBody = emptyBody
         self.invitesBusinesses = invitesBusinesses
+        self.cancelTitle = cancelTitle
+        self.inviteItems = inviteItems
     }
 
     public var body: some View {
@@ -42,8 +51,11 @@ public struct NewMessageView: View {
             searchBar
             content
         }
+        // On an iPad window that holds two columns of people the picker takes the window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .mailClosesOnEscape(cancelTitle) { viewModel.tapCancel() }
         .task { await viewModel.load() }
         .onDisappear { viewModel.stopSearch() }
         .accessibilityIdentifier("newMessage")
@@ -54,14 +66,15 @@ public struct NewMessageView: View {
     private var topBar: some View {
         HStack(alignment: .center, spacing: Spacing.s0) {
             Button { viewModel.tapCancel() } label: {
-                Text("Cancel")
+                Text(cancelTitle)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s2)
                     .frame(height: 36)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Cancel")
+            .pointerHighlightsWords()
+            .accessibilityLabel(cancelTitle)
             .accessibilityIdentifier("newMessageCancel")
             Spacer(minLength: Spacing.s0)
             Text(title)
@@ -113,7 +126,7 @@ public struct NewMessageView: View {
             if hasText {
                 Button { viewModel.clearSearch() } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
-                        .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -132,7 +145,7 @@ public struct NewMessageView: View {
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins(Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
@@ -153,49 +166,6 @@ public struct NewMessageView: View {
                 title: "Couldn't search right now"
             ) { viewModel.retrySearch() }
         case let .error(message): errorFrame(message)
-        }
-    }
-
-    private var loadingFrame: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                ForEach(0..<2, id: \.self) { _ in
-                    sectionSkeleton
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-        }
-        .accessibilityIdentifier("newMessageLoading")
-    }
-
-    private var sectionSkeleton: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Shimmer(width: 100, height: 11, cornerRadius: Radii.xs)
-                .padding(.leading, Spacing.s1)
-            VStack(spacing: Spacing.s0) {
-                ForEach(0..<3, id: \.self) { idx in
-                    HStack(spacing: 11) {
-                        Shimmer(width: 38, height: 38, cornerRadius: 19)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Shimmer(width: 140, height: 12, cornerRadius: Radii.xs)
-                            Shimmer(width: 100, height: 10, cornerRadius: Radii.xs)
-                        }
-                        Spacer(minLength: Spacing.s0)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    if idx < 2 {
-                        Rectangle().fill(Theme.Color.appBorder.opacity(0.6)).frame(height: 1).padding(.leading, 14)
-                    }
-                }
-            }
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
     }
 
@@ -237,7 +207,9 @@ public struct NewMessageView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 }
             }
-            Button { viewModel.tapInvite() } label: {
+            Button {
+                if inviteItems == nil { viewModel.tapInvite() } else { isInviting = true }
+            } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(.userPlus, size: 15, color: Theme.Color.appText)
                     Text("Invite someone to Pantopus")
@@ -254,7 +226,9 @@ public struct NewMessageView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("newMessageInvite")
+            .systemShareSheet(isPresented: $isInviting) { inviteItems?() ?? [] }
             Spacer()
         }
         .padding(.horizontal, Spacing.s8)
@@ -273,7 +247,7 @@ public struct NewMessageView: View {
                     searchEmptyState
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)
         }
@@ -298,14 +272,76 @@ public struct NewMessageView: View {
             .padding(.top, Spacing.s1)
             .padding(.bottom, 10)
             .accessibilityIdentifier("newMessageSection_\(section.id.rawValue)")
-            VStack(spacing: Spacing.s0) {
-                ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                    NewMessageContactRowView(row: row) { viewModel.tap(row: row) }
-                    if index < section.rows.count - 1 {
+            contactRows(section.rows)
+        }
+    }
+
+    /// One card with a line between the people; on a big screen a card for each, two side by side where they fit. The
+    /// same rows either way, so folding the Duo keeps the place.
+    private func contactRows(_ rows: [NewMessageContactRow]) -> some View {
+        let cards = WideLayout.isBigScreen
+        return PadSectionStack {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                VStack(spacing: Spacing.s0) {
+                    NewMessageContactRowView(row: row, minHeight: cards ? 68 : 56) { viewModel.tap(row: row) }
+                        .pointerRowHover()
+                    if !cards, index < rows.count - 1 {
                         Rectangle()
                             .fill(Theme.Color.appBorder.opacity(0.6))
                             .frame(height: 1)
                             .padding(.leading, 14)
+                    }
+                }
+                .cardLook(cards, cornerRadius: Radii.xl, hairline: true)
+                .padding(.bottom, cards ? 10 : Spacing.s0)
+                .padSectionColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+            }
+        }
+        .cardLook(!cards, cornerRadius: Radii.xl, hairline: true)
+        // Its own container: the cards' order counts within their section, so VoiceOver reads one section after the
+        // other.
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The frames shown while the contacts load.
+private extension NewMessageView {
+    var loadingFrame: some View {
+        ScrollView {
+            if WideLayout.isBigScreen {
+                // The cards the people come in.
+                WideColumns {
+                    ForEach(0..<6, id: \.self) { index in
+                        rowSkeleton.frame(minHeight: 68)
+                            .cardLook(true, cornerRadius: Radii.xl, hairline: true)
+                            .padding(.bottom, 10)
+                            .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                    }
+                }
+                .wideColumnsMargins(Spacing.s4)
+                .padding(.top, Spacing.s3)
+            } else {
+                VStack(spacing: 18) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        sectionSkeleton
+                    }
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s3)
+            }
+        }
+        .accessibilityIdentifier("newMessageLoading")
+    }
+
+    var sectionSkeleton: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Shimmer(width: 100, height: 11, cornerRadius: Radii.xs)
+                .padding(.leading, Spacing.s1)
+            VStack(spacing: Spacing.s0) {
+                ForEach(0..<3, id: \.self) { idx in
+                    rowSkeleton
+                    if idx < 2 {
+                        Rectangle().fill(Theme.Color.appBorder.opacity(0.6)).frame(height: 1).padding(.leading, 14)
                     }
                 }
             }
@@ -316,6 +352,19 @@ public struct NewMessageView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
+    }
+
+    var rowSkeleton: some View {
+        HStack(spacing: 11) {
+            Shimmer(width: 38, height: 38, cornerRadius: 19)
+            VStack(alignment: .leading, spacing: 5) {
+                Shimmer(width: 140, height: 12, cornerRadius: Radii.xs)
+                Shimmer(width: 100, height: 10, cornerRadius: Radii.xs)
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 
@@ -360,6 +409,7 @@ private struct InviteBusinessLink: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("newMessageInviteBusiness")
         }
     }
@@ -395,101 +445,12 @@ extension NewMessageView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("newMessageRetry")
             Spacer()
         }
         .padding(.horizontal, Spacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("newMessageError")
-    }
-}
-
-// MARK: - Row view
-
-private struct NewMessageContactRowView: View {
-    let row: NewMessageContactRow
-    let onTap: @MainActor () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .center, spacing: 11) {
-                avatar
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.name)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                    if let locality = row.locality {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.mapPin, size: 10, color: Theme.Color.appTextSecondary)
-                            Text(locality)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    if let sub = row.sub {
-                        HStack(spacing: Spacing.s1) {
-                            if let icon = row.subIcon {
-                                Icon(icon, size: 10, color: Theme.Color.appTextMuted)
-                            }
-                            Text(sub)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.Color.appTextMuted)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                Spacer(minLength: Spacing.s0)
-                Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-            .frame(minHeight: 56)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("newMessageRow_\(row.userId)")
-    }
-
-    private var avatar: some View {
-        ZStack(alignment: .bottomTrailing) {
-            ZStack {
-                Circle().fill(Theme.Color.primarySolid)
-                Text(row.initials)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                AvatarPhoto(url: row.avatarURL)
-            }
-            .frame(width: 38, height: 38)
-            if row.verified {
-                Icon(.check, size: 8, strokeWidth: 3.5, color: Theme.Color.appTextInverse)
-                    .frame(width: 14, height: 14)
-                    .background(badgeColor)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
-                    .offset(x: 2, y: 2)
-            }
-        }
-        .frame(width: 42, height: 42)
-    }
-
-    private var badgeColor: Color {
-        switch row.identity {
-        case .personal: Theme.Color.personal
-        case .home: Theme.Color.home
-        case .business: Theme.Color.business
-        }
-    }
-
-    private var accessibilityLabel: String {
-        var parts = [row.name]
-        if let locality = row.locality { parts.append(locality) }
-        if let sub = row.sub { parts.append(sub) }
-        if row.verified { parts.append("verified") }
-        return parts.joined(separator: ", ")
     }
 }

@@ -89,5 +89,6 @@ struct PlaceHomeToolsCard: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
+        .pointerRowHover(cornerRadius: Radii.md)
     }
 }

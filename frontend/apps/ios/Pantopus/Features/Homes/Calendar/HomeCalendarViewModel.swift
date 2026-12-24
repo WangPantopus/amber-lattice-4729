@@ -83,6 +83,16 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     /// week + any user-selected day. `nil` until the first load returns.
     public private(set) var monthStrip: MonthStripState?
 
+    /// The month a big screen shows beside the agenda, in place of the
+    /// strip. Its days are there from the start; their counts come with the
+    /// first load.
+    private(set) var month: HomeCalendarMonth?
+
+    /// The day the person picked to see alone, ISO yyyy-MM-dd.
+    var selectedDay: String? {
+        selectedIsoDate
+    }
+
     // MARK: - Dependencies
 
     private let homeId: String
@@ -96,6 +106,9 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     private let timeZone: TimeZone
 
     private var events: [CalendarEventDTO] = []
+    /// An event being written (beside Add / Edit event on a big screen), shown where it will stand; in place of the saved
+    /// one while that is edited. Nil on the calendar itself.
+    private(set) var draft: CalendarEventDTO?
     /// Task due-dates, bill due-dates and package expected-delivery
     /// dates plotted alongside the home events. RN's month grid does the
     /// same (`src/app/homes/[id]/calendar.tsx:48-74`) so a household can
@@ -108,6 +121,10 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     private var weekAnchorIsoDate: String
     /// User-selected day filter. `nil` means "show full agenda".
     private var selectedIsoDate: String?
+    /// A day of the month a big screen shows beside the agenda. It follows
+    /// the week strip and the strip follows it, so turning or folding between
+    /// the two keeps the days on show.
+    private var monthDay: Date
 
     // MARK: - I10 (Home calendar & RSVP) additions
 
@@ -167,6 +184,8 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         var cal = calendar
         cal.timeZone = timeZone
         weekAnchorIsoDate = Self.weekAnchor(for: now(), calendar: cal)
+        monthDay = now()
+        month = HomeCalendarMonth.containing(now(), counts: [:], now: now(), calendar: cal)
     }
 
     // MARK: - Lifecycle
@@ -196,9 +215,27 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
             cal.timeZone = timeZone
             if let date = Self.parseIso(isoDate, calendar: cal) {
                 weekAnchorIsoDate = Self.weekAnchor(for: date, calendar: cal)
+                monthDay = date
             }
         }
         rebuild()
+    }
+
+    /// The day an event being written is on, with the event in it.
+    func show(draft: CalendarEventDTO, on isoDate: String) {
+        self.draft = draft
+        if selectedIsoDate == isoDate {
+            // The same day: a month the person turned to look at stays.
+            rebuild()
+        } else {
+            selectDay(isoDate: isoDate)
+        }
+    }
+
+    /// The Home's events, the one being written among them.
+    private var shownEvents: [CalendarEventDTO] {
+        guard let draft else { return events }
+        return events.filter { $0.id != draft.id } + [draft]
     }
 
     /// Roll the visible week one increment in `direction`.
@@ -212,6 +249,27 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         }
         guard let shifted = cal.date(byAdding: .day, value: days, to: anchor) else { return }
         weekAnchorIsoDate = Self.weekAnchor(for: shifted, calendar: cal)
+        // The month most of the week is in.
+        monthDay = cal.date(byAdding: .day, value: 3, to: shifted) ?? shifted
+        rebuild()
+    }
+
+    /// Roll the month beside the agenda one month in `direction`. The week
+    /// strip goes to this week in today's month, else to the first week that
+    /// starts in the month.
+    func shiftMonth(_ direction: WeekShift) {
+        var cal = calendar
+        cal.timeZone = timeZone
+        let months: Int = switch direction {
+        case .previous: -1
+        case .next: 1
+        }
+        guard let first = cal.dateInterval(of: .month, for: monthDay)?.start,
+              let shifted = cal.date(byAdding: .month, value: months, to: first) else { return }
+        monthDay = cal.isDate(shifted, equalTo: now(), toGranularity: .month)
+            ? now()
+            : cal.date(byAdding: .day, value: 6, to: shifted) ?? shifted
+        weekAnchorIsoDate = Self.weekAnchor(for: monthDay, calendar: cal)
         rebuild()
     }
 
@@ -222,6 +280,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         var cal = calendar
         cal.timeZone = timeZone
         weekAnchorIsoDate = Self.weekAnchor(for: now(), calendar: cal)
+        monthDay = now()
         rebuild()
     }
 
@@ -327,6 +386,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         agenda.sort { $0.date < $1.date }
 
         monthStrip = makeMonthStripState(entries: agenda, now: nowDate, calendar: cal)
+        rebuildMonth()
 
         if agenda.isEmpty {
             state = .empty(
@@ -896,20 +956,15 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     func rebuildAgenda() {
         var cal = calendar
         cal.timeZone = timeZone
-        let onlyUser: String? = switch memberFilter {
-        case .all: nil
-        case .mine: resolvedUserId
-        case let .member(id, _): id
-        }
         let nowDate = now()
         let eventSections = HomeAgendaBuilder.sections(
-            events: events,
+            events: shownEvents,
             members: members,
             now: nowDate,
             calendar: cal,
             timeZone: timeZone,
             selectedIsoDate: selectedIsoDate,
-            onlyUserId: onlyUser
+            onlyUserId: onlyUserId
         )
         // Derived task / bill / package due dates share the agenda with the
         // home's own events, under EVERY member filter including "Mine".
@@ -952,7 +1007,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         // Sort keys for the merge — events by `start_at`, derived rows by
         // their due date, both keyed on the row id.
         var instants: [String: Date] = [:]
-        for dto in events {
+        for dto in shownEvents {
             // Same anchor `HomeAgendaBuilder.sections` bucketed with — a bare
             // date resolved at UTC here would sort against a locally-bucketed
             // section and interleave wrongly.
@@ -1064,11 +1119,38 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     func selectFilter(_ filter: MemberFilter) {
         memberFilter = filter
         rebuildAgenda()
+        rebuildMonth()
     }
 
     func clearMemberFilter() {
-        memberFilter = .all
-        rebuildAgenda()
+        selectFilter(.all)
+    }
+
+    /// Whose events the chip on shows; nil for everyone's.
+    private var onlyUserId: String? {
+        switch memberFilter {
+        case .all: nil
+        case .mine: resolvedUserId
+        case let .member(id, _): id
+        }
+    }
+
+    /// The month beside the agenda, a day marked where the agenda has something under the chip that is on (task, bill
+    /// and package due dates show under every chip).
+    private func rebuildMonth() {
+        var cal = calendar
+        cal.timeZone = timeZone
+        var counts: [String: Int] = [:]
+        for event in shownEvents {
+            if let onlyUserId, !(event.assignedTo ?? []).contains(onlyUserId) { continue }
+            guard let date = Self.parseIsoInstant(event.startAt, zone: cal.timeZone) else { continue }
+            counts[Self.isoDay(date, calendar: cal), default: 0] += 1
+        }
+        for item in derived {
+            guard let date = Self.parseIsoInstant(item.dateISO, zone: cal.timeZone) else { continue }
+            counts[Self.isoDay(date, calendar: cal), default: 0] += 1
+        }
+        month = HomeCalendarMonth.containing(monthDay, counts: counts, now: now(), calendar: cal)
     }
 
     /// Tap an agenda row: booking-union rows deep-link to the Scheduling

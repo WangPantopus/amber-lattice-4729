@@ -48,6 +48,9 @@ struct PulseAreaPickerView: View {
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         }
+        // A card on an iPad (a plain sheet there is a window-tall card), a set height so it doesn't jump with the results.
+        .frame(idealHeight: 560)
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("pulseAreaPicker")
     }
 
@@ -76,6 +79,7 @@ struct PulseAreaPickerView: View {
                     .padding(Spacing.s3)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md))
+                    .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(area.title), \(area.detail)")

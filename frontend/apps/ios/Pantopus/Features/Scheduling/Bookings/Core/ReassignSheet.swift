@@ -115,6 +115,7 @@ struct ReassignSheet: View {
                             .pantopusTextStyle(.caption)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
+                    .closesSheetAtCorner()
                     people
                 }
                 .padding(Spacing.s4)
@@ -122,9 +123,9 @@ struct ReassignSheet: View {
             footer
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .task { await viewModel.load() }
+        .dismissesOnEscape(enabled: !viewModel.isSaving)
         .accessibilityIdentifier("scheduling.reassignSheet")
     }
 
@@ -181,6 +182,7 @@ struct ReassignSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(isOn ? viewModel.accent : Theme.Color.appBorder, lineWidth: 1.5)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

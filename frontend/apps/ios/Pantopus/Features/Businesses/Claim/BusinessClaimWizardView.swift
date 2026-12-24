@@ -24,6 +24,7 @@ struct BusinessClaimWizardView: View {
                 case .confirm: ClaimConfirmStep(model: model)
                 }
             }
+            .livePreview { BusinessClaimPreview(model: model) }
             // A refused Publish is said under the page; bring it into view and read it out.
             .onChange(of: model.saveFailure) { _, failure in
                 guard let failure else { return }

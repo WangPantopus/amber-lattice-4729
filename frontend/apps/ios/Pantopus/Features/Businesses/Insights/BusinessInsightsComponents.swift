@@ -144,6 +144,7 @@ struct BizInsightsCardButton: View {
             .frame(minHeight: 44)
             .background(Theme.Color.businessBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -172,31 +173,61 @@ struct BizInsightsKPIGrid: View {
     let tiles: [BizInsightsKPI]
     let period: BusinessInsightsPeriod
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    /// The open Duo's fold where it runs down the tiles.
+    @State private var hinge: PlaceHinge?
+
+    /// `count` tiles in a row; beside the open Duo's fold as many on one side of it as on the other (two and one of three).
+    static func columns(_ count: Int, width: CGFloat, hinge: PlaceHinge?) -> [GridItem] {
+        guard let hinge, count > 1, let sides = WideLayout.columns(width: width, hinge: hinge) else {
+            // In one row (a big screen) the tiles stand level at their tops: one can say more than the others.
+            return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: count > 2 ? .top : nil), count: count)
+        }
+        let leading = (count + 1) / 2
+        return side(leading, in: sides.leadingWidth, then: sides.trailingX - sides.leadingWidth)
+            + side(count - leading, in: sides.trailingWidth, then: nil)
+    }
+
+    /// `count` columns filling one side, with `gap` after the last of them.
+    private static func side(_ count: Int, in width: CGFloat, then gap: CGFloat?) -> [GridItem] {
+        let tile = (width - CGFloat(count - 1) * Spacing.s3) / CGFloat(count)
+        return (1...count).map { GridItem(.fixed(tile), spacing: $0 == count ? gap : Spacing.s3, alignment: .top) }
+    }
 
     var body: some View {
-        let columns = typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible())]
+        // Where the cards below are in two columns, the tiles are one row (up to four across); else two by two.
+        // The shared two-column rule, for the screen around the tiles (they sit inside its margins).
+        let wide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
+        let count = typeSize.isAccessibilitySize ? 1 : wide ? max(2, min(tiles.count, 4)) : 2
+        let columns = Self.columns(count, width: width, hinge: wide ? hinge : nil)
         LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) {
             ForEach(tiles) { tile in
-                tileView(tile)
+                tileView(tile, oneRow: wide)
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("insights.kpis")
     }
 
-    private func tileView(_ tile: BizInsightsKPI) -> some View {
+    /// `oneRow`: up to four across, where a tile is narrower than a phone's: its words stay whole, a little smaller.
+    private func tileView(_ tile: BizInsightsKPI, oneRow: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             HStack(spacing: Spacing.s2) {
                 Icon(tile.icon, size: 13, strokeWidth: 2, color: Theme.Color.business)
                 Text(tile.label)
                     .scaledFont(12.5, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(oneRow ? 1 : nil)
+                    .minimumScaleFactor(oneRow ? 0.7 : 1)
                 Spacer(minLength: Spacing.s1)
                 Text(tile.window)
                     .scaledFont(11)
                     .foregroundStyle(Theme.Color.appTextMuted)
+                    .lineLimit(oneRow ? 1 : nil)
+                    .minimumScaleFactor(oneRow ? 0.7 : 1)
             }
             Text(tile.value)
                 .scaledFont(22, weight: .bold)

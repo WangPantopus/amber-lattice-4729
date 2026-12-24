@@ -46,6 +46,9 @@ public struct SensitiveScreenGuard<Content: View>: View {
     @State private var isOnScreen = false
     /// When this screen last went out of sight (a `MonotonicClock` reading).
     @State private var leftAt: TimeInterval?
+    /// The window it is in, of several on an iPad, and that window's coming and going.
+    @Environment(\.appSceneID) private var sceneID
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(
         reason: String,
@@ -66,6 +69,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
             if hasPassed {
                 content()
                     .allowsHitTesting(phase == .authenticated)
+                    .keysRest(while: phase != .authenticated)
                     .accessibilityHidden(phase != .authenticated)
             }
             if phase != .authenticated {
@@ -79,8 +83,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
         }
         .onDisappear {
             isOnScreen = false
-            leftAt = MonotonicClock.now()
-            if phase == .authenticated { manager.noteSensitiveScreenLeft() }
+            wentOutOfSight()
         }
         .task {
             askAgainIfGoneTooLong()
@@ -92,6 +95,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
             guard isOnScreen else { return }
             Task { await authenticateIfNeeded() }
         }
+        .onChange(of: scenePhase) { _, windowPhase in windowMoved(to: windowPhase) }
         // The whole-app lock asks first; its Face ID counts for this screen too.
         .onChange(of: manager.isLocked) { _, locked in
             guard !locked, isOnScreen else { return }
@@ -109,10 +113,28 @@ public struct SensitiveScreenGuard<Content: View>: View {
         hasPassed = true
     }
 
+    private func wentOutOfSight() {
+        leftAt = MonotonicClock.now()
+        if phase == .authenticated { manager.noteSensitiveScreenLeft() }
+    }
+
     /// Back on screen (another tab, a pushed screen closed) after the grace ran out.
     private func askAgainIfGoneTooLong() {
         guard let leftAt else { return }
+        self.leftAt = nil
         askAgain(afterAway: MonotonicClock.elapsed(since: leftAt) ?? .infinity)
+    }
+
+    /// One of several windows can be put away while another keeps the app in use: the app never left (that is
+    /// `foregroundReturn`), but this screen went out of sight, as it does behind another tab.
+    private func windowMoved(to windowPhase: ScenePhase) {
+        guard isOnScreen else { return }
+        if windowPhase == .background, AppScenes.windowScenes.count > 1 {
+            wentOutOfSight()
+        } else if windowPhase == .active, leftAt != nil {
+            askAgainIfGoneTooLong()
+            Task { await authenticateIfNeeded() }
+        }
     }
 
     /// A cover left up asks again now someone is back; an open screen asks after the grace ran out.
@@ -123,7 +145,9 @@ public struct SensitiveScreenGuard<Content: View>: View {
         case .authenticated:
             if away >= gracePeriod, !manager.isWithinSensitiveGracePeriod(gracePeriod) {
                 phase = .pending
-                if AppLockWindowPresenter.isSomethingPresented { hasPassed = false }
+                // Not for a screen in another tab: what is typed now is not its own.
+                if isOnScreen { AppLockWindowPresenter.endTyping(in: sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current) }
+                if AppLockWindowPresenter.isSomethingPresented(in: sceneID) { hasPassed = false }
             }
         case .pending, .authenticating:
             break
@@ -173,6 +197,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sensitiveScreenGuardRetry")
@@ -184,7 +209,9 @@ public struct SensitiveScreenGuard<Content: View>: View {
             }
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A reading width on a big screen, and half folded the iPhone Duo keeps it beside the crease.
+        .readableWidth()
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("sensitiveScreenGuard")
     }

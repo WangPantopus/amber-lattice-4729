@@ -321,10 +321,11 @@ struct PlanHostingSection: View {
                         .overlay(Icon(.bell, size: 22, color: Theme.Color.primary700))
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(count) request\(count == 1 ? "" : "s")").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                        // Whole in the narrower column a plan has beside a page of its own; the invitations' line too.
                         Text(requestNames(count))
                             .planFont(.small)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
+                            .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -333,6 +334,7 @@ struct PlanHostingSection: View {
                 .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -355,7 +357,7 @@ struct PlanHostingSection: View {
                         Text(PlanInviteHostLines.summary(invites, atHome: card.placeKind == .home))
                             .planFont(.small)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
+                            .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -364,6 +366,7 @@ struct PlanHostingSection: View {
                 .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -424,15 +427,16 @@ struct PlanHostingSection: View {
                             Text(person.partySize > 1 ? "\(person.displayName) + \(person.partySize - 1)" : person.displayName)
                                 .planFont(.rowTitle)
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             Text(PlanPersonMoney.facts(person, guestFacts(person)))
                                 .planFont(.footnote)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? nil : 1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
+                    .placeCardHover(opens: !card.isBusiness, isCard: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -454,6 +458,7 @@ struct PlanHostingSection: View {
                     Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Options for \(PlanCardLines.firstName(person.displayName))")
             }
@@ -481,20 +486,5 @@ struct PlanHostingSection: View {
         guard let first = parts.first else { return "Going" }
         parts[0] = first.prefix(1).uppercased() + first.dropFirst()
         return parts.joined(separator: " · ")
-    }
-}
-
-/// The host's invitation summary (the same on Android).
-enum PlanInviteHostLines {
-    /// "3 waiting · 1 said yes", or what inviting does before anyone is invited.
-    static func summary(_ invites: PlanHostInvitesDTO, atHome: Bool) -> String {
-        var parts: [String] = []
-        if invites.invited > 0 { parts.append("\(invites.invited) waiting") }
-        if invites.saidYes > 0 { parts.append("\(invites.saidYes) said yes") }
-        if invites.cantMakeIt > 0 { parts.append("\(invites.cantMakeIt) can't make it") }
-        if !parts.isEmpty { return parts.joined(separator: " · ") }
-        return atHome
-            ? "People on Pantopus, by email or text. They see your address once they say they're in."
-            : "People on Pantopus, by email or text. They're in as soon as they say yes."
     }
 }

@@ -4,6 +4,8 @@ import SwiftUI
 
 public struct ReviewClaimDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.besideList) private var besideList
     @State private var viewModel: ReviewClaimDetailViewModel
     @State private var showRejectSheet = false
     @State private var rejectNote: String = ""
@@ -32,10 +34,13 @@ public struct ReviewClaimDetailView: View {
             }
         }
         .accessibilityIdentifier("reviewClaimDetail")
-        .navigationBarBackButtonHidden(true)
+        // Beside the queue the bar's Back is the queue's.
+        .navigationBarBackButtonHidden(!isOpenedBesideList)
         .task { await viewModel.load() }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.load() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         })
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -61,6 +66,7 @@ public struct ReviewClaimDetailView: View {
                     if ok {
                         showRejectSheet = false
                         rejectNote = ""
+                        besideList?.itemChanged()
                     }
                 }
             } onCancel: {
@@ -83,7 +89,10 @@ public struct ReviewClaimDetailView: View {
                     onSend: {
                         Task {
                             let ok = await viewModel.submitChallenge()
-                            if ok { showChallengeSheet = false }
+                            if ok {
+                                showChallengeSheet = false
+                                besideList?.itemChanged()
+                            }
                         }
                     },
                     onBack: { showChallengeSheet = false }
@@ -125,6 +134,7 @@ public struct ReviewClaimDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private func errorShell(message: String) -> some View {
@@ -153,9 +163,19 @@ public struct ReviewClaimDetailView: View {
             title: "Review claim",
             onBack: onClose,
             header: {
-                HomeCard(home: detail.home)
-                    .padding(.horizontal, Spacing.s4)
-                    .accessibilityIdentifier("reviewClaimDetail_home")
+                VStack(alignment: .leading, spacing: Spacing.s5) {
+                    HomeCard(home: detail.home)
+                        .accessibilityIdentifier("reviewClaimDetail_home")
+                    if isReviewable {
+                        HomeDetailPart(.panel) {
+                            approvalSection(detail)
+                            approveAsSection(detail)
+                                // The panel keeps 96 pt free for its button; the verdict's card is taller.
+                                .padding(.bottom, max(0, verdictBarHeight - Spacing.s16))
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
@@ -163,19 +183,17 @@ public struct ReviewClaimDetailView: View {
                         ClaimantCard(model: ReviewClaimMap.claimantModel(detail, reviewable: isReviewable))
                             .accessibilityIdentifier("reviewClaimDetail_claimant")
                     }
-                    if isReviewable, let approval = detail.approval {
-                        OverlineSection(title: "Before you approve") {
-                            ReviewClaimApprovalSection(approval: approval, detail: detail, viewModel: viewModel)
-                        }
-                    }
                     if isReviewable {
+                        HomeDetailPart(.page) { approvalSection(detail) }
                         OverlineSection(title: evidenceOverline(detail.evidence.count)) {
                             evidenceContent(detail.evidence)
                                 .accessibilityIdentifier("reviewClaimDetail_evidence")
                             // Nothing to open until the claimant uploads something.
                             if !detail.evidence.isEmpty {
-                                Button("Review private documents") { evidenceTarget = viewModel.makeEvidenceViewModel() }
-                                    .disabled(viewModel.reviewingAction != nil || detail.claim.requiresDisputeReview)
+                                Button { evidenceTarget = viewModel.makeEvidenceViewModel() } label: {
+                                    Text("Review private documents").pointerHighlight(outset: Spacing.s2)
+                                }
+                                .disabled(viewModel.reviewingAction != nil || detail.claim.requiresDisputeReview)
                             }
                         }
                     }
@@ -195,8 +213,10 @@ public struct ReviewClaimDetailView: View {
                         TerminalStateBanner(state: detail.claim.state)
                             .accessibilityIdentifier("reviewClaimDetail_terminal")
                     } else {
-                        OverlineSection(title: "Approve as") { ApprovalChoiceCard(detail: detail, viewModel: viewModel) }
-                            .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 0 : verdictBarHeight)
+                        HomeDetailPart(.page) {
+                            approveAsSection(detail)
+                                .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 0 : verdictBarHeight)
+                        }
                         if dynamicTypeSize.isAccessibilitySize { verdictBar(detail) }
                     }
                 }
@@ -211,6 +231,22 @@ public struct ReviewClaimDetailView: View {
                 }
             }
         )
+        // On a big screen: the Home, what approving needs and the verdict in a panel, the claimant and the evidence
+        // beside it.
+        .headerBeside()
+    }
+
+    @ViewBuilder
+    private func approvalSection(_ detail: AdminClaimDetailResponse) -> some View {
+        if let approval = detail.approval {
+            OverlineSection(title: "Before you approve") {
+                ReviewClaimApprovalSection(approval: approval, detail: detail, viewModel: viewModel)
+            }
+        }
+    }
+
+    private func approveAsSection(_ detail: AdminClaimDetailResponse) -> some View {
+        OverlineSection(title: "Approve as") { ApprovalChoiceCard(detail: detail, viewModel: viewModel) }
     }
 
     private func verdictBar(_ detail: AdminClaimDetailResponse) -> some View {
@@ -218,7 +254,7 @@ public struct ReviewClaimDetailView: View {
             reviewingAction: viewModel.reviewingAction,
             acceptBlockedReason: viewModel.acceptBlockedReason(detail),
             acceptLabel: viewModel.acceptLabel(detail),
-            onAccept: { Task { _ = await viewModel.review(.approve) } },
+            onAccept: { Task { if await viewModel.review(.approve) { besideList?.itemChanged() } } },
             onChallenge: {
                 viewModel.prepareChallengeComposer()
                 showChallengeSheet = true
@@ -406,25 +442,6 @@ enum ReviewClaimMap {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-    }
-}
-
-// MARK: - Section header
-
-private struct OverlineSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(title)
-                .scaledFont(11, weight: .semibold)
-                .tracking(0.06 * 11) // overline tracking +0.06em
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
     }
 }
 

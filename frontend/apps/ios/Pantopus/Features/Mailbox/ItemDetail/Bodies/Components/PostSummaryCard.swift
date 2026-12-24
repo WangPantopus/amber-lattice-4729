@@ -38,6 +38,7 @@ public struct PostSummaryCard: View {
                     footer
                 }
             }
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPostSummaryCard")

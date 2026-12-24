@@ -71,14 +71,18 @@ struct DispatchNeedPeoplePanel: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(model.peopleWhens) { choice in
                     let on = model.when == choice
-                    Button(choice.label) { model.when = choice }
-                        .scaledFont(13.5, weight: .medium)
-                        .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                        .padding(.horizontal, Spacing.s3)
-                        .frame(minHeight: 36)
-                        .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("dispatch.need.peopleWhen.\(choice.rawValue)")
+                    Button { model.when = choice } label: {
+                        // All of the chip on a big screen.
+                        Text(choice.label).hitAreaOnBigScreens(horizontal: Spacing.s3, vertical: 14)
+                    }
+                    .scaledFont(13.5, weight: .medium)
+                    .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(minHeight: 36)
+                    .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("dispatch.need.peopleWhen.\(choice.rawValue)")
                 }
             }
         }

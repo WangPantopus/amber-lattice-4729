@@ -29,8 +29,13 @@ struct BookingFollowUpSheet: View {
             if viewModel.didSend { successOverlay }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
+        // A page's width on an iPad, so the private note stands beside the message; as tall as what it holds.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .hidden)
+        .sendsOnCommandReturn(enabled: !viewModel.primaryIsGhost && viewModel.canSubmit && !viewModel.isSending && !viewModel.didSend) {
+            Task { await viewModel.send() }
+        }
+        .dismissesOnEscape(enabled: viewModel.message.isEmpty && viewModel.privateNote.isEmpty && !viewModel.isSending)
+        .keepsTypedWords(!viewModel.didSend && !(viewModel.message.isEmpty && viewModel.privateNote.isEmpty))
         .accessibilityIdentifier("scheduling.followUp")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }
@@ -43,17 +48,21 @@ struct BookingFollowUpSheet: View {
         VStack(spacing: 0) {
             ExtrasSheetGrabber()
             ScrollView {
+                // Where the sheet holds two phone-wide columns: what is sent on the left, the private note and how it is
+                // sent on the right; elsewhere one column in this order.
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header
-                    outcomeSection
-                    composer
-                    privateNote
-                    if let message = viewModel.errorMessage {
-                        ExtrasInlineError(message: message)
+                    header.closesSheetAtCorner()
+                    WideColumns {
+                        outcomeSection.schedulingSection(.leading, order: 0)
+                        composer.schedulingSection(.leading, order: 1)
+                        privateNote.schedulingSection(.trailing, order: 2)
+                        if let message = viewModel.errorMessage {
+                            ExtrasInlineError(message: message).schedulingSection(.trailing, order: 3)
+                        }
+                        pushToggle.schedulingSection(.trailing, order: 4)
                     }
-                    pushToggle
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins()
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s3)
             }
@@ -113,8 +122,10 @@ struct BookingFollowUpSheet: View {
     private var privateNote: some View {
         @Bindable var viewModel = viewModel
         return VStack(alignment: .leading, spacing: Spacing.s2) {
-            Divider().overlay(Theme.Color.appBorder)
-                .padding(.bottom, Spacing.s1)
+            SchedulingOneColumnOnly {
+                Divider().overlay(Theme.Color.appBorder)
+                    .padding(.bottom, Spacing.s1)
+            }
             HStack(spacing: Spacing.s2) {
                 Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
                 ExtrasOverline(text: "Private note")
@@ -181,8 +192,10 @@ struct BookingFollowUpSheet: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color.white)
             }
+            .centeredClearOfFold()
             successToast
                 .padding(.horizontal, Spacing.s4)
+                .besideFold()
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, Spacing.s8)
         }

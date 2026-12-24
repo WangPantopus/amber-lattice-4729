@@ -58,6 +58,26 @@ enum DispatchInviteRows {
         return sections
     }
 
+    /// The request each row opens, by the row's id.
+    static func requests(in lists: Lists) -> [String: String] {
+        var opens: [String: String] = [:]
+        for invite in lists.invites {
+            if let id = invite.dispatchId { opens[rowId(invite)] = id }
+        }
+        for job in lists.jobs {
+            opens[rowId(job)] = job.id
+        }
+        return opens
+    }
+
+    private static func rowId(_ invite: DispatchInviteDTO) -> String {
+        "businessQuotes.request.\(invite.id)"
+    }
+
+    private static func rowId(_ job: DispatchDTO) -> String {
+        "businessQuotes.job.\(job.id)"
+    }
+
     private static func row(_ invite: DispatchInviteDTO, onOpen: @escaping @MainActor @Sendable (String) -> Void) -> RowModel {
         let id = invite.dispatchId ?? ""
         let crew = invite.help?.crewDay.map { day in
@@ -68,7 +88,7 @@ enum DispatchInviteRows {
         // A Crew Day's line already names its day.
         let more = [crew, crew == nil ? invite.preferredWindow?.shown : nil, photos].compactMap { $0 }
         return RowModel(
-            id: "businessQuotes.request.\(invite.id)",
+            id: rowId(invite),
             title: invite.categoryLabel ?? "Quote request",
             subtitle: invite.whereText,
             template: .fileChevron,
@@ -87,7 +107,7 @@ enum DispatchInviteRows {
         let id = job.id
         let status = job.status ?? ""
         return RowModel(
-            id: "businessQuotes.job.\(id)",
+            id: rowId(job),
             title: job.title,
             subtitle: [job.customer?.shownName, job.scheduledWindow?.shown].compactMap { $0 }.joined(separator: " \u{00B7} "),
             template: .fileChevron,

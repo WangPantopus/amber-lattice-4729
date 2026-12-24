@@ -53,6 +53,9 @@ struct StorefrontCheckoutSheet: View {
     @State var picksTime = false
     @State var typesGiftCode = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the bag in two columns on a wide sheet.
+    @State private var width: CGFloat = 0
     private let onClose: (@MainActor () -> Void)?
 
     init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
@@ -77,13 +80,29 @@ struct StorefrontCheckoutSheet: View {
                 form
             }
         }
-        .interactiveDismissDisabled(model.isPlacing)
+        .keepsTypedWords(model.placed == nil && isTyping, isBusy: model.isPlacing)
         .presentationDragIndicator(.visible)
+        // A long form: a page-sized sheet on an iPad, where the bag lays out in two columns; phones keep their sheet.
+        .presentationSizingPageOnIPad()
+        // A sheet isn't in the screen's reading column: the placed order's bar stays inside the sheet.
+        .environment(\.readableColumnInsets, .zero)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
+        // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
+        .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+    }
+
+    private var isTyping: Bool {
+        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode
     }
 
     func close() {
         if let onClose { onClose() } else { dismiss() }
+    }
+
+    /// A sheet wide enough for two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     private var form: some View {
@@ -91,21 +110,31 @@ struct StorefrontCheckoutSheet: View {
             Group {
                 if let bag = model.bag {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            pickup(bag)
-                            if model.takesSchedule { pickupTime(bag) }
-                            lines(bag)
-                            reward(bag)
-                            coupon(bag)
-                            payment
-                            giftCard(bag)
-                            if model.mode == .prepaid { tips }
-                            messages
-                            summary
-                            punchCardLine
+                        // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
+                        // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
+                        WideColumns {
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                pickup(bag)
+                                if model.takesSchedule { pickupTime(bag) }
+                                lines(bag)
+                                reward(bag)
+                                coupon(bag)
+                            }
+                            .placeColumn(.leading, order: 0)
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                payment
+                                giftCard(bag)
+                                if model.mode == .prepaid { tips }
+                                messages
+                                summary
+                                punchCardLine
+                            }
+                            // In one column the gap is the stack's own; beside the other column it is left out.
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                         }
                         .padding(Spacing.s4)
-                        .frame(maxWidth: 640)
+                        .frame(maxWidth: isWide ? .infinity : 640)
                         .frame(maxWidth: .infinity)
                     }
                     .scrollDismissesKeyboard(.interactively)
@@ -218,6 +247,7 @@ extension StorefrontCheckoutSheet {
                         Icon(.chevronDown, size: 13, color: Theme.Color.business)
                     }
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: 6)
                     .hitArea(horizontal: 6, vertical: 12)
                 }
                 .accessibilityIdentifier("checkout.place")
@@ -250,6 +280,7 @@ extension StorefrontCheckoutSheet {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 46)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -52,6 +52,7 @@ struct BeaconProfileTabStrip: View {
                             .fill(isActive ? Theme.Color.primaryInk : Color.clear)
                             .frame(height: 2)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("beaconProfileTab_\(item.tab.rawValue)")
@@ -93,7 +94,7 @@ struct BeaconOwnerAnalyticsStrip: View {
                     Text("\(followerStat) beacons following · View insights")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s0)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -102,6 +103,7 @@ struct BeaconOwnerAnalyticsStrip: View {
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("beaconProfileAnalyticsStrip")
@@ -134,7 +136,7 @@ struct BeaconComposeCTA: View {
                     Text("Post one-way news to your \(audienceLabel.lowercased()).")
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s0)
                 Icon(.arrowRight, size: 18, color: Theme.Color.primaryInk)
@@ -146,6 +148,7 @@ struct BeaconComposeCTA: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.primary100, lineWidth: 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("beaconProfileComposeCTA")
@@ -196,6 +199,7 @@ struct BeaconOwnerEmptyBroadcasts: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s4)
@@ -270,6 +274,7 @@ struct BeaconAboutSection: View {
                                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerCardHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("beaconProfileLink_\(link.label)")
@@ -299,49 +304,69 @@ struct BeaconAboutSection: View {
 // MARK: - Tiers tab
 
 /// Tiers tab — the persona's subscription ladder. Visitors see the price
-/// ladder; the owner sees the same with a "Manage" hint in the header.
+/// ladder; the owner sees the same with a "Manage" hint in the header. On a
+/// big screen the tiers sit side by side, to compare.
 @MainActor
 struct BeaconTiersSection: View {
     let tiers: [BeaconTier]
     let isOwner: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            ForEach(tiers) { tier in
-                HStack(alignment: .top, spacing: Spacing.s3) {
-                    ZStack {
-                        Circle()
-                            .fill(Theme.Color.warningBg)
-                            .frame(width: 36, height: 36)
-                        Icon(.crown, size: 16, color: Theme.Color.warning)
+        Group {
+            if WideLayout.isBigScreen, !typeSize.isAccessibilitySize {
+                LazyVGrid(
+                    columns: WideLayout.gridColumns(phone: 1, minimum: 270, spacing: Spacing.s3, alignment: .top),
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(tiers) { tier in
+                        // Level with the tallest card in its row.
+                        card(tier, height: .infinity)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(tier.name)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.Color.appText)
-                        if let detail = tier.detail, !detail.isEmpty {
-                            Text(detail)
-                                .pantopusTextStyle(.caption)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    Spacer(minLength: Spacing.s0)
-                    Text(tier.priceLabel)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.primary700)
                 }
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .accessibilityIdentifier("beaconProfileTier_\(tier.rank)")
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(tiers) { card($0) }
+                }
             }
         }
         .padding(.vertical, Spacing.s2)
         .accessibilityIdentifier("beaconProfileTiers")
+    }
+
+    private func card(_ tier: BeaconTier, height: CGFloat? = nil) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            ZStack {
+                Circle()
+                    .fill(Theme.Color.warningBg)
+                    .frame(width: 36, height: 36)
+                Icon(.crown, size: 16, color: Theme.Color.warning)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tier.name)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                if let detail = tier.detail, !detail.isEmpty {
+                    Text(detail)
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        // Side by side a card is narrower than a phone's: it says all of it there.
+                        .lineLimit(height == nil ? 2 : nil)
+                }
+            }
+            Spacer(minLength: Spacing.s0)
+            Text(tier.priceLabel)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.Color.primary700)
+        }
+        .padding(Spacing.s3)
+        .frame(maxHeight: height, alignment: .top)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityIdentifier("beaconProfileTier_\(tier.rank)")
     }
 }

@@ -74,16 +74,48 @@ final class ReinventedListPlace {
     private(set) var glided: Int?
 
     private weak var list: UIScrollView?
+    private var reading: Spot?
+    private var watching: NSKeyValueObservation?
+    private var movedAt = Date.distantPast
+    private var noting: Task<Void, Never>?
     private let marks = NSHashTable<ReinventedLineMark.Mark>.weakObjects()
 
-    func found(_ list: UIScrollView) {
+    /// True where the new list is to go to the line the last one was read at (`landing`): closing or opening the Duo, or an
+    /// iPad's window passing from one page to two, draws the list anew in the other sheet.
+    func found(_ list: UIScrollView) -> Bool {
+        let last = self.list
         self.list = list
+        guard WideLayout.mayBeBigScreen else { return false }
+        let line = reading
+        watching = list.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.notesReading() }
+        }
+        guard let last, last !== list, let line else { return false }
+        landing = Spot(rows: line.rows, y: min(line.y, Spacing.s16), height: line.height)
+        return true
+    }
+
+    /// The first whole line on the screen, noted once the list rests; nil at its top. Not asked of a list that is going: it
+    /// is laid out once more in passing, and says another line.
+    private func notesReading() {
+        movedAt = Date()
+        guard noting == nil else { return }
+        noting = Task { [weak self] in
+            while let self, Date().timeIntervalSince(movedAt) < 0.2 || !isStill {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self else { return }
+            noting = nil
+            let lines = onScreen
+            reading = isAtTop ? nil : lines.first { $0.y >= 0 } ?? lines.first
+        }
     }
 
     /// Another list altogether: nothing is looked for in it.
     func seeksNothing() {
         seeking?.cancel()
         sought = nil
+        reading = nil
     }
 
     fileprivate func drawn(_ mark: ReinventedLineMark.Mark) {
@@ -160,6 +192,13 @@ final class ReinventedListPlace {
         return spot.y >= -1 && spot.y + min(spot.height, open) <= open + 1
     }
 
+    /// The line of the last landing stands where it was to go, give or take a text line.
+    var isAtLanding: Bool {
+        guard let landing, let row = landing.rows.first,
+              let spot = onScreen.first(where: { $0.rows.contains(row) }) else { return false }
+        return abs(spot.y - landing.y) < 24
+    }
+
     /// At its top, or pulled down past it (its first line starts a little under the edge).
     var isAtTop: Bool {
         guard let list else { return true }
@@ -181,6 +220,20 @@ final class ReinventedListPlace {
     func rest(orWhen over: () -> Bool = { false }) async {
         while !isStill, !Task.isCancelled, !(isAtEnd && over()) {
             try? await Task.sleep(for: .milliseconds(40))
+        }
+    }
+}
+
+extension ReinventedPulseModel {
+    /// To the line read before the list was drawn anew (`ReinventedListPlace.found`). Rows never drawn are only guessed at, so
+    /// it is gone to again until it stands there, or a finger is on the list.
+    func goBackToLine() async {
+        let line = place.landing
+        for _ in 0..<6 {
+            guard place.landing == line, place.isStill else { return }
+            landings += 1
+            try? await Task.sleep(for: .milliseconds(180))
+            if place.isAtLanding { return }
         }
     }
 }
@@ -214,8 +267,12 @@ struct ReinventedLineMark: UIViewRepresentable {
 /// points (iOS 27). Not over My Atlas, whose own search is in the sheet, nor side by side, where a post's window is typed in.
 struct ReinventedKeyboardAside: ViewModifier {
     let on: Bool
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.ignoresSafeArea(on ? .keyboard : [], edges: .bottom)
+        // Not while nobody types: folded shut in the middle of a word, the Duo kept the keyboard's room after the keyboard had
+        // gone, and the list window stood as short as over it once it was opened again.
+        let nobodyTypes = WideLayout.mayBeBigScreen && !TextEditingState.shared.isEditing(in: sceneID)
+        content.ignoresSafeArea(on || nobodyTypes ? .keyboard : [], edges: .bottom)
     }
 }

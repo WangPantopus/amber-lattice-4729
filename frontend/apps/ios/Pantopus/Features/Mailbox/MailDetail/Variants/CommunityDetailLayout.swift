@@ -678,16 +678,16 @@ private struct CommunityAttendeesStrip: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Spacing.s2) {
-                    if going { YouAvatar() }
-                    ForEach(visibleAttendees) { attendee in
-                        AvatarBubble(attendee: attendee)
-                    }
-                    if remainingCount > 0 { OverflowBubble(count: remainingCount) }
+            if WideLayout.isBigScreen {
+                // All in sight, on a second line where they need one.
+                ClaimChipFlow(spacing: Spacing.s2) { faces }
+                    .padding(Spacing.s3)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: Spacing.s2) { faces }
+                        .padding(.horizontal, Spacing.s3)
+                        .padding(.vertical, Spacing.s3)
                 }
-                .padding(.horizontal, Spacing.s3)
-                .padding(.vertical, Spacing.s3)
             }
         }
         .background(Theme.Color.appSurface)
@@ -697,6 +697,14 @@ private struct CommunityAttendeesStrip: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
         .accessibilityIdentifier("mailDetail_community_attendees")
+    }
+
+    @ViewBuilder private var faces: some View {
+        if going { YouAvatar() }
+        ForEach(visibleAttendees) { attendee in
+            AvatarBubble(attendee: attendee)
+        }
+        if remainingCount > 0 { OverflowBubble(count: remainingCount) }
     }
 
     private var visibleAttendees: [CommunityAttendee] {
@@ -957,6 +965,7 @@ private struct CommunitySenderCard: View {
                     onOpenProfile(userId)
                 }
             }
+            .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil)
         }
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1003,6 +1012,7 @@ struct CommunityRsvpActions: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(inFlight)
@@ -1044,6 +1054,7 @@ struct CommunityRsvpActions: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(inFlight)

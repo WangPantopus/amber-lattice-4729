@@ -173,6 +173,7 @@ struct PulseQuotedPostView: View {
                 // Inside a card whose own tap opens the quoting post, this tap wins.
                 Button { onOpen(card.id) } label: {
                     PulseQuotedCardBody(card: card)
+                        .pointerCardHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PulseQuotedPost.available(card).spoken)

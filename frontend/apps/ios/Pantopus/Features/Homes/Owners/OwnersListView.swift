@@ -4,7 +4,8 @@
 //
 //  P15 / T6.3g — Thin wrapper around `ListOfRowsView`. The data source
 //  carries rows + chrome; the view dispatches model `pendingEvent`s to
-//  the Invite Owner sheet and the remove-owner confirm alert.
+//  the Invite Owner sheet (a page on the open Duo) and the remove-owner
+//  confirm alert.
 //
 
 import SwiftUI
@@ -12,9 +13,14 @@ import SwiftUI
 /// Pushed onto the You or Hub stack from the `me.owners` action.
 public struct OwnersListView: View {
     @Environment(AuthManager.self) private var auth
+    @Environment(\.openBeside) private var openBeside
     @State private var viewModel: OwnersListViewModel
     @State private var invitingOwner = false
+    /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`).
+    @State private var invitesOnPage = false
     @State private var removeConfirm: RemoveTarget?
+    /// The row whose profile is open beside the list, or over it once the window was narrowed.
+    @State private var openedOwner: String?
     /// Set when Transfer opens: after a transfer the roster and the viewer's
     /// own access have changed, so the list reloads when it shows again.
     @State private var refreshOnReturn = false
@@ -46,9 +52,11 @@ public struct OwnersListView: View {
     }
 
     public var body: some View {
-        ListOfRowsView(dataSource: viewModel)
+        roster
             .toolbar(.visible, for: .navigationBar)
-            .safeAreaInset(edge: .bottom) { transferBar }
+            .safeAreaInset(edge: .bottom) {
+                transferBar.modifier(UnderListColumn(isOn: openBeside != nil, isListCovered: openedOwner != nil))
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("ownersList")
             // Someone changed this Home (`sync:changed`) or the socket came back: re-check the open roster,
@@ -67,16 +75,11 @@ public struct OwnersListView: View {
                 handle(event)
             }
             .sheet(isPresented: $invitingOwner) {
-                NavigationStack {
-                    InviteOwnerFormView(
-                        homeId: homeId,
-                        currentUserEmail: currentUserEmail
-                    ) {
-                        invitingOwner = false
-                        viewModel.handleInviteCompleted()
-                    }
-                }
+                NavigationStack { inviteForm }
+                    // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                    .presentationSizingPageOnIPad()
             }
+            .homeFormPage(isPresented: $invitesOnPage) { inviteForm }
             .alert(
                 "Remove owner?",
                 isPresented: Binding(
@@ -115,6 +118,24 @@ public struct OwnersListView: View {
             }
     }
 
+    /// The owners. On a big screen an owner's profile opens beside them, as in the members' list; a tap on a phone does
+    /// nothing, as before.
+    private var roster: ListOfRowsView<OwnersListViewModel, EmptyView> {
+        let list = ListOfRowsView(dataSource: viewModel)
+        guard let openBeside else { return list }
+        return list.opensBeside(placeholder: "Pick an owner to see their profile here.", icon: .shield) { row in
+            guard let userId = viewModel.profile(ofRow: row.id),
+                  let profile = openBeside(HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId))
+            else { return nil }
+            return AnyView(
+                profile
+                    .onAppear { openedOwner = row.id }
+                    // The next owner's profile appears before this one is gone.
+                    .onDisappear { if openedOwner == row.id { openedOwner = nil } }
+            )
+        }
+    }
+
     /// Sticky bottom action bar — mirrors RN's warning-tinted
     /// "Transfer Ownership" button under the roster.
     @ViewBuilder
@@ -132,6 +153,7 @@ public struct OwnersListView: View {
                             .foregroundStyle(Theme.Color.warning)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .background(Theme.Color.warningBg)
                 .overlay(
@@ -139,9 +161,11 @@ public struct OwnersListView: View {
                         .stroke(Theme.Color.warningLight, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
                 .accessibilityIdentifier("ownersList_transferCTA")
             }
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
+            .padBottomActionWidth()
             .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
@@ -156,11 +180,22 @@ public struct OwnersListView: View {
         }
     }
 
+    private var inviteForm: some View {
+        InviteOwnerFormView(
+            homeId: homeId,
+            currentUserEmail: currentUserEmail
+        ) {
+            invitingOwner = false
+            invitesOnPage = false
+            viewModel.handleInviteCompleted()
+        }
+    }
+
     private func handle(_ event: OwnersListEvent?) {
         guard let event else { return }
         switch event {
         case .openInvite:
-            invitingOwner = true
+            if HomeSheetWay.fillsWindow { invitesOnPage = true } else { invitingOwner = true }
         case let .confirmRemove(ownerId, displayName):
             removeConfirm = RemoveTarget(ownerId: ownerId, displayName: displayName)
         case .openClaimReview:
@@ -180,6 +215,28 @@ public struct OwnersListView: View {
     private var currentUserEmail: String {
         if case let .signedIn(user) = auth.state { return user.email }
         return ""
+    }
+}
+
+/// A bar that acts on the list, under the list's own column while an item can stand beside it (`ListBesideDetail`), not in
+/// the middle of both. Gone while the opened item covers the list in a narrow window; the whole width elsewhere.
+private struct UnderListColumn: ViewModifier {
+    let isOn: Bool
+    let isListCovered: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
+    func body(content: Content) -> some View {
+        let beside = isOn && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+            && width >= ListBesideDetailWidth.minimumScreenWidth
+        ZStack {
+            if beside || !isListCovered { content }
+        }
+        .frame(width: beside ? ListBesideDetailWidth.list(in: width, hinge: hinge) : nil)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
     }
 }
 

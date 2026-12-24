@@ -15,6 +15,10 @@ struct PulseConversationDetailContent: View {
     let onBack: () -> Void
     let onOpenProfile: (String) -> Void
     let onMenu: (PulseReplyDTO) -> Void
+    /// The dialogs of a reply's ⋯ on a big screen (`PulseConversationReplyView.menuDialogs`).
+    var menuDialogs: ((PulseReplyDTO) -> AnyView)?
+    /// The dialogs of the post's own ⋯ on a big screen (`ContentDetailTopBarAction.dialogs`).
+    var optionsDialogs: (@MainActor @Sendable () -> AnyView)?
     let onOfferRequests: () -> Void
     let onPrivateMessage: () -> Void
     let onFollowSettings: @MainActor () -> Void
@@ -33,7 +37,11 @@ struct PulseConversationDetailContent: View {
             ContentDetailShell(
                 title: "Conversation",
                 onBack: onBack,
-                topBarAction: ContentDetailTopBarAction(icon: .moreHorizontal, accessibilityLabel: "Post options") {
+                topBarAction: ContentDetailTopBarAction(
+                    icon: .moreHorizontal,
+                    accessibilityLabel: "Post options",
+                    dialogs: optionsDialogs
+                ) {
                     Task { @MainActor in viewModel.showsOverflowMenu = true }
                 },
                 topBarSecondaryAction: followAction,
@@ -41,10 +49,12 @@ struct PulseConversationDetailContent: View {
                 scalesType: true,
                 scrollOverlay: newRepliesPill(proxy),
                 scrollPlace: viewModel.scrollPlace,
+                // At the foot of the replies: under the whole page on one page, under them alone beside the post.
+                bodyBottomInset: AnyView(composer),
                 header: { header },
                 body: { replies }
             )
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+            .headerBeside()
         }
     }
 
@@ -165,6 +175,7 @@ struct PulseConversationDetailContent: View {
                     }
                     .pulseFont(.button)
                     .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Color.primaryInk)
@@ -204,7 +215,8 @@ struct PulseConversationDetailContent: View {
             },
             onHelpful: { reply in Task { await viewModel.markConversationReplyHelpful(reply) } },
             onThank: { reply in Task { await viewModel.thankConversationReply(reply) } },
-            onMenu: onMenu
+            onMenu: onMenu,
+            menuDialogs: menuDialogs
         )
     }
 
@@ -217,6 +229,8 @@ struct PulseConversationDetailContent: View {
                         Spacer(minLength: 0)
                         Button { viewModel.cancelReply() } label: {
                             Icon(.x, size: 16, color: Theme.Color.appTextSecondary).frame(width: 44, height: 44)
+                                .pointerClickArea()
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .accessibilityLabel("Cancel reply")
                     }
@@ -238,6 +252,7 @@ struct PulseConversationDetailContent: View {
         .foregroundStyle(Theme.Color.appTextSecondary)
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
+        .keepsRepliesWidthBeside()
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Divider() }
     }

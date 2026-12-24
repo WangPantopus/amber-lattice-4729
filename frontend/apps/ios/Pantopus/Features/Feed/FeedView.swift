@@ -25,7 +25,7 @@ let pulseReportReasons: [(key: String, label: String)] = [
 ]
 
 /// Payload handed to the system share sheet.
-private struct FeedShareTarget: Identifiable {
+struct FeedShareTarget: Identifiable {
     let id: String
     let url: URL
     let sessionId: String?
@@ -62,6 +62,10 @@ public struct FeedView: View {
     /// List / Map held by the caller, when the mode must outlive this screen (the Nearby tab's feed moving between
     /// one stack and two columns as the iPhone Duo folds); nil keeps it here.
     private let heldViewMode: Binding<FeedViewMode>?
+    /// In the Pulse split the map goes in the column beside the feed (`FeedMapBeside`): Map keeps the list here.
+    @Environment(\.pulseMapBeside) private var mapBeside
+    /// The post page of the tab root this feed is pushed in, to show beside it on a big screen; nil in the Pulse tab.
+    @Environment(\.openBeside) private var openBeside
     @State private var isSearchVisible = false
     @State private var showsIntentPicker = false
     /// Sports starter tapped in the empty state — presents the compose
@@ -83,6 +87,8 @@ public struct FeedView: View {
     @State private var topSafeInset: CGFloat = 0
     /// Bumped by the "new posts" pill: the list scrolls back to the top.
     @State private var scrollToTopRequest = 0
+    /// The post an iPad's arrow keys have reached in the list (↑ ↓, ↩ opens it).
+    @State private var keyedPostId: String?
     /// Where the last feed screen for this view model left the reader, down the list: a fold or a turn rebuilt the
     /// feed, which goes back to that post (`returnToReadingPost`). Read once, as the screen is made.
     @State private var returnPostId: String?
@@ -175,18 +181,51 @@ public struct FeedView: View {
     }
 
     public var body: some View {
+        if WideLayout.mayBeBigScreen, let openBeside {
+            FeedBesidePost(
+                feed: viewModel,
+                map: mapViewModel,
+                mapPicked: viewMode == .map,
+                openBeside: openBeside,
+                onOpenPost: onOpenPost,
+                onBack: onBack
+            ) { onOpenPost, onBack in
+                FeedView(
+                    viewModel: viewModel,
+                    mapViewModel: mapViewModel,
+                    contextBarViewModel: contextBarViewModel,
+                    viewMode: heldViewMode ?? $ownViewMode,
+                    onOpenPost: onOpenPost,
+                    onOpenAuthor: onOpenAuthor,
+                    onCompose: onCompose,
+                    onEmptyCTA: onEmptyCTA,
+                    onFollowing: onFollowing,
+                    onBack: onBack,
+                    topMenu: topMenu,
+                    topCard: topCard,
+                    onRefresh: onRefresh,
+                    mapSwitchOnTop: mapSwitchOnTop,
+                    scrollToTop: scrollToTop,
+                    asksPantopus: asksPantopus,
+                    onOpenSaved: onOpenSaved,
+                    onQuote: onQuote
+                )
+            }
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
         ZStack(alignment: .bottomTrailing) {
             // The list or the map fills the screen; the header floats over
             // its top and slides away as it scrolls (founder request 2026-10-22),
             // coming back over the list only at its top (founder request 2026-11-06).
             ZStack(alignment: .top) {
-                if viewMode == .map {
+                if showsMap {
                     FeedMapView(
                         viewModel: mapViewModel,
-                        query: FeedMapQuery(
-                            surface: viewModel.surface,
-                            postType: viewModel.activeIntent.postType
-                        ),
+                        query: viewModel.mapQuery,
                         searchText: viewModel.searchText,
                         topInset: isHeaderHidden ? Self.revealCapsuleHeight : headerHeight,
                         // The compose button: 52 pt, 40 pt off the bottom.
@@ -207,7 +246,7 @@ public struct FeedView: View {
                     .allowsHitTesting(!isHeaderHidden)
                     .accessibilityHidden(isHeaderHidden)
                 statusBarScrim
-                if viewMode == .map, isHeaderHidden {
+                if showsMap, isHeaderHidden {
                     revealCapsule
                 }
             }
@@ -223,7 +262,7 @@ public struct FeedView: View {
             }
         }
         // Anything that changes what's shown brings the header back.
-        .onChange(of: viewMode) { _, _ in showHeader() }
+        .onChange(of: showsMap) { _, _ in showHeader() }
         .onChange(of: viewModel.surface) { _, _ in showHeader() }
         .onChange(of: viewModel.activeIntent) { _, _ in showHeader() }
         .onChange(of: viewModel.activeTopic) { _, _ in showHeader() }
@@ -235,9 +274,17 @@ public struct FeedView: View {
             isVisible = true
             // Back on the list from a post or another tab, the reader's place
             // decides: down the feed the header stays away.
-            if viewMode == .map { showHeader() }
+            if showsMap { showHeader() }
             viewModel.screens.screenDidAppear()
         }
+        // ⌘F is the header's 🔍 and ⌘N the ✎ button.
+        .offersKeys(
+            search: AppCommandAction(title: "Search Pulse") {
+                showHeader()
+                if isSearchVisible { searchFieldFocused = true } else { toggleSearch() }
+            },
+            create: viewModel.surface == .beacons ? nil : AppCommandAction(title: "New Post") { onCompose(viewModel.activeIntent) }
+        )
         // Back from a post or another tab, the search box isn't still typing:
         // the keyboard came back by itself (founder report 2026-10-29).
         .onDisappear {
@@ -286,16 +333,7 @@ public struct FeedView: View {
             }
         }
         .onAppear { Analytics.track(.screenPulseFeedViewed(intent: viewModel.activeIntent.rawValue)) }
-        .confirmationDialog(
-            "Filter by intent",
-            isPresented: $showsIntentPicker,
-            titleVisibility: .visible
-        ) {
-            ForEach(PulseIntent.filterCases, id: \.rawValue) { intent in
-                Button(intent.label) { selectIntent(intent) }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .modifier(intentPicker(at: .screen))
         .modifier(FeedPostActionSurfaces(
             viewModel: viewModel,
             shareTarget: $shareTarget,
@@ -323,6 +361,11 @@ public struct FeedView: View {
         nonmutating set {
             if let heldViewMode { heldViewMode.wrappedValue = newValue } else { ownViewMode = newValue }
         }
+    }
+
+    /// The map fills this screen: Map is picked and no column beside the feed shows it.
+    private var showsMap: Bool {
+        viewMode == .map && !mapBeside
     }
 
     /// The Nearby feed (the one with Ask) shows its current posts or its empty
@@ -430,7 +473,7 @@ public struct FeedView: View {
         }
         .background(Theme.Color.appBg)
         // Over the map, a soft edge lifts the header off it.
-        .shadow(color: .black.opacity(viewMode == .map ? 0.10 : 0), radius: 6, x: 0, y: 3)
+        .shadow(color: .black.opacity(showsMap ? 0.10 : 0), radius: 6, x: 0, y: 3)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pulseHeader")
@@ -440,7 +483,7 @@ public struct FeedView: View {
     /// for VoiceOver, while searching, or on the Beacons surface.
     private var isHeaderHidden: Bool {
         guard headerHidden, !voiceOverEnabled, !searchFieldFocused, viewModel.surface != .beacons else { return false }
-        if viewMode == .map { return true }
+        if showsMap { return true }
         if case .loaded = viewModel.state { return true }
         return false
     }
@@ -449,7 +492,7 @@ public struct FeedView: View {
     /// request 2026-10-22). Not over the list, where it would leave a blank
     /// band above the posts, and never where it may not hide.
     private var canFlickHeader: Bool {
-        viewMode == .map && !voiceOverEnabled && !searchFieldFocused && viewModel.surface != .beacons
+        showsMap && !voiceOverEnabled && !searchFieldFocused && viewModel.surface != .beacons
     }
 
     /// A mostly vertical drag on the header tucks it away once it has gone
@@ -481,7 +524,7 @@ public struct FeedView: View {
     /// background over the list, frosted glass over the map.
     private var statusBarScrim: some View {
         Rectangle()
-            .fill(viewMode == .map ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Theme.Color.appBg))
+            .fill(showsMap ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Theme.Color.appBg))
             .frame(height: topSafeInset)
             .frame(maxHeight: .infinity, alignment: .top)
             .ignoresSafeArea(edges: .top)
@@ -509,6 +552,7 @@ public struct FeedView: View {
             .background(Capsule().fill(.regularMaterial))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         // Pulled down, it brings the header back too, as a tap does.
@@ -668,6 +712,7 @@ public struct FeedView: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
                         .hitArea(horizontal: 4, vertical: 4)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -686,16 +731,22 @@ public struct FeedView: View {
             }
             askButton
             searchButton
-            Button {
-                showsIntentPicker = true
-            } label: {
-                Icon(.filter, size: 18, color: Theme.Color.appText)
-                    .frame(width: 36, height: 36)
-                    .hitArea(horizontal: 4, vertical: 4)
+            // Beside a post the row is narrower than a phone's: the title needs this button's room, and the chips below
+            // offer the same list.
+            if !(mapBeside && viewModel.surface.supportsMapMode) {
+                Button {
+                    showsIntentPicker = true
+                } label: {
+                    Icon(.filter, size: 18, color: Theme.Color.appText)
+                        .frame(width: 36, height: 36)
+                        .hitArea(horizontal: 4, vertical: 4)
+                        .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter posts")
+                .accessibilityIdentifier("pulseFilterButton")
+                .dialogsOpenHere { $0.modifier(intentPicker(at: .button(FeedIntentPicker.button))) }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Filter posts")
-            .accessibilityIdentifier("pulseFilterButton")
             preferencesButton
         }
         .padding(.horizontal, Spacing.s4)
@@ -748,6 +799,7 @@ public struct FeedView: View {
                         .background(active ? Theme.Color.primarySolid : Color.clear)
                         .clipShape(Capsule())
                         .contentShape(Capsule())
+                        .pointerControl(filled: active, cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("pulseViewModeSegment_\(mode.rawValue)")
@@ -803,6 +855,7 @@ public struct FeedView: View {
             Icon(.search, size: 19, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
                 .hitArea(horizontal: 4, vertical: 4)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Search posts")
@@ -819,6 +872,7 @@ public struct FeedView: View {
                 Icon(.slidersHorizontal, size: 18, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .hitArea(horizontal: 4, vertical: 4)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Pulse preferences")
@@ -849,6 +903,7 @@ public struct FeedView: View {
         } label: {
             Icon(.moreHorizontal, size: 20, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .hitArea(horizontal: 4, vertical: 4)
         }
         .accessibilityLabel("More")
@@ -884,6 +939,7 @@ public struct FeedView: View {
                             .fill(active ? Theme.Color.primaryInk : Color.clear)
                             .frame(height: 2)
                     }
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.toggleLabel)
@@ -929,6 +985,7 @@ public struct FeedView: View {
                     .frame(height: 26)
                     .background(active ? Theme.Color.primarySolid : Color.clear)
                     .clipShape(Capsule())
+                    .pointerControl(filled: active, cornerRadius: Radii.pill)
                     .hitArea(vertical: 9)
                 }
                 .buttonStyle(.plain)
@@ -967,6 +1024,7 @@ public struct FeedView: View {
                     Icon(.x, size: 13, color: Theme.Color.appTextMuted)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -1050,15 +1108,11 @@ public struct FeedView: View {
             .scrollDismissesKeyboard(.immediately)
             .accessibilityIdentifier("pulseFeedEmpty")
         } else {
-            VStack(spacing: Spacing.s3) {
-                Spacer()
-                emptyStack(content)
-                Spacer()
-            }
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .closesKeyboardFirst(searchFieldFocused)
-            .accessibilityIdentifier("pulseFeedEmpty")
+            VStack(spacing: Spacing.s3) { emptyStack(content) }
+                .padding(Spacing.s5)
+                .centeredClearOfFold()
+                .closesKeyboardFirst(searchFieldFocused)
+                .accessibilityIdentifier("pulseFeedEmpty")
         }
     }
 
@@ -1099,6 +1153,7 @@ public struct FeedView: View {
             .frame(height: 44)
             .background(Theme.Color.primarySolid)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(viewModel.quietTopic == nil ? "pulseEmptyCreatePost" : "pulseTopicShowAll")
@@ -1143,7 +1198,8 @@ public struct FeedView: View {
     }
 
     private func populatedFrame(_ rows: [PulsePostCardContent]) -> some View {
-        ScrollViewReader { proxy in
+        let order = rows.filter { !$0.actions.isSeeded }.map(\.id)
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
                 // While Search posts has the keyboard, a tap on the posts
                 // only closes it (founder request 2026-10-29).
@@ -1169,8 +1225,35 @@ public struct FeedView: View {
                 Task { await scrollBack(to: postId, proxy: proxy) }
             }
             .task { await returnToReadingPost(proxy) }
+            .onChange(of: PulseKeyedOrder(list: viewModel.listReplacements, ids: order)) { before, now in
+                if let keyedPostId, !now.ids.contains(keyedPostId) { self.keyedPostId = now.place(of: keyedPostId, in: before) }
+            }
+            .arrowKeysMove(
+                selection: Binding(get: { keyedPlace(in: rows) }, set: { moveKeys(to: $0, in: rows) }),
+                through: order,
+                scrollingWith: proxy
+            ) { postId in
+                // Only a post that is marked opens, not the place the keys would start from.
+                if postId == keyedPostId { onOpenPost(postId) }
+            }
         }
         .accessibilityIdentifier("pulseFeedList")
+    }
+
+    /// Where the arrow keys go on from: the marked post or, before any is marked, the reader's place down the list, so
+    /// the first press never takes them back to the top.
+    private func keyedPlace(in rows: [PulsePostCardContent]) -> String? {
+        if let keyedPostId, rows.contains(where: { $0.id == keyedPostId }) { return keyedPostId }
+        guard !viewModel.readsFeedTop, let place = rows.firstIndex(where: { $0.id == viewModel.readingPostId }) else { return nil }
+        return rows[place...].first { !$0.actions.isSeeded }?.id
+    }
+
+    /// The marked post is where the reader is, for a turn or a fold that re-wraps the list, as if they had scrolled to it.
+    private func moveKeys(to postId: String?, in rows: [PulsePostCardContent]) {
+        keyedPostId = postId
+        guard let postId else { return }
+        viewModel.readingPostId = postId
+        viewModel.readsFeedTop = postId == rows.first?.id
     }
 
     /// Puts the reader's post back at the top of the list after a fold or a
@@ -1194,7 +1277,7 @@ public struct FeedView: View {
 
     /// The "new posts" pill shows over the list, below the header.
     private var showsNewPostsPill: Bool {
-        guard viewMode == .list, viewModel.newPostsCount > 0, case .loaded = viewModel.state else { return false }
+        guard !showsMap, viewModel.newPostsCount > 0, case .loaded = viewModel.state else { return false }
         return true
     }
 
@@ -1230,6 +1313,7 @@ public struct FeedView: View {
             .background(Theme.Color.primary600)
             .clipShape(Capsule())
             .pantopusShadow(.sm)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s2)
@@ -1349,10 +1433,15 @@ public struct FeedView: View {
         }
         return PulsePostCard(
             content: row,
-            onTap: { onOpenPost(row.id) },
+            onTap: {
+                // The keys go on from the post that was tapped.
+                if keyedPostId != nil { keyedPostId = row.id }
+                onOpenPost(row.id)
+            },
             onPickReaction: { emoji in run { await viewModel.pickReaction(postId: row.id, emoji: emoji) } },
             onRSVP: onRSVP,
             onOverflow: onOverflow,
+            optionsDialogs: seeded ? nil : optionsDialogs(row),
             onDismissSeeded: onDismissSeeded,
             onToggleSave: onToggleSave,
             onToggleRepost: onToggleRepost,
@@ -1365,8 +1454,20 @@ public struct FeedView: View {
                 onQuote: beginQuote
             )
         )
+        .arrowKeyRing(keyedPostId == row.id)
+        .opensInOwnWindow(seeded ? nil : row.windowLink)
         // The post opens out of this card and closes back into it.
         .itemZoomSource(.post, id: row.id)
+    }
+
+    /// On a big screen the card's options, and the questions they lead to, open from its own ⋯ (`DialogPlace`).
+    private func optionsDialogs(_ row: PulsePostCardContent) -> AnyView? {
+        guard WideLayout.mayBeBigScreen else { return nil }
+        return AnyView(
+            Color.clear
+                .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row, place: .button(row.id)))
+                .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .button(row.id)))
+        )
     }
 
     /// "Repost with your words": the composer opens on the host's stack when it has one, over the feed otherwise.
@@ -1380,7 +1481,6 @@ public struct FeedView: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load Pulse")
                 .font(.system(size: 18, weight: .bold))
@@ -1399,14 +1499,19 @@ public struct FeedView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulseFeedRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("pulseFeedError")
+    }
+
+    /// The filter button's list: from the screen on phones, from the button itself on a big screen.
+    private func intentPicker(at place: DialogPlace) -> FeedIntentPicker {
+        FeedIntentPicker(isShown: $showsIntentPicker, place: place) { selectIntent($0) }
     }
 
     @MainActor
@@ -1428,8 +1533,9 @@ public struct FeedView: View {
     private func selectSurface(_ next: FeedSurface) {
         guard next != viewModel.surface else { return }
         // Land on the list while the new surface loads; the map picks the
-        // new surface up through its `FeedMapQuery`.
-        viewMode = .list
+        // new surface up through its `FeedMapQuery`. A map beside the feed
+        // stays: the list already shows here.
+        if !mapBeside { viewMode = .list }
         let _: Task<Void, Never> = Task(priority: nil) { @MainActor in
             await viewModel.selectSurface(next)
         }
@@ -1483,8 +1589,8 @@ private struct PulseHeaderFlickRows<Flick: Gesture>: ViewModifier {
     }
 }
 
-/// Every modal the Pulse card overflow menu drives: the menu itself, the
-/// report-reason picker, the delete + mute confirms, the Repost chooser and
+/// Every modal the Pulse card overflow menu drives: the menu itself with the
+/// report-reason picker and the delete + mute confirms (`FeedPostDialogs`), the Repost chooser and
 /// the composer it opens for "Repost with your words", the system share
 /// sheet, and the Pulse preferences sheet. Split out of `FeedView.body`
 /// so the type-checker (and SwiftLint's body-length rule) stay happy.
@@ -1496,60 +1602,7 @@ private struct FeedPostActionSurfaces: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog(
-                "Post options",
-                isPresented: presentingOverflow,
-                titleVisibility: .visible
-            ) {
-                overflowMenu
-            }
-            .confirmationDialog(
-                "Report this post?",
-                isPresented: presentingReport,
-                titleVisibility: .visible
-            ) {
-                ForEach(pulseReportReasons, id: \.key) { reason in
-                    Button(reason.label) {
-                        guard let id = viewModel.reportingPostId else { return }
-                        viewModel.reportingPostId = nil
-                        run { await viewModel.reportPost(postId: id, reason: reason.key) }
-                    }
-                    .accessibilityIdentifier("pulseFeedReportReason_\(reason.key)")
-                }
-                Button("Cancel", role: .cancel) { viewModel.reportingPostId = nil }
-            } message: {
-                Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
-            }
-            .confirmationDialog(
-                "Delete post?",
-                isPresented: presentingDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Delete", role: .destructive) {
-                    guard let id = viewModel.deletingPostId else { return }
-                    viewModel.deletingPostId = nil
-                    run { await viewModel.deletePost(postId: id) }
-                }
-                .accessibilityIdentifier("pulseFeedDeleteConfirm")
-                Button("Cancel", role: .cancel) { viewModel.deletingPostId = nil }
-            } message: {
-                Text("This will permanently remove your post.")
-            }
-            .confirmationDialog(
-                muteTitle,
-                isPresented: presentingMute,
-                titleVisibility: .visible
-            ) {
-                Button("Mute", role: .destructive) {
-                    guard let id = viewModel.mutingPostId else { return }
-                    viewModel.mutingPostId = nil
-                    run { await viewModel.muteAuthor(postId: id) }
-                }
-                .accessibilityIdentifier("pulseFeedMuteConfirm")
-                Button("Cancel", role: .cancel) { viewModel.mutingPostId = nil }
-            } message: {
-                Text("You won't see their posts in any feed. You can undo this in Settings → Blocked users.")
-            }
+            .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: overflowRow, place: .screen))
             .alert("Close this question?", isPresented: presentingCloseAsk) {
                 Button("Close", role: .destructive) {
                     guard let id = viewModel.closingAskPostId else { return }
@@ -1562,178 +1615,14 @@ private struct FeedPostActionSurfaces: ViewModifier {
                 Text("It leaves Pulse. You can restore it from My posts.")
             }
             .modifier(PulseFeedRepostSurfaces(viewModel: viewModel))
-            .sheet(item: $shareTarget) { target in
-                SystemShareSheet(items: [target.url]) {
-                    run { await viewModel.recordShare(postId: target.id, sessionId: target.sessionId) }
-                }
-            }
+            .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .screen))
             .sheet(isPresented: presentingPreferences) {
                 FeedPreferencesSheet(
                     onClose: { viewModel.showsPreferences = false },
                     onPrefsChanged: { run { await viewModel.refresh() } }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
-    }
-
-    @ViewBuilder private var overflowMenu: some View {
-        if let row = overflowRow {
-            let actions = row.actions
-            if actions.canOpenPlan {
-                Button("Open plan") {
-                    dismissOverflow()
-                    viewModel.openPlan(postId: row.id)
-                }
-                .accessibilityIdentifier("pulseFeedOverflowOpenPlan")
-            }
-            Button(actions.isSaved ? "Remove from Saved" : "Save post") {
-                dismissOverflow()
-                run { await viewModel.toggleSave(postId: row.id) }
-            }
-            .accessibilityIdentifier("pulseFeedOverflowSave")
-            // One item, which opens the Repost chooser (contract §2).
-            Button(actions.isReposted ? "Undo repost" : "Repost") {
-                dismissOverflow()
-                viewModel.openRepostChooser(postId: row.id)
-            }
-            .accessibilityIdentifier("pulseFeedOverflowRepost")
-            if viewModel.shareURL(postId: row.id) != nil {
-                Button("Share…") {
-                    dismissOverflow()
-                    run {
-                        if let url = await viewModel.authorizeShare(postId: row.id) {
-                            shareTarget = FeedShareTarget(id: row.id, url: url, sessionId: AuthManager.shared.sessionId)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("pulseFeedOverflowShare")
-            }
-            if let pinTitle = viewModel.profilePinTitle(postId: row.id) {
-                Button(pinTitle) {
-                    dismissOverflow()
-                    run { await viewModel.toggleProfilePin(postId: row.id) }
-                }
-                .accessibilityIdentifier("pulseFeedOverflowProfilePin")
-            }
-            Button("Hide this post") {
-                dismissOverflow()
-                run { await viewModel.hidePost(postId: row.id) }
-            }
-            .accessibilityIdentifier("pulseFeedOverflowHide")
-            if actions.canFlagNotHelpful {
-                Button("Not helpful here") {
-                    dismissOverflow()
-                    run { await viewModel.markNotHelpful(postId: row.id) }
-                }
-                .accessibilityIdentifier("pulseFeedOverflowNotHelpful")
-            }
-            // Pulse S4: everywhere until areas exist (S5 adds "in this area").
-            // Not on your own post, which a topic mute never hides.
-            if !actions.isSeeded, !actions.isOwner, row.pulseTopic != nil {
-                Button("Mute this topic") {
-                    dismissOverflow()
-                    run { await viewModel.mutePulseTopic(postId: row.id) }
-                }
-                .accessibilityIdentifier("pulseFeedOverflowMuteThisTopic")
-            }
-            if actions.canMuteAuthor {
-                Button("Mute \(actions.muteEntityName)") {
-                    viewModel.overflowPostId = nil
-                    viewModel.mutingPostId = row.id
-                }
-                .accessibilityIdentifier("pulseFeedOverflowMuteAuthor")
-            }
-            if actions.canMuteTopic, let topic = actions.topicLabel, !topic.isEmpty {
-                Button("Mute \(topic) posts") {
-                    dismissOverflow()
-                    run { await viewModel.muteTopic(postId: row.id) }
-                }
-                .accessibilityIdentifier("pulseFeedOverflowMuteTopic")
-            }
-            if actions.canMarkSolved {
-                Button("Mark solved") {
-                    dismissOverflow()
-                    run { await viewModel.markSolved(postId: row.id) }
-                }
-                .accessibilityIdentifier("pulseFeedOverflowMarkSolved")
-            }
-            if actions.canKeepAskOpen {
-                Button("Keep open 7 more days") {
-                    dismissOverflow()
-                    run { await viewModel.keepAskOpen(postId: row.id) }
-                }
-                .accessibilityIdentifier("pulseAskKeepOpen")
-            }
-            if actions.canCloseAsk {
-                Button("Close") {
-                    viewModel.overflowPostId = nil
-                    viewModel.closingAskPostId = row.id
-                }
-                .accessibilityIdentifier("pulseAskClose")
-            }
-            if actions.canReport {
-                Button("Report post", role: .destructive) {
-                    viewModel.overflowPostId = nil
-                    viewModel.reportingPostId = row.id
-                }
-                .accessibilityIdentifier("pulseFeedOverflowReport")
-            }
-            if actions.canDelete {
-                Button("Delete post", role: .destructive) {
-                    viewModel.overflowPostId = nil
-                    viewModel.deletingPostId = row.id
-                }
-                .accessibilityIdentifier("pulseFeedOverflowDelete")
-            }
-            Button("Cancel", role: .cancel) { dismissOverflow() }
-        }
-    }
-
-    private var muteTitle: String {
-        "Mute \(overflowMuteName)?"
-    }
-
-    private var overflowMuteName: String {
-        guard let id = viewModel.mutingPostId,
-              case let .loaded(rows) = viewModel.state,
-              let row = rows.first(where: { $0.id == id }) else { return "this author" }
-        return row.actions.muteEntityName
-    }
-
-    @MainActor
-    private func dismissOverflow() {
-        viewModel.overflowPostId = nil
-    }
-
-    /// Each dialog presents while its view-model id is non-nil and clears
-    /// that id when dismissed.
-    private var presentingOverflow: Binding<Bool> {
-        Binding(
-            get: { viewModel.overflowPostId != nil },
-            set: { shown in if !shown { viewModel.overflowPostId = nil } }
-        )
-    }
-
-    private var presentingReport: Binding<Bool> {
-        Binding(
-            get: { viewModel.reportingPostId != nil },
-            set: { shown in if !shown { viewModel.reportingPostId = nil } }
-        )
-    }
-
-    private var presentingDelete: Binding<Bool> {
-        Binding(
-            get: { viewModel.deletingPostId != nil },
-            set: { shown in if !shown { viewModel.deletingPostId = nil } }
-        )
-    }
-
-    private var presentingMute: Binding<Bool> {
-        Binding(
-            get: { viewModel.mutingPostId != nil },
-            set: { shown in if !shown { viewModel.mutingPostId = nil } }
-        )
     }
 
     private var presentingCloseAsk: Binding<Bool> {

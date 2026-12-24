@@ -69,6 +69,7 @@ struct CloseBusinessSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("closeBusinessSheet")
+        .closesOnEscape("Cancel", enabled: !isClosing, perform: onCancel)
     }
 
     private func errorBanner(_ message: String) -> some View {

@@ -225,6 +225,7 @@ public final class CommunityMailViewModel {
 
     public func load() async {
         if case .loaded = state { return }
+        if case .empty = state, WideLayout.mayBeBigScreen { return await fetchFeed() } // Drawn anew by a turn or a fold.
         state = .loading
         await fetchFeed()
     }
@@ -260,6 +261,8 @@ public final class CommunityMailViewModel {
                 state = .loaded(items: items, total: response.total ?? items.count)
             }
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             guard generation == loadGeneration else { return }
             state = .error(
                 message: (error as? APIError)?.errorDescription

@@ -9,42 +9,6 @@
 import Foundation
 import Observation
 
-/// The server's filters, under the names all three apps use.
-enum CustomerHubFilter: String, CaseIterable {
-    case all
-    case actionNeeded = "action_needed"
-    case upcoming
-    case past
-    case receipts
-
-    var label: String {
-        switch self {
-        case .all: "All"
-        case .actionNeeded: "To do"
-        case .upcoming: "Upcoming"
-        case .past: "Past"
-        case .receipts: "Receipts"
-        }
-    }
-
-    var emptyWords: String {
-        switch self {
-        case .all, .past: "Nothing here yet"
-        case .actionNeeded: "Nothing waits for you"
-        case .upcoming: "Nothing coming up"
-        case .receipts: "No receipts yet"
-        }
-    }
-}
-
-/// What one list shows. `.everything` is the whole "Orders & receipts" list with its filters (the Receipts segment of
-/// "Orders, bookings & rewards" since December 20, 2026, starting on `start`); `.active` is what is going on now (its
-/// Active segment): pickup orders on their way, what waits for the person, and what is coming up.
-enum CustomerHubScope: Equatable {
-    case everything(start: CustomerHubFilter)
-    case active
-}
-
 @Observable
 @MainActor
 public final class CustomerHubViewModel: ListOfRowsDataSource {
@@ -89,13 +53,17 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     var toast: ToastMessage?
     /// The receipt on screen.
     var paper: URL?
+    /// The app's window the list is in, for the receipt's file.
+    @ObservationIgnored var window: String?
     var writing: BusinessReviewModel?
+    /// The items open beside the list on a big screen.
+    var itemsOpen = 0
 
     private var filter: CustomerHubFilter
-    private var items: [CustomerTransactionDTO] = []
+    private(set) var items: [CustomerTransactionDTO] = []
     /// The Active segment: pickup orders not yet picked up (Wave D), and what is coming up after what waits.
     private var pickups: [StorefrontOrderDTO] = []
-    private var comingUp: [CustomerTransactionDTO] = []
+    private(set) var comingUp: [CustomerTransactionDTO] = []
     /// "What do you need?" requests (Track A dispatch), over the orders while the switch is on.
     private var requests: [DispatchDTO] = []
     private var cursor: String?
@@ -104,11 +72,12 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// Which read is the latest, so an older one that answers late changes nothing.
     private var readNumber = 0
     private var isOpening = false
-    private let api: APIClient
+    let api: APIClient
     private let onOpenLink: @MainActor (String) -> Void
     private let onOpenBooking: @MainActor (String) -> Void
     private let onOpenPackages: @MainActor () -> Void
     private let onOpenOrder: @MainActor (String) -> Void
+    let onOpenScheduling: @MainActor (SchedulingRoute) -> Void
     private let scope: CustomerHubScope
     /// Drawn inside "Orders, bookings & rewards", whose title it keeps.
     private let inHub: Bool
@@ -123,6 +92,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     ///   - onOpenLink: one of the app's own links: an invoice, a quote's conversation, a plan.
     ///   - onOpenBooking: a booking, by its manage token.
     ///   - onOpenOrder: a pickup order's pass (the Active segment's pickup rows).
+    ///   - onOpenScheduling: a next screen of the booking open beside the list.
     init(
         api: APIClient = .shared,
         scope: CustomerHubScope = .everything(start: .all),
@@ -130,7 +100,8 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         onOpenLink: @escaping @MainActor (String) -> Void,
         onOpenBooking: @escaping @MainActor (String) -> Void,
         onOpenPackages: @escaping @MainActor () -> Void,
-        onOpenOrder: @escaping @MainActor (String) -> Void = { _ in }
+        onOpenOrder: @escaping @MainActor (String) -> Void = { _ in },
+        onOpenScheduling: @escaping @MainActor (SchedulingRoute) -> Void = { _ in }
     ) {
         self.api = api
         self.scope = scope
@@ -144,10 +115,12 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         self.onOpenBooking = onOpenBooking
         self.onOpenPackages = onOpenPackages
         self.onOpenOrder = onOpenOrder
+        self.onOpenScheduling = onOpenScheduling
     }
 
-    /// The Active segment has nothing going on (it shows the hub's welcome instead).
+    /// The Active segment has nothing going on (it shows the hub's welcome instead), and no item is open beside it.
     var isQuiet: Bool {
+        if itemsOpen > 0 { return false }
         if case .empty = state { return true }
         if case let .loaded(sections, _) = state { return sections.allSatisfy(\.rows.isEmpty) }
         return false
@@ -158,6 +131,20 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         guard scope == .active, case let .loaded(sections, _) = state else { return 0 }
         let listed = sections.filter { $0.id != Self.comingUpId }.reduce(0) { $0 + $1.rows.count }
         return listed - requests.count { $0.waits == nil }
+    }
+
+    /// What the note beside the Active list names: the first row that waits for the person, else the first coming up (a
+    /// package and a quote without a visit have no time), else the first that goes on by itself. (`state` keeps its rows
+    /// while they are read again.)
+    var nextUp: (row: RowModel, hasTime: Bool)? {
+        guard scope == .active, case let .loaded(sections, _) = state else { return nil }
+        let goesOn = Set(requests.filter { $0.waits == nil }.map(DispatchRequestRows.rowID))
+        let now = sections.filter { $0.id != Self.comingUpId }.flatMap(\.rows)
+        if let waiting = now.first(where: { !goesOn.contains($0.id) }) { return (waiting, false) }
+        if let coming = sections.first(where: { $0.id == Self.comingUpId })?.rows.first {
+            return (coming, comingUp.contains { $0.startsAt != nil && Self.rowID($0) == coming.id })
+        }
+        return now.first.map { ($0, false) }
     }
 
     public func load() async {
@@ -354,11 +341,15 @@ extension CustomerHubViewModel {
 // MARK: - Rows
 
 extension CustomerHubViewModel {
+    private static func rowID(_ item: CustomerTransactionDTO) -> String {
+        "customerHub.row.\(item.key)"
+    }
+
     private func row(_ item: CustomerTransactionDTO) -> RowModel {
         let buttons = buttons(item)
         let when = [item.whenText ?? item.dateText, item.detailText, item.refundedText].compactMap { $0 }.filter { !$0.isEmpty }
         return RowModel(
-            id: "customerHub.row.\(item.key)",
+            id: Self.rowID(item),
             title: item.title,
             subtitle: [item.business?.name, item.kindText].compactMap { $0 }.joined(separator: " \u{00B7} "),
             template: .fileChevron,
@@ -382,7 +373,8 @@ extension CustomerHubViewModel {
     private func buttons(_ item: CustomerTransactionDTO) -> [RowFooterAction] {
         var buttons: [RowFooterAction] = []
         if let action = item.action {
-            buttons.append(RowFooterAction(title: action.text, identifier: "customerHub.action.\(item.key)") { [weak self] in
+            let id = "customerHub.action.\(item.key)"
+            buttons.append(RowFooterAction(title: action.text, identifier: id, opensRow: true) { [weak self] in
                 Task { @MainActor in await self?.open(item) }
             })
         }
@@ -466,13 +458,9 @@ extension CustomerHubViewModel {
         isOpening = true
         defer { isOpening = false }
         do {
-            let answer = try await api.request(ServiceBookingEndpoints.manageMine(bookingId: id), as: MyBookingManageResponse.self)
-            onOpenBooking(answer.manageToken)
+            try await onOpenBooking(manageToken(ofBooking: id))
         } catch {
-            toast = ToastMessage(
-                text: MoneyErrorBody.message(for: error, fallback: "Couldn't open this booking. Try again."),
-                kind: .error
-            )
+            toast = ToastMessage(text: Self.bookingProblem(error), kind: .error)
         }
     }
 
@@ -482,7 +470,7 @@ extension CustomerHubViewModel {
         isOpening = true
         defer { isOpening = false }
         do {
-            paper = try await CustomerPapers.read(path: path, name: name, api: api)
+            paper = try await CustomerPapers.read(path: path, name: name, window: window, api: api)
         } catch {
             toast = ToastMessage(
                 text: MoneyErrorBody.message(for: error, fallback: "Couldn't open this. Try again."),

@@ -51,6 +51,7 @@ struct EarnTabStrip: View {
                             .frame(height: 2)
                     }
                     .frame(minHeight: 40)
+                    .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.label)

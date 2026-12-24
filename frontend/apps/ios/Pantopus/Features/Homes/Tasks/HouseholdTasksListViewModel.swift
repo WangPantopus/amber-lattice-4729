@@ -193,6 +193,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         return false
     }
 
+    let homeId: String
     private let onOpenTask: @MainActor @Sendable (String) -> Void
     private let onAddTask: @MainActor @Sendable () -> Void
     /// Inject a stable "now" for tests; production uses `Date()`.
@@ -206,6 +207,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         access: HomeTaskAccess? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.homeId = homeId
         self.access = access ?? HomeTaskAccess(homeId: homeId, api: api)
         self.onOpenTask = onOpenTask
         self.onAddTask = onAddTask
@@ -339,6 +341,16 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         state = .error(message: error.localizedDescription)
     }
 
+    /// The task's status as its row shows it.
+    func status(ofTask id: String) -> String? {
+        tasks?.first { $0.id == id }?.status
+    }
+
+    /// The Home's tasks were read, or changed here, and this one isn't among them: it was deleted. Not while they're unknown.
+    func isGone(task id: String) -> Bool {
+        tasks.map { !$0.contains { $0.id == id } } ?? false
+    }
+
     /// Confirm current exact-record rights before mutation; an unknown result
     /// clears the old snapshot rather than restoring stale task data.
     func toggleDone(taskId: String) async {
@@ -437,19 +449,35 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
             viewerId: access.openingActorId
         )
         let taskId = task.id
-        return RowModel(
-            id: task.id,
+        return Self.rowModel(
+            id: taskId,
+            projection: projection,
+            tab: tab,
+            trailing: trailing(for: task, tab: tab, projection: projection, taskId: taskId)
+        ) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.visible, self.isCurrent, !self.isActing else { return }
+                self.onOpenTask(taskId)
+            }
+        }
+    }
+
+    /// A task's row in the list. The form draws the task it is making with it too, beside its fields on a big screen.
+    static func rowModel(
+        id: String,
+        projection: HouseholdTaskRowProjection,
+        tab: HouseholdTasksTab,
+        trailing: RowTrailing,
+        onTap: @escaping @Sendable () -> Void
+    ) -> RowModel {
+        RowModel(
+            id: id,
             title: projection.title,
             subtitle: projection.subtitle,
             template: .statusChip,
-            leading: leading(for: task, projection: projection),
-            trailing: trailing(for: task, tab: tab, projection: projection, taskId: taskId),
-            onTap: { [weak self] in
-                Task { @MainActor in
-                    guard let self, self.visible, self.isCurrent, !self.isActing else { return }
-                    self.onOpenTask(taskId)
-                }
-            },
+            leading: leading(projection),
+            trailing: trailing,
+            onTap: onTap,
             inlineChip: tab == .recurring && projection.recurrenceChip != nil
                 ? RowChip(
                     text: projection.recurrenceChip ?? "",
@@ -465,10 +493,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         )
     }
 
-    private func leading(
-        for _: HomeTaskDTO,
-        projection: HouseholdTaskRowProjection
-    ) -> RowLeading {
+    private static func leading(_ projection: HouseholdTaskRowProjection) -> RowLeading {
         if projection.isAssigned, let label = projection.assigneeLabel {
             // The brief specifies `avatar of assignee with identity
             // ring` — render with the home identity pillar so the ring
@@ -538,7 +563,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         return .chevron
     }
 
-    private func chipsLine(
+    private static func chipsLine(
         for tab: HouseholdTasksTab,
         projection: HouseholdTaskRowProjection
     ) -> [RowChip]? {

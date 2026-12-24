@@ -147,21 +147,20 @@ public struct BidderProfileCard: View {
     }
 
     private var badges: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s1) {
-                ForEach(Array(bidder.badges.enumerated()), id: \.offset) { _, badge in
-                    Text(badge)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s2)
-                        .padding(.vertical, Spacing.s1)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.pill)
-                                .stroke(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
-                }
+        // All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
+        BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s2 : Spacing.s1) {
+            ForEach(Array(bidder.badges.enumerated()), id: \.offset) { _, badge in
+                Text(badge)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.horizontal, Spacing.s2)
+                    .padding(.vertical, Spacing.s1)
+                    .background(Theme.Color.appSurface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.pill)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             }
         }
         .accessibilityLabel("Skills: " + bidder.badges.joined(separator: ", "))
@@ -182,6 +181,7 @@ public struct BidderProfileCard: View {
                 RoundedRectangle(cornerRadius: Radii.md)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigBidderSeeProfile")

@@ -35,8 +35,8 @@ struct FollowingActionSheet: View {
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Theme.Color.appSurfaceMuted)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .closesOnEscape("Cancel", perform: onCancel)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     // MARK: - Actions step (Frame 2)
@@ -101,6 +101,7 @@ struct FollowingActionSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("followingNotify.\(level.rawValue)")
                 }
             }
@@ -175,6 +176,7 @@ struct FollowingActionSheet: View {
                     .frame(width: 32, height: 32)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             VStack(alignment: .leading, spacing: 1) {
                 Text("Mute \(target.displayName)")
@@ -209,6 +211,7 @@ struct FollowingActionSheet: View {
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("followingMute.customApply")
         }
         .padding(.horizontal, Spacing.s4)
@@ -227,6 +230,7 @@ struct FollowingActionSheet: View {
                 .background(card)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.xl)
         .accessibilityIdentifier("followingActionCancel")
     }
 
@@ -264,6 +268,7 @@ struct FollowingActionSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.xl)
         .accessibilityIdentifier(id)
     }
 

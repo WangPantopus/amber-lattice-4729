@@ -70,6 +70,9 @@ struct BusinessCatalogCategoriesView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("businessCatalog.categoriesSheet")
+        .keepsTypedWords(!newName.isEmpty)
+        .closesOnEscape(enabled: newName.isEmpty, perform: onClose)
+        .sendsOnCommandReturn("Add", enabled: validName(newName), isSending: isSaving, perform: add)
         .alert("Rename category", isPresented: renamePresented, presenting: renameTarget) { category in
             TextField("Category name", text: $renameText)
             Button("Save") {
@@ -83,21 +86,13 @@ struct BusinessCatalogCategoriesView: View {
         } message: { category in
             Text("Rename “\(category.name)”. Use 1 to 100 characters.")
         }
-        .confirmationDialog(
-            "Delete category",
-            isPresented: deletePresented,
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { category in
-            Button("Delete", role: .destructive) {
-                let id = category.id
-                pendingDelete = nil
-                Task { await onDelete(id) }
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { category in
-            Text("Delete “\(category.name)”? Items keep their prices but lose this grouping.")
-        }
+        .modifier(deleteQuestion(.screen))
+        .presentationDetentsFittingContentOnIPad([.large])
+    }
+
+    /// Asked from the sheet on a phone, at the category's own button on a big screen.
+    private func deleteQuestion(_ place: DialogPlace) -> CategoryDeleteQuestion {
+        CategoryDeleteQuestion(target: $pendingDelete, place: place) { id in Task { await onDelete(id) } }
     }
 
     // MARK: - Pieces
@@ -121,7 +116,7 @@ struct BusinessCatalogCategoriesView: View {
                     Text(detail)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
             }
             Spacer(minLength: Spacing.s2)
@@ -132,6 +127,7 @@ struct BusinessCatalogCategoriesView: View {
                 Icon(.pencil, size: 15, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Rename \(category.name)")
@@ -141,10 +137,12 @@ struct BusinessCatalogCategoriesView: View {
                 Icon(.trash2, size: 15, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete \(category.name)")
             .accessibilityIdentifier("businessCatalog.deleteCategory.\(category.id)")
+            .dialogsOpenHere { $0.modifier(deleteQuestion(.button(category.id))) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s2)
@@ -159,12 +157,7 @@ struct BusinessCatalogCategoriesView: View {
                 state: newName.count > 100 ? .error("Use 100 characters or fewer.") : .default,
                 identifier: "businessCatalog.newCategoryName"
             )
-            Button {
-                let name = newName
-                Task {
-                    if await onCreate(name) { newName = "" }
-                }
-            } label: {
+            Button(action: add) {
                 Text("Add")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -172,11 +165,19 @@ struct BusinessCatalogCategoriesView: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.businessSolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isSaving || !validName(newName))
             .opacity(validName(newName) ? 1 : 0.5)
             .accessibilityIdentifier("businessCatalog.addCategory")
+        }
+    }
+
+    private func add() {
+        let name = newName
+        Task {
+            if await onCreate(name) { newName = "" }
         }
     }
 
@@ -190,11 +191,29 @@ struct BusinessCatalogCategoriesView: View {
             set: { if !$0 { renameTarget = nil } }
         )
     }
+}
 
-    private var deletePresented: Binding<Bool> {
-        Binding(
-            get: { pendingDelete != nil },
-            set: { if !$0 { pendingDelete = nil } }
-        )
+/// What deleting a category asks first, by its name.
+private struct CategoryDeleteQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: BusinessCatalogCategoryRow?
+    let place: DialogPlace
+    let onDelete: @MainActor (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Delete category",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { category in
+            Button("Delete", role: .destructive) {
+                target = nil
+                onDelete(category.id)
+            }
+            Button("Cancel", role: .cancel) { target = nil }
+        } message: { category in
+            Text("Delete “\(category.name)”? Items keep their prices but lose this grouping.")
+        }
     }
 }

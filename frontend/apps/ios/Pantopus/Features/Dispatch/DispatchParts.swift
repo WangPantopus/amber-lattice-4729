@@ -136,6 +136,13 @@ struct DispatchNote: View {
     }
 }
 
+extension DispatchScopeDTO {
+    /// `DispatchScopeRows` has something to say.
+    var hasFacts: Bool {
+        urgencyText != nil || preferredWindow?.shown != nil || homeFacts?.rows.isEmpty == false
+    }
+}
+
 /// The job's allowed facts: the home's (never an address), its urgency and when it's wanted.
 struct DispatchScopeRows: View {
     let scope: DispatchScopeDTO
@@ -151,30 +158,133 @@ struct DispatchScopeRows: View {
     }
 }
 
-/// Photos the server already stripped of their location, in a row. Not kept on the phone's disk.
+/// Photos the server already stripped of their location, in a row to scroll; on a big screen in rows, so all are seen, and
+/// each opens large.
 struct DispatchPhotoStrip: View {
     let photos: [DispatchPhotoDTO]
     var size: CGFloat = 76
+    /// On a big screen a tile is at least this wide.
+    var wideSize: CGFloat = 92
+    /// One row on a big screen too, where what is under it matters more.
+    var isRow = false
+    @State private var opened: DispatchOpenedPhoto?
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(photos) { photo in
-                    Color.clear
-                        .frame(width: size, height: size)
-                        .overlay {
-                            CachedAsyncImage(url: URL(string: photo.url), keepsOnDisk: false) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: {
-                                Theme.Color.appSurfaceSunken
-                            }
+        // A stack, which stays when the Duo is closed or opened under a photo that is open.
+        VStack(spacing: Spacing.s0) {
+            if WideLayout.isBigScreen, !isRow {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: wideSize), spacing: Spacing.s2)],
+                    alignment: .leading,
+                    spacing: Spacing.s2
+                ) {
+                    ForEach(photos) { photo in
+                        DispatchPhotoButton(photo: photo, photos: photos, opened: $opened)
+                            .aspectRatio(1, contentMode: .fit)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(photos) { photo in
+                            DispatchPhotoButton(photo: photo, photos: photos, opened: $opened)
+                                .frame(width: size, height: size)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityLabel("Photo")
+                    }
                 }
             }
         }
         .accessibilityIdentifier("dispatch.photos")
+        .opensDispatchPhotos(photos, opened: $opened)
+    }
+}
+
+/// An item's photos on a big screen: the first one large, the others in a row under it.
+struct DispatchLeadPhotos: View {
+    let photos: [DispatchPhotoDTO]
+    @State private var opened: DispatchOpenedPhoto?
+
+    var body: some View {
+        if let first = photos.first {
+            VStack(spacing: Spacing.s2) {
+                DispatchPhotoButton(photo: first, photos: photos, opened: $opened)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                if photos.count > 1 {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(photos.dropFirst()) { photo in
+                            DispatchPhotoButton(photo: photo, photos: photos, opened: $opened)
+                                .aspectRatio(1, contentMode: .fit)
+                        }
+                        // One alone takes half the row.
+                        if photos.count == 2 { Color.clear.aspectRatio(1, contentMode: .fit) }
+                    }
+                }
+            }
+            .frame(maxWidth: 480)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dispatch.photos")
+            .opensDispatchPhotos(photos, opened: $opened)
+        }
+    }
+}
+
+/// The photo that was tapped.
+private struct DispatchOpenedPhoto: Identifiable {
+    let id: String
+}
+
+/// One of the photos: on a big screen a tap opens it large. A phone shows it as it is.
+private struct DispatchPhotoButton: View {
+    let photo: DispatchPhotoDTO
+    let photos: [DispatchPhotoDTO]
+    @Binding var opened: DispatchOpenedPhoto?
+
+    var body: some View {
+        if WideLayout.isBigScreen {
+            Button { opened = DispatchOpenedPhoto(id: photo.id) } label: {
+                DispatchPhotoTile(photo: photo)
+                    .pointerLift(cornerRadius: Radii.md)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Photo \((photos.firstIndex(of: photo) ?? 0) + 1) of \(photos.count)")
+            .accessibilityHint("Opens it large")
+        } else {
+            DispatchPhotoTile(photo: photo)
+        }
+    }
+}
+
+private extension View {
+    /// The tapped photo over the whole window, with the others to page to. The viewer keeps none of them on the disk either.
+    func opensDispatchPhotos(_ photos: [DispatchPhotoDTO], opened: Binding<DispatchOpenedPhoto?>) -> some View {
+        fullScreenCover(item: opened) { tapped in
+            let items = photos.compactMap { photo in
+                URL(string: photo.url).map { PostMediaItem(id: photo.id, kind: .image, url: $0) }
+            }
+            MediaViewerView(items: items, startIndex: items.firstIndex { $0.id == tapped.id } ?? 0)
+        }
+    }
+}
+
+/// One photo, filling the frame it is given. Not kept on the phone's disk.
+private struct DispatchPhotoTile: View {
+    let photo: DispatchPhotoDTO
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                CachedAsyncImage(url: URL(string: photo.url), keepsOnDisk: false) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Theme.Color.appSurfaceSunken
+                }
+                // What fills past the tile isn't there to tap: it would cover a button next to it.
+                .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .accessibilityLabel("Photo")
     }
 }
 
