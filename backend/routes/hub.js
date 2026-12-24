@@ -406,7 +406,12 @@ router.get('/', verifyToken, async (req, res) => {
       batch2.dueTasks = homeRecordService.visibleRecords({ homeId: primaryHome.id, actorId: userId, kind: 'task' })
         .then(tasks => ({ data: tasks.filter(t => t.due_at && Date.parse(t.due_at) <= weekFromNow.getTime()
           && !['done', 'canceled'].includes(t.status))
-          .sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 2) }));
+          .sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 2) }))
+        // Like the reads beside it: the rest of the Hub still opens when the tasks can't be read.
+        .catch((error) => {
+          logger.warn('Hub: tasks due lookup failed', { userId, homeId: primaryHome.id, code: error.code });
+          return { data: null };
+        });
       if (homeCan('members.view')) batch2.memberCount = Promise.resolve(
         supabaseAdmin
           .from('HomeOccupancy')
