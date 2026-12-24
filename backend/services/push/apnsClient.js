@@ -165,7 +165,7 @@ function getSession() {
 }
 
 /** `topic`, `pushType` and `priority` are an ordinary alert's unless the caller says otherwise (sendCard). */
-function sendOne(session, token, payloadString, providerToken, { topic, pushType = 'alert', priority = '10', collapseId } = {}) {
+function sendOne(session, token, payloadString, providerToken, { topic, pushType = 'alert', priority = '10', collapseId, expiration } = {}) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -191,6 +191,7 @@ function sendOne(session, token, payloadString, providerToken, { topic, pushType
         'apns-push-type': pushType,
         'apns-priority': priority,
         ...(collapseId ? { 'apns-collapse-id': collapseId } : {}),
+        ...(expiration === undefined ? {} : { 'apns-expiration': String(expiration) }),
         'content-type': 'application/json',
       });
     } catch (err) {
@@ -296,6 +297,26 @@ async function sendCard(token, card) {
   return action;
 }
 
+/**
+ * A voice call to iPhones (PushKit). `tokens` are PushKit's own, which take nothing else. iOS starts the app for it, and
+ * stops delivering them to an app that doesn't report a call each time: send one only when a call rings. Apple drops it
+ * once the ringing is over. Same answer as sendMany.
+ */
+async function sendCall(tokens, data, secondsLeft) {
+  if (!isConfigured() || !tokens.length) return { invalidTokens: [], acceptedTokens: [] };
+  const { bundleId } = getConfig();
+  const payload = JSON.stringify({ aps: {}, ...data });
+  const results = await runLimited(tokens, MAX_CONCURRENCY, (token) => sendOne(getSession(), token, payload, getProviderToken(),
+    { topic: `${bundleId}.voip`, pushType: 'voip', expiration: Math.floor(Date.now() / 1000) + secondsLeft }));
+  for (const { action, status, reason } of results) {
+    if (action !== 'ok') logger.warn('APNs call send failed', { status, reason: reason || null });
+  }
+  return {
+    invalidTokens: results.filter((r) => r.action === 'invalid').map((r) => r.token),
+    acceptedTokens: results.filter((r) => r.action === 'ok').map((r) => r.token),
+  };
+}
+
 /** Close the shared HTTP/2 session (used on graceful shutdown / tests). */
 function close() {
   if (_session && !_session.destroyed) _session.close();
@@ -312,6 +333,7 @@ module.exports = {
   getProviderToken,
   buildCardPayload,
   sendCard,
+  sendCall,
   sendMany,
   close,
 };
