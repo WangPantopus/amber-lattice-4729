@@ -130,7 +130,7 @@ class NeedsNow
             changedAt = SystemClock.uptimeMillis()
         }
 
-        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS
+        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS || AfterAQuestion.justClosed()
 
         /** Another account's things never show, nor wait to be sent as this one's. */
         private var account = 0
@@ -225,7 +225,8 @@ class NeedsNow
                 before.copy(
                     answer = if (moves) data else before.answer,
                     hidden = if (moves) hidden.filterTo(mutableSetOf()) { it in listed } else before.hidden,
-                    moreLine = data.moreLine,
+                    // While another item stays first, the newest answer's own line leaves out the one it would lead with.
+                    moreLine = data.moreLineKept?.takeIf { !moves && shown != null && data.lead?.id != shown } ?: data.moreLine,
                     takingCare = data.takingCare,
                     fetchedAt = fetchedAt,
                     now = now,

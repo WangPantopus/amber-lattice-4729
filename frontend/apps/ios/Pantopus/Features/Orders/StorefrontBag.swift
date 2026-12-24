@@ -161,6 +161,8 @@ final class StorefrontBags {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
             bag.seenCents = nil
+            // Only a coupon waited here: what is in the bag came from the suggestion.
+            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested { bag.wayIn = wayIn }
             if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
                 bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, bag.lines[index].quantity + line.quantity)
                 bag.lines[index].priceCents = line.priceCents
@@ -184,7 +186,8 @@ final class StorefrontBags {
             bag.coupon = mine.coupon
             if holdsJust(suggested.lines, businessId: suggested.businessId) {
                 bag = mine
-                bag.wayIn = suggested.wayIn
+                // An order whose answer was lost is asked for again as it was, or it would become a second one.
+                if mine.attempt == nil { bag.wayIn = suggested.wayIn }
                 bag.seenCents = suggested.seenCents
                 if movesPlace { (bag.locationId, bag.pickup) = (suggested.locationId, nil) }
             }

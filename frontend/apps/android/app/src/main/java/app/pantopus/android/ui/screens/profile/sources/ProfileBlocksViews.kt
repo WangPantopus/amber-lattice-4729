@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,7 +43,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.GhostButton
@@ -657,7 +663,6 @@ private fun ShelfCard(
         }
         return
     }
-    val large = profileLargeText()
     Column(
         modifier = Modifier.sourcesCard().padding(start = 12.dp, end = 12.dp, top = if (onEdit != null) 4.dp else 16.dp, bottom = 14.dp),
     ) {
@@ -681,48 +686,64 @@ private fun ShelfCard(
                 }
             }
         }
-        if (large) {
-            // Five captions side by side break mid-word at the largest sizes: one object a row instead.
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // The captions stand 6 dp in from each side of the plank.
+            val size = shelfCaptionSize(block.objects, maxWidth - 12.dp)
+            if (size == null) ShelfRows(block.objects) else ShelfPlank(block.objects, size)
+        }
+        ShelfInk(block.objects)
+    }
+}
+
+/** One object a row, its caption beside it. */
+@Composable
+private fun ShelfRows(objects: List<ShelfObject>) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        objects.forEach { obj ->
+            Row(
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                block.objects.forEach { obj ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.appSurfaceSunken),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            obj.pictureUrl?.let { url ->
-                                SubcomposeAsyncImage(
-                                    model = url,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                        Text(
-                            text = obj.caption,
-                            style = shelfCaption(obj.ink),
-                            modifier = Modifier.weight(1f),
+                Box(
+                    Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(PantopusColors.appSurfaceSunken),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    obj.pictureUrl?.let { url ->
+                        SubcomposeAsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
+                Text(
+                    text = obj.caption,
+                    style = shelfCaption(obj.ink),
+                    modifier = Modifier.weight(1f),
+                )
             }
-            ShelfInk(block.objects)
-            return@Column
         }
+    }
+}
+
+/** The objects standing on the plank, their captions under it. */
+@Composable
+private fun ShelfPlank(
+    objects: List<ShelfObject>,
+    captionSize: TextUnit,
+) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            block.objects.forEach { obj ->
+            objects.forEach { obj ->
                 Box(
                     Modifier.weight(1f).height(96.dp).semantics { contentDescription = obj.caption },
                     contentAlignment = Alignment.BottomCenter,
@@ -749,21 +770,51 @@ private fun ShelfCard(
         ) {
             Box(Modifier.fillMaxWidth().height(3.dp).background(PantopusColors.profileShelfEdge))
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp).clearAndSetSemantics { },
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val oneInk = block.objects.map { it.ink }.distinct().size == 1
-            block.objects.forEach { obj ->
-                // The person's caption in their ink's type; the ink's word is written once below when every caption
-                // has the same ink, else under each caption (never told by style alone, rules 4.1, 16).
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = obj.caption, style = shelfCaption(obj.ink), textAlign = TextAlign.Center)
-                    if (!oneInk) Text(obj.ink.word, style = SourcesType.caption.copy(fontSize = 11.sp, lineHeight = 16.sp))
-                }
+        ShelfCaptions(objects, captionSize)
+    }
+}
+
+/**
+ * One size for the whole shelf, small enough that its longest word stays in one piece, from 12 down to 10 on the screen.
+ * Null when that isn't small enough, in a narrow place or larger text: then each object has a row of its own.
+ */
+@Composable
+private fun shelfCaptionSize(
+    objects: List<ShelfObject>,
+    width: Dp,
+): TextUnit? {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(objects, width, density) {
+        val longest =
+            objects.maxOf { obj ->
+                obj.caption.split(' ').maxOf { measurer.measure(it, shelfCaption(obj.ink), softWrap = false).size.width }
+            }
+        val place = with(density) { ((width - 4.dp * (objects.size - 1)) / objects.size).toPx() } - 1f
+        val size = (12f * place / longest.coerceAtLeast(1)).coerceAtMost(12f)
+        if (density.fontScale >= 1.3f || size * density.fontScale.coerceAtLeast(1f) < 10f) null else size.sp
+    }
+}
+
+/** The captions under the plank, each in its object's place. */
+@Composable
+private fun ShelfCaptions(
+    objects: List<ShelfObject>,
+    size: TextUnit,
+) {
+    val oneInk = objects.map { it.ink }.distinct().size == 1
+    Row(
+        Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp).clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        objects.forEach { obj ->
+            // The person's caption in their ink's type; the ink's word is written once below when every caption
+            // has the same ink, else under each caption (never told by style alone, rules 4.1, 16).
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = obj.caption, style = shelfCaption(obj.ink).copy(fontSize = size), textAlign = TextAlign.Center)
+                if (!oneInk) Text(obj.ink.word, style = SourcesType.caption.copy(fontSize = 11.sp, lineHeight = 16.sp))
             }
         }
-        ShelfInk(block.objects)
     }
 }
 
@@ -773,6 +824,7 @@ private fun shelfCaption(ink: ProfileInk) =
         fontSize = 12.sp,
         lineHeight = 15.sp,
         color = PantopusColors.appTextStrong,
+        hyphens = Hyphens.Auto,
     )
 
 /** "Said", written once under the shelf when every caption has the same ink (as on the web). */

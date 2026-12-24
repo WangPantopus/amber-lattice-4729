@@ -22,6 +22,8 @@ final class StorefrontPresenter {
     /// The page was opened by a suggestion: a bag begun on this visit says so.
     @ObservationIgnored var isSuggested = false
     @ObservationIgnored var suggested: Suggested?
+    /// The page's menu with what a suggestion named from further down it.
+    @ObservationIgnored var menu: Storefront?
 
     func actions(for page: BusinessProfileContent, viewModel: BusinessProfileViewModel) -> StorefrontActions {
         StorefrontActions(
@@ -43,7 +45,7 @@ final class StorefrontPresenter {
         guard let suggested, suggested.itemId == line.itemId else { return }
         self.suggested = nil
         if isFirst, let place = suggested.locationId { bags.setLocation(place, businessId: page.businessId) }
-        openBag(page)
+        openBag(page, saying: suggested.said)
     }
 
     /// "View bag"; nil for the business's own team, which buys nothing here.
@@ -52,8 +54,9 @@ final class StorefrontPresenter {
         return { self.openBag(page) }
     }
 
-    func openBag(_ page: BusinessProfileContent, pickupAt: Date? = nil) {
-        guard let target = StorefrontCheckoutTarget(page, pickupAt: pickupAt) else { return }
+    func openBag(_ page: BusinessProfileContent, pickupAt: Date? = nil, saying words: String? = nil) {
+        guard var target = StorefrontCheckoutTarget(page, menu: menu, pickupAt: pickupAt) else { return }
+        target.missing = words
         guard item == nil else {
             opensBagNext = target
             item = nil
