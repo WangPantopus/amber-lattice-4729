@@ -647,7 +647,8 @@ public struct PulseComposeContent: View {
     private var identitySection: some View {
         FormFieldGroup("Posting as") {
             HStack(spacing: Spacing.s2) {
-                ForEach(PulseComposeIdentity.allCases, id: \.rawValue) { identity in
+                // Not as a business: those never start a post, and the server refuses it.
+                ForEach([PulseComposeIdentity.personal, .home], id: \.rawValue) { identity in
                     identityChip(identity)
                 }
             }

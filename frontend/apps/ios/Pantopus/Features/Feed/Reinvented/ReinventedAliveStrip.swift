@@ -6,7 +6,8 @@
 //  previews — Moments live from here with their weather, plans starting soon, and compact rings for people you know.
 //  When only person rings are present the strip collapses to a sleek compact avatar row instead of hollow tall cards;
 //  when mixed with tall live/plan cards, a person ring with a preview draws its preview thumbnail behind the avatar.
-//  Nothing is drawn when the strip is empty.
+//  A Moment of your own that shares later waits here too, with its time and Delete. Nothing is drawn when the strip
+//  is empty.
 //
 
 import CoreLocation
@@ -29,7 +30,10 @@ final class ReinventedStripModel {
         guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
               (200..<300).contains(response.response.statusCode) else { return }
         // An answer that can't be read leaves the last strip where it is.
-        if let read = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data) { strip = read }
+        if let read = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data) {
+            strip = read
+            if let scheduled = read.scheduled { MomentsScheduled.shared.moments = scheduled }
+        }
     }
 }
 
@@ -51,6 +55,8 @@ struct ReinventedAliveStrip: View {
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: hasTallCards ? Spacing.s2 : Spacing.s3) {
+                    // Your own that share later: they say when, and can be deleted before.
+                    if MomentsScheduled.shared.waiting { MomentsScheduledCells() }
                     ForEach(strip.liveHere) { live in liveTile(live.moment) }
                     ForEach(strip.plansSoon) { plan in planTile(plan) }
                     ForEach(strip.people) { ring in

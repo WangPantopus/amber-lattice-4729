@@ -81,9 +81,11 @@ public struct ProfilePortfolioSection: View {
         }
     }
 
-    /// A big screen shows the item full screen, with the rest of the portfolio to swipe through; a phone in its sheet.
+    /// A big screen shows the item full screen, with the rest of the portfolio to swipe through; a phone in its sheet, or
+    /// full screen too when it is a video or a PDF, which the sheet can't show.
     private func open(_ item: PortfolioItem) {
-        if WideLayout.isBigScreen, let pages = ProfilePieceViewing.portfolio(viewModel.filteredItems, from: item) {
+        let shows = WideLayout.isBigScreen || ProfilePieceViewing.isFile(item)
+        if shows, let pages = ProfilePieceViewing.portfolio(viewModel.filteredItems, from: item) {
             viewing = pages
         } else {
             viewModel.viewerItem = item

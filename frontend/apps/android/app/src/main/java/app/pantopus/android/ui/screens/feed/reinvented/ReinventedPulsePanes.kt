@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
+import app.pantopus.android.ui.screens.moments.map.stillWaiting
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -182,9 +183,11 @@ private fun OwnPlaceChip(pane: ReinventedPane) {
 private fun aliveNow(pane: ReinventedPane): (@Composable () -> Unit)? {
     val strip by pane.viewModel.strip.collectAsStateWithLifecycle()
     val state by pane.viewModel.state.collectAsStateWithLifecycle()
-    val alive = strip?.takeIf { !it.isEmpty && state.reach != ReinventedPulseViewModel.EXPLORE } ?: return null
-    val taps = ReinventedStripActions(pane.watch::moment, pane.actions.onOpenPlan, pane.watch::ring)
-    return { ReinventedAliveStrip(alive, taps) }
+    val scheduled by pane.viewModel.scheduled.collectAsStateWithLifecycle()
+    val waiting = scheduled.stillWaiting()
+    val alive = strip?.takeIf { (!it.isEmpty || waiting.isNotEmpty()) && state.reach != ReinventedPulseViewModel.EXPLORE } ?: return null
+    val taps = ReinventedStripActions(pane.watch::moment, pane.actions.onOpenPlan, pane.watch::ring, pane.viewModel::deleteScheduled)
+    return { ReinventedAliveStrip(alive, waiting, taps) }
 }
 
 /** Around me's two lists, for the one to take the other's place as the sheet opens. */

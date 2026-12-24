@@ -29,7 +29,7 @@ import { isSwitchedOff, retryOnce, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { useAllowedPlace } from './useAllowedPlace';
-import { DEFAULT_TIME, MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
+import { DEFAULT_TIME, MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach, type StripData } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks, stackFadingBursts } from './tileLooks';
 import PostRow from './PostRow';
@@ -1269,6 +1269,14 @@ export default function ReinventedPulse() {
             followed: pg.followed && pg.followed.filter((it) => it.id !== id),
             items: pg.items.filter((it) => it.id !== id),
           })),
+        },
+      );
+      // "Alive right now" too: one of the reader's own that shares later is deleted from there.
+      client.setQueriesData<StripData>({ queryKey: ['reinvented', 'strip'] }, (old) =>
+        old && {
+          ...old,
+          scheduled: old.scheduled?.filter((m) => m.id !== id),
+          live_here: old.live_here.filter((live) => live.moment.id !== id),
         },
       );
       // The map's read too: a deleted post's mark, and a deleted or reported Moment's place in its ring, stayed on the map

@@ -1197,7 +1197,8 @@ private fun IdentitySection(
             modifier = Modifier.fillMaxWidth().testTag("composePulseIdentityPicker"),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            PulseComposeIdentity.entries.forEach { identity ->
+            // Not as a business: those never start a post, and the server refuses it.
+            PulseComposeIdentity.entries.filter { it != PulseComposeIdentity.Business }.forEach { identity ->
                 IdentityChip(
                     identity = identity,
                     isActive = identity == active,
