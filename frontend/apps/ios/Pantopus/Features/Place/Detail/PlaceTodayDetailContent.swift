@@ -49,6 +49,8 @@ struct TodayTabExtras {
     var localBriefs: AroundYouMagazineModel?
     /// Today's long brief ("Your day", 2026-12-04): first in the briefs card, for a home or a saved address.
     var dayBrief: TodayDayBriefModel?
+    /// "Finding things" on a city's Today, before an address: the four choices under the Ask bar.
+    var onFind: ((IdeaWant) -> Void)?
 }
 
 struct PlaceTodayDetailContent: View {

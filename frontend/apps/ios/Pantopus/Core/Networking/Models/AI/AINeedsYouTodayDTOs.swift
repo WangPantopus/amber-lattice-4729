@@ -47,6 +47,8 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
     public let problem: Words?
     public let elsewhere: Elsewhere?
     public let takingCare: TakingCare?
+    /// One plan or event soon, while nothing needs the person (`finding_things`).
+    public let idea: IdeaDTO?
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -62,10 +64,12 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
         problem = try container.decodeIfPresent(Words.self, forKey: .problem)
         elsewhere = try container.decodeIfPresent(Elsewhere.self, forKey: .elsewhere)
         takingCare = try container.decodeIfPresent(TakingCare.self, forKey: .takingCare)
+        // Never the reason the day can't be read.
+        idea = try? container.decodeIfPresent(IdeaDTO.self, forKey: .idea)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case view, state, lead, more, groups, quiet, problem, elsewhere
+        case view, state, lead, more, groups, quiet, problem, elsewhere, idea
         case asOf = "as_of"
         case moreLine = "more_line"
         case pageLine = "page_line"

@@ -40,8 +40,9 @@ async function wasMade(key) {
 /**
  * Store one Pantopus letter unless it is already there. `letter`: recipient fields, subject, content, summary,
  * key_facts, and optionally enclosures, drawer, privacy fields, category, `immediate` (in the box now, not special),
- * `delivered_at` (a given round instead of the next one) and `filed_folder_id` (it goes straight into that Vault
- * folder, a receipt in Receipts). Answers { id, created }.
+ * `delivered_at` (a given round instead of the next one), `round_from` (the time its round is counted from, for letters
+ * written together) and `filed_folder_id` (it goes straight into that Vault folder, a receipt in Receipts).
+ * Answers { id, created }.
  */
 async function send(key, letter) {
   const id = letterId(key);
@@ -90,7 +91,7 @@ async function send(key, letter) {
   };
   const delivery = letter.delivered_at
     ? { delivered_at: new Date(letter.delivered_at).toISOString(), special_delivery: false }
-    : await mailDelivery.deliveryFor(row, { now, immediate: Boolean(letter.immediate) });
+    : await mailDelivery.deliveryFor(row, { now: letter.round_from || now, immediate: Boolean(letter.immediate) });
   const stored = { ...row, ...delivery };
   const { error } = await supabaseAdmin.from('Mail').insert(stored);
   if (error) {

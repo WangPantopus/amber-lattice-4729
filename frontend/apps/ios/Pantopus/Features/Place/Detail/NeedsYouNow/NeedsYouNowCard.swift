@@ -14,6 +14,8 @@ struct NeedsYouNowCard: View {
     let model: NeedsYouNowModel
     /// The space above: none where it starts its column.
     var topSpace: CGFloat = Spacing.s5
+    /// "You're all set." where nothing needs them. Not on a first visit: nobody asked yet.
+    var saysAllSet = true
     let onOpen: (NeedsYouThing) -> Void
     let onAct: (NeedsYouThing, NeedsYouAct) -> Void
     let onShowAll: () -> Void
@@ -28,8 +30,10 @@ struct NeedsYouNowCard: View {
             if let lead = model.lead {
                 heading
                 waiting(lead)
+            } else if let idea = model.idea {
+                TodayIdeaCard(idea: idea) { model.notToday() }
             } else if let quiet = model.quiet {
-                NeedsYouQuietCard(words: quiet)
+                if saysAllSet { NeedsYouQuietCard(words: quiet) }
             } else if let problem = model.problem {
                 heading
                 NeedsYouUnreadCard(words: problem, isTrying: model.isReading) { Task { await model.load(.shown) } }

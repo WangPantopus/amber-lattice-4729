@@ -18,6 +18,8 @@ import SwiftUI
 struct ChatAIActionHandlers {
     let run: @MainActor (_ cardId: String, _ itemId: String?, _ actionId: String) -> Void
     let dismiss: @MainActor (_ cardId: String) -> Void
+    /// Puts words back in the assistant's box, not sent; nil for the person's own last question.
+    var changeAsk: @MainActor (_ words: String?) -> Void = { _ in }
 }
 
 private struct ChatAIActionHandlersKey: EnvironmentKey {

@@ -233,3 +233,5 @@ Each next part gets its own page like this one, written when this part has been 
 4. **Friends, cafés and links.**
 5. **Trips and home while away.**
 6. **Regular orders without asking.** Last, with the foundation SQL and an independent check of every money rule.
+
+What parts 3 to 6 need, screen by screen, and which decisions are the founder's: [what the next parts need](./13-what-the-next-parts-need.md).

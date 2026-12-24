@@ -24,6 +24,8 @@ struct AroundYouMagazineView: View {
     let model: AroundYouMagazineModel
     /// The reader shows beside the magazine (two pages fit), where everywhere else it is pushed over it.
     var readerBeside = false
+    /// One good idea for this moment (`finding_things`), over the news or below its first stories.
+    var pick: AroundPick?
     let onRefresh: @MainActor () async -> Void
     /// The reader is pushed on Today's stack.
     @State private var readerPushed = false
@@ -136,6 +138,8 @@ struct AroundYouMagazineView: View {
             MagazineAlertStrip(alert: alert) { open(alert) }
                 .padding(.horizontal, Spacing.s4)
         }
+        // Over the news, under an alert.
+        if let pick, pick.place == .over { AroundPickCard(pick: pick) }
         if model.isEmpty, model.magazine?.upcoming.isEmpty != false {
             MagazineEmptyCard(
                 title: model.mutedCount > 0 ? "No stories in this filter" : "Nothing new around \(town) yet",
@@ -160,6 +164,7 @@ struct AroundYouMagazineView: View {
             }
             .padding(.horizontal, Spacing.s4)
         }
+        if let pick, pick.place == .below { AroundPickCard(pick: pick) }
         if let upcoming = model.magazine?.upcoming, !upcoming.isEmpty {
             MagazineComingUp(
                 title: "Coming up around \(town)",

@@ -978,8 +978,9 @@ const insertMailWithCompatibility = async (stored, { delivery = null } = {}) => 
     .single();
 
   if (!primaryInsert.error) {
-    // A piece a vacation hold keeps joins its hold's bundle (SRV-5).
-    await mailDelivery.afterStored([primaryInsert.data]);
+    // A piece a vacation hold keeps joins its hold's bundle (SRV-5). Not waited for: it never throws, and the hourly job
+    // makes good what it missed.
+    void mailDelivery.afterStored([primaryInsert.data]);
     return primaryInsert;
   }
 
@@ -4012,12 +4013,13 @@ async function mailRow(id) {
 /** What the replier sees of their reply: when it reaches them, and until when it can come back. */
 function replySummary(reply, now) {
   const data = reply.mail_extracted?.card_reply || {};
-  const waiting = Date.parse(reply.delivered_at) > now.getTime();
+  const arrives = holidayCards.usualDelivery(reply);
+  const waiting = Date.parse(arrives) > now.getTime();
   return {
     id: reply.id, card_id: data.card_id || null, to_name: data.to_name || null,
     sent_at: reply.created_at ? new Date(reply.created_at).toISOString() : null,
-    arrives_at: reply.delivered_at ? new Date(reply.delivered_at).toISOString() : null, arrives_on: data.arrives_on || null,
-    take_back_until: waiting ? new Date(data.take_back_until || reply.delivered_at).toISOString() : null,
+    arrives_at: arrives ? new Date(arrives).toISOString() : null, arrives_on: data.arrives_on || null,
+    take_back_until: waiting ? new Date(data.take_back_until || arrives).toISOString() : null,
     can_take_back: waiting, status: waiting ? 'waiting' : 'delivered',
   };
 }
@@ -4741,7 +4743,9 @@ async function exchangePage(row, { own, readerId, zone, people, now }) {
   if (holidayCards.isCard(row) && !own && withStored.card_media?.photo) {
     withStored.card_photo_covered = await cardMedia.photoCovered(readerId, row.sender_user_id);
   }
-  const delivered = row.delivered_at && Date.parse(row.delivered_at) <= now.getTime();
+  // Its writer reads the delivery it was sent for, as Sent does; its reader, when it was in their mailbox.
+  const deliveredAt = own ? holidayCards.usualDelivery(row) : row.delivered_at;
+  const delivered = deliveredAt && Date.parse(deliveredAt) <= now.getTime();
   const card = holidayCards.isCard(row) ? holidayCards.cardView(withStored, now) : null;
   return {
     id: row.id,
@@ -4749,7 +4753,7 @@ async function exchangePage(row, { own, readerId, zone, people, now }) {
     to_name: people.get(String(row.recipient_user_id))?.displayName || row.mail_extracted?.card?.to_name
       || row.mail_extracted?.card_reply?.to_name || null,
     sent_on: row.created_at ? mailDelivery.localDate(new Date(row.created_at), zone) : null,
-    delivered_on: delivered ? mailDelivery.localDate(new Date(row.delivered_at), zone) : null,
+    delivered_on: delivered ? mailDelivery.localDate(new Date(deliveredAt), zone) : null,
     ...(card ? { card } : { card_reply: holidayCards.replyView(withStored) }),
     note: sealed ? null : (payload?.body?.content || ''),
     photo: card?.photo || null,
@@ -4826,7 +4830,7 @@ router.get('/cards/:id/exchange', verifyToken, async (req, res) => {
     return res.json({
       original: showCard ? await page(original, Boolean(wroteCard)) : null,
       reply: showReply ? await page(theReply, Boolean(wroteReply)) : null,
-      pending_reply: wroteReply && live(theReply) && !arrived(theReply)
+      pending_reply: wroteReply && live(theReply) && replySummary(theReply, now).status === 'waiting'
         ? (({ id: rid, arrives_on: on, take_back_until: until, can_take_back: can }) =>
           ({ id: rid, arrives_on: on, take_back_until: until, can_take_back: can }))(replySummary(theReply, now)) : null,
       can_reply: canReply,
