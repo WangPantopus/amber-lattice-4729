@@ -11,6 +11,7 @@ import type {
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { MomentAvatar } from '@/components/moments/MomentLinks';
+import SavedRecordCard from '@/components/saved/SavedRecordCard';
 import { Blocks, HeaderLines, drawable, pieceInks, recordRings, type BlockContext } from './blocks';
 import { InkGlyph, InkLine, howText, type Target } from './ink';
 import { RingMark, yearsText } from './RingArt';
@@ -417,6 +418,8 @@ export default function SourcesProfile({
     const firstBlocks = owner ? withOwnDoors(withOwnShelf(split.rest, firstName), firstName) : split.rest;
     const rest = all.map((tab, i) => (i === 0 ? { ...tab, blocks: firstBlocks } : tab)).filter((tab) => tab.blocks.length > 0);
     if (owner && !rest.some((tab) => tab.key === 'work')) rest.splice(Math.min(1, rest.length), 0, { key: 'work', title: 'Work', blocks: [] });
+    // Their Record always has its tab too: what they saved is there (components/saved/SavedRecordCard).
+    if (owner && !rest.some((tab) => tab.key === 'record')) rest.push({ key: 'record', title: 'Record', blocks: [] });
     return { headerLines: split.header, tabs: rest };
   }, [page, owner, firstName]);
   const [editing, setEditing] = useState<PieceEditorStart | null>(null);
@@ -998,6 +1001,12 @@ export default function SourcesProfile({
                     <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} opens={tabs.length > 1} />
                     {tipsInTab && afterHeader ? <div className="contents [&>ul]:mt-0">{afterHeader}</div> : null}
                     <Blocks blocks={blocks.slice(lead)} ctx={ctx} keyPrefix={tab.key} />
+                  </>
+                ) : owner && tab.key === 'record' ? (
+                  <>
+                    <Blocks blocks={blocks.filter((block) => block.kind === 'record_chart')} ctx={ctx} keyPrefix={`${tab.key}-chart`} />
+                    <SavedRecordCard />
+                    <Blocks blocks={blocks.filter((block) => block.kind !== 'record_chart')} ctx={ctx} keyPrefix={tab.key} />
                   </>
                 ) : <Blocks blocks={blocks} ctx={ctx} keyPrefix={tab.key} />}
               </div>

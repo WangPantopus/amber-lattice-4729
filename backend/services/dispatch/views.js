@@ -53,8 +53,11 @@ async function requesterView(dispatch, user, invites = null) {
   return serializer.forRequester(dispatch, all, context, { supportUrl: supportUrlFor(dispatch), withNote: true, ...(await railOf(dispatch, user.id)) });
 }
 
-/** What a dispatch on the dispatch rail adds to a view: its payments as this viewer may read them, and (a person helping) their conversation. */
-async function railOf(dispatch, viewerId) {
+/**
+ * What a dispatch on the dispatch rail adds to a view: its payments as this viewer may read them, and (a person helping)
+ * their conversation. A view goes without what can't be read, unless the caller must know (`orThrow`).
+ */
+async function railOf(dispatch, viewerId, { orThrow = false } = {}) {
   const out = {};
   try {
     if (!dispatch.linked_quote_id && (dispatch.payment_id || dispatch.deposit_payment_id)) {
@@ -62,7 +65,9 @@ async function railOf(dispatch, viewerId) {
       if (payment.length) out.payment = payment;
     }
     if (dispatch.accepted_fulfiller_type === 'person') out.roomId = await require('./people').roomOf(dispatch);
-  } catch (_) { /* a view without them */ }
+  } catch (err) {
+    if (orThrow) throw err;
+  }
   return out;
 }
 
@@ -157,8 +162,11 @@ async function readForRole({ user, dispatchId, businessId = null }) {
   return { dispatch: view, role: 'candidate', row };
 }
 
-/** GET /api/dispatch/mine. The requester's dispatches (never a draft), newest first. */
-async function listMine({ user, status = 'active', cursor = null, limit = 20 }) {
+/**
+ * GET /api/dispatch/mine. The requester's dispatches (never a draft), newest first. `orThrow`: fails when a payment of one
+ * can't be read, instead of listing it as if nothing were to pay.
+ */
+async function listMine({ user, status = 'active', cursor = null, limit = 20, orThrow = false }) {
   if (!['active', 'closed'].includes(status)) throw fail(400, 'VALIDATION', 'Choose active or closed.', { field: 'status' });
   const statuses = status === 'closed' ? store.CLOSED : store.ACTIVE;
   const { rows, next_cursor: next } = await store.page('Dispatch', 'created_at',
@@ -173,7 +181,7 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
   const context = await serializer.load(rows, { role: 'requester', userId: user.id }, invites);
   await serializer.loadLicences(context, invites, rows);
   const of = (row) => invites.filter((invite) => same(invite.dispatch_id, row.id));
-  const rails = await Promise.all(rows.map((row) => railOf(row, user.id)));
+  const rails = await Promise.all(rows.map((row) => railOf(row, user.id, { orThrow })));
   return { dispatches: rows.map((row, index) => serializer.forRequester(row, of(row), context, { supportUrl: supportUrlFor(row), ...rails[index] })), next_cursor: next };
 }
 

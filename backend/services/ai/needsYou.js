@@ -78,11 +78,13 @@ async function planItems(ctx) {
   hosted.forEach((card, i) => {
     const waiting = counts[i];
     if (!waiting) return;
+    // Its host still offers a few dates (only a viewer who can draw such a plan gets one): it has no time yet.
+    const picking = card.dates?.state === 'picking';
     items.push({
       id: `plan_requests:${card.id}`, type: 'plan_requests',
       title: `${waiting} ${waiting === 1 ? 'person wants' : 'people want'} to join`,
-      subtitle: joined(clip(card.title, 60), when(card.starts_at, ctx.timeZone)),
-      due_at: card.asking_closes_at || card.starts_at || null,
+      subtitle: joined(clip(card.title, 60), picking ? 'Picking a date' : when(card.starts_at, ctx.timeZone)),
+      due_at: picking ? null : card.asking_closes_at || card.starts_at || null,
       link: `pantopus://plans/${card.id}/requests`, subject: { type: 'plan', id: card.id },
     });
   });

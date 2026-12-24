@@ -122,6 +122,8 @@ export interface Card {
     give_back?: { label: string; text: string };
   };
   spots: number;
+  /** The person saved it; only on a plan's own page. */
+  saved?: boolean;
   spots_left: number;
   details: KindDetails;
   time_text?: string;

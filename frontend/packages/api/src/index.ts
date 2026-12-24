@@ -106,6 +106,7 @@ export * as hub from './endpoints/hub';                     // Hub (Mission Cont
 export * as location from './endpoints/location';           // Viewing Location
 export * as listings from './endpoints/listings';           // Marketplace Listings
 export * as savedPlaces from './endpoints/savedPlaces';    // Saved Places
+export * as saved from './endpoints/saved';                // Everything a person saved, in one list
 export * as aroundYou from './endpoints/aroundYou';        // Around you Magazine, Story Reader, topic mutes
 export type {
   StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,

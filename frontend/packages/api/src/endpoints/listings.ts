@@ -354,8 +354,9 @@ export async function deleteListing(listingId: string): Promise<{ message: strin
 
 // ============ SAVE / UNSAVE ============
 
-export async function toggleSave(listingId: string): Promise<{ saved: boolean; saveCount: number }> {
-  return post(`/api/listings/${listingId}/save`);
+/** `saved` asks for that state, so a request sent twice changes nothing; without it the server toggles. */
+export async function toggleSave(listingId: string, saved?: boolean): Promise<{ saved: boolean; saveCount: number }> {
+  return post(`/api/listings/${listingId}/save`, typeof saved === 'boolean' ? { saved } : undefined);
 }
 
 export async function getSavedListings(params?: {

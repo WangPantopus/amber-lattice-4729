@@ -39,6 +39,12 @@ const GONE = {
   steps: "These steps aren't available any more", card: "This card isn't available any more",
 };
 
+// What each row says it is, before when it was saved.
+const WORD = {
+  post: 'Post', plan: 'Plan', task: 'Task', item: 'Item', business: 'Business', offer: 'Offer', place: 'Place',
+  steps: 'Saved steps', card: 'Field card', task_search: 'Task search', item_search: 'Item search',
+};
+
 const fail = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
 const clip = (text, max) => {
   const words = String(text || '').replace(/\s+/g, ' ').trim();
@@ -141,7 +147,8 @@ async function offerKeys(user) {
     readAll(() => supabaseAdmin.from('OfferRedemption').select('id, offer_id, status, created_at').eq('user_id', user.id)
       .is('campaign_id', null).eq('redemption_type', 'save').order('created_at', { ascending: false }).order('id'), 'offers'),
   ]);
-  return [...coupons, ...plain].map((row) => ({ kind: 'offer', category: 'offers', id: row.id, saved_at: row.created_at, row }));
+  // Only what this person saved: a housemate's coupon is on their own list, and at the checkout for everyone at home.
+  return [...coupons.filter((row) => row.user_id === user.id), ...plain].map((row) => ({ kind: 'offer', category: 'offers', id: row.id, saved_at: row.created_at, row }));
 }
 
 /** The field guide: the steps of a step deck, and field cards. */
@@ -238,7 +245,7 @@ async function taskRows(keys, user, blocked) {
   };
 }
 
-const ITEM_STATUS = { sold: 'Sold', pending_pickup: 'Pending' };
+const ITEM_STATUS = { sold: 'Sold', pending_pickup: 'Sale pending' };
 
 async function itemRows(keys, user, blocked) {
   const items = (await readIn(keys.map((key) => key.id), (some) => supabaseAdmin.from('Listing')
@@ -281,10 +288,24 @@ async function businessRows(keys, user, blocked) {
   };
 }
 
+const dayOf = (at) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' }).format(new Date(at));
+
+/** The usernames of the businesses among these whose page is open. */
+async function publishedUsernames(ids) {
+  const [users, profiles] = await Promise.all([
+    readIn(ids, (some) => supabaseAdmin.from('User').select('id, username').eq('account_type', 'business').in('id', some), 'businesses'),
+    readIn(ids, (some) => supabaseAdmin.from('BusinessProfile').select('business_user_id').eq('is_published', true).in('business_user_id', some), 'business pages'),
+  ]);
+  const open = new Set(profiles.map((row) => row.business_user_id));
+  return new Map(users.filter((row) => row.username && open.has(row.id)).map((row) => [row.id, row.username]));
+}
+
 async function offerRows(keys) {
   const coupons = require('../coupons/savedCoupons');
   const offers = new Map((await readIn(keys.filter((key) => !key.row.campaign_id).map((key) => key.row.offer_id), (some) => supabaseAdmin.from('EarnOffer')
-    .select('id, business_name, offer_title, offer_code, status, expires_at').in('id', some), 'offers')).map((offer) => [offer.id, offer]));
+    .select('id, business_name, offer_title, offer_code, status, expires_at, merchant_id').in('id', some), 'offers')).map((offer) => [offer.id, offer]));
+  // An offer with no page of its own opens its business's.
+  const pages = await publishedUsernames([...offers.values()].map((offer) => offer.merchant_id));
   const views = new Map(await Promise.all(keys.filter((key) => key.row.campaign_id).map(async (key) => {
     const view = await coupons.viewOf(key.row);
     if (view?.code) await coupons.keepCode(key.row);
@@ -295,7 +316,8 @@ async function offerRows(keys) {
       const view = views.get(key.id);
       return view && {
         title: view.headline || view.label,
-        subtitle: joined(view.business.name, view.status === 'ready' ? view.status_text : null, view.code ? `Code ${view.code}` : null),
+        subtitle: joined(view.business.name, view.status === 'ready' ? view.status_text : null, view.code ? `Code ${view.code}` : null,
+          key.row.home_id ? 'Shared with your household' : null),
         status: view.status === 'ready' ? null : view.status_text,
         image_url: view.business.logo_url || null,
         delivery_id: view.delivery_id,
@@ -306,8 +328,12 @@ async function offerRows(keys) {
     if (!offer) return null;
     const ended = (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) || !['active', null].includes(offer.status);
     return {
-      title: offer.offer_title, subtitle: joined(offer.business_name, !ended && offer.offer_code ? `Code ${offer.offer_code}` : null),
-      status: ended ? 'Ended' : null, image_url: null, link: null,
+      title: offer.offer_title,
+      subtitle: joined(offer.business_name, !ended && offer.offer_code ? `Code ${offer.offer_code}` : null,
+        !ended && offer.expires_at ? `Ends ${dayOf(offer.expires_at)}` : null),
+      status: ended ? 'Ended' : null,
+      image_url: null,
+      ...(pages.has(offer.merchant_id) ? { business_id: offer.merchant_id, link: `/b/${pages.get(offer.merchant_id)}` } : { link: null }),
     };
   };
 }
@@ -325,7 +351,7 @@ async function guideRows(keys, user) {
         subtitle: count === 1 ? '1 step' : `${count} steps`, image_url: null, link: '/app/field-guide',
       };
     }
-    return { title: key.row.value?.name || 'A field card', subtitle: joined('Field card', key.row.value?.scientific), image_url: null, link: '/app/field-guide' };
+    return { title: key.row.value?.name || 'A field card', subtitle: key.row.value?.scientific || null, image_url: null, link: '/app/field-guide' };
   };
 }
 
@@ -339,6 +365,11 @@ const placeRows = async () => (key) => ({
   link: `/app/place?savedPlace=${key.id}`,
 });
 
+const searchLink = (path, words) => {
+  const params = new URLSearchParams(Object.entries(words).filter(([, value]) => value)).toString();
+  return params ? `${path}?${params}` : path;
+};
+
 const searchRows = async () => (key) => {
   const { row } = key;
   if (key.kind === 'task_search') {
@@ -346,15 +377,17 @@ const searchRows = async () => (key) => {
       : row.min_price != null ? `${dollars(row.min_price) || '$0'} and up` : row.max_price != null ? `Up to ${dollars(row.max_price)}` : null;
     return {
       title: clip(row.name || row.search || row.category, 140) || 'Tasks near you',
-      subtitle: joined('Tasks', row.search && row.name ? `“${clip(row.search, 40)}”` : null, row.name || row.search ? row.category : null, range,
+      subtitle: joined(row.search && row.name ? `“${clip(row.search, 40)}”` : null, row.name || row.search ? row.category : null, range,
         `Within ${Number(row.radius_miles)} mi`, row.notify ? 'Alerts on' : 'Alerts off'),
-      image_url: null, query: row.search || row.category || '', link: '/app/gigs',
+      image_url: null, query: row.search || '', link: searchLink('/app/gigs', {
+        search: row.search, category: row.category, min_price: row.min_price, max_price: row.max_price, within: row.radius_miles,
+      }),
     };
   }
   return {
     title: clip(row.label || row.query, 140) || 'Items for sale',
-    subtitle: joined('Items', row.query && row.label ? `“${clip(row.query, 40)}”` : null, row.notify_new_matches ? 'Alerts on' : 'Alerts off'),
-    image_url: null, query: row.query || '', link: '/app/marketplace',
+    subtitle: joined(row.query && row.label ? `“${clip(row.query, 40)}”` : null, row.notify_new_matches ? 'Alerts on' : 'Alerts off'),
+    image_url: null, query: row.query || '', link: searchLink('/app/marketplace', { search: row.query }),
   };
 };
 
@@ -376,7 +409,10 @@ async function draw(keys, user) {
       id: key.id,
       category: key.category,
       saved_at: key.saved_at,
+      label: WORD[key.kind],
       available: Boolean(row),
+      // Over: sold, cancelled, ended or used. What is only on its way there ("Sale pending") isn't.
+      over: Boolean(row?.status) && row.status !== ITEM_STATUS.pending_pickup,
       title: row ? row.title : GONE[key.kind],
       subtitle: row?.subtitle || null,
       status: row?.status || null,
@@ -384,17 +420,25 @@ async function draw(keys, user) {
       link: row?.link || null,
       removable: removable(key),
       ...(row?.username ? { username: row.username } : {}),
+      ...(key.kind === 'business' && key.row.followed ? { following: true } : {}),
       ...(row?.delivery_id ? { delivery_id: row.delivery_id } : {}),
+      ...(row?.business_id ? { business_id: row.business_id } : {}),
       ...(row?.query !== undefined ? { query: row.query } : {}),
       ...(row?.latitude !== undefined ? { latitude: row.latitude, longitude: row.longitude } : {}),
     };
   });
 }
 
+const SEARCHED = 1000;
+const plain = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const newestFirst = (a, b) => micros(b.saved_at) - micros(a.saved_at) || (a.key < b.key ? -1 : 1);
 
-/** `cursor`: the last row's `saved_at` and key, so a save or a removal between two pages neither repeats nor skips one. */
-async function list(user, { category = null, cursor = null, limit = PAGE } = {}) {
+/**
+ * `cursor`: the last row's `saved_at` and key, so a save or a removal between two pages neither repeats nor skips one.
+ * `q`: only what has every one of these words on its row. The words are the things' own and change, so rows are drawn
+ * to be looked through, newest first, a hundred at a time and at most SEARCHED in one answer; the cursor goes on.
+ */
+async function list(user, { category = null, cursor = null, limit = PAGE, q = null } = {}) {
   if (category && !CATEGORIES.some((known) => known.key === category)) throw fail(400, 'UNKNOWN_CATEGORY', "That isn't a category of Saved.");
   const all = (await Promise.all([
     postKeys(user.id), taskKeys(user.id), itemKeys(user.id), placeAndBusinessKeys(user.id), offerKeys(user), guideKeys(user.id), searchKeys(user.id),
@@ -410,11 +454,27 @@ async function list(user, { category = null, cursor = null, limit = PAGE } = {})
     from = mine.findIndex((key) => newestFirst(last, key) < 0 && key.key !== last.key);
     if (from < 0) from = mine.length;
   }
-  const page = mine.slice(from, from + limit);
-  const more = from + page.length < mine.length;
+  const words = plain(q).split(' ').filter(Boolean);
+  let items = [];
+  let read = from;
+  if (words.length) {
+    while (read < mine.length && read - from < SEARCHED && items.length < limit) {
+      const drawn = await draw(mine.slice(read, read + 100), user);
+      for (const item of drawn) {
+        if (items.length === limit) break;
+        read += 1;
+        const row = plain(`${item.title} ${item.subtitle || ''} ${item.label} ${item.status || ''}`);
+        if (item.available && words.every((word) => row.includes(word))) items.push(item);
+      }
+    }
+  } else {
+    items = await draw(mine.slice(from, from + limit), user);
+    read = from + items.length;
+  }
+  const last = mine[read - 1];
   return {
-    items: await draw(page, user),
-    next_cursor: more ? `${page[page.length - 1].saved_at}|${page[page.length - 1].key}` : null,
+    items,
+    next_cursor: read < mine.length ? `${last.saved_at}|${last.key}` : null,
     total: all.length,
     categories: CATEGORIES.filter((known) => counts.has(known.key)).map((known) => ({ ...known, count: counts.get(known.key) })),
   };

@@ -6,6 +6,29 @@ const pushService = require('./pushService');
 const notificationService = require('./notificationService');
 let stopped = true;
 let running = false;
+let again = false;
+// A message to a group is one delivery per member, and each delivery is several database round trips. Four at a time
+// fell behind a busy room for minutes; a few lanes, each claiming its own leases, keep up. (claim_chat_push_delivery
+// never gives one job to two lanes. A database without its December version hands out at most four per claim.)
+const LANES = 3;
+const PER_CLAIM = 8;
+// Who wrote a message and what its chat is called, for the deliveries of one message that run together.
+const NAMES_MS = 10_000;
+const names = new Map(); // message and identity → { at, value }
+
+function namesFor(message, job) {
+  const key = `${message.id}:${message.sync_version}:${job.business_notice ? job.identity_user_id : ''}`;
+  const known = names.get(key);
+  if (known && Date.now() - known.at < NAMES_MS) return known.value;
+  const value = Promise.all([
+    loadChatPeople(job.business_notice ? [message.user_id, job.identity_user_id] : [message.user_id]),
+    job.business_notice ? null : conversationName(message.room_id),
+  ]);
+  names.set(key, { at: Date.now(), value });
+  value.catch(() => names.delete(key));
+  while (names.size > 200) names.delete(names.keys().next().value);
+  return value;
+}
 let wakeTimer;
 let recoveryTimer;
 let unsubscribe;
@@ -86,13 +109,16 @@ async function deliver(job) {
   }, 30_000);
   heartbeat.unref?.();
   try {
-    let current = await rpc('read_chat_push_delivery', { p_id: job.id, p_lease: job.lease_id });
-    if (!current) return await finish(job, 'suppressed');
-    const message = current.message;
-    const [people, conversation] = await Promise.all([
-      loadChatPeople(job.business_notice ? [message.user_id, job.identity_user_id] : [message.user_id]),
-      job.business_notice ? null : conversationName(message.room_id),
+    // Someone with no phone registered has nothing to deliver to, unless a business's bell notice is still to be written.
+    const [first, reachable] = await Promise.all([
+      rpc('read_chat_push_delivery', { p_id: job.id, p_lease: job.lease_id }),
+      job.business_notice || pushService.hasRegistration(job.recipient_user_id),
     ]);
+    let current = first;
+    if (!current) return await finish(job, 'suppressed');
+    if (!reachable) return await finish(job, 'done');
+    const message = current.message;
+    const [people, conversation] = await namesFor(message, job);
     const senderName = people.get(String(message.user_id))?.displayName || 'Someone';
     const preview = messagePreview(message);
     let freshNotice = null;
@@ -139,19 +165,34 @@ async function deliver(job) {
   } finally { clearInterval(heartbeat); }
 }
 
+// One lane: claims and delivers until nothing is due. A full claim means there is more, so another lane opens.
+async function lane(openAnother) {
+  for (let batch = 0; !stopped && batch < 10; batch++) {
+    const jobs = await rpc('claim_chat_push_delivery', { p_limit: PER_CLAIM });
+    if (!jobs?.length) return;
+    if (jobs.length >= 4) openAnother();
+    await Promise.all(jobs.map(deliver));
+  }
+  again = true;
+}
+
 async function drain() {
-  if (stopped || running) return;
+  if (stopped) return;
+  // Signalled while a claim is on its way back: that claim may have missed the new job, so look once more after it.
+  if (running) { again = true; return; }
   running = true;
-  try {
-    for (let batch = 0; !stopped && batch < 10; batch++) {
-      const jobs = await rpc('claim_chat_push_delivery', { p_limit: 4 });
-      if (!jobs?.length) return;
-      await Promise.all(jobs.map(deliver));
-    }
-    wake(250);
-  } catch (error) {
-    logger.warn('chat_push_claim_deferred', { errorCode: error.code || 'UNAVAILABLE' });
-  } finally { running = false; }
+  again = false;
+  const lanes = [];
+  const open = () => {
+    if (lanes.length < LANES) lanes.push(lane(open).catch((error) => {
+      logger.warn('chat_push_claim_deferred', { errorCode: error.code || 'UNAVAILABLE' });
+    }));
+  };
+  open();
+  // Lanes open others as they go, so wait until the list stops growing.
+  for (let index = 0; index < lanes.length; index++) await lanes[index];
+  running = false;
+  if (again) wake();
 }
 
 function wake(delay = 20) {

@@ -5,10 +5,14 @@
  *
  * Returns: { title, description, siteName, url }
  *
- * Previews are text only. A page's og:image is chosen by whoever controls the
- * link: loading it in viewers' apps would show that host every viewer's IP
- * address, and proxying it would have this server fetch and serve unreviewed
- * images into every feed. So no image is offered.
+ * Previews are text only in every feed. A page's og:image is chosen by whoever
+ * controls the link: loading it in viewers' apps would show that host every
+ * viewer's IP address, and proxying it would have this server fetch and serve
+ * unreviewed images into every feed. So no image is offered there.
+ *
+ * In a chat (`&chat=1`) the answer also carries `imageUrl`, a Pantopus address
+ * (services/linkPictures.js): the server fetched the picture itself, re-encoded
+ * it small, and serves that. Neither app nor browser ever contacts the site.
  *
  * Requires authentication (verifyToken) to prevent abuse.
  * Results are cached in-memory for 1 hour.
@@ -21,6 +25,7 @@ const rateLimit = require('express-rate-limit');
 const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const safeFetch = require('../utils/safeFetch');
+const linkPictures = require('../services/linkPictures');
 
 // ── In-memory cache (1h TTL, max 500 entries) ────────────────
 const CACHE_TTL = 60 * 60 * 1000; // 1 hour
@@ -84,6 +89,7 @@ const PREVIEW_TAGS = {
   title: ['og:title', 'twitter:title'],
   description: ['og:description', 'twitter:description', 'description'],
   siteName: ['og:site_name'],
+  picture: ['og:image', 'og:image:secure_url', 'og:image:url', 'twitter:image', 'twitter:image:src'],
 };
 const PREVIEW_TAG_NAMES = new Set(Object.values(PREVIEW_TAGS).flat());
 
@@ -135,9 +141,12 @@ function previewReader() {
     description: pick(PREVIEW_TAGS.description)?.slice(0, 500) ?? null,
     siteName: pick(PREVIEW_TAGS.siteName)?.slice(0, 200) ?? null,
   });
+  /** The page's picture as it names it, for a chat only; never part of `fields`, which every feed reads. */
+  const picture = () => pick(PREVIEW_TAGS.picture);
   return {
     write: text => parser.write(text),
     fields,
+    picture,
     // Done when the head has ended with a title, or every field has its
     // first-choice tag (YouTube lists og:site_name before og:title).
     done: () => headHadTitle || Object.values(PREVIEW_TAGS).every(([best]) => tags.has(best)),
@@ -158,9 +167,9 @@ async function loadPreview(url, target, userId) {
       // Read until the preview tags are in or the byte ceiling, whichever
       // comes first, and cancel the rest. Big pages (video, news, code hosts)
       // still preview; the page itself is never buffered.
-      const { reader } = await fetchFollowing(target, { signal: controller.signal, makeReader: previewReader });
+      const { reader, url: page } = await fetchFollowing(target, { signal: controller.signal, makeReader: previewReader });
       const metadata = { ...reader.fields(), url };
-      setCache(url, { data: metadata });
+      setCache(url, { data: metadata, imageUrl: linkPictures.addressOf(reader.picture(), page) });
       return metadata;
     } catch (caught) {
       const err = asPreviewError(caught);
@@ -178,6 +187,13 @@ async function loadPreview(url, target, userId) {
 }
 
 // ── Route ────────────────────────────────────────────────────
+// A chat's preview adds the picture's address, kept beside the words in the cache; every other reader gets the words.
+const answerFor = (req, data) => (req.query.chat === '1' ? { ...data, imageUrl: getCached(data.url)?.imageUrl || null } : data);
+
+// GET /api/link-preview/picture/:signature/:page — the re-encoded picture itself. Only an address this server signed is
+// fetched, so it can't be used to fetch anything else; it needs no sign-in, as an <img> sends none.
+router.get('/picture/:signature/:page', linkPictures.limiter, linkPictures.serve);
+
 router.get('/', verifyToken, previewLimiter, async (req, res) => {
   const { url } = req.query;
 
@@ -193,7 +209,7 @@ router.get('/', verifyToken, previewLimiter, async (req, res) => {
   // Check cache
   const cached = getCached(url);
   if (cached?.failure) return res.status(cached.failure.status).json({ error: cached.failure.error });
-  if (cached) return res.json(cached.data);
+  if (cached) return res.json(answerFor(req, cached.data));
 
   try {
     let pending = inflight.get(url);
@@ -201,7 +217,7 @@ router.get('/', verifyToken, previewLimiter, async (req, res) => {
       pending = loadPreview(url, target, req.user.id).finally(() => inflight.delete(url));
       inflight.set(url, pending);
     }
-    return res.json(await pending);
+    return res.json(answerFor(req, await pending));
   } catch (err) {
     // URLs can contain private query strings; never put them in operator logs.
     logger.warn('link-preview fetch failed', { errorCode: err.code || 'PREVIEW_FAILED', status: err.status || 502 });
