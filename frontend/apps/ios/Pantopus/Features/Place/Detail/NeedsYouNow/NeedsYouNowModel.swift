@@ -51,7 +51,10 @@ final class NeedsYouNowModel {
     private(set) var busy: String?
     var toast: ToastMessage?
     /// "Can't make it" waits for its question to be answered.
-    var leaving: Leaving?
+    var leaving: Leaving? {
+        // Its question closed: a second tap on its button must not land on what is behind it.
+        didSet { if oldValue != nil, leaving == nil { movedAt = Date() } }
+    }
     /// The home Today shows.
     @ObservationIgnored var homeId: String?
     /// A thing's time passed while Today was open: what shows is worked out again.
@@ -246,13 +249,21 @@ extension NeedsYouNowModel {
         isReading || readAt.map { Date().timeIntervalSince($0) < 3 } ?? false
     }
 
+    /// What has passed its time goes at once, before any read: a timer stands still while a phone sleeps, and offline no
+    /// answer comes to take it away.
+    func lookAtClock() {
+        clock = Date()
+        noteMove()
+        hideInTime()
+    }
+
     /// The list from earlier in this session at once, then the server's. It names people and bills, so like the
     /// notification list it is never kept on the phone: after a cold start it is read before it shows.
     func load(_ reason: Reason) async {
         guard account != nil else { return }
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.needsYouToday(homeId: homeId, opens: Self.opens(homeId: homeId))
-        clock = Date()
+        lookAtClock()
         saidNotToday = IdeaNotToday.wasSaid(by: account)
         if reason == .shown, let waiting { put(waiting) }
         if answer == nil, let saved = store.peek(endpoint, as: AINeedsYouTodayResponse.self), let kept = NeedsYouAnswer(saved.value) {
@@ -301,7 +312,7 @@ extension NeedsYouNowModel {
         let swapsIdea = lead == nil && first == nil && quiet != nil && fresh.standing == .quiet && fresh.idea?.id != answer?.idea?.id
         if reason == .changed, swapsIdea || (lead.map { first?.id != $0.id } ?? false) {
             waiting = fresh
-            answer?.moreLine = fresh.moreLine
+            answer?.moreLine = fresh.moreLineKept ?? fresh.moreLine
             answer?.takingCare = fresh.takingCare
             answer?.takingCareCount = fresh.takingCareCount
             answer?.isPaused = fresh.isPaused

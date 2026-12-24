@@ -73,7 +73,9 @@ final class TodaySwitch {
             return
         }
         let reads = all.map { part in Task { await part.refresh(account: account) } }
-        for read in reads { await read.value }
+        for read in reads {
+            await read.value
+        }
     }
 
     /// Both switches, by the server's own answers of this session: what an earlier session remembered is enough to show

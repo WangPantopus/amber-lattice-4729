@@ -145,7 +145,7 @@ struct YourWeekView: View {
     }
 
     private var hasQuestions: Bool {
-        model.question != nil || model.asked != nil || model.orphan != nil
+        model.question != nil || model.asked != nil || model.orphan != nil || model.unsure?.spot == .question
     }
 
     /// A quiet week still has its days.
@@ -244,6 +244,31 @@ struct YourWeekRefusal: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("yourWeek.refusal")
+    }
+}
+
+/// "We couldn't tell if that went through." with "Check again": never that it failed, and nothing is sent meanwhile.
+struct YourWeekUnsure: View {
+    let model: YourWeekModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(YourWeekSentences.unsure)
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            NeedsYouActs(acts: [
+                NeedsYouActLabel(
+                    title: YourWeekSentences.checkAgain,
+                    isMain: true,
+                    isBusy: model.busy == YourWeekModel.checking,
+                    identifier: "yourWeek.checkAgain"
+                ) { Task { await model.checkAgain() } }
+            ])
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("yourWeek.unsure")
     }
 }
 

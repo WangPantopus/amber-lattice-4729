@@ -43,10 +43,16 @@ final class YourWeekModel {
     private(set) var partly: String?
     /// Who was just asked.
     private(set) var asked: String?
+    /// A tap that nobody knows the end of: "We couldn't tell if that went through."
+    private(set) var unsure: YourWeekSent?
+    /// "Already on the list. Someone at home added it."
+    private(set) var alreadyThere: String?
     /// A phone starts on the house; a question opened from its list shows before the jobs are added.
     private(set) var opened: String?
     /// What the person ticked or unticked, over how the server starts each job.
     private var changed: [String: Bool] = [:]
+    /// Questions passed over for now: they come after the others, the last one skipped last.
+    private var skipped: [String] = []
     /// Whom they chose to ask, by question.
     private var chosen: [String: String] = [:]
     /// The page's time passed while it was open.
@@ -125,7 +131,13 @@ extension YourWeekModel {
     }
 
     var questions: [WeekDTO.Question] {
-        week?.questions ?? []
+        let all = week?.questions ?? []
+        return all.filter { !skipped.contains($0.id) } + skipped.compactMap { id in all.first { $0.id == id } }
+    }
+
+    /// One that can only be looked at on the plan's own page ("See who asked") must not keep the others out of reach.
+    func canSkip(_ question: WeekDTO.Question) -> Bool {
+        questions.count > 1 && question.actions.allSatisfy { $0.known == nil || $0.known == .open }
     }
 
     /// The one that is asked now.
@@ -163,7 +175,7 @@ extension YourWeekModel {
 
     /// Whether anything can be added or sent now.
     var canSend: Bool {
-        busy == nil && NetworkMonitor.shared.isOnline
+        busy == nil && unsure == nil && NetworkMonitor.shared.isOnline
     }
 
     private var hasJustMoved: Bool {
@@ -203,7 +215,7 @@ extension YourWeekModel {
 extension YourWeekModel {
     func load() async {
         guard !isShown, busy == nil else { return }
-        await read()
+        if unsure != nil { await checkAgain() } else { await read() }
     }
 
     /// Back from "Taken care of", where the request stands and everything is resumed: what led there has done its work.
@@ -293,7 +305,7 @@ extension YourWeekModel {
 
 extension YourWeekModel {
     func toggle(_ row: WeekDTO.Row) {
-        guard row.isOpen, busy == nil, !hasJustMoved else { return }
+        guard row.isOpen, busy == nil, unsure == nil, !hasJustMoved else { return }
         changed[row.id] = !ticked.contains(row.id)
     }
 
@@ -308,13 +320,18 @@ extension YourWeekModel {
     func add() {
         let rows = openRows.map(\.id).filter(ticked.contains)
         guard let id = week?.id, !rows.isEmpty else { return }
-        send("add", at: .house) { [api] in try await api.request(WeekEndpoints.add(weekId: id, rowIds: rows)) }
+        send("add", YourWeekSent(spot: .house, rows: rows)) { [api] in try await api.request(WeekEndpoints.add(weekId: id, rowIds: rows)) }
     }
 
     func undo() {
         guard let id = week?.id, let addedId = added?.id else { return }
-        send("undo", at: .added) { [api] in try await api.request(WeekEndpoints.undo(weekId: id, addedId: addedId)) }
+        send("undo", YourWeekSent(spot: .added, added: added)) { [api] in
+            try await api.request(WeekEndpoints.undo(weekId: id, addedId: addedId))
+        }
     }
+
+    /// What `busy` holds while the page looks whether a tap went through.
+    static let checking = "check"
 
     func isBusy(_ action: WeekDTO.Question.Action, in question: WeekDTO.Question) -> Bool {
         busy == Self.key(action, question)
@@ -331,18 +348,18 @@ extension YourWeekModel {
         switch action.known {
         case .ask:
             guard let person = person(for: question) else { return }
-            send(key, at: .question, about: question, asks: person.name) { [api] in
+            send(key, YourWeekSent(spot: .question, about: question, asks: person.name)) { [api] in
                 try await api.request(WeekEndpoints.ask(weekId: id, questionId: question.id, userId: person.userId))
             }
         case .mine:
-            send(key, at: .question, about: question) { [api] in
+            send(key, YourWeekSent(spot: .question, about: question)) { [api] in
                 try await api.request(WeekEndpoints.mine(weekId: id, questionId: question.id))
             }
         case .acceptRequests, .declineRequests:
             let accepts = action.known == .acceptRequests
             guard let planId = action.planId, let requests = action.requestIds else { return }
-            send(key, at: .question, about: question) { [api] in
-                try await Self.answerPlan(planId, requests: requests, accepts: accepts, api: api)
+            send(key, YourWeekSent(spot: .question, about: question)) { [api] in
+                try await YourWeekSending.answerPlan(planId, requests: requests, accepts: accepts, api: api)
                 return nil
             }
         case .open, .none:
@@ -350,42 +367,25 @@ extension YourWeekModel {
         }
     }
 
-    /// One tap answers everyone it names, one request each.
-    private static func answerPlan(_ planId: String, requests: [String], accepts: Bool, api: APIClient) async throws {
-        var through = 0
-        defer { if through > 0 { PlansStoreReads.changed() } }
-        for request in requests {
-            let endpoint = accepts
-                ? PlansEndpoints.accept(planId: planId, requestId: request)
-                : PlansEndpoints.decline(planId: planId, requestId: request)
-            do {
-                try await api.request(endpoint)
-                through += 1
-            } catch {
-                throw through == 0 ? error : PartlyAnswered(through: through, of: requests.count)
-            }
-        }
-    }
-
-    private struct PartlyAnswered: Error {
-        let through: Int
-        let of: Int
+    /// "Skip for now": the next question, and nobody is told anything.
+    func skip(_ question: WeekDTO.Question) {
+        guard busy == nil, !hasJustMoved else { return }
+        skipped.removeAll { $0 == question.id }
+        skipped.append(question.id)
+        if opened != nil { opened = questions.first?.id }
+        settle()
+        UIAccessibility.post(notification: .announcement, argument: self.question?.title)
     }
 
     /// Runs a tap: one at a time, only online, and never right after the page moved. An answer is the whole page; without
-    /// one the page is read again. `asks`: who is asked, said once it went out.
-    private func send(
-        _ name: String,
-        at spot: Spot,
-        about: WeekDTO.Question? = nil,
-        asks: String? = nil,
-        _ act: @escaping @MainActor () async throws -> WeekDTO?
-    ) {
+    /// one the page is read again.
+    private func send(_ name: String, _ sent: YourWeekSent, _ act: @escaping @MainActor () async throws -> WeekDTO?) {
         guard !isShown, canSend, !hasJustMoved else { return }
         busy = name
         refusal = nil
         partly = nil
         asked = nil
+        alreadyThere = nil
         // A read on its way is from before this tap.
         readNumber += 1
         isReading = false
@@ -393,67 +393,101 @@ extension YourWeekModel {
             do {
                 if let page = try await act() {
                     readNumber += 1
-                    asked = asks
+                    asked = sent.asks
                     partly = page.house?.added?.problem
                     take(page)
+                    noteAlreadyThere(sent)
                 } else {
                     // Answered: it goes also when the page can't be read again now.
-                    week?.questions.removeAll { $0.id == about?.id }
+                    week?.questions.removeAll { $0.id == sent.about?.id }
                     await read()
                 }
-                say(asks)
-            } catch APIError.notFound where about?.planOnly != true {
+                say(sent.asks)
+            } catch APIError.notFound where sent.about?.planOnly != true {
                 goOff()
             } catch {
-                refusal = Refusal(spot: spot, words: Self.words(for: error), about: about)
-                // It changed since, or part of it went through: the page as it is now.
-                if spot == .question || Self.isRefusal(error), await read(), let about, !Self.isRefusal(error) {
-                    await lookWhetherItArrived(about, asks: asks)
-                }
-                if let words = refusal?.words { UIAccessibility.post(notification: .announcement, argument: words) }
+                await failed(sent, error)
             }
             busy = nil
             settle()
         }
     }
 
-    /// The answer to a tap was lost on its way, and the question is gone: it went through, so nothing failed. That someone
-    /// was asked is said only when "Taken care of" has it.
-    private func lookWhetherItArrived(_ question: WeekDTO.Question, asks name: String?) async {
-        guard !questions.contains(where: { $0.id == question.id }) else { return }
-        guard let name else {
-            refusal = nil
+    private func failed(_ sent: YourWeekSent, _ error: any Error) async {
+        var sent = sent
+        sent.words = YourWeekSending.words(for: error)
+        guard YourWeekSending.isNo(error) else {
+            await check(sent)
             return
         }
-        let care: AITakenCareOfResponse? = try? await api.request(AIEndpoints.takenCareOf())
-        guard care?.comingUp.contains(where: { $0.kind == "home_ask" }) == true else { return }
-        refusal = nil
-        asked = name
-        say(name)
+        refuse(sent)
+        // It changed since: the page as it is now.
+        if !YourWeekSending.isLimit(error) { await read() }
+    }
+
+    private func refuse(_ sent: YourWeekSent) {
+        refusal = Refusal(spot: sent.spot, words: sent.words, about: sent.about)
+        UIAccessibility.post(notification: .announcement, argument: sent.words)
+    }
+
+    /// "Check again".
+    func checkAgain() async {
+        guard let unsure, busy == nil else { return }
+        busy = Self.checking
+        await check(unsure)
+        busy = nil
+        settle()
+    }
+
+    /// No answer came: the page says whether it went through. While it can't be read nothing else is sent, so nobody is
+    /// asked twice.
+    private func check(_ sent: YourWeekSent) async {
+        guard await read(), let hasArrived = await arrived(sent) else {
+            if !isOff {
+                unsure = sent
+                UIAccessibility.post(notification: .announcement, argument: YourWeekSentences.unsure)
+            }
+            return
+        }
+        unsure = nil
+        if hasArrived {
+            noteAlreadyThere(sent)
+            say(asked)
+        } else {
+            refuse(sent)
+        }
+    }
+
+    /// Whether the page that was just read has what the tap did. Nil: it doesn't say, and the place that does can't be read.
+    private func arrived(_ sent: YourWeekSent) async -> Bool? {
+        switch sent.spot {
+        case .house:
+            return !sent.rows.allSatisfy(openRows.map(\.id).contains)
+        case .added:
+            return week?.house?.added != sent.added
+        case .question:
+            guard !questions.contains(where: { $0.id == sent.about?.id }) else { return false }
+            guard let name = sent.asks else { return true }
+            // That someone was asked is said only when "Taken care of" has it.
+            let care: AITakenCareOfResponse? = try? await api.request(AIEndpoints.takenCareOf())
+            guard let care else { return nil }
+            let has = care.comingUp.contains { $0.kind == "home_ask" }
+            if has { asked = name }
+            return has
+        }
+    }
+
+    /// Jobs the person wanted to add that someone at home had added first: they aren't among "2 added".
+    private func noteAlreadyThere(_ sent: YourWeekSent) {
+        let there = rows.filter { sent.rows.contains($0.id) && $0.state == "on_list" }.count
+        guard there > 0 else { return }
+        alreadyThere = YourWeekSentences.alreadyThere(there, of: sent.rows.count)
     }
 
     /// What the tap did, for someone who doesn't see the page move.
     private func say(_ name: String?) {
-        let words = name.map(YourWeekSentences.asked) ?? added?.line ?? end?.title ?? question?.title
+        let words = name.map(YourWeekSentences.asked) ?? added?.line ?? alreadyThere ?? end?.title ?? question?.title
         UIAccessibility.post(notification: .announcement, argument: words)
-    }
-
-    /// The server said no, in its own words; waiting out a limit changes nothing on the page.
-    private static func isRefusal(_ error: any Error) -> Bool {
-        switch error {
-        case APIError.forbidden: true
-        case let APIError.clientError(status, _): status != 429
-        default: false
-        }
-    }
-
-    private static func words(for error: any Error) -> String {
-        switch error {
-        case let partly as PartlyAnswered: YourWeekSentences.partly(partly.through, of: partly.of)
-        case let APIError.forbidden(message): message ?? YourWeekSentences.failed
-        case let APIError.clientError(_, body): APIError.friendlyClientMessage(body) ?? YourWeekSentences.failed
-        default: YourWeekSentences.failed
-        }
     }
 }
 

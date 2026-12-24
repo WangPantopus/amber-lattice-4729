@@ -23,6 +23,10 @@ struct YourWeekHouse: View {
                         model.toggle(row)
                     }
                 }
+                if model.added == nil, let words = model.alreadyThere {
+                    YourWeekRefusal(words: words)
+                        .padding(.vertical, Spacing.s3)
+                }
                 if !model.openRows.isEmpty {
                     YourWeekAdd(model: model)
                         .padding(.top, Spacing.s1)
@@ -135,6 +139,7 @@ struct YourWeekAdd: View {
             // None could be added: there is no card above to say it on.
             if model.added == nil, let words = model.partly { YourWeekRefusal(words: words) }
             if let words = model.refused(.house) { YourWeekRefusal(words: words) }
+            if model.unsure?.spot == .house { YourWeekUnsure(model: model) }
         }
     }
 
@@ -186,6 +191,8 @@ struct YourWeekAddedCard: View {
                     if added.canUndo { undo }
                 }
                 if let words = model.partly { YourWeekRefusal(words: words) }
+                if let words = model.alreadyThere { YourWeekRefusal(words: words) }
+                if model.unsure?.spot == .added { YourWeekUnsure(model: model) }
                 if let words = model.refused(.added) { YourWeekRefusal(words: words) }
             }
             .padding(.vertical, Spacing.s4)

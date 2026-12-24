@@ -105,6 +105,8 @@ struct NeedsYouAnswer: Equatable {
     var things: [NeedsYouThing]
     /// "2 more, next by 7:40".
     var moreLine: String?
+    /// The same with another thing kept first than this answer's: it counts and names what this one leads with, too.
+    var moreLineKept: String?
     /// "3 before 8:00. The rest can wait."
     var pageLine: String?
     var quiet: Words?
@@ -180,6 +182,7 @@ extension NeedsYouAnswer {
         default: .items
         }
         moreLine = response.moreLine
+        moreLineKept = response.moreLineKept
         pageLine = response.pageLine
         quiet = response.quiet.map { Words(title: $0.title, line: $0.line) }
         idea = response.state == "quiet" ? response.idea : nil

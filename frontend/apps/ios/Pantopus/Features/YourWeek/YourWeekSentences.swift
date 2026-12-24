@@ -21,6 +21,10 @@ enum YourWeekSentences {
     static let tryAgain = "Try again"
     static let failed = "That didn\u{2019}t work. Please try again."
 
+    static let unsure = "We couldn\u{2019}t tell if that went through."
+    static let checkAgain = "Check again"
+    static let skip = "Skip for now"
+
     static let added = "Added"
     static let undo = "Undo"
     static let seeIt = "See it"
@@ -36,6 +40,11 @@ enum YourWeekSentences {
         case 1: "Add this one"
         default: "Add these \(count)"
         }
+    }
+
+    static func alreadyThere(_ count: Int, of all: Int) -> String {
+        let added = "Someone at home added \(count == 1 ? "it" : "them")."
+        return count == all ? "Already on the list. \(added)" : "\(count) already on the list. \(added)"
     }
 
     static func after(_ count: Int) -> String {

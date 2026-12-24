@@ -35,6 +35,19 @@ struct YourWeekPeople: View {
                 .padding(.horizontal, 2)
                 .padding(.top, Spacing.s4)
             }
+            if let unsure = model.unsure, unsure.spot == .question, unsure.about?.id != model.question?.id {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title = unsure.about?.title {
+                        Text(title)
+                            .scaledFont(15)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    YourWeekUnsure(model: model)
+                }
+                .padding(.horizontal, 2)
+                .padding(.top, Spacing.s4)
+            }
             if let question = model.question {
                 let lists = model.listsQuestions && !isBeside && !isUnderDays
                 TakenCareHeading(title: model.openRows.isEmpty || model.added != nil ? YourWeekSentences.now : YourWeekSentences.then)
@@ -60,10 +73,13 @@ struct YourWeekPeople: View {
         .accessibilityIdentifier("yourWeek.people")
     }
 
-    /// "1 more after this", else that it sends a message.
+    /// "1 more after this", else that it sends a message, where it does.
     private func note(lists: Bool) -> String? {
         let after = model.questions.count - 1
-        return lists || after == 0 ? model.week?.questionsLine : YourWeekSentences.after(after)
+        if !lists, after > 0 { return YourWeekSentences.after(after) }
+        // Looking at who asked sends nothing.
+        let sends = model.questions.contains { !$0.actions.allSatisfy { $0.known == nil || $0.known == .open } }
+        return sends ? model.week?.questionsLine : nil
     }
 }
 
@@ -183,7 +199,8 @@ private struct YourWeekQuestionCard: View {
                 if question.asksHome, question.people.count > 1 { choice }
                 if let message = question.message { words(message) }
                 if let refusal = model.refused(.question) { YourWeekRefusal(words: refusal) }
-                NeedsYouActs(acts: acts)
+                // In place of its buttons: nothing is sent until it is known whether the last one went out.
+                if model.unsure?.about?.id == question.id { YourWeekUnsure(model: model) } else { NeedsYouActs(acts: acts) }
             }
             .padding(.vertical, Spacing.s4)
         }
@@ -254,7 +271,7 @@ private struct YourWeekQuestionCard: View {
     /// The filled one first, as everywhere on Today.
     private var acts: [NeedsYouActLabel] {
         let known = question.actions.filter { $0.known != nil }
-        return (known.filter { $0.style == "filled" } + known.filter { $0.style != "filled" }).map { action in
+        let answers = (known.filter { $0.style == "filled" } + known.filter { $0.style != "filled" }).map { action in
             let isBusy = model.isBusy(action, in: question)
             return NeedsYouActLabel(
                 title: model.said(action.label, in: question),
@@ -266,6 +283,11 @@ private struct YourWeekQuestionCard: View {
                 if action.known == .open, let link = action.link { onOpen(link) } else { model.answer(question, action) }
             }
         }
+        guard model.canSkip(question) else { return answers }
+        let skip = NeedsYouActLabel(title: YourWeekSentences.skip, isMain: false, rests: model.busy != nil, identifier: "yourWeek.skip") {
+            model.skip(question)
+        }
+        return answers + [skip]
     }
 }
 

@@ -197,6 +197,7 @@ struct TodayNowUpdates: ViewModifier {
                 if tab != .today { model.settle() }
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .active { model.lookAtClock() }
                 switch phase {
                 case .background: model.settle()
                 // Coming back; not the app's first moment, when the list is being read already.

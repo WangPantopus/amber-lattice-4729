@@ -291,7 +291,6 @@ final class OneIdeaModel {
         forgetQuestion()
         show(fresh)
     }
-
 }
 
 // MARK: - What shows, and until when
