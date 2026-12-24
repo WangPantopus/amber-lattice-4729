@@ -32,6 +32,9 @@ const SocketContext = createContext<SocketContextValue>({
 /** The direct way has this long to connect a page for the first time, and to come back after a drop. */
 const DIRECT_FIRST_MS = 5_000;
 const DIRECT_BACK_MS = 15_000;
+/** Some networks let it open and cut it again: so many in a row that ended this soon, and it counts as closed. */
+const DIRECT_CUT_SHORT_MS = 10_000;
+const DIRECT_CUTS = 3;
 
 /**
  * The server revoked this browser's session (`auth:session_revoked`: signed out
@@ -170,6 +173,8 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       // through the site, which is as good as it always was, only slower. It never ran, or has dropped, so nothing
       // arrives twice; what came meanwhile is read again when the new one connects, as after any drop.
       let connectedBefore = false;
+      let connectedAt = 0;
+      let cutShort = 0;
       let giveUpTimer: ReturnType<typeof setTimeout> | undefined;
       const goThroughSite = () => {
         if (!isCurrent()) return;
@@ -192,18 +197,22 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       // longer than the access cookie's hour, or while the server can't read its sessions, live updates used to stop
       // until a reload.
       const tryAgain = (wait: number, renewSignIn: boolean) => {
+        // Not when something else has begun to connect meanwhile (`active`), such as the tab's return: one connection
+        // must not sign in twice.
+        const idle = () => isCurrent() && !nextSocket.active;
         setTimeout(() => {
-          if (!isCurrent() || nextSocket.connected) return;
+          if (!idle()) return;
           if (!renewSignIn) { nextSocket.connect(); return; }
           void refreshAuthSession({ trigger: 'session_revoked' }).then((result) => {
             // A sign-in that really ended is noticed by the page's next request, which leaves for sign-in.
-            if (isCurrent() && result.status !== 'invalid') nextSocket.connect();
+            if (idle() && result.status !== 'invalid') nextSocket.connect();
           });
         }, wait);
       };
 
       // Every connection presents a pass of its own.
       const signInDirect = async (send: (data: object) => void) => {
+        if (!isCurrent()) { nextSocket.disconnect(); return; }
         const transport = nextSocket.io.engine;
         const asked = firstPass ?? requestLivePass();
         firstPass = null;
@@ -230,6 +239,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         unreachableSince = 0;
         passesRefused = 0;
         connectedBefore = true;
+        connectedAt = Date.now();
         clearTimeout(giveUpTimer);
         if (socketRef.current !== nextSocket) return;
         console.log('[Socket] Connected:', nextSocket.id);
@@ -240,7 +250,15 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         if (socketRef.current !== nextSocket) return;
         console.log('[Socket] Disconnected:', reason);
         setConnected(false);
-        giveUpIn(DIRECT_BACK_MS);
+        if (direct) {
+          // Also heard for one that never got to sign in; the time it has to come back is running then already.
+          // A drop with no network at all says nothing about this way in.
+          const lasted = connectedAt && Date.now() - connectedAt >= DIRECT_CUT_SHORT_MS;
+          cutShort = lasted || !navigator.onLine ? 0 : cutShort + 1;
+          if (connectedAt) giveUpIn(DIRECT_BACK_MS);
+          connectedAt = 0;
+          if (cutShort >= DIRECT_CUTS) { goThroughSite(); return; }
+        }
         // Through the site only because the direct way failed a while ago: a new connection starts with it again.
         // (The server itself disconnects only for the sign-in: auth:session_revoked below.)
         if (!direct && !reason.startsWith('io ') && firstRoute() === 'direct') replaceSession();
@@ -296,14 +314,15 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   // foreground, try at once (a manual reconnect also resets the back-off).
   useEffect(() => {
     if (!socket) return;
+    const isCurrent = () => socketRef.current === socket; // else another has taken its place and is on its way here
     const retryNow = () => {
-      if (socket.connected || !navigator.onLine || document.visibilityState !== 'visible') return;
+      if (!isCurrent() || socket.connected || !navigator.onLine || document.visibilityState !== 'visible') return;
       socket.disconnect().connect();
     };
     const networkBack = () => {
       // It may be another network, where the direct way is open.
       noteDirectFailed(false);
-      if (!socket.connected && routeRef.current === 'site' && firstRoute() === 'direct') replaceSession();
+      if (isCurrent() && !socket.connected && routeRef.current === 'site' && firstRoute() === 'direct') replaceSession();
       else retryNow();
     };
     window.addEventListener('online', networkBack);

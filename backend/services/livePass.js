@@ -6,7 +6,8 @@
  * The phone apps open their live connection straight to this server with their sign-in token. A web page can't: its
  * token is in a cookie the page's scripts never see, and which the browser sends only to the web's own address. So the
  * page asks for a pass there (POST /api/auth/live-pass) and presents it here (socket/chatSocketio.js), where it stands
- * for the token it was made with. A script that got into the page could do the same, so a pass is worth little:
+ * for the token it was made with. A script that got into the page could ask for one too, and send it elsewhere: that is
+ * one live connection, until the sign-in behind it ends. So a pass is worth as little as it can be:
  *
  *  - it works once: it is gone as soon as anyone presents it, accepted or not;
  *  - it is gone after 30 seconds;

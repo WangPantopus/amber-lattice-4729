@@ -32,8 +32,8 @@ Every client ends up with a WebSocket straight to the API.
   address. That address (Vercel) passes requests on but not WebSockets, so until December 24, 2026 the web lived on repeated
   requests. Now the page asks its own address for a **pass** with that cookie and presents the pass to the API.
 
-A script that got into the page could ask for a pass too. That is the price of the direct connection, and why a pass is worth
-so little:
+A script that got into the page could ask for a pass too, and send it elsewhere within its 30 seconds. It would get one live
+connection, until the sign-in behind it ends. That is the price of the direct connection, and why a pass is worth so little:
 
 - It works once. It is gone as soon as anyone presents it, accepted or not.
 - It lasts 30 seconds and only opens the live connection. It is a random word, so every route refuses it as a sign-in.
@@ -48,7 +48,8 @@ expiry, the session registry (`AuthSession`) and the account's `sessions_valid_a
 expires, and within a fraction of a second of a sign-out, a password change or a removed device, whichever process handled it.
 
 If the direct way is closed (a network that blocks it, no pass, a preview deployment), the web goes through its own address as
-before. It tries that at once on a first connection and after 15 seconds when a working one is lost.
+before. It does so at once when a first connection fails, 15 seconds after a working one is lost, and when three in a row are cut
+short.
 
 From this Mac, the web's connection takes about 100 ms this way instead of about 195 ms, and an open, quiet tab makes no requests
 instead of about 12 a minute.
