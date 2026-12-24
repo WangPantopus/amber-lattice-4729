@@ -542,7 +542,7 @@ async function* build({ work, today }) {
     for (const building of condoBuildings(found, { fips, county: name })) found.push(building);
     const asOf = isoDate(newest || about.modified);
     yield {
-      fips, state: 'VA', name, publisher: `${name} and the Virginia Geographic Information Network`, dataset: 'the state\'s parcel map, with the locality\'s own table', method: 'state', source: 'va-parcels', title: 'State records', as_of: asOf, stale_after_days: standing(found, asOf, today.toISOString().slice(0, 10)),
+      fips, state: 'VA', name, publisher: `${name} and the Virginia Geographic Information Network`, dataset: 'state parcel map, with the locality\'s own table', method: 'state', source: 'va-parcels', title: 'State records', as_of: asOf, stale_after_days: standing(found, asOf, today.toISOString().slice(0, 10)),
       held_from: { mapped_lots: { lot_acres: 'Measured from the Commonwealth of Virginia\u2019s parcel map', lot_sqft: 'Measured from the Commonwealth of Virginia\u2019s parcel map' } }, records: found,
     };
   }

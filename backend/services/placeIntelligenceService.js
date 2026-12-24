@@ -54,7 +54,7 @@ const { isConnecticutPlanningRegion } = require('../data/connecticutTowns');
 const exemptionCheckService = require('./exemptionCheckService');
 const propertyRecordsConfig = require('../config/propertyRecords');
 const propertyEstimates = require('./propertyRecords/estimates');
-const { serializeEstimate } = require('../serializers/countyRecordSerializer');
+const { serializeEstimate, isThin } = require('../serializers/countyRecordSerializer');
 const homeRecords = require('./propertyRecords/homeRecord');
 const similarHomes = require('./propertyRecords/similarHomes');
 const propertyRecordsRouter = require('./propertyRecords/router');
@@ -1135,8 +1135,11 @@ async function composeYourHome(home, tier, viewerAccess, wantsRecordVocabulary, 
     : null);
   // No record of this home: the labeled estimates, never in a field below. New builds draw them; the sky's outline
   // uses the footprint on every build that gets this section's data.
-  const floor = !profile.provenance && profile.source === 'fallback' && result.lookup !== 'pending' ? await propertyEstimates.forHome(home) : null;
-  const floorEstimate = floor ? serializeEstimate(floor, home) : null;
+  // Beside a county's record with no year built or no size they stay, for the rows it doesn't answer.
+  const onRecord = profile.provenance ? { year_built: profile.year_built, living_sqft: profile.sqft ?? profile.size_on_record, bedrooms: profile.bedrooms } : null;
+  const wantsFloor = onRecord ? isThin(onRecord) : profile.source === 'fallback' && result.lookup !== 'pending';
+  const floor = wantsFloor ? await propertyEstimates.forHome(home) : null;
+  const floorEstimate = floor ? serializeEstimate(floor, home, onRecord || {}) : null;
   const estimateData = floorEstimate ? { title: floorEstimate.sections[0].title, rows: floorEstimate.sections[0].rows, note: floorEstimate.sections[0].note, footer: floorEstimate.footer } : null;
   if (nothingYet && estimateData && wantsRecordVocabulary) {
     return [serializePlaceSection('your_home', {
