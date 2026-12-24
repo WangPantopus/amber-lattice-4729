@@ -18,7 +18,7 @@ import AgeLine from '@/components/takenCareOf/AgeLine';
 import { PageFrame, Row, RowList } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { choiceIn, choiceInAddress, eatLabel, WORDS } from '@/lib/findingThings';
-import { Looking, MessageCard, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton } from './parts';
+import { Looking, MessageCard, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton, OrderInstead } from './parts';
 import OrderAnswer from './OrderAnswer';
 import PlaceQuestion from './PlaceQuestion';
 import { useIdeas } from './useIdeas';
@@ -128,7 +128,7 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
   useEffect(() => { setOrdering(false); }, [want]);
   const onOrder = () => { setOrdering(true); askOrder('order', ideas.placeNow()); };
 
-  const buttonsOf = useIdeaButtons({ onOrder, onChange: onLeave, onAgain: ideas.again, onLocate: ideas.locate, onType: ideas.askWhere, busy });
+  const buttonsOf = useIdeaButtons({ onChange: onLeave, onAgain: ideas.again, onLocate: ideas.locate, onType: ideas.askWhere, busy });
   const another = useAnother(ideas);
   const label = choicesNow().find((choice) => choice.id === want)?.label ?? '';
   const looking = busy && slow && !question ? <Looking onStop={ideas.stop} /> : null;
@@ -149,6 +149,7 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
             : <MessageCard headingId={ANSWER} title={said?.title ?? WORDS.unavailable.title} line={said ? said.line : WORDS.unavailable.line} note={said?.note} nearest={answer?.nearest}
               status={looking || (trouble && !busy && !question) ? <div className="mt-3">{looking ?? <TroubleLine trouble={trouble!} />}</div> : null}
               buttons={[...buttonsOf(answer?.nearest?.actions), ...(said ? buttonsOf(answer?.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }]), ...(elsewhere ? [elsewhere] : [])]} />}
+        {over || question ? null : <OrderInstead answer={answer} onOrder={onOrder} />}
       </PageFrame>
     );
   };

@@ -26,7 +26,7 @@ export default function IdeaCard({ answer: first, onChangeAsk }: { answer: IdeaA
   useEffect(() => { if (!asking) setTyped(null); }, [asking]);
   const buttonsOf = useIdeaButtons({
     onChange: onChangeAsk ? () => onChangeAsk() : undefined, onAgain: ideas.again, onLocate: ideas.locate, onType: ideas.askWhere,
-    onAsk: onChangeAsk ? (text) => onChangeAsk(text ?? undefined) : undefined, onOrder: () => ideas.turnTo('order'), busy,
+    onAsk: onChangeAsk ? (text) => onChangeAsk(text ?? undefined) : undefined, busy,
   });
   const another = useAnother(ideas);
   const heading = `idea-${first.as_of}`;

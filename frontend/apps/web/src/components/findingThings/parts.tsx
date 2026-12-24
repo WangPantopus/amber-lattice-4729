@@ -4,14 +4,14 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
-import { BookOpen, CalendarDays, Loader2, MapPin, TreePine } from 'lucide-react';
-import type { Idea, IdeaAction } from '@pantopus/types';
+import { BookOpen, CalendarDays, Loader2, MapPin, ShoppingBag, TreePine } from 'lucide-react';
+import type { Idea, IdeaAction, IdeaAnswer } from '@pantopus/types';
 import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';
 import { SourceWords } from '@/components/dayHelp/FirstVisit';
 import { LOOKS } from '@/components/dayHelp/looks';
 import { IdeaPanel } from '@/components/dayHelp/RightNow';
-import { FILLED_BUTTON, QUIET_BUTTON, SOFT_BUTTON, type Look } from '@/components/takenCareOf/parts';
+import { FILLED_BUTTON, QUIET_BUTTON, SOFT_BUTTON, TEXT_BUTTON, type Look } from '@/components/takenCareOf/parts';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { handToAsk, WORDS } from '@/lib/findingThings';
@@ -34,7 +34,7 @@ function mapsHref(action: IdeaAction): string | null {
 /** A shop's page with the bag Pantopus suggested, as the server wrote it. Any other address is no button at all. */
 const shopPath = (link: string | null | undefined): string | null => (link && /^\/b\/[A-Za-z0-9_.-]{1,60}\?[^#\s]*$/.test(link) && new URLSearchParams(link.split('?')[1]).get('source') === 'assistant' ? link : null);
 
-export interface Handlers { onChange?: () => void; onAgain?: () => void; onLocate?: () => void; onType?: () => void; onAsk?: (text: string | null) => void; onOrder?: () => void;
+export interface Handlers { onChange?: () => void; onAgain?: () => void; onLocate?: () => void; onType?: () => void; onAsk?: (text: string | null) => void;
   /** "Try again" is at it: it says so, and keeps the keyboard. */
   busy?: boolean }
 export type IdeaButton = DecisionButton & { filled: boolean };
@@ -47,7 +47,6 @@ export function useIdeaButtons(handlers: Handlers): (actions: IdeaAction[] | und
     const page = (href: string | null, outside = false) => (href ? { href, outside } : null);
     switch (action.kind) {
       case 'directions': return page(mapsHref(action), true);
-      case 'order': return press(handlers.onOrder);
       case 'checkout': case 'choose': return page(shopPath(action.link));
       case 'open': return page(webPathForAppLink(action.link));
       case 'web': return page(safeHttpUrl(action.url), true);
@@ -147,6 +146,18 @@ export function useKeyboardKept(box: RefObject<HTMLElement | null>, headingId: s
     const timer = setTimeout(() => { if (inside.current && document.activeElement === document.body) document.getElementById(headingId)?.focus({ preventScroll: true }); }, 50);
     return () => clearTimeout(timer);
   });
+}
+
+/** "Order something to pick up": one quiet line under the answer, only when the server says a shop nearby could take an order now. */
+export function OrderInstead({ answer, onOrder }: { answer: IdeaAnswer | null; onOrder: () => void }) {
+  const { isOnline } = useOnlineStatus();
+  const label = answer?.actions.find((action) => action.kind === 'order_instead')?.label;
+  if (!label) return null;
+  return (
+    <button type="button" onClick={onOrder} disabled={!isOnline} data-testid="ideas.orderInstead" className={`mt-3 gap-2 ${TEXT_BUTTON} text-[15px] max-sm:w-full max-sm:justify-center`}>
+      <ShoppingBag aria-hidden className="h-[18px] w-[18px] shrink-0" />{label}
+    </button>
+  );
 }
 
 /** The nearest fit, whole: with nothing to order, the server's sentence doesn't name it. */

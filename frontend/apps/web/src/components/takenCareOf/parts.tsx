@@ -3,12 +3,12 @@
 // What Needs you, Taken care of and What Pantopus remembers are made of: one page frame, one kind of list, one row.
 
 import { useEffect, type ReactNode } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ChevronRight, CloudOff, type LucideIcon } from 'lucide-react';
 import { getAuthToken } from '@pantopus/api';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useTakenCareOf } from '@/lib/takenCareOf';
+import Link from './OnlineLink';
 
 export const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500';
 /** A button that isn't the one "yes, do it". */

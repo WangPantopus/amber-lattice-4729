@@ -51,14 +51,13 @@ export interface Ideas {
   denied: boolean;
   canAnother: boolean;
   ask: (want: IdeaWant, where?: IdeaPlace) => void;
-  /** The same place, for something else ("Order something to pick up"); what is on the screen stays until the answer. */
-  turnTo: (want: IdeaWant) => void;
   /** The place the answer on the screen came from, for another request made beside it. */
   placeNow: () => IdeaPlace | undefined;
   another: () => void;
   again: () => void;
   /** Asks the browser for the location, once, rounded here to about 100 meters. */
-  locate: () => void;
+  /** They began to type a place instead. */
+  typing: () => void; locate: () => void;
   lookIn: (place: IdeaPlace) => void;
   /** "Use another place". */
   askWhere: () => void;
@@ -171,7 +170,6 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     setQuestion(null); setDenied(false); setTrouble(null); setOver(false);
     void send({ want, shown: [] }, where);
   }, [send, card]);
-  const turnTo = useCallback((want: IdeaWant) => { if (!running.current) void send({ want, shown: [] }, place.current); }, [send]);
   const placeNow = useCallback(() => place.current, []);
   const another = useCallback(() => {
     if (!asked.current || running.current || performance.now() < settled.current) return;
@@ -195,6 +193,8 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
       () => { if (running.current === mine) { running.current = null; setLocating(false); setDenied(true); } },
     );
   }, [lookIn]);
+  // They are typing a place: the location, if it comes after all, isn't wanted any more.
+  const typing = useCallback(() => { if (locating) stop(); }, [locating, stop]);
   const askWhere = useCallback(() => {
     // A slow "Another idea" would otherwise answer over the question.
     stop();
@@ -222,6 +222,6 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     answer, readAt, question, trouble, over, busy, slow, locating, denied,
     // An order that came without what it was asked for with ("no shellfish") can't be asked for again.
     canAnother: !!answer?.another && !(first?.idea?.order && first.asked === undefined && answer === first) && (asked.current?.shown.length ?? 0) < MOST_SHOWN,
-    ask, turnTo, placeNow, another, again, locate, lookIn, askWhere, closeQuestion, stop, close,
+    ask, placeNow, another, again, locate, typing, lookIn, askWhere, closeQuestion, stop, close,
   };
 }

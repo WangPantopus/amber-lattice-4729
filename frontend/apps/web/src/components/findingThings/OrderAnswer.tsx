@@ -93,5 +93,7 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
       </div>
     );
   };
-  return <div ref={box} {...settling} className={bare ? 'max-w-xl' : ''}>{body()}</div>;
+  // In the sheet its close button is at the top: a message that is a card of its own starts below it.
+  const under = !bare && !question && !answer?.idea?.order;
+  return <div ref={box} {...settling} className={bare ? 'max-w-xl' : under ? 'pt-10' : ''}>{body()}</div>;
 }
