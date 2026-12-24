@@ -39,9 +39,11 @@ public struct ChatItemCardDTO: Codable, Sendable, Hashable, Identifiable {
     public let actions: [ChatItemActionDTO]
     /// Only in the + menu of a one-to-one chat: false when the other person couldn't open it.
     public let theyCanSee: Bool?
+    /// Only in a list to pick from: the heading it goes under, "Plans".
+    public let group: String?
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, available, label, icon, title, detail, note, tone, href, actions
+        case kind, id, available, label, icon, title, detail, note, tone, href, actions, group
         case imageURL = "image_url"
         case startsAt = "starts_at"
         case actionLabel = "action_label"
@@ -82,6 +84,9 @@ public struct ChatAskKindDTO: Decodable, Sendable, Hashable, Identifiable {
     public let label: String
     public let icon: String
     public let fields: [ChatAskFieldDTO]
+    /// What happens when it is sent, when its fields don't say it, and what its button says.
+    public let about: String?
+    public let submit: String?
 
     public var id: String {
         type

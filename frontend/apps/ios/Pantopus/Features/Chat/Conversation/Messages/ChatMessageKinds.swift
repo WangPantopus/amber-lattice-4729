@@ -46,6 +46,11 @@ enum ChatMessageKinds {
         return ChatItemBubble(messageId: message.id, ref: ref, card: message.item, words: message.messageText ?? "")
     }
 
+    /// A card stands on its own, with its own time.
+    static func isItem(_ message: ChatMessageDTO) -> Bool {
+        item(in: message) != nil
+    }
+
     private static func isOnlyALink(_ message: ChatMessageDTO) -> Bool {
         (message.messageText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).range(
             of: #"^https?://\S+$"#,

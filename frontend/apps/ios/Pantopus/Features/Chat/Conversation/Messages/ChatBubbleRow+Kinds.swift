@@ -15,6 +15,14 @@ extension ChatBubbleRow {
         if !isLockedIncoming, !media.items.isEmpty || !media.files.isEmpty { mediaMessage(media) } else { legacyBubbleBody }
     }
 
+    /// With its card under them, the words don't need the address of the same thing.
+    private func wordsAroundCard(_ text: String) -> String {
+        guard let item = content.linkedItem, ChatItemStore.shared.card(for: item) != nil,
+              let link = ChatLinkDetection.linkMatches(in: text).first else { return text }
+        let rest = text.replacingCharacters(in: link.range, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? text : rest
+    }
+
     var attachmentCaption: String? {
         switch content.body {
         case let .image(_, caption, _), let .attachment(_, _, _, _, caption): caption
@@ -28,7 +36,7 @@ extension ChatBubbleRow {
             if Self.isEmojiOnly(text) {
                 emojiBody(text)
             } else {
-                bubbleContainer { textBody(text) }
+                bubbleContainer { textBody(wordsAroundCard(text)) }
             }
         case let .textWithImages(text, imageURLs, files):
             bubbleContainer { textWithImagesBody(text: text, imageURLs: imageURLs, files: files) }

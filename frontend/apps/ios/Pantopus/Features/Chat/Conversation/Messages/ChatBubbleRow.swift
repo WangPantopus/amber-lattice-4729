@@ -92,7 +92,7 @@ struct ChatBubbleRow: View {
         .frame(maxWidth: .infinity, alignment: alignmentToFrameAlignment)
         // A15 group rhythm — 2pt above a continuation bubble, 4pt above
         // a new same/other-sender group (`.scroll gap: 4` + `.same -2`).
-        .padding(.top, content.isContinuation ? 2 : 4)
+        .padding(.top, isItemBody ? 8 : content.isContinuation ? 2 : 4)
         .contextMenu {
             Button { onReply() } label: {
                 Text("Reply")
@@ -316,7 +316,7 @@ struct ChatBubbleRow: View {
     private var showsIncomingAvatarSlot: Bool {
         guard content.side == .incoming else { return false }
         switch content.body {
-        case .systemLink, .locationCard, .gigOfferCard, .listingOfferCard, .item:
+        case .systemLink, .locationCard, .gigOfferCard, .listingOfferCard:
             return false
         default:
             return true

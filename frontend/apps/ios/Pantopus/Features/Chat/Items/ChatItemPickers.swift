@@ -17,6 +17,10 @@ struct ChatItemSearchList<Header: View>: View {
     var asBusinessUserId: String?
     /// Only this kind.
     var kind: String?
+    /// To invite the other person to, so whether they can open it yet doesn't matter.
+    var toInvite = false
+    /// What each row's button does.
+    var pickLabel = "Send"
     var otherName: String?
     let prompt: String
     let emptyText: String
@@ -33,7 +37,18 @@ struct ChatItemSearchList<Header: View>: View {
         List {
             if search == nil { header().listRowSeparator(.hidden) }
             if let cards {
-                ForEach(cards, id: \.ref) { card in row(card) }
+                ForEach(sections(of: cards), id: \.first?.ref) { section in
+                    if kind == nil, let heading = section.first?.group {
+                        Text(heading)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.top, Spacing.s1)
+                            .listRowSeparator(.hidden)
+                    }
+                    ForEach(section, id: \.ref) { card in row(card) }
+                }
+                if search == nil, kind == nil, !cards.isEmpty { note("These are your newest. Search to find more.") }
                 if cards.isEmpty { note(search.map { "Nothing found for \u{201C}\($0)\u{201D}." } ?? emptyText) }
             } else if failed {
                 VStack(spacing: Spacing.s2) {
@@ -59,9 +74,24 @@ struct ChatItemSearchList<Header: View>: View {
         return text.isEmpty ? nil : text
     }
 
+    /// The server lists a kind's things together; each run goes under its heading.
+    private func sections(of cards: [ChatItemCardDTO]) -> [[ChatItemCardDTO]] {
+        cards.reduce(into: []) { sections, card in
+            if let last = sections.last, last.first?.group == card.group {
+                sections[sections.count - 1].append(card)
+            } else {
+                sections.append([card])
+            }
+        }
+    }
+
+    /// Only the button sends: a row looked at doesn't.
     private func row(_ card: ChatItemCardDTO) -> some View {
         let isShut = card.theyCanSee == false
-        return Button { onPick(card) } label: {
+        let line = isShut
+            ? "\(otherName ?? "They") can\u{2019}t open this"
+            : card.startsAt.flatMap(ChatItemTime.label) ?? card.detail ?? card.note
+        return HStack(spacing: Spacing.s3) {
             HStack(spacing: Spacing.s3) {
                 ChatItemThumb(card: card).opacity(isShut ? 0.5 : 1)
                 VStack(alignment: .leading, spacing: 2) {
@@ -69,20 +99,29 @@ struct ChatItemSearchList<Header: View>: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(isShut ? Theme.Color.appTextSecondary : Theme.Color.appText)
                         .lineLimit(1)
-                    Text(isShut ? "\(otherName ?? "They") can\u{2019}t open this" : [card.label, card.note ?? card.detail]
-                        .compactMap(\.self).joined(separator: " \u{00B7} "))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                    if let line {
+                        Text(line).font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                    }
                 }
-                Spacer(minLength: Spacing.s0)
             }
-            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: Spacing.s0)
+            Button { onPick(card) } label: {
+                Text(pickLabel)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isShut ? Theme.Color.appTextMuted : Theme.Color.appTextInverse)
+                    .padding(.horizontal, Spacing.s4)
+                    .frame(minHeight: 34)
+                    .background(isShut ? Theme.Color.appSurfaceSunken : Theme.Color.primarySolid, in: Capsule())
+                    .hitArea(vertical: 5)
+            }
+            .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
+            .disabled(isShut)
+            .accessibilityLabel("\(pickLabel) \(card.title)")
+            .accessibilityIdentifier("chatPick_\(card.kind)")
         }
-        .buttonStyle(.plain)
-        .pointerRowHover()
-        .disabled(isShut)
-        .accessibilityIdentifier("chatPick_\(card.kind)")
+        .listRowSeparator(.hidden)
     }
 
     private func note(_ text: String) -> some View {
@@ -100,7 +139,13 @@ struct ChatItemSearchList<Header: View>: View {
         guard isReady, !Task.isCancelled else { return }
         do {
             let response: ChatItemMineResponse = try await APIClient.shared.request(
-                ChatItemEndpoints.mine(roomId: roomId, kind: kind, search: search, asBusinessUserId: asBusinessUserId)
+                ChatItemEndpoints.mine(
+                    roomId: roomId,
+                    kind: kind,
+                    search: search,
+                    toInvite: toInvite,
+                    asBusinessUserId: asBusinessUserId
+                )
             )
             cards = response.cards
             failed = false
@@ -116,16 +161,28 @@ extension ChatItemSearchList where Header == EmptyView {
     init(
         roomId: String?,
         kind: String,
+        toInvite: Bool = false,
+        pickLabel: String,
         prompt: String,
         emptyText: String,
         onPick: @escaping @MainActor (ChatItemCardDTO) -> Void
     ) {
-        self.init(roomId: roomId, kind: kind, prompt: prompt, emptyText: emptyText, header: { EmptyView() }, onPick: onPick)
+        self.init(
+            roomId: roomId,
+            kind: kind,
+            toInvite: toInvite,
+            pickLabel: pickLabel,
+            prompt: prompt,
+            emptyText: emptyText,
+            header: { EmptyView() },
+            onPick: onPick
+        )
     }
 }
 
-/// One of the person's own homes.
+/// One of the person's own homes. `chosen` marks the one picked, where a button sends it.
 struct ChatItemHomeList: View {
+    var chosen: String?
     let onPick: @MainActor (ChatItemHomeDTO) -> Void
     @State private var homes: [ChatItemHomeDTO]?
     @State private var failed = false
@@ -135,16 +192,21 @@ struct ChatItemHomeList: View {
             if let homes {
                 ForEach(homes) { home in
                     Button { onPick(home) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(home.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Color.appText)
-                            if home.name != home.address {
-                                Text(home.address).font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary)
+                        HStack(spacing: Spacing.s2) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(home.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Color.appText)
+                                if home.name != home.address {
+                                    Text(home.address).font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary)
+                                }
                             }
+                            Spacer(minLength: Spacing.s0)
+                            if chosen == home.id { Icon(.check, size: 18, color: Theme.Color.primaryInk) }
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(chosen == home.id ? .isSelected : [])
                     .pointerRowHover()
                 }
                 if homes.isEmpty { Text("Add your home in Pantopus first.").foregroundStyle(Theme.Color.appTextSecondary) }

@@ -23,7 +23,7 @@ struct ChatSendItemSheet: View {
                 isReady: isReady,
                 asBusinessUserId: viewModel.actingBusinessId,
                 otherName: viewModel.itemOtherName,
-                prompt: "Search your things",
+                prompt: "Search your plans, posts, businesses\u{2026}",
                 emptyText: menu?.send.isEmpty == true ? "" : "Your plans, posts, Moments and listings show here."
             ) {
                 if let reason = menu?.reason {
@@ -45,6 +45,7 @@ struct ChatSendItemSheet: View {
             .closesOnEscape("Cancel") { dismiss() }
             .task {
                 menu = await viewModel.itemMenu()
+                // Without the room, nobody can say what the other may open: the list then offers to try again.
                 isReady = true
             }
         }
@@ -65,11 +66,7 @@ struct ChatAskSheet: View {
             List {
                 if let menu {
                     ForEach(menu.ask) { ask in
-                        if ask.fields.isEmpty {
-                            Button { send(ask, [:]) } label: { row(ask, opens: false) }.buttonStyle(.plain)
-                        } else {
-                            NavigationLink(value: ask) { row(ask, opens: true) }
-                        }
+                        NavigationLink(value: ask) { row(ask) }
                     }
                     if menu.ask.isEmpty { note(menu.reason ?? "There\u{2019}s nothing to ask for in this chat.") }
                 } else if failed {
@@ -93,7 +90,7 @@ struct ChatAskSheet: View {
         .accessibilityIdentifier("chatAskSheet")
     }
 
-    private func row(_ ask: ChatAskKindDTO, opens _: Bool) -> some View {
+    private func row(_ ask: ChatAskKindDTO) -> some View {
         HStack(spacing: Spacing.s3) {
             Icon(ChatItemIcon.named(ask.icon), size: 19, color: Theme.Color.primaryInk)
                 .frame(width: 40, height: 40)
@@ -138,9 +135,20 @@ struct ChatAskForm: View {
     var body: some View {
         Group {
             if let field = ask.fields.first(where: { $0.kind == "home" }) {
-                ChatItemHomeList { onSend([field.key: .string($0.id)]) }
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    about.padding(.horizontal, Spacing.s4).padding(.top, Spacing.s4)
+                    ChatItemHomeList(chosen: words[field.key]) { words[field.key] = $0.id }
+                    submit(isReady: words[field.key] != nil).padding(Spacing.s4)
+                }
             } else if let field = ask.fields.first(where: { $0.kind == "plan" }) {
-                ChatItemSearchList(roomId: roomId, kind: "plan", prompt: "Search your plans", emptyText: "Plans you host show here.") {
+                ChatItemSearchList(
+                    roomId: roomId,
+                    kind: "plan",
+                    toInvite: true,
+                    pickLabel: "Invite",
+                    prompt: "Search your plans",
+                    emptyText: "Plans you host show here."
+                ) {
                     onSend([field.key: .string($0.id)])
                 }
             } else {
@@ -151,9 +159,18 @@ struct ChatAskForm: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    @ViewBuilder private var about: some View {
+        if let about = ask.about { Text(about).font(.subheadline).foregroundStyle(Theme.Color.appTextSecondary) }
+    }
+
+    private func submit(isReady: Bool) -> some View {
+        ChatItemSubmitButton(label: ask.submit ?? "Send", isEnabled: isReady) { onSend(values) }
+    }
+
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
+                about
                 ForEach(ask.fields) { field in
                     if field.kind == "time" {
                         DatePicker(field.label, selection: $time, in: Date.now...).font(.system(size: 15, weight: .medium))
@@ -173,11 +190,11 @@ struct ChatAskForm: View {
                         }
                     }
                 }
-                ChatItemSubmitButton(label: "Send", isEnabled: isReady) { onSend(values) }
+                submit(isReady: isReady)
             }
             .padding(Spacing.s4)
         }
-        .onAppear { focused = true }
+        .onAppear { focused = ask.fields.contains { $0.kind == "text" } }
         .keepsTypedWords(words.values.contains { !$0.isEmpty })
     }
 

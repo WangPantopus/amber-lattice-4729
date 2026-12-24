@@ -751,8 +751,8 @@ public struct GigDetailView: View {
                 showReportSheet = true
             }
         ]
-        // Launch cut #4 (Open gigs): advertising a task in the feed is hidden.
-        if !LaunchFeatures.openGigs { items.removeAll { $0.identifier == "gigDetail.shareToFeed" } }
+        // Launch cut #4 (Open gigs): advertising a task, in the feed or a chat, is hidden.
+        if !LaunchFeatures.openGigs { items.removeAll { ["gigDetail.shareToFeed", "gigDetail.sendInChat"].contains($0.identifier) } }
         if viewModel.canShareLiveStatus {
             items.insert(
                 ContentDetailOverflowItem(

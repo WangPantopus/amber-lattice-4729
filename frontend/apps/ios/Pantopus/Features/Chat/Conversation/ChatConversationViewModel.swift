@@ -5132,7 +5132,8 @@ public final class ChatConversationViewModel {
     /// carries the id of whoever caused it ("Ben let in Ava"), and the next message from that
     /// person still shows their name and photo.
     private static func sharesBubbleGroup(_ message: ChatMessageDTO, _ neighbor: ChatMessageDTO, dayKey: String) -> Bool {
-        neighbor.messageType != "system" && neighbor.messageType != "broadcast_reference" &&
+        guard !ChatMessageKinds.isItem(message), !ChatMessageKinds.isItem(neighbor) else { return false }
+        return neighbor.messageType != "system" && neighbor.messageType != "broadcast_reference" &&
             neighbor.userId == message.userId && Self.dayKey(for: neighbor.createdAt) == dayKey
     }
 

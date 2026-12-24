@@ -13,7 +13,7 @@ enum ChatItemIcon {
     private static let icons: [String: PantopusIcon] = [
         "calendar": .calendar, "clock": .clock, "message": .messageCircle, "moment": .sparkles, "store": .store, "tag": .tag,
         "heart": .heart, "briefcase": .briefcase, "bag": .shoppingBag, "user": .user, "broadcast": .radioTower,
-        "newspaper": .newspaper, "receipt": .receiptText, "home": .home, "hand": .hand, "pin": .mapPin
+        "newspaper": .newspaper, "receipt": .receiptText, "home": .home, "hand": .hand, "pin": .mapPin, "users": .users
     ]
 
     static func named(_ name: String) -> PantopusIcon {
@@ -104,7 +104,7 @@ struct ChatItemCardView: View {
                         .lineLimit(1)
                 }
                 HStack(alignment: .top, spacing: 10) {
-                    if ChatItemThumb.smallPictures.contains(card.kind) { ChatItemThumb(card: card) }
+                    if ChatItemThumb.smallPictures.contains(card.kind), card.imageURL != nil { ChatItemThumb(card: card) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(card.title)
                             .font(.system(size: 15, weight: .semibold))
@@ -177,10 +177,13 @@ struct ChatItemCardView: View {
 
     private func buttons(_ onAction: @escaping @MainActor (ChatItemActionDTO) -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            // Side by side where the words fit, one under the other where they don't.
+            // Three: the answer they most likely want across the card, the others side by side under it.
+            let first = card.actions.count > 2 ? card.actions.first : nil
+            if let first { button(first, onAction) }
+            let rest = card.actions.filter { $0.id != first?.id }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: Spacing.s2) { ForEach(card.actions) { button($0, onAction) } }
-                VStack(spacing: Spacing.s2) { ForEach(card.actions) { button($0, onAction) } }
+                HStack(spacing: Spacing.s2) { ForEach(rest) { button($0, onAction) } }
+                VStack(spacing: Spacing.s2) { ForEach(rest) { button($0, onAction) } }
             }
             if let problem {
                 Text(problem)

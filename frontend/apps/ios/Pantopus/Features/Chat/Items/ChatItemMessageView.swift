@@ -131,6 +131,7 @@ struct ChatItemAnswerSheet: View {
                     ChatItemSearchList(
                         roomId: roomId,
                         kind: "business",
+                        pickLabel: "Recommend",
                         prompt: "Search businesses",
                         emptyText: "Type a business\u{2019}s name."
                     ) { onAnswer(["id": .string($0.id)]) }
@@ -163,7 +164,7 @@ struct ChatItemAnswerSheet: View {
         switch action.needs {
         case "home": "Which address?"
         case "business": "Recommend a business"
-        default: "Another time"
+        default: "Change the time"
         }
     }
 }

@@ -19,12 +19,19 @@ public enum ChatItemEndpoints {
         Endpoint(method: .get, path: "/api/chat/items/menu", query: acting(["room_id": roomId], as: asBusinessUserId))
     }
 
-    /// `GET /api/chat/items/mine` — their own things, newest first, or the ones `search` finds.
-    public static func mine(roomId: String?, kind: String? = nil, search: String? = nil, asBusinessUserId: String? = nil) -> Endpoint {
+    /// `GET /api/chat/items/mine` — their own things, newest first, or the ones `search` finds; `toInvite`: to invite the
+    /// other person to.
+    public static func mine(
+        roomId: String?,
+        kind: String? = nil,
+        search: String? = nil,
+        toInvite: Bool = false,
+        asBusinessUserId: String? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/chat/items/mine",
-            query: acting(["room_id": roomId, "kind": kind, "q": search], as: asBusinessUserId)
+            query: acting(["room_id": roomId, "kind": kind, "q": search, "for": toInvite ? "invite" : nil], as: asBusinessUserId)
         )
     }
 

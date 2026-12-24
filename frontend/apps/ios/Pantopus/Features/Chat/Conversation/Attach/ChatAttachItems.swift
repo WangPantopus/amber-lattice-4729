@@ -67,8 +67,10 @@ extension ChatConversationView {
     private var pantopusItems: [ChatAttachItem] {
         guard mode == .dm else { return [] }
         return [
-            ChatAttachItem(id: "pantopus", title: "From Pantopus") { sendItemPresented = true },
-            ChatAttachItem(id: "ask", title: "Ask for something") { askPresented = true }
+            ChatAttachItem(id: "pantopus", title: "Send from Pantopus") { sendItemPresented = true },
+            ChatAttachItem(id: "ask", title: viewModel.itemOtherName.map { "Ask \($0) for something" } ?? "Ask for something") {
+                askPresented = true
+            }
         ]
     }
 
