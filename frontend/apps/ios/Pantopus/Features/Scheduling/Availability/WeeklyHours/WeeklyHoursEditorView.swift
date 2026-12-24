@@ -241,7 +241,7 @@ struct WeeklyHoursEditorView: View {
             SchedulingLinkRow(
                 icon: .calendarX,
                 title: "Date overrides & holidays",
-                subtitle: WideLayout.isBigScreen && viewModel.overrideCount > 0 ? "\(viewModel.overrideCount) set" : "None set"
+                subtitle: viewModel.overrideCount > 0 ? "\(viewModel.overrideCount) set" : "None set"
             ) { viewModel.activeSheet = .dateOverrides }
             Divider().background(Theme.Color.appBorderSubtle)
             SchedulingLinkRow(

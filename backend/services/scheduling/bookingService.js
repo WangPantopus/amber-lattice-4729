@@ -1224,6 +1224,10 @@ async function approveBooking(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'approve');
+  // Its time is over: there is nothing left to say yes to, and the guest isn't charged for a visit nobody confirmed.
+  if (Date.parse(ctx.booking.end_at) <= Date.now()) {
+    throw new BookingError("This booking's time has passed, so it can't be approved. Decline it, and any payment goes back.", 409, 'BOOKING_TIME_PASSED');
+  }
   if (schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size) {
     throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
   }
