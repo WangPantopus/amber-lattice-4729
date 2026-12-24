@@ -43,12 +43,16 @@ private const val TAKE_BACK_REFUND = "take_back_refund"
 private const val NOT_SAVED = "That didn't save. Try again."
 private const val UNSURE = "We couldn't tell if that went through."
 
+/** Opens the sheet that tells a plan's group; nothing is sent before the tap there. */
+internal const val TELL_GROUP = "plan_tell_open"
+
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
 internal val AICareControlDto.isKnown: Boolean
     get() =
         when (kind) {
             "open" -> link?.let(DeepLinkRouter::canRoute) == true
             "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
+            TELL_GROUP -> planId != null || id != null
             else -> false
         }
 

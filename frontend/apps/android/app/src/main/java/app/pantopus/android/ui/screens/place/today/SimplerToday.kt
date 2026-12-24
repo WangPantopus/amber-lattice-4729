@@ -81,8 +81,22 @@ class SimplerTodayRoutes(
     /** "Pantopus is taking care of 3 things". */
     val onOpenTakenCare: () -> Unit,
     val onOpenLink: (String) -> Unit,
+    val plan: NeedsPlanWays,
     /** "Finding things": what an idea opens. */
     val ideas: IdeaRoutes,
+)
+
+/** Which group is told, and about what: the forecast, or a table that fell through. */
+data class TellAsk(
+    val planId: String,
+    val about: String,
+    val requestId: String? = null,
+)
+
+/** What a plan's own buttons open. Nothing is sent or changed before the tap there. */
+class NeedsPlanWays(
+    val onTell: (TellAsk) -> Unit,
+    val onChange: (planId: String, startsAt: String?, place: Boolean) -> Unit,
 )
 
 /** Today and the page behind "2 more" share one [NeedsNow]. */
@@ -109,6 +123,7 @@ class NeedsYouActions internal constructor(
     private val undoMillis: Long,
     private val onOpenLink: (String) -> Unit,
     private val onPickupDays: () -> Unit,
+    private val plan: NeedsPlanWays,
     private val onAskCantCome: (AINeedsTodayItemDto, AINeedsActionDto) -> Unit,
 ) {
     /** The buttons this build knows; one it doesn't is left out. */
@@ -138,6 +153,7 @@ class NeedsYouActions internal constructor(
             PICKUP_DAYS -> true
             WEEK_NOT_NOW -> action.weekId != null
             NEW_TIME_YES, NEW_TIME_NO -> action.bookingId != null && action.startAt != null
+            PLAN_TELL, PLAN_CHANGE -> action.planId != null
             else -> false
         }
 
@@ -153,6 +169,8 @@ class NeedsYouActions internal constructor(
             PICKUP_DAYS -> onPickupDays()
             WEEK_NOT_NOW -> needs.notThisWeek(item, action)
             NEW_TIME_YES, NEW_TIME_NO -> needs.answerNewTime(item, action, accept = action.kind == NEW_TIME_YES)
+            PLAN_TELL -> plan.onTell(TellAsk(action.planId.orEmpty(), action.about ?: "weather", action.requestId))
+            PLAN_CHANGE -> plan.onChange(action.planId.orEmpty(), action.startsAt, action.place)
         }
     }
 
@@ -167,6 +185,8 @@ class NeedsYouActions internal constructor(
         const val STILL_COMING = "still_coming"
         const val PICKUP_DAYS = "pickup_days"
         const val WEEK_NOT_NOW = "week_not_now"
+        const val PLAN_TELL = "plan_tell_open"
+        const val PLAN_CHANGE = "plan_change"
         val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO)
     }
 }
@@ -177,6 +197,7 @@ fun rememberNeedsYouActions(
     needs: NeedsNow,
     onPickupDays: () -> Unit,
     onOpenLink: (String) -> Unit,
+    plan: NeedsPlanWays,
 ): NeedsYouActions {
     val timeouts = LocalAccessibilityManager.current
     val undoMillis =
@@ -214,8 +235,8 @@ fun rememberNeedsYouActions(
             },
         )
     }
-    return remember(needs, undoMillis, onOpenLink, onPickupDays) {
-        NeedsYouActions(needs, undoMillis, onOpenLink, onPickupDays) { item, action -> cantCome = item to action }
+    return remember(needs, undoMillis, onOpenLink, onPickupDays, plan) {
+        NeedsYouActions(needs, undoMillis, onOpenLink, onPickupDays, plan) { item, action -> cantCome = item to action }
     }
 }
 
@@ -372,7 +393,7 @@ fun rememberSimplerToday(
     val needs = viewModel.needs
     val state by needs.state.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    val actions = rememberNeedsYouActions(needs, onPickupDays = needs::askPickupDays, onOpenLink = routes.onOpenLink)
+    val actions = rememberNeedsYouActions(needs, onPickupDays = needs::askPickupDays, onOpenLink = routes.onOpenLink, plan = routes.plan)
     LaunchedEffect(homeId, known) {
         if (known) {
             needs.showHome(homeId)

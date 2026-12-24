@@ -66,6 +66,12 @@ data class AINeedsActionDto(
     /** With `booking_new_time_yes` and `booking_new_time_no`: the time that was on the screen. */
     @Json(name = "booking_id") val bookingId: String? = null,
     @Json(name = "start_at") val startAt: String? = null,
+    /** With `plan_tell_open`: `weather` or `table`, and with a table the request that fell through. */
+    val about: String? = null,
+    @Json(name = "request_id") val requestId: String? = null,
+    /** With `plan_change`: the time to fill in, or its list of places. */
+    @Json(name = "starts_at") val startsAt: String? = null,
+    val place: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)

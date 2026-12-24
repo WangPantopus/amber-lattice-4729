@@ -426,7 +426,7 @@ class NeedsNow
                     LINKS.filter {
                             (_, link) ->
                         DeepLinkRouter.opensInApp(link)
-                    }.map { it.first } + "pickup_days"
+                    }.map { it.first } + "pickup_days" + "plan_tell"
                 ).joinToString(",")
             }
         }
