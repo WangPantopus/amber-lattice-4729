@@ -343,6 +343,12 @@ class IconTest {
             "circle-dashed",
             "volume-2",
             "volume-x",
+            // Voice calls: hang up, the microphone off, and a call that came in, went out or was missed.
+            "phone-off",
+            "mic-off",
+            "phone-incoming",
+            "phone-outgoing",
+            "phone-missed",
             // Moment heights: the "Elevation" chip and a Moment's height.
             "mountain",
             // Moment marks: Draw's Undo.

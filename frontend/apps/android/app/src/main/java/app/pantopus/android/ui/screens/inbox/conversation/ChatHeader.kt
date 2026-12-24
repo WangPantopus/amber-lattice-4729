@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.calls.ChatCallButton
 import app.pantopus.android.ui.screens.inbox.conversation.ai.ChatAiAvatar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -52,6 +53,8 @@ internal fun ChatHeader(
     onOpenProfile: (() -> Unit)? = null,
     // The other person of a person DM: their avatar wears the Moments ring while they have Moments to watch.
     momentsUserId: String? = null,
+    // The other person of a person DM, for the phone button; it shows only where the server lets the two call each other.
+    callUserId: String? = null,
     // The assistant's "New chat" (AI thread only).
     onNewAiChat: () -> Unit = {},
     // The assistant's More menu: "Delete conversation" (AI thread only), and whether that delete is running.
@@ -192,9 +195,8 @@ internal fun ChatHeader(
                 when (counterparty) {
                     is ChatCounterparty.Person -> {
                         Row {
-                            // A15 person header: info. The design's phone icon
-                            // stays out until calling exists, so the header
-                            // shows nothing that looks tappable but does nothing.
+                            // A15 person header: phone, then info.
+                            callUserId?.let { ChatCallButton(it) }
                             Box(
                                 modifier =
                                     Modifier

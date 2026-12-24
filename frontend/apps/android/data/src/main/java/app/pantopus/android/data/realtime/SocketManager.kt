@@ -94,6 +94,12 @@ class SocketManager
         private var backgroundDisconnectJob: Job? = null
         private var pausedInBackground = false
 
+        // A voice call rings or goes on: the socket stays up with the app away ([setHeldForCall]).
+        private var heldForCall = false
+
+        // True until a screen opens: a call's push can start the app without one.
+        private var appAway = true
+
         // At most one auth refresh until a socket actually authenticates, so a
         // rejected replacement token cannot spin an unbounded refresh/reconnect loop.
         private var attemptedAuthRecovery = false
@@ -151,6 +157,8 @@ class SocketManager
          */
         fun backgrounded() {
             synchronized(stateLock) {
+                appAway = true
+                if (heldForCall) return
                 backgrounded = true
                 authRecoveryJob?.cancel()
                 authRecoveryJob = null
@@ -171,8 +179,28 @@ class SocketManager
             }
         }
 
+        /**
+         * A voice call needs the socket with the app away too, also in an app its push has just started: held, it isn't
+         * paused there and may connect. Let go, it is as if the app went away now.
+         */
+        fun setHeldForCall(held: Boolean) {
+            val wasPaused =
+                synchronized(stateLock) {
+                    if (heldForCall == held) return
+                    heldForCall = held
+                    backgrounded
+                }
+            if (held && wasPaused) resume()
+            if (!held && appAway) backgrounded()
+        }
+
         /** Resume the socket when the app returns to the foreground. */
         fun foregrounded() {
+            synchronized(stateLock) { appAway = false }
+            resume()
+        }
+
+        private fun resume() {
             var pausedSocket: Socket? = null
             val tokenForFreshSocket =
                 synchronized(stateLock) {

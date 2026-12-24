@@ -56,6 +56,8 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.guidance.GuidanceDebug
 import app.pantopus.android.ui.navigation.PantopusNavHost
+import app.pantopus.android.ui.screens.calls.CallBar
+import app.pantopus.android.ui.screens.calls.CallManager
 import app.pantopus.android.ui.screens.feed.reinvented.after.PostcardWidgetSync
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
@@ -149,6 +151,9 @@ class MainActivity : FragmentActivity() {
     /** The guidance cards' record: app opens (a cold start, or a return after 30 minutes) and the seen cards. */
     @Inject lateinit var guidance: GuidanceRepository
 
+    /** Voice calls ring and go on whatever screen is open. */
+    @Inject lateinit var callManager: CallManager
+
     /**
      * App-wide [ToastController]. Survives configuration changes via the
      * Activity instance. Feature view-models can grab the same instance
@@ -184,6 +189,7 @@ class MainActivity : FragmentActivity() {
         publicScheduling.start()
         postcardWidget.start()
         guidance.start()
+        callManager.start()
         observeAppLockPrivacyHold()
         lifecycleScope.launch {
             authRepository.state.collect { state ->
@@ -243,6 +249,7 @@ class MainActivity : FragmentActivity() {
                 ) {
                     PantopusNavHost()
                     ToastHost(controller = toastController)
+                    CallBar()
                 }
             }
         }
