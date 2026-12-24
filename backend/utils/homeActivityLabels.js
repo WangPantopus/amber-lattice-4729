@@ -51,6 +51,13 @@ const HOME_ACTIVITY_LABELS = {
   AUTHORITY_VERIFIED: 'Landlord verified',
   AUTHORITY_REVOKED: 'Landlord verification revoked',
   TENANT_MOVE_OUT: 'Tenant moved out',
+  // Pantopus's decisions from the address review queue (routes/adminAddressReview.js). They name no reporter.
+  MEMBER_MOVED_OUT_CONFIRMED: 'Pantopus confirmed a member moved out',
+  MEMBER_MOVED_OUT_DECLINED: 'Pantopus looked into a moved-out report: the member stays',
+  MEMBER_MOVED_OUT_DISMISSED: 'Moved-out report closed: the member stays',
+  RESIDENCY_PROBATION_DISPUTE_UPHELD: 'Pantopus reviewed a proof of address: the person was let in',
+  RESIDENCY_PROBATION_DISPUTE_DECLINED: 'Pantopus reviewed a proof of address: the household\'s answer stands',
+  RESIDENCY_PROBATION_DISPUTE_DISMISSED: 'Review of a proof of address closed without a decision',
 };
 const CHECKLIST_ACTIVITY_LABELS = { completed: 'Checklist item completed', skipped: 'Checklist item skipped' };
 // A household removal vote's outcome (home_removal_vote_decide, or Pantopus's review of a contested one); its rows

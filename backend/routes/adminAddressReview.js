@@ -5,7 +5,7 @@
  * verdicts and nothing consumed it. This is the surface that makes those
  * escalations actionable.
  *
- * Mounted at /api/admin/address-review.
+ * Mounted at /api/admin/address-review. The screen is /app/admin/address-review.
  */
 
 const express = require('express');
@@ -25,21 +25,38 @@ const { writeAuditLog } = require('../utils/homePermissions');
 router.use(verifyToken, requireAdmin);
 
 // ── GET /queue ────────────────────────────────────────────────
+// ?group=people: cases that decide something for a person. ?group=records: the rest. Without it, every open case.
 router.get('/queue', async (req, res) => {
   try {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     const status = req.query.status || null;
+    const group = addressReviewService.GROUPS.includes(req.query.group) ? req.query.group : null;
 
-    const { cases, error } = await addressReviewService.listOpenCases({ limit, offset, status });
+    const { cases, total, error } = await addressReviewService.listOpenCases({ limit, offset, status, group });
     if (error) {
       return res.status(500).json({ error: 'Failed to load review queue' });
     }
+    const [described, counts] = await Promise.all([addressReviewService.describeCases(cases), addressReviewService.countOpenCases()]);
 
-    return res.json({ cases, limit, offset });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ cases: described, total, counts, limit, offset });
   } catch (err) {
     logger.error('adminAddressReview.queue error', { error: err.message });
     return res.status(500).json({ error: 'Failed to load review queue' });
+  }
+});
+
+// ── GET /:caseId ──────────────────────────────────────────────
+router.get('/:caseId', async (req, res) => {
+  try {
+    const found = await addressReviewService.readCase({ caseId: req.params.caseId, reviewerId: req.user.id });
+    if (!found) return res.status(404).json({ error: 'Case not found' });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ case: found });
+  } catch (err) {
+    logger.error('adminAddressReview.read error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to load the case' });
   }
 });
 
@@ -47,13 +64,18 @@ router.get('/queue', async (req, res) => {
 const resolveSchema = Joi.object({
   outcome: Joi.string().valid('approved', 'rejected', 'dismissed').required(),
   note: Joi.string().trim().max(2000).allow('', null),
+  // The case's updated_at as the reviewer read it.
+  seen: Joi.string().isoDate().allow(null),
 });
 
 router.post('/:caseId/resolve', validate(resolveSchema), async (req, res) => {
   try {
     const { caseId } = req.params;
-    const { outcome, note } = req.body;
+    const { outcome, note, seen } = req.body;
     const reviewerId = req.user.id;
+
+    const refusal = await addressReviewService.decisionRefusal({ caseId, reviewerId, seen: seen || null });
+    if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
 
     // Home claims PR 4: a probation dispute's case decides the dispute too; approving restores the membership.
     // Home claims PR 5: a contested household removal vote's case decides the vote too (homeRemovalVoteService).

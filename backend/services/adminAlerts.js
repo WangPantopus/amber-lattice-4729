@@ -170,6 +170,15 @@ function queueUrl() {
   return `${appBaseUrl()}/app/admin/review-claims`;
 }
 
+/** One case of the address review queue, on its screen, which says what each decision does before it's made. */
+function caseUrl(caseId) {
+  return `${appBaseUrl()}/app/admin/address-review?case=${encodeURIComponent(caseId)}`;
+}
+
+function caseLink(caseId) {
+  return `<p><a href="${escapeHtml(caseUrl(caseId))}">Open the case</a></p>`;
+}
+
 /**
  * @param {object} params
  * @param {object} params.claim   The HomeOwnershipClaim row (id, home_id?, claim_type, method, created_at).
@@ -582,8 +591,7 @@ async function notifyListingToReview({ kind }) {
 /**
  * A household removal vote passed, but the member it was about proved the address and contested it, so an
  * AddressReviewCase (trigger removal_vote) waits for Pantopus and the member keeps access until it's decided
- * (homeRemovalVoteService). One email per case with the case id and how to decide it; never names or the address.
- * No admin screen lists these cases yet, so the email says which API calls do.
+ * (homeRemovalVoteService). One email per case with the case id and a link to decide it; never names or the address.
  *
  * @param {object} params
  * @param {string} params.caseId
@@ -596,23 +604,20 @@ async function notifyRemovalVoteToReview({ caseId, home }) {
 
   const where = formatArea(home);
   const subject = `[Pantopus] Contested household vote to review · ${where}`;
-  const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const text = [
     'A household voted to remove a member who proved the address and contested the vote. They keep access until it\'s decided.',
     '',
     `Case: ${caseId}`,
     `Area: ${where}`,
     '',
-    `Decide it: ${resolve} with {"outcome": "approved"} to remove them, or "rejected" or "dismissed" to keep them.`,
-    'Open cases: GET /api/admin/address-review/queue',
+    `Decide it: ${caseUrl(caseId)}`,
   ].join('\n');
   const html = `<p>A household voted to remove a member who <strong>proved the address and contested</strong> the vote. They keep access until it’s decided.</p>
 <ul>
   <li>Case: <code>${escapeHtml(caseId)}</code></li>
   <li>Area: ${escapeHtml(where)}</li>
 </ul>
-<p>Decide it: <code>${escapeHtml(resolve)}</code> with <code>{"outcome": "approved"}</code> to remove them, or <code>"rejected"</code> or <code>"dismissed"</code> to keep them.</p>
-<p>Open cases: <code>GET /api/admin/address-review/queue</code></p>`;
+${caseLink(caseId)}`;
 
   return deliver({ to, subject, text, html, label: 'removal-vote-to-review', meta: { caseId } });
 }
@@ -625,14 +630,11 @@ async function notifyMovedOutToReview({ caseId, home, answered = false }) {
   const to = await recipients();
   if (!to.length || !caseId) return false;
   const where = formatArea(home);
-  const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const what = answered ? 'The person a moved-out report is about says they still live there.'
     : 'A resident who proved the address says another member moved out. That member keeps access until it\'s decided, and was told.';
-  const decide = 'with {"outcome": "approved"} to end their membership, "rejected" to keep it, or "dismissed" to close the case.';
-  const text = [what, '', `Case: ${caseId}`, `Area: ${where}`, '', `Decide it: ${resolve} ${decide}`,
-    'Open cases: GET /api/admin/address-review/queue'].join('\n');
+  const text = [what, '', `Case: ${caseId}`, `Area: ${where}`, '', `Decide it: ${caseUrl(caseId)}`].join('\n');
   const html = `<p>${escapeHtml(what)}</p><ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li></ul>
-<p>Decide it: <code>${escapeHtml(resolve)}</code> ${escapeHtml(decide)}</p><p>Open cases: <code>GET /api/admin/address-review/queue</code></p>`;
+${caseLink(caseId)}`;
   return deliver({ to, subject: `[Pantopus] ${answered ? 'Answer to a moved-out report' : 'Moved-out report to review'} · ${where}`, text, html,
     label: 'moved-out-to-review', meta: { caseId } });
 }
@@ -641,7 +643,7 @@ async function notifyMovedOutToReview({ caseId, home, answered = false }) {
  * The address watch opened a case in the address review queue: a request to live at a home, or a home many people
  * are asking to live at, that a person should look at. One email per case addressReviewService.flagAddressWatch
  * says to send. It carries the case, home and account ids, the signal codes and the city: never the street address,
- * a name or a document. The queue has no screen yet, so the email names its admin API.
+ * a name or a document.
  *
  * @param {object} params
  * @param {string} params.caseId
@@ -671,15 +673,13 @@ async function notifyAddressWatchCase({ caseId, homeId, userId = null, signals =
     '',
     ...lines.map(([label, value]) => `${label}: ${value}`),
     '',
-    'Read the queue (admin sign-in; no screen yet): GET /api/admin/address-review/queue',
-    'Close a case: POST /api/admin/address-review/<case id>/resolve',
+    `Review it: ${caseUrl(caseId)}`,
   ].join('\n');
   const html = `<p>${what} needs a look from the address watch.</p>
 <ul>
 ${lines.map(([label, value]) => `  <li>${label}: <code>${escapeHtml(value)}</code></li>`).join('\n')}
 </ul>
-<p>Read the queue (admin sign-in; no screen yet): <code>GET /api/admin/address-review/queue</code><br>
-Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code></p>`;
+${caseLink(caseId)}`;
 
   return deliver({ to, subject, text, html, label: 'address watch', meta: { caseId } });
 }
@@ -688,7 +688,7 @@ Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code
  * Someone at a home scanned a verify postcard they didn't ask for and tapped "This wasn't me" (FASTVERIFY,
  * POST /api/public/postcard-report): the card is cancelled and an AddressReviewCase (trigger postcard_report) waits
  * for Pantopus, while the person who asked for the card can't make a fast check there. One email per report with the
- * case id and how to decide it; never a name, the address or the code.
+ * case id and a link to decide it; never a name, the address or the code.
  *
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
@@ -703,15 +703,13 @@ async function notifyPostcardReported({ caseId, homeId, userId = null, home = nu
     '',
     ...lines.map(([label, value]) => `${label}: ${value}`),
     '',
-    'Read the queue (admin sign-in; no screen yet): GET /api/admin/address-review/queue',
-    'Close a case: POST /api/admin/address-review/<case id>/resolve',
+    `Review it: ${caseUrl(caseId)}`,
   ].join('\n');
   const html = `<p>Someone at a home scanned a verify postcard they did not ask for and tapped "This wasn't me". The card is cancelled.</p>
 <ul>
 ${lines.map(([label, value]) => `  <li>${label}: <code>${escapeHtml(value)}</code></li>`).join('\n')}
 </ul>
-<p>Read the queue (admin sign-in; no screen yet): <code>GET /api/admin/address-review/queue</code><br>
-Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code></p>`;
+${caseLink(caseId)}`;
 
   return deliver({ to, subject, text, html, label: 'postcard report', meta: { caseId } });
 }
@@ -719,8 +717,7 @@ Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code
 /**
  * Someone a household turned down proved the address by mail, before or after the no, so an AddressReviewCase (trigger
  * probation_dispute) waits for Pantopus and their access stays off until it's decided (homePostcardVerificationService).
- * One email per case with the case id and how to decide it; never names or the address. No admin screen lists these
- * cases yet, so the email says which API calls do.
+ * One email per case with the case id and a link to decide it; never names or the address.
  *
  * @param {object} params
  * @param {string} params.caseId
@@ -733,23 +730,20 @@ async function notifyProbationDisputeToReview({ caseId, home }) {
 
   const where = formatArea(home);
   const subject = `[Pantopus] Residency dispute to review · ${where}`;
-  const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const text = [
     'A household said no to someone who proved the address by mail. Their access stays off until it\'s decided.',
     '',
     `Case: ${caseId}`,
     `Area: ${where}`,
     '',
-    `Decide it: ${resolve} with {"outcome": "approved"} to let them in, "rejected" to keep the household's no, or "dismissed" to close it without a decision (either way they can send proof again).`,
-    'Open cases: GET /api/admin/address-review/queue',
+    `Decide it: ${caseUrl(caseId)}`,
   ].join('\n');
   const html = `<p>A household said no to someone who <strong>proved the address by mail</strong>. Their access stays off until it’s decided.</p>
 <ul>
   <li>Case: <code>${escapeHtml(caseId)}</code></li>
   <li>Area: ${escapeHtml(where)}</li>
 </ul>
-<p>Decide it: <code>${escapeHtml(resolve)}</code> with <code>{"outcome": "approved"}</code> to restore their membership, <code>"rejected"</code> to keep the household’s no, or <code>"dismissed"</code> to close it without a decision (either way they can send proof again).</p>
-<p>Open cases: <code>GET /api/admin/address-review/queue</code></p>`;
+${caseLink(caseId)}`;
 
   return deliver({ to, subject, text, html, label: 'probation-dispute', meta: { caseId } });
 }
@@ -757,8 +751,7 @@ async function notifyProbationDisputeToReview({ caseId, home }) {
 /**
  * Someone reported a problem with a Home's county record, or a household's entry disagrees with a fact the record
  * keeps showing, so an AddressReviewCase (trigger record_problem) waits for a look (addressReviewService). One email
- * per new case with the case id; never names, the address or the person's note. No admin screen lists these cases
- * yet, so the email says which API calls do.
+ * per new case with the case id; never names, the address or the person's note.
  *
  * @param {object} params
  * @param {string} params.caseId
@@ -771,7 +764,6 @@ async function notifyRecordProblemToReview({ caseId, home, floorPlan = false }) 
 
   const where = formatArea(home);
   const subject = `[Pantopus] ${floorPlan ? 'Floor plan' : 'County record'} problem to review · ${where}`;
-  const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const lead = floorPlan
     ? "A resident says their building's floor plan isn't their layout. Nothing on their page changed."
     : 'A household says something on its county record looks wrong. Nothing on their page changed.';
@@ -781,12 +773,11 @@ async function notifyRecordProblemToReview({ caseId, home, floorPlan = false }) 
     `Case: ${caseId}`,
     `Area: ${where}`,
     '',
-    `Close it: ${resolve} with {"outcome": "approved"} if the record is wrong, "rejected" if it's right, or "dismissed".`,
-    'Open cases: GET /api/admin/address-review/queue',
+    `Review it: ${caseUrl(caseId)}`,
   ].join('\n');
   const html = `<p>${lead}</p>
 <ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li></ul>
-<p>Close it: <code>${escapeHtml(resolve)}</code></p>`;
+${caseLink(caseId)}`;
 
   return deliver({ to, subject, text, html, label: 'record problem', meta: { caseId } });
 }
@@ -808,9 +799,10 @@ async function notifyFloorPlanSheetToReview({ caseId, area, summary }) {
   const counts = `${summary?.plans ?? 0} plans, ${summary?.mapped_units ?? 0} units named`;
   const subject = `[Pantopus] Floor-plan sheet to review · ${where}`;
   const lead = 'A building sent its floor-plan sheet. Check it and its permission before building a release; nothing is on any screen yet.';
-  const text = [lead, '', `Case: ${caseId}`, `Area: ${where}`, `Sheet: ${counts}`, '', 'Open cases: GET /api/admin/address-review/queue'].join('\n');
+  const text = [lead, '', `Case: ${caseId}`, `Area: ${where}`, `Sheet: ${counts}`, '', `Review it: ${caseUrl(caseId)}`].join('\n');
   const html = `<p>${lead}</p>
-<ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li><li>Sheet: ${escapeHtml(counts)}</li></ul>`;
+<ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li><li>Sheet: ${escapeHtml(counts)}</li></ul>
+${caseLink(caseId)}`;
 
   return deliver({ to, subject, text, html, label: 'floor plan sheet', meta: { caseId } });
 }
