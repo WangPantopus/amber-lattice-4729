@@ -129,6 +129,7 @@ fun ideaAnswerOver(
     if (state.want == null) return false
     val shown = state.answer != null || state.over || (state.trouble != null && state.question == null)
     val locate = rememberLocate(ideas)
+    CheckTheClock(ideas)
     BackHandler(onBack = ideas::close)
     if (shown) AnswerPage(ideas, state, online, routes, locate)
     if (state.question != null) {
@@ -166,9 +167,15 @@ private fun AnswerPage(
         DecisionButton(IdeaWords.ELSEWHERE, "elsewhere", enabled = online).takeIf { answer?.near != null && state.want != DONE }
     CarePage(answer?.heading ?: label, onBack = ideas::close, subtitle = answer?.near?.label, modifier = Modifier.testTag("ideas.answer")) {
         val idea = answer?.idea
+        val saysOffline = idea == null && !state.over && state.trouble == IdeaTrouble.Offline && answer == null
+        if (!online && !saysOffline) {
+            UpdatingLine(
+                if (idea != null) "You're offline. This is from ${clockWords(state.readAt)}." else "You're offline.",
+                turning = false,
+            )
+        }
         when {
             idea != null -> {
-                if (!online) UpdatingLine("You're offline. This is from ${clockWords(state.readAt)}.", turning = false)
                 OneIdea(ideas, state, idea, ways, online, elsewhere)
             }
             state.over -> PassedCard(state, online, ideas)

@@ -37,6 +37,7 @@ fun IdeaInChat(
     ideas: IdeasViewModel = hiltViewModel(key = cardId),
 ) {
     LaunchedEffect(cardId) { ideas.begin(first) }
+    CheckTheClock(ideas)
     val state by ideas.state.collectAsStateWithLifecycle()
     val online by ideas.online.collectAsStateWithLifecycle()
     val locate = rememberLocate(ideas)
@@ -101,7 +102,13 @@ fun IdeaInChat(
             ways.buttons(answer.nearest?.actions.orEmpty()) +
                 (
                     if (said == null) {
-                        listOf(IdeaButton(DecisionButton(IdeaWords.TRY_AGAIN, "try_again", busy = state.busy), filled = false, onClick = ideas::again))
+                        listOf(
+                            IdeaButton(
+                                DecisionButton(IdeaWords.TRY_AGAIN, "try_again", busy = state.busy),
+                                filled = false,
+                                onClick = ideas::again,
+                            ),
+                        )
                     } else {
                         ways.buttons(answer.actions)
                     }

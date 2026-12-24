@@ -33,15 +33,16 @@ fun KnownFactsLines(
     known: KnownFacts,
     modifier: Modifier = Modifier,
 ) {
-    if (known.facts.isEmpty() && known.source == null) return
+    val source = listOfNotNull(known.source, known.credit).joinToString(" ")
+    if (known.facts.isEmpty() && source.isEmpty()) return
     Column(modifier = modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         known.facts.forEach {
             Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         }
-        known.source?.let { line ->
+        if (source.isNotEmpty()) {
             val linked = known.onSource != null
             Text(
-                listOfNotNull(line, known.credit).joinToString(" "),
+                source,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 color = PantopusColors.appTextSecondary,

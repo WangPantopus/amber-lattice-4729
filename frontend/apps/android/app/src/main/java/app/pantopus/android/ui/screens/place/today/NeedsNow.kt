@@ -178,7 +178,7 @@ class NeedsNow
             }
             val home = homeId
             val asked = account
-            _state.update { it.copy(refreshing = true) }
+            _state.update { it.copy(refreshing = true, now = System.currentTimeMillis()) }
             reading =
                 scope.launch {
                     // Just switched on: the copy kept may be the old list's, from before.
@@ -211,8 +211,10 @@ class NeedsNow
                 val listed = (listOfNotNull(data.lead) + data.more).map { it.id }.toSet()
                 val shown = before.copy(now = now).items.firstOrNull()?.id
                 val next = (listOfNotNull(data.lead) + data.more).firstOrNull { it.id !in hidden && !it.isOver(now) }?.id
-                // The same for an idea, once there is one on either side; without a lead before, a new one still shows.
-                val sameIdea = before.answer?.idea?.id == data.idea?.id || before.answer == null || next != null
+                // The same for an idea among "You're all set": it isn't swapped while it is read. Anything else that has
+                // nothing left to show makes room.
+                val quiet = before.answer?.takeIf { it.state == "quiet" && it.lead == null }
+                val sameIdea = quiet == null || quiet.idea?.id == data.idea?.id || next != null
                 val moves = mayMove || (if (shown == null) sameIdea else shown == next)
                 sent.retainAll(listed)
                 before.copy(

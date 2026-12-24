@@ -125,13 +125,12 @@ class IdeasViewModel
         private var over: Job? = null
         private var settledAt = 0L
 
-        /** The server said to wait until then: the answer is the same for a tap, so it isn't asked. */
-        private var waitsUntil = 0L
+        /** The place Around you showed when its card was asked for. */
+        private var aroundPlace: Any? = null
 
         init {
             viewModelScope.launch {
                 auth.state.map { (it as? AuthRepository.State.SignedIn)?.user?.id }.distinctUntilChanged().drop(1).collect {
-                    waitsUntil = 0L
                     close()
                 }
             }
@@ -167,12 +166,15 @@ class IdeasViewModel
 
         /**
          * Around you has come into sight: its card is asked for, and again once the last answer, or the last try, is over
-         * half an hour old, and never before the server's own time to wait.
+         * half an hour old, and never before the server's own time to wait. Another [place] starts from nothing.
          */
-        fun appearedAround() {
+        fun appearedAround(place: Any?) {
             card = true
+            if (place != aroundPlace) close()
+            aroundPlace = place
+            checkTheClock()
             val now = _state.value
-            if (now.busy || System.currentTimeMillis() - now.readAt < CARD_FRESH_MS || System.currentTimeMillis() < waitsUntil) return
+            if (now.busy || System.currentTimeMillis() - now.readAt < CARD_FRESH_MS || System.currentTimeMillis() < repo.waitsUntil()) return
             asked = Ask(null, emptyList())
             _state.update { it.copy(want = AROUND) }
             send(asked)
@@ -203,7 +205,11 @@ class IdeasViewModel
         fun locationRefused() = _state.update { it.copy(locating = false, denied = true) }
 
         /** The town's letters as they are typed; "" once the field opens. */
-        fun typing(words: String) = _state.update { it.copy(typed = words.take(MOST_TYPED)) }
+        fun typing(words: String) {
+            // They would rather say it: a location still being read must not answer over their words.
+            if (_state.value.locating) stop()
+            _state.update { it.copy(typed = words.take(MOST_TYPED)) }
+        }
 
         fun lookInTyped() {
             _state.value.typed?.let { lookIn(IdeasRepository.typed(it)) }
@@ -249,10 +255,6 @@ class IdeasViewModel
             val want = _state.value.want ?: return
             running?.cancel()
             last = ask
-            if (System.currentTimeMillis() < waitsUntil) {
-                _state.update { it.copy(busy = false, slow = false, locating = false, trouble = IdeaTrouble.Limited(waitsUntil)) }
-                return
-            }
             // It may have replaced a slow reading of the location: "Finding you…" goes with it.
             _state.update { it.copy(busy = true, slow = false, locating = false) }
             running =
@@ -269,10 +271,7 @@ class IdeasViewModel
                         is IdeaResult.Answer -> take(result.answer, ask)
                         // The screens that follow the switch go back by themselves.
                         IdeaResult.Off -> close()
-                        is IdeaResult.Limited -> {
-                            waitsUntil = result.until
-                            refused(IdeaTrouble.Limited(result.until))
-                        }
+                        is IdeaResult.Limited -> refused(IdeaTrouble.Limited(result.until))
                         IdeaResult.Offline -> _state.update { it.copy(trouble = IdeaTrouble.Offline) }
                         IdeaResult.Unavailable -> refused(IdeaTrouble.Unavailable)
                     }
@@ -319,19 +318,38 @@ class IdeasViewModel
         /** What it says stops being true at its own time: then it goes, and the page says why. */
         private fun watchTheClock() {
             over?.cancel()
-            val ends = _state.value.answer?.ideas.orEmpty().mapNotNull { it.endsAt() }.minOrNull() ?: return
+            if (endsAt() == null) return
             over =
                 viewModelScope.launch {
-                    delay((ends - System.currentTimeMillis()).coerceAtLeast(0) + 1)
-                    // Among the news it only goes; Around you may ask for another when it next comes into sight.
-                    if (card) _state.value = IdeasState() else _state.update { it.copy(answer = null, over = true) }
+                    // In short steps: a wait stands still while the phone sleeps, and the time does not.
+                    while (true) {
+                        val left = (endsAt() ?: return@launch) - System.currentTimeMillis()
+                        if (left < 0) break
+                        delay((left + 1).coerceAtMost(CLOCK_STEP_MS))
+                    }
+                    expire()
                 }
+        }
+
+        /** The page is on show again, perhaps hours later: what has passed goes before it is read. */
+        fun checkTheClock() {
+            if (endsAt()?.let { it <= System.currentTimeMillis() } != true) return
+            over?.cancel()
+            expire()
+        }
+
+        private fun endsAt(): Long? = _state.value.answer?.ideas.orEmpty().mapNotNull { it.endsAt() }.minOrNull()
+
+        /** Among the news it only goes; Around you may ask for another when it next comes into sight. */
+        private fun expire() {
+            if (card) _state.value = IdeasState() else _state.update { it.copy(answer = null, over = true) }
         }
 
         private companion object {
             const val AROUND = "around"
             const val IDEA = "idea"
             const val SLOW_MS = 1_000L
+            const val CLOCK_STEP_MS = 30_000L
 
             /** A second tap right after an idea came was meant for the one before it. */
             const val REST_MS = 500L

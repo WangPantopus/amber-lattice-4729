@@ -256,13 +256,16 @@ internal fun IdeasState.status(onStop: () -> Unit): (@Composable () -> Unit)? =
         else -> null
     }
 
+/** A wait stands still while the phone sleeps, so it looks at the time in between. */
+private const val WAIT_STEP_MS = 5_000L
+
 /** False until [until] (ms): asked before, it would only be refused again. */
 @Composable
 internal fun hasCome(until: Long): Boolean {
     var now by remember(until) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(until) {
         while (now < until) {
-            delay(until - now + 1)
+            delay((until - now + 1).coerceAtMost(WAIT_STEP_MS))
             now = System.currentTimeMillis()
         }
     }

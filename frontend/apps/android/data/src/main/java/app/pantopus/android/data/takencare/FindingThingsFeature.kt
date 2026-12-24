@@ -48,6 +48,9 @@ class FindingThingsFeature
 
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
+        /** The signed-in account while the simpler Today is on. */
+        val account: String? get() = userId
+
         init {
             scope.launch {
                 val account = auth.state.map { (it as? AuthRepository.State.SignedIn)?.user?.id }
@@ -77,6 +80,9 @@ class FindingThingsFeature
          */
         suspend fun mayAsk(): Boolean? {
             if (!_on.value) return false
+            // This one counts only while the simpler Today is on, and the server's ideas don't ask about that one.
+            val simpler = takenCare.saidOn()
+            if (simpler != true) return simpler
             if (!known && reading?.isActive != true) refresh()
             reading?.join()
             return _on.value.takeIf { known || !it }

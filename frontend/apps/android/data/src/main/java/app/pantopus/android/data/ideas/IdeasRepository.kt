@@ -46,6 +46,15 @@ class IdeasRepository
         private val network: NetworkMonitor,
         private val feature: FindingThingsFeature,
     ) {
+        /** The account that was told to wait, and until when (ms). */
+        @Volatile private var waits: Pair<String?, Long>? = null
+
+        /**
+         * Until when the server asked this person to wait, whichever screen it was: asked before, it would only refuse
+         * again. 0 without one.
+         */
+        fun waitsUntil(): Long = waits?.takeIf { it.first == feature.account }?.second ?: 0L
+
         suspend fun find(
             want: String,
             where: IdeaWhereDto?,
@@ -53,6 +62,7 @@ class IdeasRepository
         ): IdeaResult {
             // Offline the server isn't asked, and nothing waits to be sent later (section 9).
             if (!network.isOnline.value) return IdeaResult.Offline
+            waitsUntil().let { if (System.currentTimeMillis() < it) return IdeaResult.Limited(it) }
             when (feature.mayAsk()) {
                 false -> return IdeaResult.Off
                 null -> return IdeaResult.Unavailable
@@ -70,7 +80,9 @@ class IdeasRepository
                     }
                     response.code() == TOO_MANY -> {
                         val seconds = response.headers()["Retry-After"]?.toLongOrNull() ?: 0L
-                        IdeaResult.Limited(System.currentTimeMillis() + seconds * MS)
+                        val until = System.currentTimeMillis() + seconds * MS
+                        waits = feature.account to until
+                        IdeaResult.Limited(until)
                     }
                     else -> IdeaResult.Unavailable
                 }

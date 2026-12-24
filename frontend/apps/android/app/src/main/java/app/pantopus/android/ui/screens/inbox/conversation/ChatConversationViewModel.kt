@@ -2078,11 +2078,12 @@ class ChatConversationViewModel
             return last.id.takeIf { questionBefore(it) != null }
         }
 
-        /** An idea's "Change my ask" or "Ask Pantopus": [words], or the question its card answers, wait in the box, not sent. */
+        /** An idea's "Change my ask" or "Ask Pantopus": [words], or the question its card answers, wait in the box, not sent. What is being written stays. */
         fun changeAsk(
             cardId: String,
             words: String?,
         ) {
+            if (_composerText.value.isNotBlank()) return
             val reply = aiDraftsByMessageId.entries.firstOrNull { (_, cards) -> cards.any { it.id == cardId } }?.key
             (words ?: reply?.let(::questionBefore))?.let(::setComposerText)
         }

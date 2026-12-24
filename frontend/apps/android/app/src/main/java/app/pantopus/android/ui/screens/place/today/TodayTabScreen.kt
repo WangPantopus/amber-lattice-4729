@@ -275,7 +275,7 @@ fun TodayTabScreen(
     if (onOpenMenu != null) {
         GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Today, ready = state != TodayTabUiState.Loading, showsAroundYou = aroundPage != null))
     }
-    LaunchedEffect(scrollToTop, ideas) {
+    LaunchedEffect(scrollToTop, ideas?.today) {
         scrollToTop?.collect {
             // Today's own tab leaves an idea's page, too.
             ideas?.today?.close()
@@ -350,7 +350,9 @@ fun TodayTabScreen(
     // The day scrolls under the title, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone).
     val splitWindow = windowFitsStorySplit()
-    val rightNow = ideas?.let { rememberRightNow(it.around, it.routes, showing = showsAround) }
+    val rightNow = ideas?.let { rememberRightNow(it.around, it.routes, showing = showsAround, place = aroundPlace) }
+    // Turned to the news: an answer still on its way doesn't open over it.
+    LaunchedEffect(showsAround) { if (showsAround) ideas?.today?.close() }
     if (ideas != null && ideaAnswerOver(ideas.today, ideas.routes)) return
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).then(simplerToday?.rests ?: Modifier)) {
         // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split), by the window's

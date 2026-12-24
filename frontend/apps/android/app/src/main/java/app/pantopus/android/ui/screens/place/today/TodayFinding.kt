@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,8 @@ fun rememberTodayIdeas(simpler: SimplerTodayRoutes?): TodayIdeas? {
             around.close()
         }
     }
-    return if (on) TodayIdeas(today, around, simpler.ideas) else null
+    val ideas = remember(today, around, simpler.ideas) { TodayIdeas(today, around, simpler.ideas) }
+    return ideas.takeIf { on }
 }
 
 /**

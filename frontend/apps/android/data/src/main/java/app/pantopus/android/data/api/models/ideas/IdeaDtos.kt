@@ -106,7 +106,7 @@ data class IdeaDto(
 
 @JsonClass(generateAdapter = true)
 data class IdeaSourceDto(
-    val line: String,
+    val line: String? = null,
     val credit: String? = null,
     val url: String? = null,
 )

@@ -14,11 +14,11 @@ import app.pantopus.android.ui.screens.autopilot.IdeaSection
 private const val ANOTHER = "another"
 private const val NOT_TODAY = "notToday"
 
-/** The card "Right now" among Around you's news. */
+/** The card "Right now" among Around you's news; without an idea only its place is kept. */
 class RightNowCard(
     /** It came while the news was being read: below the first stories, so nothing moves under a finger. */
     val below: Boolean,
-    val content: @Composable (Modifier) -> Unit,
+    val content: (@Composable (Modifier) -> Unit)?,
 )
 
 /** The news has been on show this long: someone is reading. */
@@ -33,17 +33,28 @@ fun rememberRightNow(
     ideas: IdeasViewModel,
     routes: IdeaRoutes,
     showing: Boolean,
-): RightNowCard? {
+    /** What Around you is about: another place, another idea. */
+    place: Any?,
+): RightNowCard {
     val state by ideas.state.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(ideas, showing) {
-        if (showing) ideas.appearedAround()
+    LifecycleResumeEffect(ideas, showing, place) {
+        if (showing) ideas.appearedAround(place)
         onPauseOrDispose {}
     }
     val since = remember(showing) { SystemClock.uptimeMillis() }
     val here = state.answer?.idea != null
     val below = remember(showing, here) { here && SystemClock.uptimeMillis() - since > READING_MS }
-    val idea = state.answer?.idea ?: return null
-    return RightNowCard(below) { place -> RightNowIdea(ideas, state, idea, routes, place) }
+    val idea = state.answer?.idea ?: return RightNowCard(below = false, content = null)
+    return RightNowCard(below) { modifier -> RightNowIdea(ideas, state, idea, routes, modifier) }
+}
+
+/** Back on show after the phone slept, or after another app: an idea that has passed goes at once. */
+@Composable
+internal fun CheckTheClock(ideas: IdeasViewModel) {
+    LifecycleResumeEffect(ideas) {
+        ideas.checkTheClock()
+        onPauseOrDispose {}
+    }
 }
 
 @Composable

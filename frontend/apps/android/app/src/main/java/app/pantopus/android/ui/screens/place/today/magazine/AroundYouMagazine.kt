@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -165,9 +166,15 @@ internal fun AroundYouMagazine(
         contentPadding = PaddingValues(top = top, bottom = 48.dp),
     ) {
         // Its place is always there, empty without a card: the list holds on to its first item, so one added over it later
-        // would stand out of sight.
+        // would stand out of sight. With nothing over the list (a tablet) an empty item counts as gone, so it keeps a hair.
         item(key = "rightNow") {
-            rightNow?.takeUnless { it.below }?.content?.invoke(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 14.dp))
+            if (rightNow != null) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
+                    rightNow.takeUnless { it.below }?.content?.invoke(
+                        Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 14.dp),
+                    )
+                }
+            }
         }
         if (chips.size > 1) {
             item(key = "chips") { MagazineChips(chips, selected) { id -> lists?.onSelect?.invoke(id) } }
@@ -221,8 +228,8 @@ internal fun AroundYouMagazine(
                 storyRows("rows", rows, nowMs, counts, selectedStoryId, open, actions.menu)
             }
             // It came while someone was reading: under the first stories, so nothing moves.
-            rightNow?.takeIf { it.below }?.let { card ->
-                item(key = "rightNowBelow") { card.content(Modifier.padding(horizontal = 16.dp).padding(top = Spacing.s6)) }
+            rightNow?.takeIf { it.below }?.content?.let { card ->
+                item(key = "rightNowBelow") { card(Modifier.padding(horizontal = 16.dp).padding(top = Spacing.s6)) }
             }
             if (magazine.upcoming.isNotEmpty()) {
                 item(key = "upcoming") {
