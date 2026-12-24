@@ -88,7 +88,7 @@ struct AddressTodayTabView: View {
             }
             .modifier(TodayNowUpdates(model: now, page: $nowPage, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
             .modifier(FindsThings(model: finder) { words in askTopic = .today(homeId: nil, words: words) })
-            .modifier(PicksAround(pick: pick, showsAround: showsAround && rootTabs.selected == .today, account: currentUserID))
+            .modifier(picksAround)
             .onChange(of: "\(rootTabs.selected)|\(currentUserID ?? "")") { _, _ in finder.close() }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
@@ -141,6 +141,11 @@ struct AddressTodayTabView: View {
     /// The simpler Today's list, while its switch is on for the person.
     private var nowModel: NeedsYouNowModel? {
         TakenCareOfFlags.shared.isOn ? now : nil
+    }
+
+    private var picksAround: PicksAround {
+        let showing = showsAround && rootTabs.selected == .today
+        return PicksAround(pick: pick, showsAround: showing, account: currentUserID, place: detail?.identity)
     }
 
     /// The four choices show, for someone with no address.
