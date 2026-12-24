@@ -2675,6 +2675,9 @@ public struct HubTabRoot: View {
                 },
                 onOpenRecord: { id in
                     Task { @MainActor in push(.homeRecord(homeId: id)) }
+                },
+                onOpenResidencyStatus: { id in
+                    Task { @MainActor in push(.residencyStatus(homeId: id)) }
                 }
             )
             // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps

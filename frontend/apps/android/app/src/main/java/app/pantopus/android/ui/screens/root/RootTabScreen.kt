@@ -5674,6 +5674,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.homeOwnershipSecurity(homeId))
                         },
                         onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
+                        onOpenResidencyStatus = { homeId -> navController.navigate(ChildRoutes.homeResidency(homeId)) },
                         onOpenPropertyDetails = { homeId ->
                             navController.navigate(ChildRoutes.propertyDetails(homeId))
                         },

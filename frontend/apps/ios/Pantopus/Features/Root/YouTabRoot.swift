@@ -2617,7 +2617,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.ceremonialMail) }
                 },
                 onOpenOwnership: { id in path.append(.homeOwners(homeId: id)) },
-                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) }
+                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) },
+                onOpenResidencyStatus: { id in path.append(.residencyStatus(homeId: id)) }
             )
         case let .homeRecord(homeId):
             HomeRecordView(

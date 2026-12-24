@@ -23,10 +23,28 @@ public struct LeaveHomeView: View {
             model: viewModel.removal,
             onTransfer: { onTransfer() },
             onClose: { original in
-                if viewModel.acknowledgedSelfRemoval(original) { onLeft() } else { onBack() }
+                if viewModel.acknowledgedSelfRemoval(original) { onLeft() } else { close() }
             }
         )
+        // The screens underneath belong to a Home the person has left, so a swipe back would open one that can't load.
+        .swipeBackDisabled(finished != nil, onlyStepsBack: true)
         .hidesTabBar()
         .accessibilityIdentifier("leaveHome")
+    }
+
+    /// The person has left this Home and the page says so.
+    private var finished: PendingHomeMemberRemoval? {
+        viewModel.acknowledgedSelfRemoval(viewModel.removal.pending) ? viewModel.removal.pending : nil
+    }
+
+    /// Before leaving, Close goes back. Once the person has left it does what Done does, and always gets them out.
+    private func close() {
+        guard let finished else { onBack()
+            return
+        }
+        Task {
+            _ = await viewModel.removal.acknowledge(requestId: finished.requestId)
+            onLeft()
+        }
     }
 }
