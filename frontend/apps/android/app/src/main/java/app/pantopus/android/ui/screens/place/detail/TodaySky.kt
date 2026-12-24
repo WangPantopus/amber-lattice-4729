@@ -212,6 +212,9 @@ private fun cardMinHeight(
 /** The "Now" card's least height with the house on Today. */
 private const val HOUSE_CARD_HEIGHT = 320f
 
+/** Under the reading on the lower card, once the slide hint has had its showings. */
+private val LOW_GROUND_ROOM = 14.dp
+
 /** Half the mailbox's drawn width, with room beside it. */
 private const val MAILBOX_HALF = 14f
 
@@ -537,7 +540,12 @@ internal fun SkyReading(
     // Room below the chips for the slide hint (SkyScrubHint): its 14 sp line grows with the font
     // size, so a fixed 36 dp put it on the last chip at the largest sizes. 36 dp at 100%.
     val hintRoom = 22.dp + with(LocalDensity.current) { 14.sp.toDp() }
-    val below = if (chipsEnd != null && !low) HOUSE_GROUND_ROOM else hintRoom
+    val below =
+        when {
+            chipsEnd != null && !low -> HOUSE_GROUND_ROOM
+            low && !rememberSkyHintLeft() -> LOW_GROUND_ROOM
+            else -> hintRoom
+        }
     Column(modifier = Modifier.padding(start = 18.dp, top = 14.dp, end = 110.dp, bottom = below)) {
         Column(modifier = Modifier.clearAndSetSemantics { hourSemantics(model, hours, scrub) }) {
             // 14 sp bold (large text) in full white: it sits over the cloud deck on grey days.
