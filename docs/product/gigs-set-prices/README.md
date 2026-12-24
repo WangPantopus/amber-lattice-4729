@@ -93,10 +93,11 @@ $40. You can do it for that, or leave without a mark against you." with **Leave 
 and payment step for `next.bid_id`. If they leave that step, the offer waits at the top of their list. On 202 the app asks again
 every 2 seconds, up to 10 times.
 
-## Waiting for the founder
+## The typical prices
 
-- **The starting ranges** in `backend/config/gigStartingPrices.js` are our estimates and need the founder's yes before
-  Gigs goes on. The apps call them typical prices, "our estimate", never local prices.
+`backend/config/gigStartingPrices.js` holds our starting ranges, which the founder adjusted and approved on December 23, 2026.
+They are for one person's work, without materials, purchases or mileage, and never start under $15. The apps call them
+typical prices, "our estimate", never local prices; three finished jobs of the same kind and length nearby replace them.
 
 ## Later
 

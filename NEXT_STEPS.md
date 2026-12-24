@@ -2385,7 +2385,7 @@ You asked on December 23 what stops the old Gigs (tasks people post for others t
 
 These are yours, before the key goes on in production:
 
-- [ ] **The typical prices** shown before a neighborhood has finished tasks of its own, in `backend/config/gigStartingPrices.js` (for example a 30-minute dog walk $16 to $30, an hour of cleaning $35 to $55). They are our estimates from published rates and the apps say so. Change any of them, or say yes.
+- [x] **The typical prices** shown before a neighborhood has finished tasks of its own, in `backend/config/gigStartingPrices.js`: you adjusted and approved them on December 23 (for example a 30-minute dog walk $16 to $30, an hour of tutoring $30 to $60). The apps say they are our estimates.
 - [ ] **Counsel** on paid help by independent people, now for Gigs (the review written under Real-World Dispatch).
 - [ ] **The real-money check** in section 0 (one real card payment, a refund, the bank payout).
 - [x] **Gigs handles paid help from people nearby** (your decision, December 23). Real-World Dispatch keeps asking businesses, free favors, Crew Days, and lending and giving away; its own paid help (`real_world_dispatch_paid_help`) stays off.
