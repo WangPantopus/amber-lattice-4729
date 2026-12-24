@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -50,6 +52,8 @@ fun FirstVisitQuestion(
     onChoice: (FirstVisitChoice) -> Unit,
     onAsk: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The choice just tapped, until there is something to show for it. */
+    opening: String? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
@@ -69,11 +73,17 @@ fun FirstVisitQuestion(
                 null,
                 { onChoice(choice) },
                 Modifier.padding(vertical = 3.dp).testTag("firstVisit.${choice.key}"),
+                trailing = if (opening == choice.key) ({ ChoiceOpening() }) else null,
             )
         }
         TodayAskBar(onAsk, words = "Or say it in your own words")
     }
 }
+
+/** In the arrow's place while a choice opens. */
+@Composable
+internal fun ChoiceOpening() =
+    CircularProgressIndicator(color = PantopusColors.appTextMuted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp).testTag("firstVisit.opening"))
 
 /** "Where are you?", asked only when the answer needs it, and what happens to what they say. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,8 +152,15 @@ fun WhereAreYouSheet(
 data class OneAnswerUi(
     val title: String,
     val words: String,
-    val go: String = "Take me there",
-    val another: String = "Another idea",
+    /** Null when there is nothing to open. */
+    val go: String? = "Take me there",
+    /** Null when there isn't another one. */
+    val another: DecisionButton? = DecisionButton("Another idea", "another"),
+    /** "Use another place". */
+    val elsewhere: DecisionButton? = null,
+    val known: KnownFacts = KnownFacts(),
+    /** What a tap on its words opens. */
+    val onOpen: (() -> Unit)? = null,
 )
 
 @Composable
@@ -152,8 +169,11 @@ fun OneAnswerCard(
     onGo: () -> Unit,
     onAnother: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The way there, drawn over a map; null at the largest text, where words come first. */
+    /** The way there, drawn over a map, or a picture of its kind; null at the largest text, where words come first. */
     map: (@Composable () -> Unit)? = null,
+    onElsewhere: () -> Unit = {},
+    /** Between the words and the buttons: looking for the next one, or why that didn't work. */
+    status: (@Composable () -> Unit)? = null,
 ) {
     CareCard(modifier.testTag("oneAnswer.card")) {
         map?.invoke()
@@ -165,16 +185,21 @@ fun OneAnswerCard(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
                 color = PantopusColors.appText,
-                modifier = Modifier.testTag("oneAnswer.title"),
+                modifier = Modifier.opens(ui.onOpen).testTag("oneAnswer.title"),
             )
             Text(ui.words, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary)
-            CareButton(
-                ui.go,
-                onGo,
-                Modifier.padding(top = 12.dp).fillMaxWidth().testTag("oneAnswer.go"),
-                kind = CareButtonKind.Filled,
-            )
-            QuietChoice(DecisionButton(ui.another, "another"), { onAnother() }, Modifier.fillMaxWidth())
+            KnownFactsLines(ui.known)
+            status?.invoke()
+            ui.go?.let {
+                CareButton(
+                    it,
+                    onGo,
+                    Modifier.padding(top = 12.dp).fillMaxWidth().testTag("oneAnswer.go"),
+                    kind = CareButtonKind.Filled,
+                )
+            }
+            ui.another?.let { QuietChoice(it, { onAnother() }, Modifier.fillMaxWidth()) }
+            ui.elsewhere?.let { QuietChoice(it, { onElsewhere() }, Modifier.fillMaxWidth()) }
         }
     }
 }

@@ -49,6 +49,7 @@ import app.pantopus.android.data.chats.ChatOutboxTopic
 import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.chats.ChatSendTarget
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.ideas.AskWords
 import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.data.links.LinkPreviewRepository
 import app.pantopus.android.data.listings.ListingsRepository
@@ -118,6 +119,8 @@ class ChatConversationViewModel
         private val money: MoneyRepository? = null,
         /** Quote cards (Wave C): live states. */
         quotes: BusinessQuotesRepository? = null,
+        /** Words an idea hands to the box (`finding_things`). */
+        private val askWords: AskWords? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -1393,6 +1396,12 @@ class ChatConversationViewModel
                     if (_composerText.value.isBlank()) setComposerText(words)
                     true
                 }
+                // Words an idea's "Ask Pantopus" handed over in memory.
+                "handed" -> {
+                    val words = askWords?.take()
+                    if (words != null && _composerText.value.isBlank()) setComposerText(words)
+                    true
+                }
                 else -> false
             }
         }
@@ -2143,6 +2152,15 @@ class ChatConversationViewModel
             val last = messages.lastOrNull() ?: return null
             if (last.resolvedType != "ai_reply" || aiLinksByMessageId[last.id].orEmpty().none { it.asksIdentity }) return null
             return last.id.takeIf { questionBefore(it) != null }
+        }
+
+        /** An idea's "Change my ask" or "Ask Pantopus": [words], or the question its card answers, wait in the box, not sent. */
+        fun changeAsk(
+            cardId: String,
+            words: String?,
+        ) {
+            val reply = aiDraftsByMessageId.entries.firstOrNull { (_, cards) -> cards.any { it.id == cardId } }?.key
+            (words ?: reply?.let(::questionBefore))?.let(::setComposerText)
         }
 
         /** What the person asked just before a reply: their words, when they wrote any. */

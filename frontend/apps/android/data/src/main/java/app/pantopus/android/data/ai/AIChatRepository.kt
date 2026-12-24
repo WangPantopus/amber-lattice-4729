@@ -5,10 +5,12 @@ import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.data.BuildConfig
 import app.pantopus.android.data.api.models.ai.AIConversationMessagesResponse
 import app.pantopus.android.data.api.models.ai.AIConversationsResponse
+import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.AIApi
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.takencare.FindingThingsFeature
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailIntent
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
@@ -16,6 +18,7 @@ import app.pantopus.android.ui.screens.inbox.conversation.ChatAIDraftCard
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAIDraftPrefill
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAILink
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAIPickupSchedule
+import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -56,13 +59,27 @@ private val AI_CARDS =
  * [AI_CARDS] with the drafts this build opens in the app's own composers: a Moment, a letter and a Christmas card
  * (Pantopus AI everywhere contract, section 3). The chat and the history requests send the same list.
  */
-private fun aiCards(askBar: Boolean): List<String> = AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar }
+private fun aiCards(
+    askBar: Boolean,
+    ideas: Boolean,
+): List<String> = AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar } + listOf(IDEA_CARD).filter { ideas }
 
 /**
  * Added to `cards` while `taken_care_of` is on: Today has the one Ask bar and the Taken care of page, so the assistant
  * says where those are instead of naming the four buttons.
  */
 private const val ASK_BAR_CARD = "ask_bar"
+
+/**
+ * Added to `cards` while "Finding things" is on: one idea nearby, or the question of where they are, as a card
+ * (docs/product/autopilot-v2/11-finding-things-contract.md, section 8).
+ */
+private const val IDEA_CARD = "idea"
+
+/** An idea card's answer, as `POST /api/ideas` gives it; null when it can't be read. */
+private fun ideaOf(draft: JSONObject): IdeaAnswerDto? = runCatching { IDEA_ANSWER.fromJson(draft.toString()) }.getOrNull()
+
+private val IDEA_ANSWER by lazy { Moshi.Builder().build().adapter(IdeaAnswerDto::class.java) }
 
 /** The drafts the app's own composers open: a card of one of these that can't be opened isn't shown. */
 private val COMPOSER_TYPES = setOf("moment", "letter", "christmas_card")
@@ -221,8 +238,9 @@ class AIChatRepository
         private val appLock: AppLockManager,
         // Nullable so tests can construct without it; Hilt always supplies the singleton.
         private val takenCare: TakenCareFeature? = null,
+        private val findingThings: FindingThingsFeature? = null,
     ) {
-        private fun aiCards(): List<String> = aiCards(askBar = takenCare?.on?.value == true)
+        private fun aiCards(): List<String> = aiCards(askBar = takenCare?.on?.value == true, ideas = findingThings?.on?.value == true)
 
         // HttpLoggingInterceptor at Level.BODY (debug builds) buffers the
         // whole response before returning it to the caller, which turns the
@@ -378,6 +396,11 @@ class AIChatRepository
             if (type == "action") {
                 val card = AIActionCardParser.card(draft) ?: return null
                 return ChatAIDraftCard(id = "action_${card.id}", type = type, title = card.title, valid = valid, action = card)
+            }
+            if (type == IDEA_CARD) {
+                val answer = ideaOf(draft) ?: return null
+                val title = answer.idea?.title ?: answer.message?.title.orEmpty()
+                return ChatAIDraftCard(id = "idea_${java.util.UUID.randomUUID()}", type = type, title = title, idea = answer)
             }
             // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
             if (type in COMPOSER_TYPES) return AIComposerDraft.of(type, draft)?.let { composerCard(type, valid, it) }

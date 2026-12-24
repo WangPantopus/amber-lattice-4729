@@ -13,6 +13,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.ui.screens.autopilot.ideas.isOver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -210,7 +211,9 @@ class NeedsNow
                 val listed = (listOfNotNull(data.lead) + data.more).map { it.id }.toSet()
                 val shown = before.copy(now = now).items.firstOrNull()?.id
                 val next = (listOfNotNull(data.lead) + data.more).firstOrNull { it.id !in hidden && !it.isOver(now) }?.id
-                val moves = mayMove || shown == null || shown == next
+                // The same for an idea, once there is one on either side; without a lead before, a new one still shows.
+                val sameIdea = before.answer?.idea?.id == data.idea?.id || before.answer == null || next != null
+                val moves = mayMove || (if (shown == null) sameIdea else shown == next)
                 sent.retainAll(listed)
                 before.copy(
                     answer = if (moves) data else before.answer,
@@ -233,7 +236,9 @@ class NeedsNow
         private fun watchTheClock() {
             overTimer?.cancel()
             val now = System.currentTimeMillis()
-            val next = _state.value.copy(now = now).items.mapNotNull { it.hideAfter?.epochMs() }.minOrNull() ?: return
+            val idea = _state.value.answer?.idea?.takeUnless { it.isOver(now) }
+            val ends = _state.value.copy(now = now).items.map { it.hideAfter } + idea?.hideAfter
+            val next = ends.mapNotNull { it?.epochMs() }.minOrNull() ?: return
             overTimer =
                 scope.launch {
                     delay((next - now).coerceAtLeast(0) + 1)

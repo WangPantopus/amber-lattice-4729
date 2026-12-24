@@ -51,6 +51,7 @@ import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.MagazineTopicDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.autopilot.ideas.RightNowCard
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.place.today.AroundYouLists
 import app.pantopus.android.ui.screens.place.today.AroundYouListsUi
@@ -93,6 +94,7 @@ internal fun AroundYouMagazine(
     actions: MagazineActions,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    rightNow: RightNowCard? = null,
 ) {
     ScrollAwayHeaderPage(listState)
     val muted = pendingMuted ?: magazine.mutedTopics.toSet()
@@ -162,6 +164,11 @@ internal fun AroundYouMagazine(
         modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag("aroundYouMagazine"),
         contentPadding = PaddingValues(top = top, bottom = 48.dp),
     ) {
+        // Its place is always there, empty without a card: the list holds on to its first item, so one added over it later
+        // would stand out of sight.
+        item(key = "rightNow") {
+            rightNow?.takeUnless { it.below }?.content?.invoke(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 14.dp))
+        }
         if (chips.size > 1) {
             item(key = "chips") { MagazineChips(chips, selected) { id -> lists?.onSelect?.invoke(id) } }
         }
@@ -212,6 +219,10 @@ internal fun AroundYouMagazine(
                     )
                 }
                 storyRows("rows", rows, nowMs, counts, selectedStoryId, open, actions.menu)
+            }
+            // It came while someone was reading: under the first stories, so nothing moves.
+            rightNow?.takeIf { it.below }?.let { card ->
+                item(key = "rightNowBelow") { card.content(Modifier.padding(horizontal = 16.dp).padding(top = Spacing.s6)) }
             }
             if (magazine.upcoming.isNotEmpty()) {
                 item(key = "upcoming") {

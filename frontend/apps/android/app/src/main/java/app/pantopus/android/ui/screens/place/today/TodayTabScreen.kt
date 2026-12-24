@@ -77,6 +77,9 @@ import app.pantopus.android.ui.guidance.GuidanceScreen
 import app.pantopus.android.ui.guidance.GuidanceSpot
 import app.pantopus.android.ui.guidance.GuidanceSpotFacts
 import app.pantopus.android.ui.guidance.LocalGuidance
+import app.pantopus.android.ui.screens.autopilot.ideas.IdeaChoices
+import app.pantopus.android.ui.screens.autopilot.ideas.ideaAnswerOver
+import app.pantopus.android.ui.screens.autopilot.ideas.rememberRightNow
 import app.pantopus.android.ui.screens.dispatch.WhatDoYouNeedCard
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.homes.waitingLabel
@@ -211,6 +214,9 @@ fun TodayTabScreen(
     val needsYouAnswered by needsYou.answered.collectAsStateWithLifecycle()
     // The simpler Today (`taken_care_of`): one Ask bar and one thing at a time, in the server's order.
     val simplerToday = simpler?.let { rememberSimplerToday(it, viewModel.shownHomeId, state != TodayTabUiState.Loading) }
+    // "Finding things" (`finding_things`), only with the simpler Today: the first visit's four choices, and one idea over
+    // Around you's news. Off, nothing is asked and the page is as it was.
+    val ideas = rememberTodayIdeas(simpler)
     val cardsOpen by christmasCards.open.collectAsStateWithLifecycle()
     // One Plans read serves the agenda's plan rows and today's plan cards.
     val plansViewModel: PlansTodayViewModel? = plans?.let { hiltViewModel() }
@@ -269,7 +275,13 @@ fun TodayTabScreen(
     if (onOpenMenu != null) {
         GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Today, ready = state != TodayTabUiState.Loading, showsAroundYou = aroundPage != null))
     }
-    LaunchedEffect(scrollToTop) { scrollToTop?.collect { scroll.animateScrollTo(0) } }
+    LaunchedEffect(scrollToTop, ideas) {
+        scrollToTop?.collect {
+            // Today's own tab leaves an idea's page, too.
+            ideas?.today?.close()
+            scroll.animateScrollTo(0)
+        }
+    }
     LaunchedEffect(radonHomeId, state) {
         val shown = state
         if (radonHomeId != null && shown != TodayTabUiState.Loading &&
@@ -338,6 +350,8 @@ fun TodayTabScreen(
     // The day scrolls under the title, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone).
     val splitWindow = windowFitsStorySplit()
+    val rightNow = ideas?.let { rememberRightNow(it.around, it.routes, showing = showsAround) }
+    if (ideas != null && ideaAnswerOver(ideas.today, ideas.routes)) return
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).then(simplerToday?.rests ?: Modifier)) {
         // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split), by the window's
         // size: the same rule as a pushed reader's, and steady while the tab bar slides away under a scroll.
@@ -382,6 +396,7 @@ fun TodayTabScreen(
                                 )
                             },
                         placeLines = if (simplerToday != null && largestText) 2 else 1,
+                        noPlace = "No address yet".takeIf { ideas != null && state == TodayTabUiState.NoPlace },
                         offlineStrip = simplerToday?.online == false && (showsAround || state !is TodayTabUiState.Loaded),
                     )
                 },
@@ -406,7 +421,14 @@ fun TodayTabScreen(
                             place@{ place ->
                                 if (simplerToday != null) {
                                     // The Ask bar in the four buttons' place (founder, 2026-12-24).
-                                    askAboutToday?.let { TodayAskBar(it, place) }
+                                    askAboutToday?.let { ask ->
+                                        // Their city's Today, with no address yet: the four choices under the question.
+                                        val choices = ideas?.takeIf { (state as? TodayTabUiState.Loaded)?.area != null }
+                                        Column(place, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            TodayAskBar(ask)
+                                            choices?.let { IdeaChoices(it.today) }
+                                        }
+                                    }
                                     return@place
                                 }
                                 TodayQuickStrip(
@@ -462,6 +484,7 @@ fun TodayTabScreen(
                                     onSetMutedTopics = viewModel::setMutedTopics,
                                     topicsOpen = topicsOpen,
                                     onDismissTopics = { topicsOpen = false },
+                                    rightNow = rightNow,
                                 ),
                             onToast = viewModel::showAroundToast,
                             magazineListState = magazineList,
@@ -478,6 +501,10 @@ fun TodayTabScreen(
                         TodayTabUiState.NoPlace -> {
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
+                                if (ideas != null && simplerToday != null) {
+                                    FirstVisitPage(simplerToday, ideas, locating, locationRefused, useMyLocation, onTypeAddress)
+                                    return@Column
+                                }
                                 withoutSky()
                                 // No address yet and no city kept: Today starts where they are.
                                 TodayAreaStartCard(

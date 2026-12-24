@@ -45,7 +45,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.ai.AINeedsActionDto
 import app.pantopus.android.data.api.models.ai.AINeedsTodayItemDto
+import app.pantopus.android.data.api.models.ideas.IdeaDto
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.takencare.FindingThingsFeature
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareCard
@@ -54,6 +56,8 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
+import app.pantopus.android.ui.screens.autopilot.ideas.isOver
 import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
 import app.pantopus.android.ui.theme.PantopusColors
@@ -75,6 +79,8 @@ class SimplerTodayRoutes(
     /** "Pantopus is taking care of 3 things". */
     val onOpenTakenCare: () -> Unit,
     val onOpenLink: (String) -> Unit,
+    /** "Finding things": what an idea opens. */
+    val ideas: IdeaRoutes,
 )
 
 /** Today and the page behind "2 more" share one [NeedsNow]. */
@@ -83,6 +89,7 @@ class NeedsNowViewModel
     @Inject
     constructor(
         val needs: NeedsNow,
+        val finding: FindingThingsFeature,
         network: NetworkMonitor,
     ) : ViewModel() {
         val online = network.isOnline
@@ -209,6 +216,8 @@ class SimplerToday internal constructor(
     private val actions: NeedsYouActions,
     private val routes: SimplerTodayRoutes,
     val online: Boolean,
+    /** One idea while nothing needs them (`finding_things`), and "Not today". */
+    private val idea: Pair<IdeaDto, () -> Unit>? = null,
 ) {
     /** Today has just appeared. */
     fun appeared() {
@@ -232,6 +241,9 @@ class SimplerToday internal constructor(
 
     fun pickupDaysShown() = needs.pickupDaysShown()
 
+    /** Due within three hours, or just marked done with its Undo still there. */
+    val cantWait: Boolean get() = state.undo != null || state.items.firstOrNull()?.group == "soon"
+
     /** Something waits, whatever else Today could or couldn't load. */
     val hasLead: Boolean get() = state.items.isNotEmpty()
 
@@ -240,8 +252,12 @@ class SimplerToday internal constructor(
 
     /** The one thing, or the quiet card, and under it what Pantopus takes care of. */
     @Composable
-    fun Card(modifier: Modifier) {
-        val ui = nowUi()
+    fun Card(
+        modifier: Modifier,
+        /** Only what waits: on the first visit "You're all set" would answer a question nobody asked. */
+        onlyWaiting: Boolean = false,
+    ) {
+        val ui = nowUi()?.takeUnless { onlyWaiting && (it is NeedsYouNowUi.Quiet || it is NeedsYouNowUi.Loading) }
         val line = state.takingCare?.line
         if (ui == null && line == null) return
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -276,6 +292,7 @@ class SimplerToday internal constructor(
                 )
             // Everything it had was done or has passed: what is left to say is the next answer's.
             answer.lead != null -> null
+            answer.state == QUIET && idea != null -> NeedsYouNowUi.Idea(idea.first, routes.ideas, idea.second)
             answer.state == QUIET -> answer.quiet?.let { NeedsYouNowUi.Quiet(it.title, it.line) }
             answer.state == PARTIAL ->
                 NeedsYouNowUi.Unchecked(unchecked(answer.problem?.title ?: COULDNT_CHECK, answer.problem?.line ?: COULDNT_CHECK_WORDS))
@@ -350,7 +367,7 @@ fun rememberSimplerToday(
         }
     }
     SendDoneOnLeaving(needs)
-    return SimplerToday(needs, known, state, actions, routes, online)
+    return SimplerToday(needs, known, state, actions, routes, online, rememberTodayIdea(viewModel.finding, state))
 }
 
 /**
@@ -370,6 +387,21 @@ internal fun Modifier.restsAfterAChange(needs: NeedsNow): Modifier =
             }
         }
     }
+
+/** Today's idea (contract 11, section 7), unless both switches aren't on, its time has passed, or they said "Not today". */
+@Composable
+private fun rememberTodayIdea(
+    finding: FindingThingsFeature,
+    state: NeedsNowState,
+): Pair<IdeaDto, () -> Unit>? {
+    val on by finding.on.collectAsStateWithLifecycle()
+    val said by finding.notTodaySaid.collectAsStateWithLifecycle()
+    val idea = state.answer?.idea?.takeUnless { it.isOver(maxOf(state.now, 1L)) }
+    val today = LocalDate.now(state.answer?.timeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault())
+    val notToday = remember(said, today, on) { finding.isNotToday(today) }
+    if (!on || idea == null || notToday) return null
+    return idea to { finding.sayNotToday(today) }
+}
 
 /** The person left the page or the app, so a task marked done is done. Turning the phone isn't leaving. */
 @Composable
@@ -519,7 +551,7 @@ private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Loc
 private val DAY_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
 
 /** "6:58 AM", with the day when it wasn't today. */
-private fun clockWords(at: Long): String {
+internal fun clockWords(at: Long): String {
     val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
     return time.format(if (time.toLocalDate() == LocalDate.now()) CLOCK else DAY_CLOCK)
 }

@@ -45,6 +45,7 @@ import app.pantopus.android.data.scheduling.PublicSchedulingSwitch
 import app.pantopus.android.data.social.UserSocialRepository
 import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
+import app.pantopus.android.data.takencare.FindingThingsFeature
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
 import app.pantopus.android.push.PushTokenSyncer
@@ -136,6 +137,8 @@ class MainActivity : FragmentActivity() {
 
     /** The simpler Today's one server switch, `taken_care_of` (founder, 2026-12-24): read the same way. */
     @Inject lateinit var takenCare: TakenCareFeature
+
+    @Inject lateinit var findingThings: FindingThingsFeature
 
     /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
     @Inject lateinit var businessMap: BusinessMapFeature
@@ -266,6 +269,7 @@ class MainActivity : FragmentActivity() {
         momentsFeature.foregrounded()
         pulseReinvented.foregrounded()
         takenCare.foregrounded()
+        findingThings.refresh()
         businessMap.foregrounded()
         publicScheduling.foregrounded()
         postcardWidget.foregrounded()

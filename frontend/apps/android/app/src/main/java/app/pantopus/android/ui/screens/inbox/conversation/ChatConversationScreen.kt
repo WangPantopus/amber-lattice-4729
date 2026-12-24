@@ -442,6 +442,7 @@ fun ChatConversationScreen(
                 onDismiss = viewModel::dismissAIAction,
                 onOpenLink = { url -> if (DeepLinkRouter.canRoute(url)) DeepLinkRouter.handle(url) },
                 canOpen = DeepLinkRouter::canRoute,
+                onChangeAsk = viewModel::changeAsk,
                 onVerifyIdentity = {
                     identityScope.launch {
                         if (!viewModel.canAskIdentity()) return@launch
