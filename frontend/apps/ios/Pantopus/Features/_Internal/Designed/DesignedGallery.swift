@@ -154,8 +154,8 @@ struct DesignedScreen: View {
         case 14: DesignedCareView()
         case 15: RegularThingView(thing: DesignedDays.coffee, onBack: onBack) { _ in }
         case 17: DesignedRemembered(onBack: onBack)
-        case 23: YourWeekView(week: DesignedDays.week, onBack: onBack) { _ in }
-        case 24: YourWeekView(week: DesignedDays.week, added: 3, onBack: onBack) { _ in }
+        case 23: YourWeekView(model: YourWeekModel(showing: DesignedDays.week()), onBack: onBack)
+        case 24: YourWeekView(model: YourWeekModel(showing: DesignedDays.week(added: true)), onBack: onBack)
         case 25: TripHomeView(trip: DesignedDays.trip, onBack: onBack) { _ in }
         case 27: DesignedAskView(answer: .card)
         case 77: DesignedAskView(answer: .looking)

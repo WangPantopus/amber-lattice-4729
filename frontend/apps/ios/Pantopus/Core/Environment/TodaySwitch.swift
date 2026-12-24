@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  A part of the simpler Today behind a server switch of its own, besides `taken_care_of`: "Finding things"
-//  (`finding_things`, 2026-12-24). On only while both are; with either off, the app asks the server for nothing new and
-//  looks as it did.
+//  (`finding_things`) and "Your week" (`your_week`, both 2026-12-24). On only while both are; with either off, the app
+//  asks the server for nothing new and looks as it did.
 //
 //  Read the way `TakenCareOfFlags` reads its own, and only while that one is on; anything but a clear `true` is off. The
 //  last answer is remembered per account; a failed check keeps it.
@@ -26,11 +26,18 @@ enum FindingThingsFlags {
     private static let mirror = OSAllocatedUnfairLock(initialState: false)
 }
 
+/// A few jobs for the house and what sends a message, on Sunday (`docs/product/autopilot-v2/12-your-week-contract.md`).
+enum YourWeekFlags {
+    @MainActor static let shared = TodaySwitch(name: "your_week", key: "yourWeek", mirror: mirror)
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
 @Observable
 @MainActor
 final class TodaySwitch {
     /// Every one there is.
-    static let all = [FindingThingsFlags.shared]
+    static let all = [FindingThingsFlags.shared, YourWeekFlags.shared]
 
     /// The server switch's name (`FeatureFlag.name`).
     let name: String

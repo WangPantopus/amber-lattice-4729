@@ -356,7 +356,8 @@ extension NeedsYouNowModel {
             ("mailbox", "mailbox")
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests"] : []
-        return plans
+        let week = YourWeekFlags.shared.isOn ? ["week"] : []
+        return plans + week
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
             + (homeId == nil ? [] : ["pickup_days"])
     }
@@ -428,15 +429,32 @@ extension NeedsYouNowModel {
 
     /// "I'm coming" or "Can't make it", asked already.
     func answerStillComing(_ thing: NeedsYouThing, _ act: NeedsYouAct, planId: String, coming: Bool) async {
+        await tell(thing, act, PlansEndpoints.stillComing(planId: planId, coming: coming)) {
+            PlansStoreReads.changed()
+            savedCount += 1
+        }
+    }
+
+    /// "Not now" to "Your week is ready".
+    func leaveWeek(_ thing: NeedsYouThing, _ act: NeedsYouAct, weekId: String) async {
+        await tell(thing, act, WeekEndpoints.notNow(weekId: weekId))
+    }
+
+    /// Something changed at home on a page over Today: "Coming up at home" reads its list again.
+    func homeChanged() {
+        savedCount += 1
+    }
+
+    /// Sends a button's answer; the thing goes once it is saved.
+    private func tell(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ endpoint: Endpoint, saved: () -> Void = {}) async {
         guard busy == nil else { return }
         busy = "\(thing.id)|\(act.id)"
         defer { busy = nil }
         do {
-            _ = try await api.request(PlansEndpoints.stillComing(planId: planId, coming: coming), as: EmptyResponse.self)
+            _ = try await api.request(endpoint, as: EmptyResponse.self)
             done.insert(thing.id)
             noteMove(byPerson: true)
-            PlansStoreReads.changed()
-            savedCount += 1
+            saved()
             await load(.changed)
         } catch {
             toast = ToastMessage(text: NeedsYouSentences.notSaved, kind: .error)

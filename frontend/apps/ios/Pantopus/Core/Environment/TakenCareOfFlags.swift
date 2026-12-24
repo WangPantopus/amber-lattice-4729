@@ -79,6 +79,7 @@ final class TakenCareOfFlags {
         TakenCareOfCount.shared.reset()
         TodaySwitch.all.forEach { $0.signedOut() }
         IdeaPause.reset()
+        YourWeekModel.forgetKept()
     }
 
     /// A route of the page answered 404 (the switch went off for this account): read it again now.

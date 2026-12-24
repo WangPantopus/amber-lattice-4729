@@ -186,6 +186,7 @@ final class TakenCareOfViewModel {
             case .deleteRule: try await api.request(AIEndpoints.deleteRule(id: id))
             case .cancelCheckBack: try await api.request(AIEndpoints.deleteFollowUp(id: id))
             case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
+            case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
             case .open: break
             }
         } catch APIError.notFound {

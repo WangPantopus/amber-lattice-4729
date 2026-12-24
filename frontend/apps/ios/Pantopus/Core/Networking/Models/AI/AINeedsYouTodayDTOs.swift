@@ -81,7 +81,7 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
 public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiable {
     /// One of the buttons (section 3.3). One this app doesn't know is left out.
     public struct Action: Decodable, Sendable, Hashable {
-        /// `open`, `task_done`, `still_coming` or `pickup_days`.
+        /// `open`, `task_done`, `still_coming`, `pickup_days` or `week_not_now`.
         public let kind: String
         public let label: String
         /// `filled` or `plain`.
@@ -91,12 +91,14 @@ public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiabl
         public let taskId: String?
         public let planId: String?
         public let coming: Bool?
+        public let weekId: String?
 
         private enum CodingKeys: String, CodingKey {
             case kind, label, style, link, coming
             case homeId = "home_id"
             case taskId = "task_id"
             case planId = "plan_id"
+            case weekId = "week_id"
         }
     }
 
