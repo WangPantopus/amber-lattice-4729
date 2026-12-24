@@ -30,11 +30,13 @@ export interface Bag {
   pickup: BagPickup | null;
   /** The location chosen to pick it up at; null until someone chooses (`placeFor`). */
   locationId: string | null;
+  /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
+  seenCents: number | null;
 }
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null };
 const PREFIX = 'pantopus.bag.';
 const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
 const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
@@ -61,7 +63,7 @@ function parse(text: string | null): Bag {
     // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
-      locationId: typeof kept.locationId === 'string' ? kept.locationId : null };
+      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null };
   } catch {
     return EMPTY;
   }
@@ -124,13 +126,14 @@ export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | 
   const lines = same
     ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
     : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
-  save(businessId, { ...now, lines, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  save(businessId, { ...now, lines, seenCents: null, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
   return true;
 }
 
 export function setQuantity(businessId: string, key: string, quantity: number): void {
   change(businessId, (bag) => ({
     ...bag,
+    seenCents: null,
     lines: quantity <= 0 ? bag.lines.filter((l) => l.key !== key) : bag.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, quantity) } : l)),
   }));
 }
@@ -145,7 +148,23 @@ export function setPickup(businessId: string, pickup: BagPickup | null): void {
 
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
-  change(businessId, (bag) => ({ ...bag, locationId, pickup: null }));
+  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, seenCents: null }));
+}
+
+/** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
+export function setWayIn(businessId: string, wayIn: OrderWayIn): void {
+  change(businessId, (bag) => ({ ...bag, wayIn }));
+}
+
+/** The price a suggestion was shown with, once its things are in the bag. */
+export function setSeen(businessId: string, seenCents: number | null): void {
+  change(businessId, (bag) => ({ ...bag, seenCents }));
+}
+
+/** Whether the bag already holds just these things. */
+export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
+  return bag.lines.length === lines.length
+    && lines.every((line) => bag.lines.some((mine) => mine.quantity === line.quantity && mine.key === lineKey(line.itemId, line.optionIds ?? [], line.note ?? '')));
 }
 
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);

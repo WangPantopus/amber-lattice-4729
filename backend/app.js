@@ -583,6 +583,8 @@ app.use('/api/invoices', customerTransactions.invoiceRouter); // An invoice's re
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', require('./routes/businessCatalogImport')); // The 60-second catalog importer (Wave D; param: /:businessId/catalog/import/*)
 app.use('/api/businesses', require('./routes/businessOrders').businessRouter); // Storefront orders and ordering settings (Wave D; param: /:businessId/orders/*, /:businessId/commerce-settings)
+app.use('/api/businesses', require('./routes/tableRequests').businessRouter); // Tables asked for at a café (param: /:businessId/table-requests)
+app.use('/api/table-requests', require('./routes/tableRequests').personRouter); // Asking a café for a table (services/tables)
 app.use('/api/orders', require('./routes/businessOrders').buyerRouter); // A buyer's storefront orders (Wave D; /mine before /:orderId; noindex)
 app.use('/api/businesses', require('./routes/businessLoyalty').businessRouter); // Punch cards, the owner's setup (Phase C1; param: /:businessId/loyalty)
 app.use('/api/loyalty', require('./routes/businessLoyalty').buyerRouter); // A buyer's punch cards (Phase C1; /mine; noindex)

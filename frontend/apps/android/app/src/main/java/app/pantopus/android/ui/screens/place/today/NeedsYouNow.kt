@@ -95,6 +95,8 @@ sealed interface NeedsYouNowUi {
     data class Quiet(
         val title: String,
         val words: String?,
+        /** In place of the check, where nothing was finished: a list that has closed, a pause. */
+        val icon: PantopusIcon? = null,
     ) : NeedsYouNowUi
 
     /** Nothing waits, and something good starts soon: "Right now", never "Needs you" (`finding_things`). */
@@ -280,7 +282,9 @@ private fun NeedsYouAllSet(ui: NeedsYouNowUi.Quiet) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            if (!largestText) {
+            if (ui.icon != null) {
+                if (!largestText) CareTile(ui.icon, CareTone.Muted, size = 46.dp)
+            } else if (!largestText) {
                 Box(
                     modifier =
                         Modifier

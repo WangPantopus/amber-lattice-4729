@@ -215,7 +215,7 @@ ASKS.push({
   later: async ({ ask, messageId }) => (await homeAsks().mayHandBack({ ask, messageId }) ? [{ id: 'hand_back', label: "I can't after all", style: 'plain' }] : []),
   outcome: (who, state, { mine, other }) => {
     if (state === 'accepted') return who === 'You' ? "You'll do it" : `${who} will do it`;
-    if (state === 'closed') return mine ? "No answer, so it's yours" : `This request has closed. ${other} will do it.`;
+    if (state === 'closed') return mine ? "No answer, so it's yours" : `This request has closed. It's back with ${other}.`;
     return `${who} can't ${state === 'returned' ? 'after all' : 'this time'}`;
   },
   answers: {

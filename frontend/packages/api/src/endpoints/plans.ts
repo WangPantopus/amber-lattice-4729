@@ -162,6 +162,8 @@ export interface Card {
   } | null;
 }
 
+/** "Let the table go too?" The first action is "table_let_go" or "table_withdraw", the second "keep". Every word is the server's. */
+export interface TableQuestion { title: string; line: string; actions: { kind: string; label: string; style: string; request_id: string }[] }
 export interface Detail extends Card {
   place?: {
     name: string;
@@ -193,8 +195,8 @@ export interface Detail extends Card {
   chat_room_id?: string | null;
   chat_open?: boolean;
   cancel_note?: string | null;
-  /** For its host: the table asked for at a café, and what to ask once plan and table no longer match. */
-  table?: { request_id: string; line: string; ask: string | null; /** "table_let_go", or "table_withdraw" while the café hasn't answered. */ kind?: string } | null;
+  /** After its host changed the time or the place: a café still has a table for it (`table_requests`). */
+  table_question?: TableQuestion | null;
 }
 
 export interface JoinRequest {
@@ -508,7 +510,7 @@ export function edit(id: string, changes: Partial<Omit<NewPlan, 'kind' | 'audien
   return patch<Detail>(path(id), changes, config);
 }
 export function cancel(id: string, note: string, repeat?: 'keep' | 'stop') {
-  return post(path(id) + '/cancel', { note, repeat }, config);
+  return post<{ table_question?: TableQuestion | null }>(path(id) + '/cancel', { note, repeat }, config);
 }
 export function invitations(id: string) {
   return get<InviteList>(path(id) + '/invites', capabilities);

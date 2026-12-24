@@ -42,7 +42,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     sms: settings.sms_alert_enabled,
     phone: settings.sms_alert_phone_e164 ?? '',
     later: settings.scheduled_pickup_enabled === true,
-    tables: settings.table_requests_enabled === true,
+    tables: settings.table_requests_off !== true,
     days: String(settings.max_schedule_days ?? 7),
     lead: String(settings.min_schedule_lead_minutes ?? 60),
     slot: settings.slot_interval_minutes ?? 15,
@@ -50,10 +50,10 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   }));
   // Pickups booked for later (Phase C1): a server that takes none says nothing about them.
   const laterKnown = settings.scheduled_pickup_enabled !== undefined;
-  // Table requests (contract 15): the same.
-  const tablesKnown = settings.table_requests_enabled !== undefined;
+  // Requests for tables (contract 15): here once somebody has turned them off.
+  const tablesKnown = settings.table_requests_off !== undefined;
   // Sent only when it was changed here: a colleague's "stop" is never undone by saving something else.
-  const [tablesBefore] = useState(settings.table_requests_enabled === true);
+  const [tablesBefore] = useState(settings.table_requests_off !== true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
   const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblem(null); };
@@ -84,7 +84,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
       default_prep_minutes: prep, accept_timeout_minutes: timeout, pickup_instructions: draft.pickup.trim() || null,
       ...(money ? { prepaid_enabled: draft.prepaid_enabled, tax_rate_bps: Math.round(tax * 100), auto_accept_prepaid: draft.auto } : {}),
       ...(laterKnown ? { scheduled_pickup_enabled: draft.later } : {}),
-      ...(tablesKnown && draft.tables !== tablesBefore ? { table_requests_enabled: draft.tables } : {}),
+      ...(tablesKnown && draft.tables !== tablesBefore ? { table_requests_off: !draft.tables } : {}),
       ...(laterKnown && draft.later ? { max_schedule_days: days, min_schedule_lead_minutes: lead, slot_interval_minutes: draft.slot, max_orders_per_slot: perSlot } : {}),
       ...(settings.sms_alert_available ? { sms_alert_enabled: draft.sms, sms_alert_phone_e164: phone } : {}),
     };

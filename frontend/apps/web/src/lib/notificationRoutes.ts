@@ -15,6 +15,8 @@ const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge']);
 const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule']);
 // A table at a café (contract 15): the same address opens it on the phones and here.
 const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
+// About a refund (contract 14): the order, for whoever asked and for the shop's team.
+const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked']);
 
 /** True when the web leaves a notification out: one only the apps open, or one of a feature hidden for the launch. */
 export function isHiddenOnWeb(notification: NotificationTarget & { link?: string | null; context?: string | null }): boolean {
@@ -68,6 +70,8 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
 
   // A rule's or the memory review's notice carries an address from the assistant's own catalog.
   if (notification?.type && (TAKEN_CARE_OF_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type))) return webPathForAppLink(trimmed);
+
+  if (notification?.type && REFUND_TYPES.has(notification.type) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;

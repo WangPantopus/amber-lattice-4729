@@ -3,6 +3,8 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { tableRequests } from '@pantopus/api';
+import type { plans } from '@pantopus/api';
+import { toast } from '@/components/ui/toast-store';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 
@@ -65,4 +67,17 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
     if (now || statusOf(error) === 409) read(now);
     return { request: now, problem: whyNot(error) };
   }
+}
+
+/**
+ * "Let the table go too?", after the host moved or canceled a plan a café has a table for (contract 15, 6.3). Pantopus never lets
+ * it go by itself: closing the question keeps it.
+ */
+export async function askAboutTable(client: QueryClient, question: plans.TableQuestion | null | undefined): Promise<void> {
+  const go = question?.actions.find((action) => isTableMove(action.kind));
+  if (!question || !go) return;
+  const keep = question.actions.find((action) => action.kind === 'keep');
+  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it' }))) return;
+  const { request, problem } = await moveTable(client, go.kind, go.request_id);
+  if (problem) toast.error(problem); else if (request) toast.success(request.title);
 }

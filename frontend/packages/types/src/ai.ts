@@ -334,7 +334,7 @@ export interface AIActionCardState {
 
 // ─── Finding things (docs/product/autopilot-v2/11-finding-things-contract.md) ───
 
-export type IdeaWant = 'eat' | 'do' | 'done' | 'friends' | 'around';
+export type IdeaWant = 'eat' | 'do' | 'done' | 'friends' | 'around' | 'order';
 
 /** Where to look, for this one answer. Never kept, and never put in an address. */
 export type IdeaPlace =
@@ -357,6 +357,36 @@ export interface IdeaAction {
   longitude?: number | null;
 }
 
+/** What an order was asked for with (docs/product/autopilot-v2/14-ordering-contract.md, 4.1). Sent back as it came with "Show me something else". */
+export interface OrderAsk {
+  words?: string | null;
+  by?: string | null;
+  most_cents?: number | null;
+  /** What to leave out: "shellfish". */
+  avoid?: string[] | null;
+}
+
+/** One order to look at (contract 14, 4.2). Every price and sentence is the server's; only the shop's checkout can place it. */
+export interface IdeaOrder {
+  business: { id: string; name: string; username: string };
+  /** `address` is null where the shop hides it (somebody's home). */
+  location: { id: string; name: string; address: string | null } | null;
+  items: { name: string; quantity: number }[];
+  total_cents: number;
+  /** "$12.40", or "From $6.25" for something that needs a choice first. */
+  total_text: string;
+  total_note: string | null;
+  ready_line: string | null;
+  /** "We can't tell how long the way takes.", with a time they said they want it by. */
+  by_line?: string | null;
+  pay_line: string | null;
+  answer_line: string | null;
+  cancel_line: string | null;
+  /** "We can't check ingredients…": always there for food. */
+  care_line: string | null;
+  nothing_line: string | null;
+}
+
 export interface Idea {
   id: string;
   kind: string;
@@ -371,6 +401,8 @@ export interface Idea {
   hide_after: string | null;
   link: string | null;
   actions: IdeaAction[];
+  /** With `kind` "order". */
+  order?: IdeaOrder | null;
 }
 
 export interface IdeaAnswer {
@@ -389,6 +421,8 @@ export interface IdeaAnswer {
   /** With "which". */
   places: { id: string; label: string }[];
   actions: IdeaAction[];
+  /** With `want` "order": what it was asked for with. */
+  asked?: OrderAsk | null;
 }
 
 export interface AIChatDraft {

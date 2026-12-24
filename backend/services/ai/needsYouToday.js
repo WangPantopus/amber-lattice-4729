@@ -32,6 +32,8 @@ const week = require('../week');
 const homeAsks = require('../homeAsks');
 const orderHelp = require('../businessCommerce/orderHelp');
 const newTime = require('../scheduling/newTime');
+const planTell = require('../plans/planTell');
+const tables = require('../tables');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -59,6 +61,7 @@ const LINKS = [
   ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/]+\/orders|\/[^/]+\/orders\/[^/]+)$/],
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
   ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
+  ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
 
@@ -171,18 +174,22 @@ async function plansUnderWeather(nudges, read) {
 async function nudgeItems(read) {
   const nudges = await old.openNudges(read);
   const startOf = await plansUnderWeather(nudges, read);
+  // The message for the group opens in the app itself, where it can (plans/planTell.js); else the assistant has it.
+  const tells = startOf.size > 0 && Boolean(read.names?.has('plan_tell')) && await planTell.isOn(read.userId);
   return nudges.flatMap(({ row, request }) => {
     const { type, step } = NUDGE_TYPES[request?.kind] || { type: 'suggestion', step: STEP.optional };
     const weather = type === 'plan_weather';
     const starts = weather ? startOf.get(request.subject?.id) || null : null;
     // Rain over a plan matters until it starts: today's is a commitment of today, tomorrow's waits.
     if (weather && !(starts > read.now)) return [];
-    const link = `pantopus://assistant?nudge=${row.id}`;
+    const plan = weather && tells ? request.subject.id : null;
+    const link = plan ? `pantopus://plans/${plan}` : `pantopus://assistant?nudge=${row.id}`;
     return {
       id: `nudge:${row.id}`, type, step, title: clip(row.title, 80) || 'A suggestion from Pantopus',
       subtitle: capital(dayWords(inZone(row.created_at, read.timeZone), read.now)),
       line: weather ? startsLine(starts, read.now) : null, deadline: starts, hideAfter: starts,
-      link, subject: request?.subject || null, actions: [open('Take a look', link)], about: request?.subject || null,
+      link, subject: request?.subject || null, about: request?.subject || null,
+      actions: plan ? [{ kind: 'plan_tell_open', label: 'Tell the group', style: 'filled', plan_id: plan, about: 'weather' }, open('Open the plan', link)] : [open('Take a look', link)],
     };
   });
 }
@@ -252,6 +259,48 @@ async function refundAnswerItems(read) {
     return {
       id: `order_help:${order.id}`, type: 'order_help', step: STEP.waiting, title: REFUND_ANSWERS[state](name), subtitle: money(cents), line: null,
       deadline: null, hideAfter: inZone(at, read.timeZone).plus({ days: 1 }), link, subject: { type: 'order', id: order.id }, actions: [open('See the order', link)],
+    };
+  });
+}
+
+const TABLE_ITEMS = { held: 'table_answer', other_time: 'table_answer', said_no: 'table_no', no_answer: 'table_no', fell_through: 'table_lost' };
+
+/** What a café answered about a table: a hold until it ends, a no for a day, and one that fell through until its day. */
+async function tableItems(read) {
+  return (await tables.mine(read.userId, read.now.toMillis())).flatMap(({ row, state, view, settled }) => {
+    const type = TABLE_ITEMS[state];
+    if (!type || settled) return [];
+    const link = `pantopus://tables/${row.id}`;
+    const ends = type === 'table_answer' ? inZone(row.outcome.hold_until, read.timeZone) : null;
+    const until = ends || (type === 'table_no' ? inZone(row.closed_at || row.outcome.answer_by, read.timeZone).plus({ days: 1 }) : inZone(row.outcome.at, read.timeZone));
+    return [{
+      id: `${type}:${row.id}`, type, step: type === 'table_lost' ? STEP.commitment : STEP.waiting, closes: type === 'table_answer', title: view.title,
+      subtitle: type === 'table_answer' ? view.facts[0].replace(' Do you want it?', '') : view.line, line: ends ? `Answer by ${byWords(ends.setZone(row.outcome.zone), read.now.setZone(row.outcome.zone))}` : null,
+      deadline: ends, hideAfter: until, today: type === 'table_lost', link, subject: { type: 'table', id: row.id },
+      actions: [...view.actions.filter((action) => action.kind !== 'table_elsewhere' || type === 'table_no'), open('See it', link)],
+    }];
+  });
+}
+
+/** Tables asked for at the cafés where the person runs orders or bookings. */
+async function tableRequestItems(read) {
+  const seats = await businessSeats(read);
+  if (!seats.length) return [];
+  const waiting = await tables.waitingAt(seats.map((seat) => seat.id), read.now.toMillis());
+  const asked = seats.filter((seat) => waiting.has(seat.id));
+  const allowed = await Promise.all(asked.map(async (seat) => {
+    const acting = await Promise.all(tables.PERMISSIONS.map((permission) => actingForBusiness({ businessUserId: seat.id, actorUserId: read.userId, permission })));
+    if (acting.some((one) => !one.ok && ![403, 404].includes(one.status))) throw new Error('Table access check failed');
+    return acting.some((one) => one.ok);
+  }));
+  return asked.filter((_, i) => allowed[i]).map((seat) => {
+    const rows = waiting.get(seat.id);
+    const until = inZone(rows[0].outcome.answer_by, read.timeZone);
+    const link = `pantopus://business/${seat.id}/tables${rows.length === 1 ? `/${rows[0].id}` : ''}`;
+    return {
+      id: `table_request:${seat.id}`, type: 'table_request', step: STEP.waiting, closes: true, title: tables.countWords(rows, read.now.toMillis()), subtitle: seat.name,
+      line: `Answer by ${byWords(until.setZone(rows[0].outcome.zone), read.now.setZone(rows[0].outcome.zone))}`, deadline: until, hideAfter: inZone(rows[rows.length - 1].outcome.answer_by, read.timeZone), link,
+      subject: { type: 'business', id: seat.id }, actions: [open(rows.length === 1 ? 'See the request' : 'See the requests', link)],
     };
   });
 }
@@ -383,17 +432,19 @@ const BINS_BACK = {
   declined: (name) => `${name} can't this time`, returned: (name) => `${name} can't after all`, closed: (name) => `${name} didn't answer`,
 };
 
-/** "Sam can't take the bins": for a day, and only until the pickup itself is tomorrow's item. */
+/** "Sam can't take the bins", or didn't answer: for a day, and only until the pickup itself is tomorrow's item. */
 async function binsBackItems(read) {
   const asks = await homeAsks.mine(read.userId, read.now.toJSDate());
   return asks.flatMap((ask) => {
-    if (!['declined', 'returned'].includes(ask.state) || !ask.answered_at) return [];
+    const silent = ask.state === 'closed';
+    const ended = silent ? ask.answer_by : ask.answered_at;
+    if (!['declined', 'returned', 'closed'].includes(ask.state) || !ended) return [];
     const evening = inZone(ask.due_at, read.timeZone);
-    const until = DateTime.min(inZone(ask.answered_at, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
+    const until = DateTime.min(inZone(ended, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
     if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
     const day = dayWords(evening, read.now);
     return [{
-      id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: `${ask.name} can't take the bins`,
+      id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: silent ? `${ask.name} didn't answer about the bins` : `${ask.name} can't take the bins`,
       subtitle: `They're yours ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
       subject: { type: 'home', id: ask.home_id }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
     }];
@@ -496,8 +547,9 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
   ]);
   let homes = null;
+  const names = openNames(opens);
   const read = {
-    userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true,
+    userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true, names,
     homeId: isUuid(homeId) ? homeId.toLowerCase() : null, homes: () => (homes ||= homesOf(user.id, { orThrow: true })),
   };
   const mail = isLaunchFeatureEnabled('mailbox');
@@ -506,6 +558,8 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['orders', readyOrderItems],
     ['refunds_asked', refundAskItems],
     ['refund_answers', refundAnswerItems],
+    ['tables', tableItems],
+    ['table_requests', tableRequestItems],
     ['plans', plans ? carried(old.planItems) : null],
     ['tasks', taskItems],
     ['bills', billItems],
@@ -521,7 +575,6 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['question_answered', carried(old.questionItems)],
     ['nudges', nudgeItems],
   ].filter(([, run]) => run);
-  const names = openNames(opens);
   // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
   // the list partial.
   const [results, taking, idea, weekFound] = await Promise.all([

@@ -16,6 +16,9 @@ export interface TableAction {
   starts_at?: string | null;
   place?: boolean;
   about?: string;
+  /** With "table_elsewhere": what to ask another café for. */
+  at?: string;
+  people?: number;
 }
 
 /** One request, as the person who asked reads it. */
@@ -31,6 +34,8 @@ export interface TableRequest {
   at: string;
   people: number;
   plan_id: string | null;
+  /** With "other_time": the time they offer. */
+  offered_at?: string;
   /** When what is waited for, or held, ends. */
   ends_at: string | null;
   actions: TableAction[];
@@ -66,16 +71,16 @@ export async function previewTable(ask: TableAsk): Promise<TablePreview> {
 }
 /** The same `requestId` twice asks once. */
 export async function askForTable(ask: TableAsk, requestId: string): Promise<TableRequest> {
-  return post<TableRequest>('/api/table-requests', { ...ask, client_request_id: requestId }, QUIET);
+  return (await post<{ request: TableRequest }>('/api/table-requests', { ...ask, client_request_id: requestId }, QUIET)).request;
 }
 const one = (id: string) => `/api/table-requests/${encodeURIComponent(id)}`;
 export async function getTable(id: string): Promise<TableRequest> {
-  return get<TableRequest>(one(id), undefined, QUIET);
+  return (await get<{ request: TableRequest }>(one(id), undefined, QUIET)).request;
 }
 /** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`. */
 export type TableMove = 'take' | 'let-go' | 'withdraw';
 export async function moveTable(id: string, move: TableMove): Promise<TableRequest> {
-  return post<TableRequest>(`${one(id)}/${move}`, {}, QUIET);
+  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, QUIET)).request;
 }
 
 // ─── The café's side ──────────────────────────────────────────
@@ -99,7 +104,7 @@ export interface CafeTableRequest {
   hold_until_line?: string | null;
   actions: TableAction[];
   /** For someone who may not turn requests off. */
-  stop_note?: string | null;
+  stop_line?: string | null;
 }
 
 export type CafeAnswer =
@@ -107,9 +112,10 @@ export type CafeAnswer =
   | { answer: 'other_time'; at: string; until: string }
   | { answer: 'no' | 'take_back' | 'stop' };
 
+/** The café's own list; an answer that ends a request there answers null, and it is gone. */
 export async function getCafeTables(businessId: string): Promise<{ requests: CafeTableRequest[]; as_of: string }> {
   return get(`/api/businesses/${encodeURIComponent(businessId)}/table-requests`, undefined, QUIET);
 }
-export async function answerTable(businessId: string, requestId: string, answer: CafeAnswer): Promise<CafeTableRequest> {
-  return post<CafeTableRequest>(`/api/businesses/${encodeURIComponent(businessId)}/table-requests/${encodeURIComponent(requestId)}/answer`, answer, QUIET);
+export async function answerTable(businessId: string, requestId: string, answer: CafeAnswer): Promise<CafeTableRequest | null> {
+  return (await post<{ request: CafeTableRequest | null }>(`/api/businesses/${encodeURIComponent(businessId)}/table-requests/${encodeURIComponent(requestId)}/answer`, answer, QUIET)).request;
 }

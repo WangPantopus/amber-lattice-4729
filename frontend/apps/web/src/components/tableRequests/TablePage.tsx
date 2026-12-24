@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Clock, Info, Users } from 'lucide-react';
+import { Check, Clock, Info } from 'lucide-react';
 import { getAuthToken, tableRequests } from '@pantopus/api';
 import { Decision } from '@/components/decision/Decision';
 import type { DecisionButton, DecisionView } from '@/components/decision/types';
@@ -21,6 +21,7 @@ import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
+import { ELSEWHERE, remember } from './elsewhere';
 import { isTableMove, LOOK_AGAIN_MS, mayMove, moveTable, statusOf, tableKey } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
@@ -113,8 +114,9 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
     const base = { label: action.label, filled: action.style === 'filled', disabled: busy !== null && busy !== action.kind };
     if (isTableMove(action.kind)) return { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Saving…' : undefined, onPress: () => { void press(action.kind); } };
     const { plan_id: planId } = action;
-    if (action.kind === 'plan_tell_open' && planId) return { ...base, onPress: () => setTelling({ planId, about: tellAbout(action.about) }) };
+    if (action.kind === 'plan_tell_open' && planId) return { ...base, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) };
     if (action.kind === 'plan_change' && planId) return { ...base, href: planChangePath(action) };
+    if (action.kind === 'table_elsewhere') return { ...base, href: ELSEWHERE, onPress: () => remember(action) };
     const href = action.kind === 'open' ? webPathForAppLink(action.link) : null;
     return href ? { ...base, href } : null;
   };
@@ -127,7 +129,6 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
     line: request.line ?? undefined,
     facts: [
       ...request.facts.map((title, i) => ({ icon: waits && i === 0 ? Clock : Info, title })),
-      ...(request.state === 'asked' ? [{ icon: Users, title: `For ${request.people} people` }] : []),
     ],
     warning: !isOnline ? 'You’re offline. You can look, but not answer.' : problem ?? undefined,
     yes: yes ? { ...yes, plain: !yes.filled } : undefined,

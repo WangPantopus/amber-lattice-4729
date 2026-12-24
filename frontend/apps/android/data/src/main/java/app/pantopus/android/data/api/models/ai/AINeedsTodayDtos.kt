@@ -60,6 +60,7 @@ data class AINeedsActionDto(
     @Json(name = "task_id") val taskId: String? = null,
     @Json(name = "plan_id") val planId: String? = null,
     val coming: Boolean? = null,
+    @Json(name = "week_id") val weekId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -15,6 +15,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { dateFromToday, wallTime, zonedIso } from '@/components/quotes/zonedTime';
 import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
 import { TABLES_PATH, useTableRequests } from '@/lib/takenCareOf';
+import { forgetWanted, wantedTable } from './elsewhere';
 import { isRefusal, whyNot } from './moves';
 
 const MAYBE_ASKED = 'We don’t know yet if they were asked. Try again: they can’t be asked twice.';
@@ -65,6 +66,15 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
   /** It may have arrived: until that is known, only the same request can go again, also after closing the sheet. */
   const [maybe, setMaybe] = useState(false);
 
+  const show = () => {
+    // After another café's no: the same day, time and group, unless something was typed here already.
+    const same = wantedTable();
+    if (same && !Object.keys(typed).length) {
+      const { date, time } = wallTime(new Date(same.at), places[0].time_zone);
+      setTyped({ people: same.people, ...(same.planId ? { planId: same.planId } : { planId: null, date, time }) });
+    }
+    setOpen(true);
+  };
   const look = async () => {
     if (busy) return;
     const at = plan ? plan.starts_at : zonedIso(wanted.date, wanted.time, place.time_zone);
@@ -91,6 +101,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
       setStep(null);
       setMaybe(false);
       setTyped({});
+      forgetWanted();
     } catch (error) {
       // A clear no: back to the day and the time.
       const refused = isRefusal(error);
@@ -114,7 +125,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
   ) };
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={className} data-testid="business-ask-table">Ask for a table</button>
+      <button type="button" onClick={show} className={className} data-testid="business-ask-table">Ask for a table</button>
       <DecisionSheet opened={opened} onClose={() => { setOpen(false); setProblem(null); if (!maybe && !busy) setStep(null); }} />
     </>
   );

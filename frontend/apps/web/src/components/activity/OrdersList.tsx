@@ -42,9 +42,9 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
       </Link>
-      {(open || order.business.username) && (
+      {(open || order.business.username || order.receipt_line) && (
         <div className="flex items-center justify-between gap-3 border-t border-app-border-subtle px-4 py-2.5 text-sm">
-          <span className="min-w-0 truncate text-app-text-secondary">{open ? headline(order) : ''}</span>
+          <span className="min-w-0 truncate text-app-text-secondary">{open ? headline(order) : order.receipt_line ?? ''}</span>
           {!open && order.business.username && (
             <button type="button" onClick={() => { reorder(order); router.push(`/b/${encodeURIComponent(order.business.username!)}?bag=1`); }} className="font-semibold text-violet-700 hover:underline">Order again</button>
           )}

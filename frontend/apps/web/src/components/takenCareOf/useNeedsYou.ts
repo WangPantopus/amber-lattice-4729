@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
 import { DISPATCH_LOOK, NEED_LOOK, OTHER_LOOK } from '@/components/hub/TodayHouse';
+import { answerNewTime } from '@/components/scheduling/NewTime';
 import { TODAY_COMING_UP_ID, requestPickupLight } from '@/components/place/detail/pickupSaved';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
@@ -18,6 +19,7 @@ import { sayNotToday, saidNotToday } from '@/lib/findingThings';
 import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
 import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
+import { ELSEWHERE, remember } from '@/components/tableRequests/elsewhere';
 import { mayMove, moveTable } from '@/components/tableRequests/moves';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
@@ -252,6 +254,16 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     }
     setBusy(null);
   };
+  // A business's new time for a booking: a yes counts only for the time that was here to read.
+  const newTime = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    if (busy) return;
+    setBusy(`${item.id}:${i}`);
+    const { done, words } = await answerNewTime(action.booking_id as string, action.start_at as string, action.kind === 'booking_new_time_yes');
+    if (!done && words) toast.info(words);
+    act();
+    await refetch();
+    setBusy(null);
+  };
   const buttonOf = (item: ai.NeedItem, action: ai.NeedAction, i: number): NeedButton[] => {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
@@ -267,7 +279,10 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
       case 'table_take':
       case 'table_let_go': return action.request_id ? [{ ...button, onPress: () => { void table(item, action, i); } }] : [];
-      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about) }) }] : []; }
+      case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
+      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
+      case 'booking_new_time_yes':
+      case 'booking_new_time_no': return action.booking_id && action.start_at ? [{ ...button, onPress: () => { void newTime(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
       default: return [];
     }
