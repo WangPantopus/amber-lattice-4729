@@ -79,7 +79,27 @@ const LOCAL_PROFILE_IDENTITY_SELECT = [
   'show_gig_history',
 ].join(', ');
 
-async function loadLocalIdentityMapForUsers(users, { requireProfiles = false } = {}) {
+// `usersRead`: the accounts' own read, when it is under way: the profiles need only their ids, so they don't wait for it.
+async function loadLocalIdentityMapForIds(ids, usersRead) {
+  const wanted = [...new Set((ids || []).filter(Boolean).map(String))];
+  const reads = wanted.length ? readLocalProfiles(wanted) : null;
+  reads?.catch(() => {}); // awaited below, if the accounts could be read
+  const { data, error } = await usersRead;
+  if (error) throw error;
+  return loadLocalIdentityMapForUsers(data || [], { reads });
+}
+
+function readLocalProfiles(ids) {
+  return Promise.all([
+    supabaseAdmin
+      .from('LocalProfile')
+      .select(LOCAL_PROFILE_IDENTITY_SELECT)
+      .in('user_id', ids),
+    verifiedResidentUserIds(ids),
+  ]);
+}
+
+async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null } = {}) {
   const userRows = (users || []).filter(Boolean);
   const usersById = new Map();
   for (const user of userRows) {
@@ -88,13 +108,7 @@ async function loadLocalIdentityMapForUsers(users, { requireProfiles = false } =
   if (usersById.size === 0) return new Map();
 
   // The profiles and the verified-resident check are read together.
-  const [{ data: profiles, error }, residents] = await Promise.all([
-    supabaseAdmin
-      .from('LocalProfile')
-      .select(LOCAL_PROFILE_IDENTITY_SELECT)
-      .in('user_id', [...usersById.keys()]),
-    verifiedResidentUserIds([...usersById.keys()]),
-  ]);
+  const [{ data: profiles, error }, residents] = await (reads || readLocalProfiles([...usersById.keys()]));
 
   if (error) {
     if (requireProfiles) throw error;
@@ -1025,9 +1039,10 @@ async function respondWithChatChanges(req, res, roomIds, identityUserId, snapsho
   const visible = changes.messages.filter((message) => !message.deleted);
   // Read boundaries come with the rooms that changed since the cursor. A read alone moves no room revision:
   // the apps recover reads of their own unconfirmed messages through readMessageIds (messageReadReceipts).
+  const senders = loadMessageSenders(visible);
   const [reactions, people, readReceipts, , moments, cards] = await Promise.all([
-    buildReactionSummary(visible.map((message) => message.id), req.user.id),
-    loadMessageSenders(visible),
+    buildReactionSummary(visible.map((message) => message.id), req.user.id, senders),
+    senders,
     chatReadReceipts(changedRoomIds),
     applyDirectReadReceipts(visible, req.user.id, { identityUserId }),
     momentQuotes(visible, req.user.id),
@@ -2142,9 +2157,10 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     // Batch-fetch reactions and senders for all visible messages to avoid N+1 queries
     const visibleMessages = (messages || []).slice(0, lim).reverse();
     const messageIds = visibleMessages.map((m) => m.id).filter(Boolean);
+    const senders = loadMessageSenders(visibleMessages);
     const [reactionMap, people, sendRefusal, , moments, cards] = await Promise.all([
-      buildReactionSummary(messageIds, userId),
-      loadMessageSenders(visibleMessages),
+      buildReactionSummary(messageIds, userId, senders),
+      senders,
       // The thread sends into the pair's direct room, which takes nothing to or from a draft or closed business:
       // the apps lock the composer with this sentence instead of letting a message fail.
       unpublishedDirectRoomRefusal(asBusinessUserId || userId, [otherUserId]).catch((refusalError) => {
@@ -2313,9 +2329,10 @@ router.get('/rooms/:roomId/messages', verifyToken, async (req, res) => {
     // Batch-fetch reactions and senders for all visible messages to avoid N+1 queries
     const visibleMessages = (messages || []).slice(0, lim).reverse();
     const messageIds = visibleMessages.map((m) => m.id).filter(Boolean);
+    const senders = loadMessageSenders(visibleMessages);
     const [reactionMap, people, sendRefusal, , moments, cards] = await Promise.all([
-      buildReactionSummary(messageIds, userId),
-      loadMessageSenders(visibleMessages),
+      buildReactionSummary(messageIds, userId, senders),
+      senders,
       sendRefusalRead,
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: participant.user_id }),
       momentQuotes(visibleMessages, userId),
@@ -3402,15 +3419,12 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     const peopleIds = page.entries.map((entry) => entry.other_id).filter(Boolean);
     const visibleRooms = page.entries.map((entry) => entry.room).filter(Boolean);
     const trainIds = visibleRooms.map((room) => room.support_train_id).filter(Boolean);
-    const [users, planStates, trains] = await Promise.all([
-      peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] },
+    // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
+    const [identities, planStates, trains, lastMoments] = await Promise.all([
+      loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
+        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] }),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
-    ]);
-    if (users.error || trains.error) throw users.error || trains.error;
-    const [identities, lastMoments] = await Promise.all([
-      loadLocalIdentityMapForUsers(users.data || []),
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).
       lastMessageMoments(page.entries.map((entry) => ({
         key: entry.entry_key,
@@ -3418,6 +3432,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         lastAt: entry.last_message ? entry.last_message_at : null,
       })), userId, req.user),
     ]);
+    if (trains.error) throw trains.error;
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
     const muted = new Set(preferences.data?.chat_muted_user_ids || []);
     const conversations = page.entries.map((entry) => {
