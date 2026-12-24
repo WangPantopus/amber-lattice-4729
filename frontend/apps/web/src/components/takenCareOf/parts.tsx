@@ -16,6 +16,8 @@ export const QUIET_BUTTON = `inline-flex min-h-[44px] items-center justify-cente
 /** The plain choices on a card: a soft fill, as the drawings have them. */
 export const SOFT_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-xl bg-app-surface-sunken px-4 py-2 text-[15px] font-semibold text-app-text transition hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-60 dark:bg-app-surface-raised ${FOCUS}`;
 export const FILLED_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary-600 px-4 py-2 text-[15px] font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
+/** A business's yes. */
+export const BUSINESS_BUTTON = FILLED_BUTTON.replace('bg-primary-600', 'bg-violet-700').replace('hover:bg-primary-700', 'hover:bg-violet-800');
 export const TEXT_BUTTON = `inline-flex min-h-[44px] items-center rounded-lg px-2 text-[14px] font-semibold text-primary-600 hover:underline disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
 
 /** A page only for a signed-in person whose switch is on: anyone else goes to `elsewhere`. True once it may draw. */
@@ -86,10 +88,12 @@ export function Tile({ look, large = false }: { look: Look; large?: boolean }) {
 }
 
 /** One row: what it is, then what happens next. It opens a page, does something, or (with neither) only says so. */
-export function Row({ look, lead, title, line, href, onOpen, trailing, current = false, under, testId }: {
+export function Row({ look, lead, title, line, href, onOpen, trailing, tag, current = false, under, testId }: {
   look?: Look;
   /** In place of the icon: a date, a face. */
   lead?: ReactNode; title: string; line?: ReactNode; href?: string | null; onOpen?: () => void; trailing?: ReactNode;
+  /** A quiet word before the arrow ("Weekdays"). */
+  tag?: ReactNode;
   /** The row whose page is open beside the list. */
   current?: boolean;
   /** Its own buttons, below the words. */
@@ -104,6 +108,7 @@ export function Row({ look, lead, title, line, href, onOpen, trailing, current =
         <span className="block break-words text-[15px] font-semibold leading-5 text-app-text">{title}</span>
         {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
       </span>
+      {tag ? <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-app-text-secondary">{tag}</span> : null}
       {(href || onOpen) && !hasButton ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /> : null}
     </>
   );
@@ -126,10 +131,10 @@ export function RowsWaiting({ rows = 3, label }: { rows?: number; label: string 
     <div role="status" aria-label={label} className="mb-6 animate-pulse divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface motion-reduce:animate-none" data-testid="rows-waiting">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-3 px-4 py-3">
-          <div className="h-10 w-10 rounded-xl bg-app-surface-sunken" />
+          <div className="h-10 w-10 rounded-xl bg-app-border" />
           <div className="flex-1 space-y-2">
-            <div className="h-4 w-3/5 rounded bg-app-surface-sunken" />
-            <div className="h-3 w-2/5 rounded bg-app-surface-sunken" />
+            <div className="h-4 w-3/5 rounded bg-app-border" />
+            <div className="h-3 w-2/5 rounded bg-app-border" />
           </div>
         </div>
       ))}

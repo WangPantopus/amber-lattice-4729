@@ -7,15 +7,19 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 const SLOW_MS = 2000;
 
 /** How old the page is, once it matters: a refresh that takes more than a moment, or no connection. */
-export default function AgeLine({ readAt, updating }: { readAt: number; updating: boolean }) {
-  const { isOnline } = useOnlineStatus();
+export default function AgeLine({ readAt, updating, always = false, offline = false }: {
+  readAt: number; updating: boolean;
+  /** Without the wait, and as if offline: for looking at it. */
+  always?: boolean; offline?: boolean;
+}) {
+  const isOnline = useOnlineStatus().isOnline && !offline;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!updating) { setSlow(false); return; }
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
     return () => clearTimeout(timer);
   }, [updating]);
-  if (!readAt || (isOnline && !(slow && updating))) return null;
+  if (!readAt || (isOnline && !((slow || always) && updating))) return null;
   const time = new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const Icon = isOnline ? Loader2 : WifiOff;
   return (
