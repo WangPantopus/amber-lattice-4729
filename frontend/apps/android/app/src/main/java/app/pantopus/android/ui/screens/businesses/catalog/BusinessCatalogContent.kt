@@ -171,7 +171,6 @@ data class BusinessCatalogItemDraft(
     fun soldAmong(places: List<StorefrontPlace>): BusinessCatalogItemDraft =
         if (places.isEmpty()) this else copy(soldAt = soldAt?.filter { id -> places.any { it.id == id } })
 
-
     /** Only a product or a menu item with one price can go in a bag. */
     val canBeOrdered: Boolean
         get() =

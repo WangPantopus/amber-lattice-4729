@@ -219,11 +219,8 @@ extension StorefrontCheckoutSheet {
             }
             if model.places.count > 1 {
                 Menu {
-                    ForEach(model.places) { place in
-                        Button { model.setPlace(place.id) } label: {
-                            if place.id == model.pickupPlace?.id { Image(systemName: "checkmark") }
-                            Text(place.name)
-                        }
+                    Picker("Pick up at", selection: Binding(get: { model.pickupPlace?.id }, set: { model.setPlace($0) })) {
+                        ForEach(model.places) { Text($0.name).tag(Optional($0.id)) }
                     }
                 } label: {
                     HStack(spacing: Spacing.s1) {

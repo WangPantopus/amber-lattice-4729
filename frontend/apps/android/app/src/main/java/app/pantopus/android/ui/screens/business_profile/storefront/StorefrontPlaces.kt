@@ -45,8 +45,7 @@ data class StorefrontPlaces(
 }
 
 /** The locations of each item that isn't sold at all of them. */
-fun List<BusinessCatalogItemDto>.soldAtSome(): Map<String, List<String>> =
-    mapNotNull { item -> item.soldAt?.let { item.id to it } }.toMap()
+fun List<BusinessCatalogItemDto>.soldAtSome(): Map<String, List<String>> = mapNotNull { item -> item.soldAt?.let { item.id to it } }.toMap()
 
 fun BusinessLocationDto.asPlace(): StorefrontPlace {
     val called = label?.trim().orEmpty()
