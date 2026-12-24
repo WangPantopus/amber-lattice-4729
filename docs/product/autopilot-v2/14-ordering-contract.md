@@ -54,6 +54,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"I was charged the wrong amount" asks one more thing** (7.1): `question` and `answer_starts`. Words of their own are allowed, not needed.
   - **Before a request is taken back** (7.2, one more fact) it says whether they could ask again.
   - **Today says what happens to a booking without an answer** (section 10).
+  - **The orders behind "6 refunds asked for"** (section 8): a filter of the shop's list, its count, and `order_id` on Business Home only when there is one.
 
 ---
 
@@ -387,7 +388,8 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 - **A refund with `ask_id`** goes through only while exactly that request is open. From then on the customer can't take it back. Without `ask_id` it is the shop's own refund, as today.
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
-- **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard, with `order_id` of the one that ends first).
+- **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard: `{ "count", "line", "order_id" }`). `order_id` only when `count` is 1, else `null`: then the line opens the orders below.
+- **"Refunds asked for":** `GET /api/businesses/{business}/orders?status=refund_asks` answers the orders whose request waits, the first to end first, up to 100 and all at once. `counts.refund_asks` is beside the other counts in every list. For people who may not refund: `403`, and no such count.
 - The team is told once when it comes, and once more a day before it ends.
 
 | Status | Code | What the app does |
