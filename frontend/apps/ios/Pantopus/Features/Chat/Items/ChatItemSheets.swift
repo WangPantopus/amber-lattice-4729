@@ -21,6 +21,7 @@ struct ChatSendItemSheet: View {
             ChatItemSearchList(
                 roomId: viewModel.itemRoomId,
                 isReady: isReady,
+                onRetry: readMenu,
                 asBusinessUserId: viewModel.actingBusinessId,
                 otherName: viewModel.itemOtherName,
                 prompt: "Search your plans, posts, businesses\u{2026}",
@@ -44,13 +45,16 @@ struct ChatSendItemSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .closesOnEscape("Cancel") { dismiss() }
             .task {
-                menu = await viewModel.itemMenu()
-                // Without the room, nobody can say what the other may open: the list then offers to try again.
+                await readMenu()
                 isReady = true
             }
         }
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("chatSendItemSheet")
+    }
+
+    private func readMenu() async {
+        menu = await viewModel.itemMenu()
     }
 }
 
@@ -75,7 +79,7 @@ struct ChatAskSheet: View {
                     ForEach(0..<5, id: \.self) { _ in Shimmer(height: 44, cornerRadius: Radii.md).listRowSeparator(.hidden) }
                 }
             }
-            .listStyle(.plain)
+            .chatPickList()
             .readableColumn()
             .navigationTitle(viewModel.itemOtherName.map { "Ask \($0)" } ?? "Ask for something")
             .navigationBarTitleDisplayMode(.inline)

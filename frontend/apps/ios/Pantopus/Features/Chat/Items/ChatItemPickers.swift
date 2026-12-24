@@ -14,6 +14,8 @@ struct ChatItemSearchList<Header: View>: View {
     let roomId: String?
     /// False while the conversation's room is still being read: without it, nobody can say what the other may open.
     var isReady = true
+    /// Reads the room again, after it couldn't be.
+    var onRetry: (@MainActor () async -> Void)?
     var asBusinessUserId: String?
     /// Only this kind.
     var kind: String?
@@ -35,38 +37,47 @@ struct ChatItemSearchList<Header: View>: View {
 
     var body: some View {
         List {
-            if search == nil { header().listRowSeparator(.hidden) }
-            if let cards {
-                ForEach(sections(of: cards), id: \.first?.ref) { section in
-                    if kind == nil, let heading = section.first?.group {
-                        Text(heading)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.top, Spacing.s1)
-                            .listRowSeparator(.hidden)
-                    }
-                    ForEach(section, id: \.ref) { card in row(card) }
-                }
-                if search == nil, kind == nil, !cards.isEmpty { note("These are your newest. Search to find more.") }
-                if cards.isEmpty { note(search.map { "Nothing found for \u{201C}\($0)\u{201D}." } ?? emptyText) }
-            } else if failed {
-                VStack(spacing: Spacing.s2) {
-                    note("We couldn\u{2019}t load your things.")
-                    Button("Try again") { attempt += 1 }
-                }
-                .frame(maxWidth: .infinity)
-                .listRowSeparator(.hidden)
-            } else {
-                ForEach(0..<4, id: \.self) { _ in
-                    Shimmer(height: 44, cornerRadius: Radii.md).listRowSeparator(.hidden)
-                }
-                .accessibilityLabel("Loading")
-            }
+            Group { rows }.listRowBackground(Theme.Color.appSurface)
         }
-        .listStyle(.plain)
+        .chatPickList()
         .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
         .task(id: "\(search ?? "")|\(attempt)|\(isReady)") { await load() }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if search == nil { header().listRowSeparator(.hidden) }
+        if let cards {
+            ForEach(sections(of: cards), id: \.first?.ref) { section in
+                if kind == nil, let heading = section.first?.group {
+                    Text(heading)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, Spacing.s1)
+                        .listRowSeparator(.hidden)
+                }
+                ForEach(section, id: \.ref) { card in row(card) }
+            }
+            if search == nil, kind == nil, !cards.isEmpty { note("These are your newest. Search to find more.") }
+            if cards.isEmpty { note(search.map { "Nothing found for \u{201C}\($0)\u{201D}." } ?? emptyText) }
+        } else if failed {
+            VStack(spacing: Spacing.s2) {
+                note("We couldn\u{2019}t load your things.")
+                Button("Try again") {
+                    Task {
+                        await onRetry?()
+                        attempt += 1
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+        } else {
+            ForEach(0..<4, id: \.self) { _ in
+                Shimmer(height: 44, cornerRadius: Radii.md).listRowSeparator(.hidden)
+            }
+            .accessibilityLabel("Loading")
+        }
     }
 
     private var search: String? {
@@ -137,6 +148,11 @@ struct ChatItemSearchList<Header: View>: View {
     private func load() async {
         if search != nil { try? await Task.sleep(for: .milliseconds(250)) }
         guard isReady, !Task.isCancelled else { return }
+        // Without the room, nobody can say what the other may open.
+        guard roomId != nil || kind != nil else {
+            failed = true
+            return
+        }
         do {
             let response: ChatItemMineResponse = try await APIClient.shared.request(
                 ChatItemEndpoints.mine(
@@ -180,6 +196,16 @@ extension ChatItemSearchList where Header == EmptyView {
     }
 }
 
+extension View {
+    /// One ground under the rows and the rest of the sheet, where an iPad's sheet is taller than its list.
+    func chatPickList() -> some View {
+        listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Color.appSurface)
+            .presentationBackground(Theme.Color.appSurface)
+    }
+}
+
 /// One of the person's own homes. `chosen` marks the one picked, where a button sends it.
 struct ChatItemHomeList: View {
     var chosen: String?
@@ -189,35 +215,39 @@ struct ChatItemHomeList: View {
 
     var body: some View {
         List {
-            if let homes {
-                ForEach(homes) { home in
-                    Button { onPick(home) } label: {
-                        HStack(spacing: Spacing.s2) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(home.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Color.appText)
-                                if home.name != home.address {
-                                    Text(home.address).font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary)
-                                }
-                            }
-                            Spacer(minLength: Spacing.s0)
-                            if chosen == home.id { Icon(.check, size: 18, color: Theme.Color.primaryInk) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(chosen == home.id ? .isSelected : [])
-                    .pointerRowHover()
-                }
-                if homes.isEmpty { Text("Add your home in Pantopus first.").foregroundStyle(Theme.Color.appTextSecondary) }
-            } else if failed {
-                Button("We couldn\u{2019}t load your homes. Try again") { Task { await load() } }
-            } else {
-                Shimmer(height: 44, cornerRadius: Radii.md).listRowSeparator(.hidden)
-            }
+            Group { rows }.listRowBackground(Theme.Color.appSurface)
         }
-        .listStyle(.plain)
+        .chatPickList()
         .task { await load() }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if let homes {
+            ForEach(homes) { home in
+                Button { onPick(home) } label: {
+                    HStack(spacing: Spacing.s2) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(home.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Color.appText)
+                            if home.name != home.address {
+                                Text(home.address).font(.system(size: 13)).foregroundStyle(Theme.Color.appTextSecondary)
+                            }
+                        }
+                        Spacer(minLength: Spacing.s0)
+                        if chosen == home.id { Icon(.check, size: 18, color: Theme.Color.primaryInk) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen == home.id ? .isSelected : [])
+                .pointerRowHover()
+            }
+            if homes.isEmpty { Text("Add your home in Pantopus first.").foregroundStyle(Theme.Color.appTextSecondary) }
+        } else if failed {
+            Button("We couldn\u{2019}t load your homes. Try again") { Task { await load() } }
+        } else {
+            Shimmer(height: 44, cornerRadius: Radii.md).listRowSeparator(.hidden)
+        }
     }
 
     private func load() async {
