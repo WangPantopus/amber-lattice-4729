@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -37,11 +39,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +67,10 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
 private val AVATAR = 120.dp
+private val SMALL_AVATAR = 72.dp
+
+/** Held sideways a phone is this low, and the buttons need the room. */
+private const val LOW_SCREEN_DP = 480
 private val CONTROL = 64.dp
 private val READING_WIDTH = 420.dp
 
@@ -84,6 +93,7 @@ fun CallScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val now = showing ?: return@Column
+        val isLow = LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
         Box(Modifier.fillMaxWidth().height(Spacing.s12).padding(horizontal = Spacing.s1)) {
             if (now.phase != CallPhase.OVER && now.phase != CallPhase.INCOMING) {
                 Box(
@@ -99,12 +109,17 @@ fun CallScreen(
             }
         }
         Column(
-            modifier = Modifier.weight(1f).widthIn(max = READING_WIDTH).padding(Spacing.s6),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .widthIn(max = READING_WIDTH)
+                    .padding(horizontal = Spacing.s6, vertical = if (isLow) Spacing.s0 else Spacing.s6),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CallAvatar(now.person, AVATAR)
-            Spacer(Modifier.height(Spacing.s4))
+            CallAvatar(now.person, if (isLow) SMALL_AVATAR else AVATAR)
+            Spacer(Modifier.height(if (isLow) Spacing.s2 else Spacing.s4))
             Text(
                 text = now.person.name,
                 fontSize = 28.sp,
@@ -115,7 +130,7 @@ fun CallScreen(
             )
             Spacer(Modifier.height(Spacing.s2))
             CallStatus(now, color = PantopusColors.appTextSecondary, size = 17)
-            Spacer(Modifier.height(Spacing.s10))
+            Spacer(Modifier.height(if (isLow) Spacing.s4 else Spacing.s10))
             Box(Modifier.heightIn(min = 100.dp), contentAlignment = Alignment.TopCenter) {
                 when {
                     now.phase == CallPhase.INCOMING -> Ringing(now, onAnswer, onEnd)
@@ -124,6 +139,7 @@ fun CallScreen(
                             PrimaryButton(title = "Open Settings", onClick = onSettings, modifier = Modifier.testTag("callSettings"))
                             GhostButton(title = "Not now", onClick = onDismiss)
                         }
+                    now.stays -> GhostButton(title = "Close", onClick = onDismiss)
                     now.phase != CallPhase.OVER -> Controls(now, outputs, onEnd, onMute, onOutput)
                 }
             }
@@ -161,6 +177,8 @@ private fun Controls(
         label = if (showing.isMuted) "Unmute" else "Mute",
         tag = "callMute",
         isOn = showing.isMuted,
+        // "Unmute" says it already.
+        saysOn = false,
         isEnabled = showing.isLive,
         onClick = onMute,
     )
@@ -218,6 +236,7 @@ private fun CallControl(
     onClick: () -> Unit,
     fill: Color? = null,
     isOn: Boolean = false,
+    saysOn: Boolean = true,
     isEnabled: Boolean = true,
 ) = Column(
     modifier =
@@ -228,7 +247,7 @@ private fun CallControl(
             .testTag(tag)
             .clearAndSetSemantics {
                 contentDescription = label
-                if (isOn) stateDescription = "On"
+                if (isOn && saysOn) stateDescription = "On"
             },
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -245,6 +264,13 @@ private fun CallControl(
     Text(label, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
 }
 
+fun initialsOf(name: String): String =
+    name
+        .split(' ')
+        .filter(String::isNotBlank)
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+
 @Composable
 fun CallAvatar(
     person: CallPersonDto,
@@ -253,13 +279,7 @@ fun CallAvatar(
     modifier = Modifier.size(size).clip(CircleShape).background(PantopusColors.primary600),
     contentAlignment = Alignment.Center,
 ) {
-    val initials =
-        person.name
-            .split(' ')
-            .filter(String::isNotBlank)
-            .take(2)
-            .joinToString("") { it.first().uppercase() }
-    Text(initials, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold, color = PantopusColors.appTextInverse)
+    Text(initialsOf(person.name), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold, color = PantopusColors.appTextInverse)
     if (person.photoUrl != null) {
         AsyncImage(person.photoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
@@ -285,7 +305,8 @@ fun CallStatus(
     }
     val words =
         when (showing.phase) {
-            CallPhase.INCOMING -> "Incoming voice call"
+            // Over the lock screen nothing else says which app rings.
+            CallPhase.INCOMING -> if (showing.isBusy) "Connecting…" else "Pantopus voice call"
             CallPhase.CALLING -> if (showing.isRinging) "Ringing…" else "Calling…"
             CallPhase.CONNECTING -> "Connecting…"
             CallPhase.CONNECTED -> lasted(((now - (since ?: now)) / 1_000).coerceAtLeast(0))
@@ -298,6 +319,10 @@ fun CallStatus(
         color = color,
         textAlign = TextAlign.Center,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("callStatus"),
+        // TalkBack says how it stands as it changes, but not the seconds.
+        modifier =
+            Modifier.testTag("callStatus").semantics {
+                if (showing.phase != CallPhase.CONNECTED) liveRegion = LiveRegionMode.Polite
+            },
     )
 }

@@ -107,12 +107,12 @@ fun CallBar(viewModel: CallInAppViewModel = hiltViewModel()) {
                     modifier =
                         Modifier
                             .clip(CircleShape)
-                            .background(PantopusColors.error)
+                            .background(PantopusColors.appSurface)
                             .clickable(role = Role.Button, onClick = viewModel.manager::hangUp)
                             .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
                             .semantics { contentDescription = "Hang up" }
                             .testTag("callBarEnd"),
-                ) { PantopusIconImage(PantopusIcon.PhoneOff, contentDescription = null, tint = PantopusColors.appTextInverse) }
+                ) { PantopusIconImage(PantopusIcon.PhoneOff, contentDescription = null, tint = PantopusColors.error) }
             }
         }
     }
@@ -151,7 +151,7 @@ data class ChatCallLine(
         when {
             state == "ringing" -> if (isMine) "Calling…" else "Calling you…"
             state == "active" -> "Voice call, going on now"
-            outcome == "answered" -> "Voice call, ${length(seconds)}"
+            outcome == "answered" -> if (seconds < 1) "Voice call" else "Voice call, ${length(seconds)}"
             outcome == "failed" -> "Voice call, couldn't connect"
             outcome == "declined" -> if (isMine) "Voice call, declined" else "You declined a voice call"
             !isMine -> "Missed voice call"
@@ -198,7 +198,10 @@ data class ChatCallLine(
     }
 }
 
-/** A call's line in the chat. A tap calls them back, where the two may still call each other, or returns to the call. */
+/**
+ * A call's line in the chat. "Call back" calls them, where the two may still call each other; the rest of it does nothing, so a
+ * stray tap rings nobody.
+ */
 @Composable
 fun ChatCallLineRow(
     messageId: String,
@@ -231,9 +234,6 @@ fun ChatCallLineRow(
                     .clip(RoundedCornerShape(Radii.lg))
                     .background(PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                    .clickable(enabled = next != null, role = Role.Button) {
-                        if (isHere) CallActivity.open(context) else person?.let { CallActivity.call(context, it) }
-                    }
                     .padding(start = Spacing.s3, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s2)
                     .testTag("chatCallLine"),
             verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +260,20 @@ fun ChatCallLineRow(
                     fontWeight = FontWeight.Medium,
                     color = if (isMissed) PantopusColors.error else PantopusColors.appText,
                 )
-                if (next != null) Text(next, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                if (next != null) {
+                    Text(
+                        text = next,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.primary600,
+                        modifier =
+                            Modifier
+                                .clickable(role = Role.Button) {
+                                    if (isHere) CallActivity.open(context) else person?.let { CallActivity.call(context, it) }
+                                }.padding(vertical = Spacing.s1)
+                                .testTag("chatCallBack"),
+                    )
+                }
             }
         }
         if (time != null) {

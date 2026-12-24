@@ -56,6 +56,8 @@ data class CallShowing(
     val since: Long? = null,
     /** Why it ended or didn't start, in words. */
     val note: String? = null,
+    /** The note says what to do, so it stays until the person closes it. */
+    val stays: Boolean = false,
     /** The microphone was refused: the way out is the system's settings. */
     val needsMicrophone: Boolean = false,
     /** Answering: waiting for the server. */
@@ -64,7 +66,7 @@ data class CallShowing(
     val isLive: Boolean get() = phase == CallPhase.CONNECTING || phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING
 
     /** It shows as a bar over the app's pages, its last word too. */
-    val hasBar: Boolean get() = phase != CallPhase.INCOMING && !needsMicrophone
+    val hasBar: Boolean get() = phase != CallPhase.INCOMING && !stays
 }
 
 /**
@@ -108,6 +110,9 @@ class CallManager
 
         /** The call a push rang for, until the server has said more about it. */
         private var pushedId: String? = null
+
+        /** When Answer was pressed. */
+        private var answeredAt = -SECOND_PRESS_MS - 1
 
         /** This device's id for this call. */
         private var endpointId = ""
@@ -191,7 +196,7 @@ class CallManager
         ) {
             val endpoint = endpointId
             when (val answer = repository.start(person.id, endpoint)) {
-                is NetworkResult.Failure -> if (mine == turn) finish(answer.error.message)
+                is NetworkResult.Failure -> if (mine == turn) finish(answer.error.message, stays = true)
                 is NetworkResult.Success -> {
                     val got = answer.data
                     if (mine != turn) {
@@ -223,6 +228,7 @@ class CallManager
             val now = state.value ?: return
             if (now.phase != CallPhase.INCOMING || now.isBusy) return
             val mine = turn
+            answeredAt = SystemClock.elapsedRealtime()
             show { copy(isBusy = true) }
             telecom.answered()
             scope.launch {
@@ -242,7 +248,7 @@ class CallManager
             show { copy(isBusy = true) }
             when (val answer = askToAnswer(id, endpoint, mine)) {
                 is NetworkResult.Failure -> {
-                    if (mine == turn) finish(answer.error.message)
+                    if (mine == turn) finish(answer.error.message, stays = true)
                     // Without a refusal the server may have given this device the call: then nobody is on it.
                     if (!answer.error.isRefusal) tellEnded(id, endpoint, failed = true)
                 }
@@ -270,6 +276,11 @@ class CallManager
 
         private val NetworkError.isRefusal: Boolean get() = code in 400..499
 
+        /** From the call's screen, where Hang up comes under the finger that has just pressed Answer. */
+        fun hangUpPressed() {
+            if (SystemClock.elapsedRealtime() - answeredAt > SECOND_PRESS_MS) hangUp()
+        }
+
         /** Decline, cancel or hang up. */
         fun hangUp() {
             val now = state.value ?: return
@@ -290,7 +301,7 @@ class CallManager
         /** The microphone was refused. An incoming call may still be answered on another device, so it isn't declined. */
         fun microphoneRefused(person: CallPersonDto? = null) {
             if (state.value == null && person != null) state.value = CallShowing(CallPhase.CALLING, person)
-            finish("Allow the microphone for Pantopus in Settings to make calls.")
+            finish("Allow the microphone for Pantopus in Settings to make calls.", stays = true)
             show { copy(needsMicrophone = true) }
         }
 
@@ -509,10 +520,11 @@ class CallManager
             ringback = null
         }
 
-        /** Puts everything of the call away. [note] stays for a moment; without one the screen goes at once. */
+        /** Puts everything of the call away. [note] stays for a moment, or until it is closed; without one the screen goes at once. */
         private fun finish(
             note: String?,
             outcome: String? = null,
+            stays: Boolean = false,
         ) {
             turn += 1
             deadline?.cancel()
@@ -539,11 +551,12 @@ class CallManager
                 state.value = null
                 return
             }
-            show { copy(phase = CallPhase.OVER, note = note, isBusy = false) }
+            show { copy(phase = CallPhase.OVER, note = note, stays = stays, isBusy = false) }
+            if (stays) return
             val mine = turn
             scope.launch {
                 delay(NOTE_MS)
-                if (mine == turn && state.value?.needsMicrophone != true) state.value = null
+                if (mine == turn) state.value = null
             }
         }
 
@@ -577,6 +590,7 @@ class CallManager
             const val ASK_MS = 4_000L
             const val ASK_AGAIN_MS = 1_000L
             const val NOTE_MS = 2_500L
+            const val SECOND_PRESS_MS = 1_000L
             const val RINGBACK_VOLUME = 60
         }
     }

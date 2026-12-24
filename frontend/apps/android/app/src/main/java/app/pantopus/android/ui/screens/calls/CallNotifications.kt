@@ -9,13 +9,19 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
 import app.pantopus.android.R
+import app.pantopus.android.ui.theme.PantopusColors
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -29,6 +35,8 @@ object CallNotifications {
     const val ID = 7_301
     private const val RINGING = "pantopus.call.ringing"
     private const val GOING_ON = "pantopus.call"
+    private const val ICON_PX = 192
+    private const val ICON_LETTERS_PX = 77f
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)
@@ -57,6 +65,7 @@ object CallNotifications {
             Person
                 .Builder()
                 .setName(showing.person.name)
+                .setIcon(initials(showing.person.name))
                 .setImportant(true)
                 .build()
         val hangUp =
@@ -91,6 +100,22 @@ object CallNotifications {
         val manager = EntryPointAccessors.fromApplication(context.applicationContext, ManagerEntryPoint::class.java).callManager()
         val showing = manager.showing.value?.takeIf { it.phase == CallPhase.INCOMING } ?: return
         runCatching { NotificationManagerCompat.from(context).notify(ID, of(context, showing)) }
+    }
+
+    /** The same blue circle as on the call's screen, where the system would draw a letter of its own. */
+    private fun initials(name: String): IconCompat {
+        val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val middle = ICON_PX / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = PantopusColors.primary600.toArgb()
+        canvas.drawCircle(middle, middle, middle, paint)
+        paint.color = PantopusColors.appTextInverse.toArgb()
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = ICON_LETTERS_PX
+        paint.isFakeBoldText = true
+        canvas.drawText(initialsOf(name), middle, middle - (paint.ascent() + paint.descent()) / 2, paint)
+        return IconCompat.createWithBitmap(bitmap)
     }
 
     private fun words(

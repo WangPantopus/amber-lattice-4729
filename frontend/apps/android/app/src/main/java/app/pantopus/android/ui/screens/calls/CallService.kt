@@ -47,7 +47,8 @@ class CallService : Service() {
         scope.launch {
             combine(manager.showing, manager.outputs, ::Pair).collect { (showing, outputs) ->
                 // The screen goes dark against the ear, only while the sound is in the earpiece.
-                holdEar(showing?.isLive == true && outputs.any { it.isChosen && it.kind == CallOutput.Kind.EARPIECE })
+                val isAtEar = showing?.isLive == true || showing?.phase == CallPhase.CALLING
+                holdEar(isAtEar && outputs.any { it.isChosen && it.kind == CallOutput.Kind.EARPIECE })
                 if (answeredStart > 0 && (showing == null || showing.phase == CallPhase.OVER)) stopSelf(answeredStart)
             }
         }

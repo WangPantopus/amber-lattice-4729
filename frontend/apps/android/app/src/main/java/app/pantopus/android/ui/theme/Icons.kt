@@ -9,14 +9,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Assignment
-import androidx.compose.material.icons.automirrored.filled.CallMade
-import androidx.compose.material.icons.automirrored.filled.CallMissed
-import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.automirrored.filled.PhoneCallback
+import androidx.compose.material.icons.automirrored.filled.PhoneForwarded
+import androidx.compose.material.icons.automirrored.filled.PhoneMissed
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -1207,9 +1207,9 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.VolumeX -> IconSource.Material(Icons.AutoMirrored.Filled.VolumeOff)
         PantopusIcon.PhoneOff -> IconSource.Material(Icons.Filled.CallEnd)
         PantopusIcon.MicOff -> IconSource.Material(Icons.Filled.MicOff)
-        PantopusIcon.PhoneIncoming -> IconSource.Material(Icons.AutoMirrored.Filled.CallReceived)
-        PantopusIcon.PhoneOutgoing -> IconSource.Material(Icons.AutoMirrored.Filled.CallMade)
-        PantopusIcon.PhoneMissed -> IconSource.Material(Icons.AutoMirrored.Filled.CallMissed)
+        PantopusIcon.PhoneIncoming -> IconSource.Material(Icons.AutoMirrored.Filled.PhoneCallback)
+        PantopusIcon.PhoneOutgoing -> IconSource.Material(Icons.AutoMirrored.Filled.PhoneForwarded)
+        PantopusIcon.PhoneMissed -> IconSource.Material(Icons.AutoMirrored.Filled.PhoneMissed)
     }
 
 /**

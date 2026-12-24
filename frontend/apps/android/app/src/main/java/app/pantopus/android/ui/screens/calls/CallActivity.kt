@@ -52,7 +52,7 @@ class CallActivity : ComponentActivity() {
                     showing = showing,
                     outputs = outputs,
                     onAnswer = ::answer,
-                    onEnd = manager::hangUp,
+                    onEnd = manager::hangUpPressed,
                     onMute = manager::toggleMute,
                     onOutput = manager::choose,
                     onSmaller = ::finish,
@@ -69,6 +69,12 @@ class CallActivity : ComponentActivity() {
             finish()
         }
         if (manager.showing.value == null && toCall == null) finish()
+    }
+
+    override fun onDestroy() {
+        // Closed with Back: its last word was read.
+        if (isFinishing) manager.dismiss()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
