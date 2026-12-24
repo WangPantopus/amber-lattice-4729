@@ -284,11 +284,13 @@ struct TakenCareOfView: View {
 /// Pause all's question, a button's own question, "This is on, but…", and what came of it.
 struct TakenCareQuestions: ViewModifier {
     @Bindable var viewModel: TakenCareOfViewModel
+    /// Off where the screen around it has a place for what came of it (Today).
+    var showsToast = true
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                if let toast = viewModel.toast {
+                if showsToast, let toast = viewModel.toast {
                     ToastView(message: toast)
                         .padding(.bottom, Spacing.s6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))

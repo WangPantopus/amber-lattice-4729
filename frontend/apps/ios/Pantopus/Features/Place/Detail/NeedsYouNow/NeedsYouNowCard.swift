@@ -74,7 +74,7 @@ struct NeedsYouNowCard: View {
             .id(lead.id)
             .transition(.opacity)
             ForEach(beside) { thing in
-                PlaceRowDivider()
+                if thing.id == beside.first?.id { PlaceRowDivider() } else { TakenCareDivider() }
                 NeedsYouRow(thing: thing) { onOpen(thing) }
             }
             if let line = model.moreLine(shownBelow: beside.count) {

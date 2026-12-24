@@ -13,6 +13,8 @@ import SwiftUI
 /// A thing's picture, words and buttons, without a surface of its own.
 struct NeedsYouLead: View {
     let thing: NeedsYouThing
+    /// Its name is the title of the page it stands on.
+    var isNamedAbove = false
     /// An act of this thing on its way to the server.
     var busyAct: String?
     /// Offline: the words stay, the buttons that send something rest.
@@ -28,7 +30,7 @@ struct NeedsYouLead: View {
                     if !typeSize.isAccessibilitySize {
                         NeedsYouPicture(kind: thing.kind, size: 46)
                     }
-                    NeedsYouWords(thing: thing, large: true)
+                    NeedsYouWords(thing: thing, large: true, isNamedAbove: isNamedAbove)
                         // One line of words stands level with the middle of the picture.
                         .frame(minHeight: typeSize.isAccessibilitySize ? nil : 46, alignment: .center)
                 }
@@ -158,12 +160,20 @@ struct NeedsYouRow: View {
 struct NeedsYouWords: View {
     let thing: NeedsYouThing
     let large: Bool
+    var isNamedAbove = false
+
+    /// Nothing but its name to say: then it is said here too.
+    private var hasMore: Bool {
+        thing.subtitle?.isEmpty == false || thing.line?.isEmpty == false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: large ? 4 : 2) {
-            Text(thing.title)
-                .scaledFont(large ? 19 : 16, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
+            if !isNamedAbove || !hasMore {
+                Text(thing.title)
+                    .scaledFont(large ? 19 : 16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+            }
             if let subtitle = large ? thing.subtitle : thing.line ?? thing.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .scaledFont(large ? 15 : 14)

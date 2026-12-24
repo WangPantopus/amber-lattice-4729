@@ -131,3 +131,30 @@ struct TodayCouldNotLoad: View {
         .accessibilityIdentifier("today.couldNotLoad")
     }
 }
+
+/// "Today" and the date at the accessibility text sizes. They stay in view over the page, so they stop growing before
+/// they would take its room.
+struct TodayLargestTitle: View {
+    let timeZone: TimeZone
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Today")
+                .scaledFont(22, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            TimelineView(.everyClockMinute) { minute in
+                Text(minute.date.formatted(Date.FormatStyle(timeZone: timeZone).weekday(.wide).month(.wide).day()))
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Spacing.s4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("today.title.large")
+    }
+}

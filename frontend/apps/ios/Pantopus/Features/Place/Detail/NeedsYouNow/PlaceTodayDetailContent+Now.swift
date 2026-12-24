@@ -68,7 +68,7 @@ extension PlaceTodayDetailContent {
             }
             if let days = ChristmasCountdownCard.days(open: HolidayCardDoors.shared.isOpen) {
                 ChristmasCountdownCard(days: days) { rootTabs.openChristmasCard() }
-                    .padding(.top, 24)
+                    .padding(.top, Spacing.s6)
             }
         }
         .placeColumn(.trailing, order: 7)

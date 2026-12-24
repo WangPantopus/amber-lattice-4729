@@ -109,8 +109,8 @@ private struct AsksOverList: ViewModifier {
     }
 }
 
-/// A thing's buttons, in the server's order: two side by side where they fit, more one under the other or, on a wide
-/// page, in a row.
+/// A thing's buttons, in the server's order: two side by side where they fit. Of three, the first and the last share a line
+/// and the longer one between them has its own under them; on a wide page all three share one.
 struct TakenCareButtons: View {
     let viewModel: TakenCareOfViewModel
     let controls: [AITakenCareRowDTO.Control]
@@ -120,16 +120,24 @@ struct TakenCareButtons: View {
     var body: some View {
         if controls.count == 2, !typeSize.isAccessibilitySize {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { buttons }
-                VStack(spacing: 10) { buttons }
+                HStack(spacing: 10) { buttons(controls) }
+                VStack(spacing: 10) { buttons(controls) }
+            }
+        } else if controls.count == 3, !typeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { buttons(controls) }
+                    .frame(minWidth: 620)
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) { buttons([controls[0], controls[2]]) }
+                    buttons([controls[1]])
+                }
             }
         } else {
-            // One under the other on a phone; on a wider page as many share a line as fit.
-            FittingColumns(minimum: 200, most: 3, spacing: 10) { buttons }
+            VStack(spacing: 10) { buttons(controls) }
         }
     }
 
-    private var buttons: some View {
+    private func buttons(_ controls: [AITakenCareRowDTO.Control]) -> some View {
         ForEach(controls) { control in
             let busy = viewModel.isBusy(control)
             TakenCareWideButton(

@@ -79,7 +79,14 @@ struct TodayNowSection: View {
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, isPaused: answer.isPaused, viewModel: care) { now.page = .takenCareOf($0) }
-                        .padding(.top, Spacing.s5)
+                        .modifier(TakenCareQuestions(viewModel: care, showsToast: false))
+                        .onChange(of: care.toast) { _, toast in
+                            guard let toast else { return }
+                            now.model.toast = toast
+                            care.toast = nil
+                        }
+                        // The line, the menu's number and the rows say the same.
+                        .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
                 } else {
                     TakingCareLine(words: words, isPaused: answer.isPaused) { now.page = .takenCareOf(nil) }
                         .padding(.top, Spacing.s2)

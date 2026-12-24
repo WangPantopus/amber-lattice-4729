@@ -85,7 +85,7 @@ struct NeedsYouPage: View {
                     }
                     PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                         ForEach(group.things) { thing in
-                            if thing.id != group.things.first?.id { PlaceRowDivider() }
+                            if thing.id != group.things.first?.id { TakenCareDivider() }
                             NeedsYouRow(thing: thing, isOpen: beside && openedId == thing.id) {
                                 if beside { pick(thing.id) } else { onOpen(thing) }
                             }
@@ -130,18 +130,26 @@ struct NeedsYouPage: View {
     @ViewBuilder
     private func pane(_ id: String) -> some View {
         if let thing = model.things.first(where: { $0.id == id }) {
-            ScrollView {
-                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                    NeedsYouLead(
-                        thing: thing,
-                        busyAct: model.busyAct(of: thing),
-                        canSend: NetworkMonitor.shared.isOnline,
-                        onOpen: { onOpen(thing) },
-                        onAct: { onAct(thing, $0) }
-                    )
+            VStack(spacing: Spacing.s0) {
+                TakenCareTopBar(title: thing.title) { pick(nil) }
+                ScrollView {
+                    PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                        NeedsYouLead(
+                            thing: thing,
+                            isNamedAbove: true,
+                            busyAct: model.busyAct(of: thing),
+                            canSend: NetworkMonitor.shared.isOnline,
+                            onOpen: { onOpen(thing) },
+                            onAct: { onAct(thing, $0) }
+                        )
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s4)
+                    .padding(.bottom, Spacing.s10)
                 }
-                .padding(Spacing.s4)
             }
+            .background(Theme.Color.appBg)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("needsYou.pane")
         }
     }

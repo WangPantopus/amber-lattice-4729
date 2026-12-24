@@ -174,7 +174,7 @@ struct AddressTodayTabView: View {
             HStack(alignment: .top, spacing: Spacing.s1) {
                 NavigationMenuButton(accessibilityIdentifier: "today.menu")
                     .padding(.top, -Spacing.s2)
-                titleBlock
+                if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
                 TopActionButtons(screen: "today")
                     .padding(.top, -Spacing.s2)
                 MessagesButton(accessibilityIdentifier: "today.chat")
@@ -182,6 +182,7 @@ struct AddressTodayTabView: View {
             }
             .padding(.leading, Spacing.s1)
             .padding(.trailing, Spacing.s2)
+            if hasLargestTitle { TodayLargestTitle(timeZone: placeTimeZone) }
             // At home | Around you, only where there is something around to show.
             if aroundYou.available, detail != nil {
                 TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
@@ -189,6 +190,11 @@ struct AddressTodayTabView: View {
             }
         }
         .padding(.vertical, 10)
+    }
+
+    /// The simpler Today at the accessibility text sizes: the title grows too, on a line of its own under the buttons.
+    private var hasLargestTitle: Bool {
+        TakenCareOfFlags.shared.isOn && dynamicTypeSize.isAccessibilitySize
     }
 
     private var titleBlock: some View {
