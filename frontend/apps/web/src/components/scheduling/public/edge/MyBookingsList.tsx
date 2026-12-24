@@ -352,6 +352,8 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
   const quietly = useRef(false);
   // Whose list was last read: a quiet read is only ever of the same one.
   const lastRead = useRef("");
+  // Who waits for the next read: an answered new time stays locked until the list says how it stands.
+  const waiting = useRef<(() => void)[]>([]);
   useBookingNews(() => {
     quietly.current = bookings !== null;
     setReloadKey((k) => k + 1);
@@ -377,6 +379,9 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
       .catch((err) => {
         if (cancelled || quiet) return;
         setError(decodeError(err).message);
+      })
+      .finally(() => {
+        if (!cancelled) waiting.current.splice(0).forEach((go) => go());
       });
     return () => {
       cancelled = true;
@@ -400,6 +405,19 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
 
   const active = tab === "upcoming" ? upcoming : past;
   const newTimes = (bookings ?? []).filter((b) => b.new_time);
+  const tabs = useRef<HTMLDivElement>(null);
+  const afterAnswer = async () => {
+    await new Promise<void>((resolve) => {
+      waiting.current.push(resolve);
+      quietly.current = true;
+      setReloadKey((k) => k + 1);
+    });
+    // The card goes with its answer: the keyboard goes on at the next one, or at the list.
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (document.querySelector<HTMLElement>('[data-testid="booking.newTime"]') ?? tabs.current?.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+    }, 60);
+  };
 
   return (
     <div>
@@ -423,10 +441,7 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
               <NewTime
                 key={b.id}
                 booking={b}
-                onAnswered={() => {
-                  quietly.current = true;
-                  setReloadKey((k) => k + 1);
-                }}
+                onAnswered={afterAnswer}
               />
             ))}
           </div>
@@ -434,7 +449,7 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
       )}
 
       {/* Segmented control */}
-      <div className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
+      <div ref={tabs} className="mb-5 flex gap-1 rounded-xl bg-app-surface-sunken p-1">
         {(["upcoming", "past"] as Tab[]).map((t) => (
           <button
             key={t}

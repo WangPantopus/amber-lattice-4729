@@ -41,7 +41,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const prepaid = order.payment_mode === 'prepaid';
   // While the customer asks for it, the refund's own button is in what they ask.
-  const mayRefund = may('refund') && !(order.refund_ask && !order.refund_ask.note_only);
+  const mayRefund = may('refund') && !order.refund_ask?.actions.some(({ kind }) => kind === 'refund');
   const paymentText = `${order.payment_state_text || (prepaid ? 'Paid by card' : 'Pay at pickup')} · ${order.total_text}`;
   const settled = ['authorized', 'paid', 'collected_at_pickup'].includes(order.payment_state ?? '') || (prepaid && !order.payment_state);
 

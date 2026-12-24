@@ -19,14 +19,16 @@ import { useSettling } from '@/components/takenCareOf/useSettling';
 
 /** The words the app holds (contract, section 13). */
 const DID_NOT_SEND = 'That didn’t send. Try again.';
+const UNSURE = 'We couldn’t tell if that went through.';
 const OWN_WORDS = 200;
 const CHOOSING = new Set(['can_ask', 'support', 'tell_only']);
 const MONEY = new Set(['coming_back', 'part_back', 'on_gift_card']);
 const HEADING = 'order-help';
+const OPEN = 'order-help-open';
 
 const statusOf = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode;
 const isRefusal = (error: unknown) => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
-const whyNot = (error: unknown) => (isRefusal(error) && (error as { message?: string } | null)?.message) || DID_NOT_SEND;
+const wordsIn = (error: unknown) => (isRefusal(error) && (error as { message?: string } | null)?.message) || null;
 const orderIn = (error: unknown) => (error as { data?: { order?: BuyerOrder } } | null)?.data?.order;
 
 type Step = { at: 'why' } | { at: 'words'; reason: string } | { at: 'team'; back: Step | null } | { at: 'done'; title: string; line: string };
@@ -38,7 +40,9 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
   const [step, setStep] = useState<Step | null>(null);
   /** Their own words for "Something else", kept while they look at another choice. */
   const [own, setOwn] = useState('');
-  const [letter, setLetter] = useState<string | null>(null);
+  const [letter, setLetter] = useState('');
+  /** Its answer was lost: another try can reach Pantopus twice, and says so. */
+  const [maybeSent, setMaybeSent] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const acted = useRef(false);
@@ -49,11 +53,16 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
   useEffect(() => {
     if (before.current === state) return;
     before.current = state;
-    if (mine.current) setTimeout(() => document.getElementById(HEADING)?.focus({ preventScroll: true }), 60);
+    // Answered, or on its way back, while the choices were open: they don't come back by themselves.
+    if (!CHOOSING.has(state)) setStep((now) => (now?.at === 'why' || now?.at === 'words' ? null : now));
+    if (mine.current) setTimeout(() => (document.getElementById(HEADING) ?? document.getElementById(OPEN))?.focus({ preventScroll: true }), 60);
     mine.current = false;
   }, [state]);
   if (!help) return null;
 
+  const can = (kind: string) => help.actions.find((action) => action.kind === kind);
+  const letterTo = can('write_to_pantopus');
+  const about = letterTo?.about ?? `Order ${order.order_number}`;
   const close = () => { setStep(null); setProblem(null); };
   /** One tap on the order. A lost answer isn't a no: the order as it is now says whether it went through. */
   const run = async (name: string, act: () => Promise<{ order: BuyerOrder }>, went: (order: BuyerOrder) => boolean): Promise<BuyerOrder | null> => {
@@ -67,11 +76,12 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
       onOrder(now);
       return now;
     } catch (error) {
-      const now = orderIn(error) ?? (isRefusal(error) && statusOf(error) !== 409 ? undefined : await onAgain().catch(() => undefined));
+      const clear = isRefusal(error) && statusOf(error) !== 409;
+      const now = orderIn(error) ?? (clear ? undefined : await onAgain().catch(() => undefined));
       if (now) onOrder(now);
       if (now && went(now)) return now;
       mine.current = false;
-      setProblem(whyNot(error));
+      setProblem(wordsIn(error) ?? (now ? DID_NOT_SEND : UNSURE));
       return null;
     } finally {
       setBusy(null);
@@ -84,20 +94,22 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     if (ask) { close(); setOwn(''); } else setStep({ at: 'done', title: now.help?.told_line ?? `${shop} has your note`, line: 'Nothing else was asked.' });
   };
   const write = async () => {
-    if (busy || !isOnline || !letter?.trim()) return;
+    if (busy || !isOnline || !letter.trim()) return;
     setBusy('team');
     setProblem(null);
     try {
-      await support.sendFeedback(letter.trim(), 'problem');
-      setLetter(null);
+      await support.sendFeedback(`${about}, ${shop}: ${letter.trim()}`, 'problem');
+      setLetter('');
+      setMaybeSent(false);
       setStep({ at: 'done', title: 'Sent to Pantopus', line: 'The answer comes by email.' });
     } catch (error) {
-      setProblem(whyNot(error));
+      if (!isRefusal(error)) setMaybeSent(true);
+      setProblem(wordsIn(error) ?? `${UNSURE} Sending it again may send it twice.`);
     } finally {
       setBusy(null);
     }
   };
-  const toTeam = (back: Step | null) => { setProblem(null); setLetter((was) => was ?? `About order ${order.order_number} from ${shop}: `); setStep({ at: 'team', back }); };
+  const toTeam = (back: Step | null) => { setProblem(null); setStep({ at: 'team', back }); };
 
   const offline = 'You’re offline. Nothing is sent, now or later, until you press the button again.';
   const back = (to: Step | null): DecisionButton => ({ label: to ? 'Back' : 'Close', disabled: busy !== null, onPress: () => { setProblem(null); setStep(to); } });
@@ -105,32 +117,35 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     if (!step) return null;
     if (step.at === 'done') return { kind: 'sent', view: { title: step.title, line: step.line, close: { label: 'Close', onPress: close } } };
     if (step.at === 'team') return { kind: 'decision', view: {
-      look: { icon: Mail, tile: LOOKS.money.tile }, title: 'Write to Pantopus', line: `Order ${order.order_number}, ${shop}`,
-      words: letter ?? '', onWords: (next) => { setLetter(next); setProblem(null); }, wordsMax: 4000,
-      facts: [{ icon: Mail, title: 'Goes to the Pantopus team', line: 'They answer by email.' }],
+      look: { icon: Mail, tile: LOOKS.money.tile }, title: 'Write to Pantopus', line: `${about}, ${shop}`,
+      words: letter, wordsLabel: 'What happened?', onWords: (next) => { setLetter(next); if (!maybeSent) setProblem(null); }, wordsMax: 3800,
+      facts: [{ icon: Mail, title: 'Goes to the Pantopus team, with the order number', line: 'They answer by email.' }],
       warning: isOnline ? problem ?? undefined : offline,
-      yes: { label: 'Send', disabled: !isOnline || !letter?.trim(), working: busy === 'team' ? 'Sending…' : undefined, onPress: () => { void write(); } }, others: [back(step.back)],
+      yes: { label: maybeSent ? 'Send again' : 'Send', disabled: !isOnline || !letter.trim(), working: busy === 'team' ? 'Sending…' : undefined, onPress: () => { void write(); } }, others: [back(step.back)],
     } };
     // It was answered, or the money is on its way, while the sheet was open.
     if (!CHOOSING.has(help.state)) return null;
     if (step.at === 'why') return { kind: 'decision', view: {
       look: LOOKS.money, title: 'Something was wrong', line: `${shop}, order ${order.order_number}`,
-      steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label }) => ({ label, onPress: () => setStep({ at: 'words', reason: key }) })) }, others: [back(null)],
+      steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label }) => ({ label, onPress: () => setStep({ at: 'words', reason: key }) })) },
+      others: [...(letterTo ? [{ label: letterTo.label, disabled: busy !== null, onPress: () => toTeam(step) }] : []), back(null)],
     } };
     const reason = help.reasons.find(({ key }) => key === step.reason);
     if (!reason) return null;
     const theirs = reason.words === null || reason.key === 'other';
     const words = theirs ? own : reason.words ?? '';
     const empty = !words.trim();
-    const asks = help.state === 'can_ask' && help.ask;
-    const tell: DecisionButton = { label: 'Just let them know', disabled: !isOnline || empty || !!help.told_line || busy === 'ask', working: busy === 'tell' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), false); } };
+    const [asking, telling] = [can('ask_refund'), can('tell_shop')];
+    const asks = asking && help.ask;
+    const tell: DecisionButton | null = telling ? { label: telling.label, disabled: !isOnline || empty || busy === 'ask', working: busy === 'tell' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), false); } } : null;
+    if (!asks && !tell) return null;
     const view: DecisionView = {
       look: LOOKS.money, title: asks ? asks.title : reason.label, line: (asks ? asks.line : help.line) ?? undefined,
       words, wordsLabel: theirs ? 'What was wrong?' : undefined, onWords: theirs ? (next) => { setOwn(next); setProblem(null); } : undefined, wordsMax: OWN_WORDS,
       facts: [...(asks ? [{ icon: Store, title: asks.seen_by, line: asks.after }] : [{ icon: Store, title: `Only ${shop} sees this` }]), ...(help.told_line ? [{ icon: Info, title: help.told_line }] : [])],
       warning: isOnline ? problem ?? undefined : offline,
-      yes: asks ? { label: 'Ask for a refund', disabled: !isOnline || empty || busy === 'tell', working: busy === 'ask' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), true); } } : tell,
-      others: [...(asks ? [tell] : help.state === 'support' ? [{ label: 'Write to Pantopus', disabled: busy !== null, onPress: () => toTeam(step) }] : []), back({ at: 'why' })],
+      yes: asks ? { label: asking.label, disabled: !isOnline || empty || busy === 'tell', working: busy === 'ask' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), true); } } : tell!,
+      others: [...(asks && tell ? [tell] : []), back({ at: 'why' })],
       nothing: asks ? 'If you do nothing, nothing is asked.' : undefined,
     };
     return { kind: 'decision', view };
@@ -145,7 +160,9 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     <div {...settling} data-testid={`orderHelp.${help.state}`}>
       {CHOOSING.has(help.state) ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="button" onClick={() => setStep({ at: 'why' })} className={SOFT_BUTTON} data-testid="orderHelp.open">Something was wrong</button>
+          {/* Nothing left to send to the shop: what is left is shown as it is. */}
+          {help.reasons.length ? <button type="button" id={OPEN} onClick={() => setStep({ at: 'why' })} className={SOFT_BUTTON} data-testid="orderHelp.open">Something was wrong</button>
+            : buttons.map((button) => <ActionButton key={button.label} button={button} look={SOFT_BUTTON} />)}
           {help.told_line ? <p className="text-sm text-app-text-secondary">{help.told_line}</p> : null}
         </div>
       ) : (

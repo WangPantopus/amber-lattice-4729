@@ -370,14 +370,15 @@ export interface OrderHelp {
   title: string | null;
   line: string | null;
   facts: string[];
+  /** None once nothing is left to send to the shop. `words` is null for their own. */
   reasons: { key: string; label: string; words: string | null }[];
   /** With "can_ask". */
   ask: { title: string; line: string; seen_by: string; after: string } | null;
   /** "Mill Café has your note". */
   told_line: string | null;
   answer_by: string | null;
-  /** "take_back_refund" and "write_to_pantopus"; a client leaves out one it doesn't know. */
-  actions: { kind: string; label: string; style: string }[];
+  /** What is left to do: "ask_refund", "tell_shop", "take_back_refund", and "write_to_pantopus" with what it is `about`; a client leaves out one it doesn't know. */
+  actions: { kind: string; label: string; style: string; id?: string; about?: string }[];
 }
 
 /** The buyer's own order. */
@@ -421,7 +422,18 @@ export interface QueueOrder extends OrderCore {
   };
   can_refund: boolean;
   /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
-  refund_ask?: { state: string; title: string; words: string | null; line: string | null; note_only: boolean } | null;
+  refund_ask?: {
+    /** "asked", "agreed", "said_no", "no_answer" or "told". */
+    state: string;
+    title: string;
+    words: string | null;
+    line: string | null;
+    note_only: boolean;
+    /** "A full refund cancels this order." */
+    refund_note?: string | null;
+    /** While it waits for an answer: "refund" with its `amount_cents`, and "decline_refund". */
+    actions: { kind: string; label: string; style: string; amount_cents?: number }[];
+  } | null;
   external_sync: { provider: string; external_order_id: string | null; error: string | null } | null;
   show_stripe_unlock_prompt: boolean;
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
