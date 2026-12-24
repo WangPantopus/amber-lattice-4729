@@ -624,6 +624,12 @@ class StorefrontCheckoutViewModel
 
         // ---- placing it ----
 
+        /** The one thing somebody wants to know at that moment comes with it. */
+        private fun declinedWords(said: String?): String {
+            val words = said ?: "Your card was declined. Try another one."
+            return if (words.contains("charged", ignoreCase = true)) words else "$words You weren't charged."
+        }
+
         /** One order at a time: the button is off from the first tap until the server has answered. */
         fun place() {
             val ui = _ui.value
@@ -770,7 +776,7 @@ class StorefrontCheckoutViewModel
             when (outcome) {
                 CheckoutOutcome.Paid -> viewModelScope.launch { settle(sure = true) }
                 CheckoutOutcome.Canceled -> letGo("Your card wasn't charged. Your bag is still here.", askFirst = false)
-                is CheckoutOutcome.Declined -> letGo(outcome.message ?: "Your card was declined. Try another one.", askFirst = true)
+                is CheckoutOutcome.Declined -> letGo(declinedWords(outcome.message), askFirst = true)
             }
         }
 
