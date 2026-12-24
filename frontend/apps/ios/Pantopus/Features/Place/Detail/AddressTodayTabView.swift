@@ -40,6 +40,9 @@ struct AddressTodayTabView: View {
     @State private var nowPage: TodayNowPage?
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
+    /// "Finding things" (`finding_things`, 2026-12-24): the choice that is open, and the one pick on Around you.
+    @State private var finder = OneIdeaModel()
+    @State private var pick = AroundPick()
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
     @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
@@ -84,6 +87,9 @@ struct AddressTodayTabView: View {
                 if rootTabs.selected == .today { await needsYou.load() }
             }
             .modifier(TodayNowUpdates(model: now, page: $nowPage, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
+            .modifier(FindsThings(model: finder) { words in askTopic = .today(homeId: nil, words: words) })
+            .modifier(PicksAround(pick: pick, showsAround: showsAround && rootTabs.selected == .today, account: currentUserID))
+            .onChange(of: "\(rootTabs.selected)|\(currentUserID ?? "")") { _, _ in finder.close() }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
             .task(id: aroundKey) {
@@ -137,6 +143,11 @@ struct AddressTodayTabView: View {
         TakenCareOfFlags.shared.isOn ? now : nil
     }
 
+    /// The four choices show, for someone with no address.
+    private var finds: Bool {
+        FindingThingsFlags.shared.isOn
+    }
+
     /// The home "Needs you" is told Today shows: its tasks due later are on "Coming up at home" already.
     private var shownHomeId: String? {
         // Known before the day itself has loaded, so the list is asked for once, for the right home.
@@ -156,71 +167,6 @@ struct AddressTodayTabView: View {
         resolved = false
         WidgetSnapshotStore.shared.clearToday()
         return true
-    }
-
-    /// The side menu first, then the title, date and address, then 🔍 and + (Navigation & UX Simplification,
-    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title) and the chat
-    /// button at the end (founder decisions 2026-10-20 and 2026-11-08). Over
-    /// Around you's two pages it is the list's page wide, so the open post
-    /// beside it has the screen's height.
-    private func header(_ pages: TodayAroundYouColumns?) -> some View {
-        headerRows
-            .frame(width: pages?.leadingWidth)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var headerRows: some View {
-        VStack(spacing: Spacing.s2) {
-            HStack(alignment: .top, spacing: Spacing.s1) {
-                NavigationMenuButton(accessibilityIdentifier: "today.menu")
-                    .padding(.top, -Spacing.s2)
-                if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
-                TopActionButtons(screen: "today")
-                    .padding(.top, -Spacing.s2)
-                MessagesButton(accessibilityIdentifier: "today.chat")
-                    .padding(.top, -Spacing.s2)
-            }
-            .padding(.leading, Spacing.s1)
-            .padding(.trailing, Spacing.s2)
-            if hasLargestTitle { TodayLargestTitle(timeZone: placeTimeZone) }
-            // At home | Around you, only where there is something around to show.
-            if aroundYou.available, detail != nil {
-                TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
-                    .padding(.horizontal, Spacing.s4)
-            }
-        }
-        .padding(.vertical, 10)
-    }
-
-    /// The simpler Today at the accessibility text sizes: the title grows too, on a line of its own under the buttons.
-    private var hasLargestTitle: Bool {
-        TakenCareOfFlags.shared.isOn && dynamicTypeSize.isAccessibilitySize
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Today")
-                    .font(.system(size: 22, weight: .bold))
-                    .kerning(-0.4)
-                    .foregroundStyle(Theme.Color.appText)
-                // The date beside the title (the f1-today-tab design); it turns over at midnight.
-                TimelineView(.everyClockMinute) { minute in
-                    Text(minute.date.formatted(
-                        Date.FormatStyle(timeZone: placeTimeZone)
-                            .weekday(.abbreviated)
-                            .month(.abbreviated)
-                            .day()
-                    ))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                }
-            }
-            if let detail, case let .loaded(intel) = detail.state {
-                TodayAddressLine(place: intel.place, isArea: detail.area != nil)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var placeTimeZone: TimeZone {
@@ -243,11 +189,11 @@ struct AddressTodayTabView: View {
                 Group {
                     // The magazine (December 2, 2026); a server from before it sends the page as it was.
                     if page.magazine != nil {
-                        AroundYouMagazineView(model: aroundYou.magazine, readerBeside: pages != nil) {
+                        AroundYouMagazineView(model: aroundYou.magazine, readerBeside: pages != nil, pick: pick) {
                             await aroundYou.load(for: detail, viewerId: currentUserID)
                         }
                     } else {
-                        TodayAroundYouPage(page: page, model: aroundYou, postBeside: pages != nil) {
+                        TodayAroundYouPage(page: page, model: aroundYou, postBeside: pages != nil, pick: pick) {
                             await aroundYou.load(for: detail, viewerId: currentUserID)
                         }
                     }
@@ -286,11 +232,15 @@ struct AddressTodayTabView: View {
                     async let brief: Void = dayBrief.load(viewerId: currentUserID, place: briefPlace, force: true)
                     _ = await (around, brief)
                 },
-                onOpenPlace: { openBallot() }
+                onOpenPlace: { openBallot() },
+                // A city kept before an address: the four choices under its Ask bar.
+                onFind: finds && detail.area != nil && claimInReview == nil ? { finder.ask($0) } : nil
             )
             .id(detail.identity)
         } else if loadFailed {
             withoutPlace { couldNotLoad }
+        } else if finds {
+            firstVisit
         } else {
             // No address yet and no city kept: Today starts where they are.
             withoutPlace { TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() } }
@@ -442,6 +392,104 @@ private struct TodayAddressLine: View {
 }
 
 extension AddressTodayTabView {
+    /// The side menu first, then the title, date and address, then 🔍 and + (Navigation & UX Simplification,
+    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title) and the chat
+    /// button at the end (founder decisions 2026-10-20 and 2026-11-08). Over
+    /// Around you's two pages it is the list's page wide, so the open post
+    /// beside it has the screen's height.
+    private func header(_ pages: TodayAroundYouColumns?) -> some View {
+        headerRows
+            .frame(width: pages?.leadingWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var headerRows: some View {
+        VStack(spacing: Spacing.s2) {
+            HStack(alignment: .top, spacing: Spacing.s1) {
+                NavigationMenuButton(accessibilityIdentifier: "today.menu")
+                    .padding(.top, -Spacing.s2)
+                if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
+                TopActionButtons(screen: "today")
+                    .padding(.top, -Spacing.s2)
+                MessagesButton(accessibilityIdentifier: "today.chat")
+                    .padding(.top, -Spacing.s2)
+            }
+            .padding(.leading, Spacing.s1)
+            .padding(.trailing, Spacing.s2)
+            if hasLargestTitle { TodayLargestTitle(timeZone: placeTimeZone) }
+            // At home | Around you, only where there is something around to show.
+            if aroundYou.available, detail != nil {
+                TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
+                    .padding(.horizontal, Spacing.s4)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    /// The simpler Today at the accessibility text sizes: the title grows too, on a line of its own under the buttons.
+    private var hasLargestTitle: Bool {
+        TakenCareOfFlags.shared.isOn && dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Today")
+                    .font(.system(size: 22, weight: .bold))
+                    .kerning(-0.4)
+                    .foregroundStyle(Theme.Color.appText)
+                // The date beside the title (the f1-today-tab design); it turns over at midnight.
+                TimelineView(.everyClockMinute) { minute in
+                    Text(minute.date.formatted(
+                        Date.FormatStyle(timeZone: placeTimeZone)
+                            .weekday(.abbreviated)
+                            .month(.abbreviated)
+                            .day()
+                    ))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                }
+            }
+            if detail == nil, finds, resolved, !loadFailed {
+                Text("No address yet")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+            }
+            if let detail, case let .loaded(intel) = detail.state {
+                TodayAddressLine(place: intel.place, isArea: detail.area != nil)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Someone's first visit, with no address and no city kept: one question, four choices, or their own words. What needs
+    /// them comes first only when it can't wait; what the start card offered stays as two rows at the end.
+    private var firstVisit: some View {
+        FirstVisitView(
+            choices: FindingChoice.all(),
+            onChoose: { choice in IdeaWant(rawValue: choice.id).map { finder.ask($0) } },
+            onAsk: { askTopic = .today(homeId: nil) },
+            before: { if now.lead?.isSoon == true { firstVisitNeeds } },
+            after: {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    // "You're all set" would answer a question nobody asked yet.
+                    if now.lead?.isSoon != true, now.hasSomething {
+                        firstVisitNeeds
+                    }
+                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
+                }
+            },
+            start: {
+                FirstVisitStartRows(onLocated: showArea) { rootTabs.openAddressFirst() }
+                    .padding(.top, Spacing.s4)
+            }
+        )
+    }
+
+    private var firstVisitNeeds: some View {
+        TodayNowSection(now: TodayNowExtras(model: now, page: $nowPage, homeId: nil, tabs: rootTabs), saysAllSet: false)
+    }
+
     /// The assistant takes the side of Around you's second page. Turning to Around you beside it closes the story or post
     /// left open there, else the one page would push it over Today and the assistant; one with a reply half written is
     /// kept all the same, with its words. Under At home both stay as they were.
@@ -696,6 +744,7 @@ private struct AddressTodayLoaded: View {
     let onResolvePlace: () async -> Void
     let onRefreshAround: () async -> Void
     let onOpenPlace: () -> Void
+    var onFind: ((IdeaWant) -> Void)?
     @State private var scope = HomeClaimSessionScope(api: .shared)
     @State private var savedAnchorMatches = false
     @State private var sessionChanged = false
@@ -786,7 +835,8 @@ private struct AddressTodayLoaded: View {
                         lead: claim != nil || savedAnchorMatches ? AnyView(lead) : nil,
                         onAddAddress: onAddAddress,
                         localBriefs: localBriefs,
-                        dayBrief: dayBrief
+                        dayBrief: dayBrief,
+                        onFind: onFind
                     )
                 )
             }

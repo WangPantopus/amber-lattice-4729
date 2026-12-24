@@ -156,6 +156,10 @@ extension PlaceTodayDetailContent {
         if let tab {
             TodayAskBar(onAsk: tab.onAsk)
                 .padding(.top, Spacing.s4)
+            if let onFind = tab.onFind {
+                FirstVisitChoices(choices: FindingChoice.all()) { choice in IdeaWant(rawValue: choice.id).map(onFind) }
+                    .padding(.top, Spacing.s4)
+            }
             if readyWeather != nil, houseOn { houseQuestion(proxy: proxy) }
         }
     }
