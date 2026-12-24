@@ -1,0 +1,305 @@
+'use strict';
+
+/**
+ * Finding things: one good idea at a time (docs/product/autopilot-v2/11-finding-things-contract.md), behind the switch
+ * `finding_things`. POST /api/ideas answers with one real row that fits this hour and this place (a plan, an event, a
+ * place that is open, a park, a task at home), or says plainly that nothing does. The order and the words are written in
+ * code, never by the model, and nothing is stored: the app sends back what it has already shown.
+ */
+
+const { DateTime } = require('luxon');
+const logger = require('../../utils/logger');
+const metrics = require('../../utils/metrics');
+const { isFeatureEnabled } = require('../featureFlagService');
+const { zoneFor } = require('../ai/plainTimes');
+const { placeFor } = require('./where');
+const { toEat, toWalk, toRead } = require('./places');
+const { outdoors } = require('./weather');
+const { upcomingEvents } = require('./events');
+const { plansToJoin, plansOn } = require('./plans');
+const { tasksToDo } = require('./tasks');
+
+const SWITCH = 'finding_things';
+const WANTS = ['eat', 'do', 'done', 'friends', 'around'];
+const SIGNED_OUT = new Set(['eat', 'do']);
+// The whole answer takes at most four seconds. A source that hasn't answered by its time couldn't be read; the first look
+// at a new area's places takes the longest.
+const ANSWER_MS = 3900;
+const SOURCE_MS = 1500;
+const PLACES_MS = 3500;
+const WEATHER_MS = 2500;
+// A plan or an event: time to get there, and still this part of the day.
+const STARTS_FROM = { minutes: 30 };
+const STARTS_TO = { hours: 6 };
+const NEXT_WITHIN = { hours: 36 };
+const NIGHT_FROM = 22;
+const NIGHT_TO = 5;
+
+/** Is Finding things on? For someone signed out only when it is on for everyone. */
+const ideasOn = (user) => isFeatureEnabled(SWITCH, user ? { id: user.id, role: user.role } : null);
+
+function within(ms, promise) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+const minutesOf = (now) => now.hour * 60 + now.minute;
+const isNight = (now) => now.hour >= NIGHT_FROM || now.hour < NIGHT_TO;
+
+function mealHeading(now) {
+  const at = minutesOf(now);
+  if (at >= 300 && at < 630) return 'Breakfast nearby';
+  if (at >= 630 && at < 900) return 'Lunch nearby';
+  if (at >= 1020 && at < 1290) return 'Dinner nearby';
+  return 'Something to eat nearby';
+}
+const isMealtime = (now) => { const at = minutesOf(now); return (at >= 630 && at < 840) || (at >= 1020 && at < 1200); };
+
+const HEADINGS = { do: 'Something to do', done: 'Get something done', friends: 'See friends', around: 'Right now' };
+const headingOf = (want, now) => (want === 'eat' ? mealHeading(now) : HEADINGS[want]);
+
+const button = (kind, label, style = 'plain', more = {}) => ({ kind, label, style, ...more });
+const TRY_ELSE = button('change', 'Try something else');
+const say = (title, line = null, note = null) => ({ title, line, note });
+const FORGOTTEN = 'Used for this answer, then forgotten.';
+
+// ─── The sources, each read on its own ─────────────────────────────────────
+
+/**
+ * Runs the sources of a choice side by side: { of: name → result or null, failed: names that couldn't be read }.
+ * @param {Record<string, [number, () => Promise<any>]>} sources  Each with its own time.
+ * @param {number} until  When the answer must be on its way.
+ */
+async function readAll(sources, until) {
+  const names = Object.keys(sources);
+  const results = await Promise.allSettled(names.map((name) => within(Math.min(sources[name][0], Math.max(0, until - Date.now())), Promise.resolve().then(sources[name][1]))));
+  const of = {};
+  const failed = [];
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') of[names[i]] = result.value;
+    else {
+      of[names[i]] = null;
+      failed.push(names[i]);
+      // Never the place, nor anything that names it.
+      logger.warn('ideas.source_failed', { source: names[i], error: result.reason?.message });
+    }
+  });
+  return { of, failed };
+}
+
+const timed = (read, from, to) => (read || []).filter(({ at }) => at >= from && at <= to);
+
+function thingsOn({ user, where, now, opens }) {
+  const read = { user, where, now, from: now.plus(STARTS_FROM), to: now.plus(NEXT_WITHIN), opens };
+  const canOpenPlans = !opens || opens.has('plan');
+  return {
+    plans: [SOURCE_MS, () => (canOpenPlans ? plansToJoin(read) : [])],
+    events: [PLACES_MS, () => upcomingEvents(read)],
+  };
+}
+
+/** What starts within the next hours, and the first thing after that. */
+function onNow({ plans, events }, now) {
+  const all = [...(plans || []), ...(events || [])].sort((a, b) => a.at - b.at);
+  const to = now.plus(STARTS_TO);
+  return { plans: timed(plans, now, to), events: timed(events, now, to), next: all.find(({ at }) => at > to) || null };
+}
+
+const nextLine = (next, now) => `The next thing nearby is ${next.idea.title}, ${next.at.hasSame(now, 'day') ? 'today' : next.at.hasSame(now.plus({ days: 1 }), 'day') ? 'tomorrow' : next.at.toFormat('cccc')} at ${next.at.toFormat('h:mm a')}.`;
+
+const WHY_NOT = {
+  wet: 'Rain or snow is likely in the next 2 hours, and nothing else is on nearby.',
+  cold: "It's close to freezing or below, and nothing else is on nearby.",
+  hot: "It's very hot out, and nothing else is on nearby.",
+  alert: "There's a severe weather alert, so we're not sending you outdoors.",
+  dark: "It's dark or getting dark, and nothing else is on nearby.",
+};
+
+// ─── The choices ───────────────────────────────────────────────────────────
+
+const CHOICES = {
+  async eat(ask) {
+    const { of, failed } = await readAll({ eat: [PLACES_MS, () => toEat(ask)] }, ask.until);
+    if (failed.length) return { failed };
+    const { ideas, nearest, known } = of.eat;
+    const sure = isNight(ask.now) ? "Nothing we're sure is open right now" : "Nothing we're sure is open nearby";
+    return {
+      ideas, nearest: nearest?.idea || null,
+      nothing: () => say(sure, nearest?.why || (known ? null : "We don't know a place to eat within 10 miles.")), actions: [TRY_ELSE],
+    };
+  },
+
+  async do(ask) {
+    const night = isNight(ask.now);
+    const { of, failed } = await readAll({
+      ...thingsOn(ask),
+      // Weather first: without it nobody is sent outdoors.
+      walk: [WEATHER_MS + PLACES_MS, async () => {
+        const weather = await within(WEATHER_MS, outdoors(ask.where, { now: ask.now, takeNew: ask.takeNew }));
+        return weather.fits ? { ideas: await toWalk({ where: ask.where, now: ask.now, weather }) } : { ideas: [], why: weather.why };
+      }],
+      ...(night ? {} : { read: [PLACES_MS, () => toRead(ask)] }),
+    }, ask.until);
+    const { plans, events, next } = onNow(of, ask.now);
+    const ideas = [...plans, ...events].map(({ idea }) => idea);
+    if (!night) ideas.push(...(of.walk?.ideas || []), ...(of.read || []));
+    const line = () => {
+      if (next) return nextLine(next, ask.now);
+      if (night) return null;
+      return WHY_NOT[of.walk?.why] || `We don't know a park or an event near ${ask.where.town || 'here'}.`;
+    };
+    return {
+      ideas, failed, nearest: next?.idea || null, actions: [TRY_ELSE],
+      nothing: () => say(night ? "Nothing we'd send you out for at this hour" : 'Nothing fits right now', line()),
+    };
+  },
+
+  async friends(ask) {
+    const { of, failed } = await readAll({
+      plans: thingsOn(ask).plans,
+      on: [SOURCE_MS, () => plansOn(ask.user)],
+    }, ask.until);
+    const { plans, next } = onNow({ plans: of.plans }, ask.now);
+    // A friend's plan first, however much sooner somebody else's starts.
+    const ideas = [...plans.filter(({ friend }) => friend), ...plans.filter(({ friend }) => !friend)].map(({ idea }) => idea);
+    const start = of.on && (!ask.opens || ask.opens.has('start_plan')) ? [button('start_plan', 'Start a plan', 'filled')] : [];
+    return {
+      ideas, failed, nearest: next?.idea || null, actions: [...start, TRY_ELSE],
+      nothing: () => say(ask.now.hour >= 17 || ask.now.hour < NIGHT_TO ? 'No plans near you tonight' : 'No plans near you today',
+        next ? nextLine(next, ask.now).replace('The next thing nearby', 'The next one') : start.length ? 'You could start one. Nobody is asked until you post it.' : null),
+    };
+  },
+
+  async done(ask) {
+    const { of, failed } = await readAll({ tasks: [SOURCE_MS, () => (!ask.opens || ask.opens.has('task') ? tasksToDo(ask) : [])] }, ask.until);
+    if (failed.length) return { failed };
+    return { ideas: of.tasks, ask: say('What needs doing?', 'Say it in your own words. Nothing is sent or booked until you say yes.') };
+  },
+
+  /** The card on Around you: no card at all unless something fits. */
+  async around(ask) {
+    if (isNight(ask.now)) return { ideas: [], failed: [], nothing: () => say('Nothing fits right now'), actions: [] };
+    const { of, failed } = await readAll({
+      ...thingsOn(ask),
+      ...(isMealtime(ask.now) ? { eat: [PLACES_MS, () => toEat(ask)] } : {}),
+      walk: [WEATHER_MS + PLACES_MS, async () => {
+        const weather = await within(WEATHER_MS, outdoors(ask.where, { now: ask.now, takeNew: ask.takeNew }));
+        return weather.fits ? toWalk({ where: ask.where, now: ask.now, weather }) : [];
+      }],
+    }, ask.until);
+    const { plans, events } = onNow(of, ask.now);
+    return {
+      ideas: [...[...plans, ...events].sort((a, b) => a.at - b.at).map(({ idea }) => idea), ...(of.eat?.ideas || []), ...(of.walk || [])],
+      failed, nothing: () => say('Nothing fits right now'), actions: [],
+    };
+  },
+};
+
+// ─── The answer ────────────────────────────────────────────────────────────
+
+const EMPTY = { near: null, idea: null, another: false, message: null, nearest: null, places: [], actions: [] };
+const NEEDS_ACCOUNT = {
+  friends: say('Sign in to see plans near you', 'Plans are only for people on Pantopus.'),
+  done: say('Sign in to get something done', 'Then you can use your own lists, or ask in your own words.'),
+  around: say('Sign in to see what is around you'),
+};
+
+const whereQuestion = (want, unknown = false) => {
+  // Plans can be joined from a real location, a home or a saved place, not from a town somebody typed.
+  const typed = want !== 'friends';
+  return {
+    state: 'where',
+    message: unknown ? say("We couldn't find that town", 'Try a town with its state, or a ZIP code.', FORGOTTEN) : say('Where are you?', 'So we can find something close.', FORGOTTEN),
+    actions: [button('use_location', 'Use my location', 'filled'), ...(typed ? [button('type_place', 'Type a place')] : [])],
+  };
+};
+
+const couldntLook = () => ({
+  state: 'unavailable', message: say("We couldn't look just now", 'It may be your connection, or it may be us.'), actions: [button('try_again', 'Try again')],
+});
+
+/**
+ * One idea.
+ * @param {object} request
+ * @param {{ id: string, role?: string }|null} request.user  null: signed out
+ * @param {string} request.want  WANTS
+ * @param {object|null} [request.where]  { kind: 'point'|'typed'|'picked', … }, as the route checked it
+ * @param {string[]} [request.shown]  ids already shown
+ * @param {string[]|null} [request.opens]  what the app can open; null: everything
+ * @param {string|null} [request.deviceZone]
+ * @param {() => boolean} [request.takeNew]  whether the weather of one more new square may be looked up
+ * @param {Date} [request.now]
+ */
+async function oneIdea({ user, want, where = null, shown = [], opens = null, deviceZone = null, takeNew, now: at = new Date() }) {
+  let zone = null;
+  let place = null;
+  const answer = (part) => {
+    const now = DateTime.fromJSDate(at, { zone });
+    metrics.countIdea(want, part.state);
+    return { as_of: at.toISOString(), time_zone: zone, want, heading: headingOf(want, now), ...EMPTY, near: place?.label ? { label: place.label, basis: place.basis } : null, ...part };
+  };
+  const ownZone = () => (user ? zoneFor(user.id, deviceZone) : zoneFor(null, deviceZone));
+  const until = Date.now() + ANSWER_MS;
+  if (!user && !SIGNED_OUT.has(want)) {
+    zone = await ownZone();
+    return answer({ state: 'sign_in', message: NEEDS_ACCOUNT[want], actions: [button('sign_in', 'Sign in', 'filled')] });
+  }
+  if (want !== 'done') {
+    try {
+      place = await within(SOURCE_MS, placeFor(user, where));
+    } catch (err) {
+      logger.warn('ideas.source_failed', { source: 'where', error: err.message });
+      zone = await ownZone();
+      return answer(couldntLook());
+    }
+  }
+  zone = place?.timeZone || await ownZone();
+  if (place?.missing || place?.unknown) return answer(whereQuestion(want, place.unknown));
+  // A town somebody typed doesn't let them ask to join a plan (planViewer.js), so there would be nothing to show.
+  if (want === 'friends' && (place?.basis === 'town' || place?.towns)) return answer({ ...whereQuestion(want), near: null });
+  if (place?.towns) {
+    return answer({ state: 'which', message: say(`Which ${place.towns.every((town) => town.label.split(',')[0] === place.towns[0].label.split(',')[0]) ? place.towns[0].label.split(',')[0] : 'one'}?`, null, FORGOTTEN), places: place.towns });
+  }
+  if (place?.outside) return answer({ state: 'nothing', message: say("Pantopus doesn't know places here yet", 'For now it knows the United States.'), actions: [TRY_ELSE] });
+
+  const now = DateTime.fromJSDate(at, { zone });
+  const names = opens ? new Set(opens) : null;
+  const found = await CHOICES[want]({ user, where: place, now, opens: names, takeNew, until });
+  const already = new Set(shown);
+  const left = (found.ideas || []).filter((idea) => !already.has(idea.id) && Date.parse(idea.hide_after) > at.getTime());
+  if (left.length) return answer({ state: 'idea', idea: left[0], another: left.length > 1 });
+  // Nothing found while something couldn't be read is not "nothing".
+  if (found.failed?.length) return answer(couldntLook());
+  if (found.ask) return answer({ state: 'ask', message: found.ask, actions: [button('ask', 'Ask Pantopus', 'filled', { text: null })] });
+  if (found.ideas?.length) return answer({ state: 'nothing', message: say("That's all we have for now", 'You have seen everything that fits right now.'), actions: found.actions });
+  return answer({ state: 'nothing', message: found.nothing(), nearest: found.nearest || null, actions: found.actions });
+}
+
+// ─── Today ─────────────────────────────────────────────────────────────────
+
+const TODAY_FROM = { minutes: 45 };
+const TODAY_TO = { hours: 4 };
+
+/**
+ * The one timely idea for a Today on which nothing needs the person: a plan or an event with a start of its own, soon and
+ * at a decent hour, near the place Today shows. Never a café: one is open every day, and that would only fill the space.
+ * Null when there is none, and when anything couldn't be read: a missing idea is nothing to report.
+ */
+async function todaysIdea({ user, opens: names = null, now: at = new Date() }) {
+  try {
+    const where = await placeFor(user, null);
+    if (!where.point) return null;
+    const now = DateTime.fromJSDate(at, { zone: where.timeZone });
+    const { of } = await readAll(thingsOn({ user, where, now, opens: names }), Date.now() + SOURCE_MS);
+    const soon = timed([...(of.plans || []), ...(of.events || [])], now.plus(TODAY_FROM), now.plus(TODAY_TO))
+      .filter((one) => one.at.hasSame(now, 'day') && one.at.hour >= 7 && (one.at.hour < 21 || (one.at.hour === 21 && one.at.minute === 0)))
+      .sort((a, b) => a.at - b.at || Number(Boolean(b.friend)) - Number(Boolean(a.friend)));
+    return soon[0]?.idea || null;
+  } catch (err) {
+    logger.warn('ideas.today_failed', { userId: user.id, error: err.message });
+    return null;
+  }
+}
+
+module.exports = { oneIdea, todaysIdea, ideasOn, SWITCH, WANTS };

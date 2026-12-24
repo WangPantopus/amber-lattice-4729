@@ -317,6 +317,12 @@ function createIndexReader({
     return kept.sort((a, b) => (a.type === b.type ? a.id - b.id : a.type < b.type ? -1 : 1));
   }
 
+  /** How old the list is: { asOf } (when the map data was copied, ISO), or null when no list can be read just now. */
+  async function about() {
+    const source = await currentManifest();
+    return source ? { asOf: source.manifest.osm_data_as_of || source.manifest.built_at || null } : null;
+  }
+
   function status() {
     return {
       mode: localState ? 'local' : (manifest ? 'remote' : 'unloaded'),
@@ -325,7 +331,7 @@ function createIndexReader({
     };
   }
 
-  return { elementsIn, elementsInArea, setLocalFiles, status };
+  return { elementsIn, elementsInArea, about, setLocalFiles, status };
 }
 
 // An empty PLACES_INDEX_URL turns the index off (every area asks Overpass).
@@ -339,4 +345,4 @@ const plans = createIndexReader({
   maxCellElements: 3000,
 });
 
-module.exports = { elementsIn: plans.elementsIn, SELECTORS, createIndexReader, RELEASE_URL };
+module.exports = { elementsIn: plans.elementsIn, about: plans.about, SELECTORS, createIndexReader, RELEASE_URL };

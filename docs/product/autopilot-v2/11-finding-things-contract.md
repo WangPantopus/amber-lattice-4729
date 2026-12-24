@@ -10,6 +10,13 @@
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 24, on reading it: the line under listed hours** says "Listed hours, as of November 5. They may have changed." Where the list comes from is in `credit`, which is always shown. Before, the line named OpenStreetMap.
+- **December 24, counted again:** the table in section 1. The first count missed part of the area around about one town in twenty, so its numbers were up to 5 points too low.
+- **December 24, while building it. No field changed; these words did:**
+  - **From a typed town there is no distance,** only the town a place is in: "A café in Vancouver", "A restaurant in Washougal, about 5 miles from Camas". The middle of a town in our list is often not its center, so "about 3 miles from the middle of Camas" would have misled.
+  - **A plan's distance from home** says so: "less than a mile from home".
+  - **An event whose place we can't find on the map** has a fact that says it: "In Clark County, WA. We can't tell how far it is."
+- **December 24: `friends` with a typed town** answers `where` with "Use my location" only (section 5). It would otherwise always say "nothing".
+- **December 24: an expired web session** gets `401`, as everywhere, not the answer for someone signed out (section 4.4).
 
 ---
 
@@ -35,10 +42,10 @@ Measured on December 24, 2026, from the published places list, public OpenStreet
 
 | Size of town | Towns in the US | Tue 7:15 AM | Thu 12:15 PM | Sat 2:00 PM | Thu 10:45 PM | A park within 3 miles |
 |---|---|---|---|---|---|---|
-| Small (one ZIP code or none of its own) | 27,088 | 29% | 39% | 37% | 20% | 73% |
-| 2 to 4 ZIP codes | 4,492 | 37% | 51% | 51% | 19% | 72% |
-| 5 to 14 | 392 | 57% | 65% | 62% | 49% | 77% |
-| 15 or more (big cities) | 69 | 87% | 90% | 90% | 84% | 94% |
+| Small (one ZIP code or none of its own) | 27,088 | 29% | 40% | 37% | 20% | 76% |
+| 2 to 4 ZIP codes | 4,492 | 38% | 53% | 53% | 19% | 75% |
+| 5 to 14 | 392 | 58% | 66% | 63% | 49% | 79% |
+| 15 or more (big cities) | 69 | 91% | 94% | 94% | 88% | 99% |
 
 A sample, so give or take 8 points. **In a small town the honest answer to "Lunch nearby" is "nothing we're sure of" more often than not.** That screen has to be good.
 
@@ -150,8 +157,8 @@ A state you don't know: show `message` if there is one, else the words of `unava
 | `kind` | Extra fields | What the app does |
 |---|---|---|
 | `directions` | `name`, `address`, `latitude`, `longitude` | Opens the phone's own maps at **the destination only**. Never add where the person is. |
-| `open` | `link` | Opens it with the app's router. |
-| `web` | `url` | Opens the event's own page. |
+| `open` | `link` | Opens it with the app's router: `pantopus://plans/{id}`, `pantopus://posts/{id}`, `pantopus://homes/{home}/tasks/{id}` as in the first part, and `pantopus://business/{username}` (`/b/{username}` on the web). |
+| `web` | `url` | Opens the event's own page, or for someone signed out a business's public page. |
 | `use_location` | | Asks for the location once, then sends the same request with `where`. |
 | `type_place` | | Shows a field for a town or ZIP code. |
 | `ask` | `text` or `null` | Opens Ask Pantopus with `text` in the box, not sent. |
@@ -164,9 +171,11 @@ A state you don't know: show `message` if there is one, else the words of `unava
 | Status | Code | What to show |
 |---|---|---|
 | 400 | `INVALID_REQUEST` | A fault in the app. The words of `unavailable`. |
+| 401 | | The session ended: sign in again, as everywhere. |
 | 404 | `FINDING_THINGS_OFF` | The old screens. |
 | 429 | `RATE_LIMITED` | "That's a lot of ideas for now. Try again in a little while." Respect `Retry-After`; never ask again by yourself. |
-| 5xx, no connection | | Section 9. |
+| 503 | `IDEAS_UNAVAILABLE` | The words of `unavailable`. |
+| No connection | | Section 9. |
 
 It answers within 4 seconds. After 1 second show "Looking nearby…" with "Stop"; Stop ends the request.
 
@@ -180,7 +189,7 @@ It answers within 4 seconds. After 1 second show "Looking nearby…" with "Stop"
 | `{ "kind": "typed", "text": "Springfield" }` | "Type a place", at most 80 characters | Looks in our own list. One match: goes on. Several: `which`. None: `where`, with "We couldn't find that town". |
 | `{ "kind": "picked", "id": "town:4169600" }` | A button from `which` | Goes on. |
 
-For a town or a ZIP code the distance is from the middle of the town, and the words say so: "About 0.4 miles from the middle of Vancouver".
+For a town or a ZIP code there is no distance, because the person is somewhere in it: "A café in Vancouver".
 
 **Which choices need a place:** `eat`, `do` and `friends`. **`done` never asks.** With a home, the first answer uses it without asking, and "Use another place" is under the answer.
 
@@ -192,8 +201,8 @@ To make that sentence true:
 
 | | |
 |---|---|
-| **Not saved** | No table, no account field, no "recent places". The area's weather is read from Today's shared copy if it is there; if not, it is fetched and kept in the server's memory only, for at most 30 minutes, by a square of about 3 miles and with nobody's name. |
-| **Not logged** | The request log has the route's name and never the body. **Two things must change when this is built:** the weather code writes the point into the log when it fails (`weatherProvider.js`, `providers/weatherkit.js`, `providers/openMeteo.js`), and the log line for this route leaves out the caller's network address, as it does for Unlisted. |
+| **Not saved** | No table, no account field, no "recent places". The area's weather is kept in the server's memory only, for at most 30 minutes, by a square of about 3 miles and with nobody's name. A read of our own database gets a box on a grid of about 7 miles, never the point. |
+| **Not logged** | The request log has the route's name and never the body. The weather code no longer writes any place into the log when it fails, for anyone. The log line for this route leaves out the caller's network address, as it does for Unlisted. |
 | **Not counted** | No analytics event. Only a tally of answers by `want` and `state`, without a person or a place. |
 | **Not passed on** | No map or address service gets it. The weather service gets the middle of the square. The place list is read in pieces of about 12 by 17 miles, by our server. |
 | **Not kept by the apps** | Held in memory until the screen closes. Not in crash reports, not in the web's offline storage. |
@@ -216,8 +225,8 @@ To make that sentence true:
 
 - A place: "Open until 3 PM", with "Listed hours, as of November 5. They may have changed."
 - A business on Pantopus: "Open until 3 PM", with "Hours from Mill Café".
-- An event: "Listed by Vancouver Library, read at 11:40 AM". Used only if its calendar still had it within the last 3 hours, so a canceled event goes. "Take me there" only when its place matches one place on our map by its exact name; otherwise "See the details".
-- A plan: its area and distance as Plans gives them. Never the exact place.
+- An event: "Listed by Vancouver Library, read at 11:40 AM". It must say when it starts and where it is, and it is used only if its calendar still had it within the last 3 hours, so a canceled event goes. "Take me there" only when its place matches one place on our map by its exact name; otherwise "See the details".
+- A plan: how far, as closely as Plans says it: "less than a mile", "about 2 miles". Never the exact place.
 - **Never:** "open now", "best", "popular", "free", "quiet", a rating, a number of minutes, or a price we didn't read.
 
 ## 7. Today's idea
@@ -322,10 +331,10 @@ Thursday, January 14, 2027. The places, people and small town are made up.
 
 | | **A well-covered city,** 12:15 PM | **A thin town,** 12:15 PM | **Late,** 10:45 PM | **No place given** | **Offline** |
 |---|---|---|---|---|---|
-| **Lunch nearby** | `idea` **Mill Café** · A café, about 0.4 miles away · Open until 3 PM · Take me there | `nothing` **Nothing we're sure is open nearby** · Rim Diner is the closest we know, about 0.3 miles away, but nobody has listed its hours. · See where it is, Try something else | `nothing` **Nothing we're sure is open right now** · Mill Café opens at 7 AM. · Try something else | `where` **Where are you?** · So we can find something close. | Section 9 |
-| **Something to do** | `idea` **Board games at the library** · Today at 2:00 PM, Vancouver Library · See the details | `idea` **Creekside Park** · A park, about 0.6 miles away · Light until 4:46 PM · Dry for the next 2 hours · Take me there | `nothing` **Nothing we'd send you out for at this hour** · The next thing nearby is Story hour, tomorrow at 10:30 AM. · See the details | `where` | Section 9 |
+| **Lunch nearby** | `idea` **Mill Café** · A café, about 0.4 miles away · Open until 3 PM · Take me there | `nothing` **Nothing we're sure is open nearby** · Rim Diner, in Alder Creek, is the closest we know, but nobody has listed its hours. · See where it is, Try something else | `nothing` **Nothing we're sure is open right now** · Mill Café opens at 7 AM. · Try something else | `where` **Where are you?** · So we can find something close. | Section 9 |
+| **Something to do** | `idea` **Board games at the library** · Today at 2:00 PM, Vancouver Library · See the details | `idea` **Creekside Park** · A park in Alder Creek · Light until 4:46 PM · Dry for the next 2 hours · Take me there | `nothing` **Nothing we'd send you out for at this hour** · The next thing nearby is Winter concert, tomorrow at 10:30 AM. · See the details | `where` | Section 9 |
 | **Get something done** | `idea` **Change the water filter** · On your home's list, no date yet · See the task | `ask` **What needs doing?** · Say it in your own words. Nothing is sent or booked until you say yes. · Ask Pantopus | The same as by day: it is only a list. | The same: it never asks where. | Section 9 |
-| **See friends** | `idea` **Thursday walk** · Today at 3:30 PM, about 2 miles away · Dana is hosting · 3 going, room for 5 more · See the plan | `nothing` **No plans near you today** · You could start one. Nobody is asked until you post it. · Start a plan | `nothing` **No plans near you tonight** · The next one is Coffee walk, tomorrow at 9:00 AM. · See the plan, Start a plan | `where` | Section 9 |
+| **See friends** | `idea` **Thursday walk** · Today at 3:30 PM, about 2 miles from home · Dana is hosting · 3 going, room for 5 more · See the plan | `nothing` **No plans near you today** · You could start one. Nobody is asked until you post it. · Start a plan | `nothing` **No plans near you tonight** · The next one is Coffee walk, tomorrow at 9:00 AM. · See the plan, Start a plan | `where` | Section 9 |
 
 **Lunch in a city**
 
@@ -362,10 +371,10 @@ Thursday, January 14, 2027. The places, people and small town are made up.
   "want": "eat", "state": "nothing", "heading": "Lunch nearby",
   "near": { "label": "Near Alder Creek, OR", "basis": "town" },
   "message": { "title": "Nothing we're sure is open nearby",
-    "line": "Rim Diner is the closest we know, about 0.3 miles from the middle of Alder Creek, but nobody has listed its hours.", "note": null },
+    "line": "Rim Diner, in Alder Creek, is the closest we know, but nobody has listed its hours.", "note": null },
   "nearest": {
     "id": "place:osm:node/100200301", "kind": "place", "look": "food", "title": "Rim Diner",
-    "line": "A restaurant, about 0.3 miles from the middle of Alder Creek", "facts": [],
+    "line": "A restaurant in Alder Creek", "facts": [],
     "source": { "line": "Listed as of November 5.", "credit": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright" },
     "starts_at": null, "hide_after": "2027-01-14T21:15:00.000Z", "link": null,
     "actions": [ { "kind": "directions", "label": "See where it is", "style": "plain", "name": "Rim Diner", "address": null, "latitude": 44.1002, "longitude": -120.2003 } ]
@@ -399,9 +408,10 @@ Thursday, January 14, 2027. The places, people and small town are made up.
 ```json
 "idea": {
   "id": "event:7d5f3c51", "kind": "event", "look": "event",
-  "title": "Board games at the library", "line": "Today at 2:00 PM, Vancouver Library", "facts": [],
+  "title": "Board games at the library", "line": "Today at 2:00 PM, Vancouver Library",
+  "facts": ["In Clark County, WA. We can't tell how far it is."],
   "source": { "line": "Listed by Vancouver Library, read at 11:40 AM", "credit": null, "url": "https://library.example/events/board-games" },
-  "starts_at": "2027-01-14T22:00:00.000Z", "hide_after": "2027-01-14T22:00:00.000Z",
+  "starts_at": "2027-01-14T22:00:00.000Z", "hide_after": "2027-01-14T21:15:00.000Z",
   "link": "pantopus://posts/7d5f3c51-8a0f-4c0e-8f57-6f0e5a1f2c11",
   "actions": [ { "kind": "open", "label": "See the details", "style": "filled", "link": "pantopus://posts/7d5f3c51-8a0f-4c0e-8f57-6f0e5a1f2c11" } ]
 }
@@ -442,4 +452,4 @@ Each has a default, so building can start.
 - **What Pantopus remembers** ("No shellfish") is not used by the four choices. Only Ask Pantopus reads it.
 - **Only the US,** Puerto Rico and the US Virgin Islands. Elsewhere the state is `nothing`: "Pantopus doesn't know places here yet."
 - **Straight-line distance** can mislead across a river.
-- **The first look at a new area** takes longer, since the list is read over the network. To be measured in step 2.
+- **The first look at a new area** takes longer, since the list is read over the network.

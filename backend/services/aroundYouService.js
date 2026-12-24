@@ -572,7 +572,11 @@ function briefItemsOf(sections, rowsById, regions, storyOfItem = new Map()) {
         source: item._outlet || item.source || null,
         topics: item._topics || [],
         seen_at: item.seen_at || null,
+        // When its source last had it (`seen_at`: when it was first seen).
+        last_seen_at: row.fetched_at || null,
         time_zone: region?.timezone || null,
+        // How near its source is: 'place', 'county', 'metro' or 'state'.
+        tier: region?.tier || null,
         // The story it belongs to: "Top local briefs around you" leaves out a story the brief already lists.
         story_id: storyOfItem.get(item.id) || null,
       };
@@ -912,7 +916,8 @@ function briefItemsFor(page, filters) {
 }
 
 // The place's page and the viewer's filters for a point, read once: null when Around you is off or has no region there.
-async function pageFor({ latitude, longitude, userId }) {
+// `strict`: what the person hid couldn't be read is an error, not "nothing hidden".
+async function pageFor({ latitude, longitude, userId, strict = false }) {
   if (!aroundYouEnabled()) return null;
   const lat = Number(latitude);
   const lng = Number(longitude);
@@ -921,19 +926,22 @@ async function pageFor({ latitude, longitude, userId }) {
     geo: null, regions: coveringRegions(await activeRegions(), lat, lng),
   }));
   if (!around.regions.length) return null;
-  const [page, filters] = await Promise.all([regionPage(around.regions, around.geo), viewerFilters(userId)]);
+  const [page, filters] = await Promise.all([
+    regionPage(around.regions, around.geo), strict && userId ? getMuteAndHideFilters(userId) : viewerFilters(userId),
+  ]);
   return page.available ? { page, filters } : null;
 }
 
 /**
  * Today's brief's facts from Around you for a point (services/context/dayBrief.js): { area, items }. null when Around
- * you is off, has no region for the point or can't be read.
+ * you is off, has no region for the point or can't be read; with `orThrow`, what can't be read throws.
  */
-async function dayItems({ latitude, longitude, userId = null }) {
+async function dayItems({ latitude, longitude, userId = null, orThrow = false }) {
   try {
-    const read = await pageFor({ latitude, longitude, userId });
+    const read = await pageFor({ latitude, longitude, userId, strict: orThrow });
     return read ? { area: read.page.area, items: briefItemsFor(read.page, read.filters) } : null;
   } catch (err) {
+    if (orThrow) throw err;
     logger.warn('Around you facts for the brief could not be read', { error: err.message });
     return null;
   }

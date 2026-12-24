@@ -320,7 +320,10 @@ const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|resi
 // The path is still logged, so volume, latency and errors stay visible,
 // and abuse control is unaffected — the mount-level previewLimiter rate
 // limits per IP without reading this log.
-const NO_CALLER_ID_PATH = /^\/api\/public\/unlisted$/i;
+//
+// Finding things (routes/ideas.js) promises that the place somebody gives is used for one answer
+// and forgotten, so who asked, and from which network, isn't written down either.
+const NO_CALLER_ID_PATH = /^\/api\/(?:public\/unlisted|ideas)\/?$/i;
 // A link for one purpose (routes/profilePage.js): its key is its only credential, so the log keeps ":key".
 const PROFILE_LINK_KEY_PATH = /^(\/api\/profile-page\/[^/]+\/v)\/[^/]+/i;
 // Which build is asking, as its X-Client-Platform header says: ios-2.0.7, android-2.0.9, web-1a2b3c4d. A bare
@@ -653,6 +656,7 @@ app.use('/api/admin/business-listing-submissions', require('./routes/adminBusine
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)
+app.use('/api/ideas', require('./routes/ideas'));            // Finding things: one idea at a time (404 while `finding_things` is off)
 app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train (activities)
 
 // ============ SOCKET.IO ============
