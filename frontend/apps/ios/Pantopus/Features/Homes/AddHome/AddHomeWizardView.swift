@@ -824,8 +824,8 @@ struct AddHomeErrorBanner: View {
         .padding(Spacing.s3)
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        // A line of text to read, not the window's whole width.
-        .frame(maxWidth: 672, alignment: .leading)
+        // A line of text to read, not the window's whole width: at most as wide as the form under it.
+        .frame(maxWidth: 808, alignment: .leading)
         .accessibilityIdentifier("addHomeErrorBanner")
     }
 }
