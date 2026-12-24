@@ -151,6 +151,11 @@ export function setLocation(businessId: string, locationId: string): void {
   change(businessId, (bag) => ({ ...bag, locationId, pickup: null, seenCents: null }));
 }
 
+/** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
+export function setWayIn(businessId: string, wayIn: OrderWayIn): void {
+  change(businessId, (bag) => ({ ...bag, wayIn }));
+}
+
 /** The price a suggestion was shown with, once its things are in the bag. */
 export function setSeen(businessId: string, seenCents: number | null): void {
   change(businessId, (bag) => ({ ...bag, seenCents }));

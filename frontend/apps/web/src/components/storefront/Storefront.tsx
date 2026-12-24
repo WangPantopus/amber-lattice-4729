@@ -7,7 +7,7 @@ import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@p
 import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, setCoupon, setLocation, setPickup, setSeen, useBag, useShownLines, type Bag, type ShownLine } from './bag';
+import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, setCoupon, setLocation, setPickup, setSeen, setWayIn, useBag, useShownLines, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import { idsInPrefill, linesFromPrefill, pickupFromLink } from './prefill';
@@ -186,9 +186,17 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     }
     const lines = linesFromPrefill(prefill, sold);
     const gone = asked.filter((id) => !lines.some((line) => line.itemId.toLowerCase() === id));
+    const lost = gone.length === 1 ? sold.find((item) => item.id.toLowerCase() === gone[0]) : undefined;
+    // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
+    if (!lines.length && lost?.is_orderable && lost.in_stock !== false && lost.modifiers?.length) {
+      onOrderLink();
+      if (here && !bagOf(businessId).lines.length) setLocation(businessId, location!);
+      suggested.current = { itemId: lost.id };
+      setChoosing(lost);
+      return;
+    }
     if (gone.length || !lines.length) {
-      const name = gone.length === 1 ? sold.find((item) => item.id.toLowerCase() === gone[0])?.name : null;
-      toast.info(name ? `${name} isn’t available any more.` : gone.length > 1 ? 'Some of that isn’t available any more.' : 'That isn’t available any more.');
+      toast.info(lost?.is_orderable && lost.in_stock !== false ? `${lost.name} has other choices now. Add it from the menu.` : lost ? `${lost.name} isn’t available any more.` : gone.length > 1 ? 'Some of that isn’t available any more.' : 'That isn’t available any more.');
     }
     if (!lines.length) { onOrderLink(); return; }
     const mine = bagOf(businessId);
@@ -207,8 +215,11 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       // A coupon they brought here is theirs, whatever is in the bag.
       if (mine.offerDeliveryId) setCoupon(businessId, mine.offerDeliveryId);
     }
-    if (here) setLocation(businessId, location!);
-    setPickup(businessId, pickupFromLink(pickupAt));
+    setWayIn(businessId, 'assistant');
+    // The same bag, opened again: the time they chose stays, unless the link brings another time or another place.
+    const moves = here && (!same || location !== placeFor(mine, sold, places)?.id);
+    if (moves) setLocation(businessId, location!);
+    if (!same || moves || pickupAt) setPickup(businessId, pickupFromLink(pickupAt));
     // The price was for all of it.
     setSeen(businessId, gone.length ? null : seen);
     setBagOpen(true);
