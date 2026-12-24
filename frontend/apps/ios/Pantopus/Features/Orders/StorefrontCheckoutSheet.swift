@@ -20,6 +20,8 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     var takesSchedule = false
     /// The pickup time a link asked for.
     var pickupAt: Date?
+    /// What of a suggestion couldn't go in the bag.
+    var missing: String?
 
     var id: String {
         businessId
@@ -59,6 +61,7 @@ struct StorefrontCheckoutSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the bag in two columns on a wide sheet.
     @State private var width: CGFloat = 0
+    let missing: String?
     private let onClose: (@MainActor () -> Void)?
 
     init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
@@ -71,6 +74,7 @@ struct StorefrontCheckoutSheet: View {
             takesSchedule: target.takesSchedule,
             pickupAt: target.pickupAt
         ))
+        missing = target.missing
         self.onClose = onClose
     }
 

@@ -42,6 +42,8 @@ public final class BusinessProfileViewModel {
 
     /// Transient toast surface.
     public var toastMessage: String?
+    /// How long it stays at least: longer for what the person has to know before going on.
+    var toastSeconds = 2.0
 
     /// What the viewer can review here now (business Wave C); nil hides "Write a review".
     public private(set) var reviewAsk: EligibleReviewDTO?

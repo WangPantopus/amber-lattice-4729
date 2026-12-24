@@ -57,12 +57,14 @@ extension StorefrontPresenter {
                 suggested = Suggested(itemId: item.id, locationId: place)
                 self.item = item
             } else if !asked.isEmpty {
+                viewModel.toastSeconds = 6
                 viewModel.toastMessage = Self.words(gone: asked, in: storefront)
             }
             return
         }
-        if !gone.isEmpty { viewModel.toastMessage = Self.words(gone: gone, in: storefront) }
-        guard let target = StorefrontCheckoutTarget(page, pickupAt: link.pickupAt) else { return }
+        guard var target = StorefrontCheckoutTarget(page, pickupAt: link.pickupAt) else { return }
+        // Said in the bag, which covers the page.
+        if !gone.isEmpty { target.missing = Self.words(gone: gone, in: storefront) }
         let mine = StorefrontBags.shared.bag(page.businessId)
         var bag = StorefrontBag(
             businessId: page.businessId,
@@ -95,6 +97,7 @@ extension StorefrontPresenter {
     func keepMine(_ waiting: SuggestedBag) {
         var target = waiting.target
         target.pickupAt = nil
+        target.missing = nil
         checkout = target
     }
 
