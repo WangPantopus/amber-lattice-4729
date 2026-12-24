@@ -398,8 +398,11 @@ export interface NeedAction {
   week_id?: string;
   /** With "plan_tell_open": what the group is told about ("weather" or "table"). */
   about?: string;
-  /** With "table_take" and "table_let_go". */
+  /** With "table_take" and "table_let_go", and with "plan_tell_open" about a table. */
   request_id?: string;
+  /** With "table_elsewhere": what to ask another café for. */
+  at?: string;
+  people?: number;
   /** With "plan_change": the time to fill in, or the list of places to open at. */
   starts_at?: string | null;
   place?: boolean;
@@ -570,6 +573,8 @@ export interface TakenCareControl {
   /** With "plan_tell_open". */
   plan_id?: string;
   about?: string;
+  /** And which table, when it is about one. */
+  request_id?: string;
 }
 
 export interface TakenCareRow {

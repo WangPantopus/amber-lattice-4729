@@ -18,6 +18,7 @@ import { sayNotToday, saidNotToday } from '@/lib/findingThings';
 import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
 import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
+import { elsewherePath, remember } from '@/components/tableRequests/elsewhere';
 import { mayMove, moveTable } from '@/components/tableRequests/moves';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
@@ -119,6 +120,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
 
   // ── Today's idea ──
   const finding = useFindingThings(enabled).on;
+  const elsewhere = elsewherePath(finding);
   const [refused, setRefused] = useState(0);
   const ideaOf = (from: ai.NeedsYouToday | undefined): ai.Idea | null => {
     const idea = finding && from?.state === 'quiet' ? from.idea ?? null : null;
@@ -264,7 +266,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
       case 'table_take':
       case 'table_let_go': return action.request_id ? [{ ...button, onPress: () => { void table(item, action, i); } }] : [];
-      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about) }) }] : []; }
+      case 'table_elsewhere': return [{ ...button, moves: false, href: elsewhere, onPress: () => remember(action) }];
+      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
       default: return [];
     }

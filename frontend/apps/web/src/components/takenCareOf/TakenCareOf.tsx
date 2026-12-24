@@ -133,7 +133,7 @@ function ControlButton({ control, about, controls, onRow = false }: { control: a
   }
   const { plan_id: planId } = control;
   if (control.kind === 'plan_tell_open') {
-    return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about) })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
+    return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about), requestId: control.request_id })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
   }
   if (!KNOWN.has(control.kind)) return null;
   return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;

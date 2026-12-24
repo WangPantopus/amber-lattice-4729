@@ -16,7 +16,7 @@ export function ActionButton({ button, look, className = '' }: { button: Decisio
   // One that can't be used now is gray, whatever it was.
   const all = `${button.disabled ? `inline-flex cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 font-semibold text-app-text-secondary` : look} ${className} text-center`;
   if (button.href && button.outside && !button.disabled && !button.working) return <a href={button.href} target="_blank" rel="noopener noreferrer" className={all}>{inside}<span className="sr-only"> (opens in a new tab)</span></a>;
-  if (button.href && !button.disabled && !button.working) return <Link href={button.href} className={all}>{inside}</Link>;
+  if (button.href && !button.disabled && !button.working) return <Link href={button.href} onClick={button.onPress} className={all}>{inside}</Link>;
   // While it works it keeps its color: it is doing what was asked, not refusing it.
   return <button type="button" onClick={button.working ? undefined : button.onPress} disabled={button.disabled} aria-busy={button.working ? true : undefined} aria-disabled={button.working ? true : undefined} className={all}>{inside}</button>;
 }

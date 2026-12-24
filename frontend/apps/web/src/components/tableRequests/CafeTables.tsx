@@ -27,6 +27,8 @@ type Request = tableRequests.CafeTableRequest;
 const HOUR = 3_600_000;
 /** What each answer leads to; after "no" and "stop" it is gone from the list. */
 const LEADS_TO: Record<string, string | undefined> = { hold: 'held', other_time: 'other_time', take_back: 'fell_through' };
+/** An offer nobody has said yes to is taken back as a "no": that one is gone too. */
+const leadsTo = (request: Request, answer: string) => (answer === 'take_back' && request.state === 'other_time' ? undefined : LEADS_TO[answer]);
 const HEADING = 'cafe-table';
 const FIELD = `min-h-[52px] w-full rounded-xl border border-app-border-strong bg-app-surface px-4 text-[17px] text-app-text ${FOCUS}`;
 
@@ -54,7 +56,12 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   const one = requestId ? inList ?? (answered?.id === requestId ? answered : null) : null;
 
   const answer = async (request: Request, what: tableRequests.CafeAnswer): Promise<string | null> => {
-    const take = (now: Request) => { setAnswered(now); client.setQueryData<typeof read.data>(key, (was) => was && { ...was, requests: was.requests.map((old) => (old.id === now.id ? now : old)) }); };
+    // Null: it is gone from the café's list. What was said is still told on this page.
+    const take = (now: Request | null) => {
+      const kept = now ?? { ...request, title: request.title.replace(/\?$/, ''), state: 'said_no', note: `${request.from.split(/[ ,]/)[0]} knows you can’t`, actions: [], nothing_line: null, answer_line: null };
+      setAnswered(kept);
+      client.setQueryData<typeof read.data>(key, (was) => was && { ...was, requests: was.requests.flatMap((old) => (old.id !== request.id ? [old] : now ? [now] : [])) });
+    };
     await client.cancelQueries({ queryKey: key });
     try {
       take(await tableRequests.answerTable(businessId, request.id, what));
@@ -66,7 +73,7 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
         if (!list) return DID_NOT_SEND;
         client.setQueryData(key, list);
         const found = list.requests.find((other) => other.id === request.id);
-        return (found?.state ?? undefined) === LEADS_TO[what.answer] ? null : DID_NOT_SEND;
+        return (found?.state ?? undefined) === leadsTo(request, what.answer) ? null : DID_NOT_SEND;
       }
       const now = movedOn<Request>(error);
       if (now) take(now);
@@ -200,7 +207,7 @@ export function OneRequest({ request, onAnswer }: { request: Request; onAnswer: 
     <>
       <div {...settling} className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid={`cafeTable.${request.state}`}><Decision view={view} headingId={HEADING} /></div>
       {step === 'answer' && has('table_stop') ? <p className="mt-6 text-center"><button type="button" onClick={() => { void stop(); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON.replace('text-primary-600', 'text-app-text-secondary')}>{has('table_stop')?.label}</button></p>
-        : step === 'answer' && request.stop_note ? <p className="mt-6 text-center text-[14px] text-app-text-secondary">{request.stop_note}</p> : null}
+        : step === 'answer' && request.stop_line ? <p className="mt-6 text-center text-[14px] text-app-text-secondary">{request.stop_line}</p> : null}
     </>
   );
 }

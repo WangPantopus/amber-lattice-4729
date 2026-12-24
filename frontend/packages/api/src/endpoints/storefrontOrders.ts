@@ -93,8 +93,8 @@ export interface CommerceSettings {
   /** 15 to 1440. */
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: 15 | 30 | 60 | number;
-  /** People may ask for a table; absent from a server without it. */
-  table_requests_enabled?: boolean;
+  /** "Stop getting requests like this" (tables); absent until somebody has used it. */
+  table_requests_off?: boolean;
   /** Null: no limit. */
   max_orders_per_slot?: number | null;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
@@ -109,7 +109,7 @@ export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
 export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'ordering_enabled' | 'prepaid_enabled' | 'pay_at_pickup_enabled' | 'pay_at_pickup_cap_cents' | 'default_prep_minutes'
   | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
-  | 'scheduled_pickup_enabled' | 'table_requests_enabled' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
+  | 'scheduled_pickup_enabled' | 'table_requests_off' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;
 };

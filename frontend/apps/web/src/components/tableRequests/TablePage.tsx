@@ -21,6 +21,7 @@ import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
+import { remember, useElsewhere } from './elsewhere';
 import { isTableMove, LOOK_AGAIN_MS, mayMove, moveTable, statusOf, tableKey } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
@@ -76,6 +77,7 @@ export default function TablePage({ id }: { id: string }) {
 /** Where it stands. */
 export function Stands({ request, onMove }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<{ problem: string | null }> }) {
   const { isOnline } = useOnlineStatus();
+  const elsewhere = useElsewhere();
   const [busy, setBusy] = useState<string | null>(null);
   // Past its end, a hold isn't shown as one, whatever this page last read.
   const [ended, setEnded] = useState(() => hasEnded(request));
@@ -113,8 +115,9 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
     const base = { label: action.label, filled: action.style === 'filled', disabled: busy !== null && busy !== action.kind };
     if (isTableMove(action.kind)) return { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Saving…' : undefined, onPress: () => { void press(action.kind); } };
     const { plan_id: planId } = action;
-    if (action.kind === 'plan_tell_open' && planId) return { ...base, onPress: () => setTelling({ planId, about: tellAbout(action.about) }) };
+    if (action.kind === 'plan_tell_open' && planId) return { ...base, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) };
     if (action.kind === 'plan_change' && planId) return { ...base, href: planChangePath(action) };
+    if (action.kind === 'table_elsewhere') return { ...base, href: elsewhere, onPress: () => remember(action) };
     const href = action.kind === 'open' ? webPathForAppLink(action.link) : null;
     return href ? { ...base, href } : null;
   };

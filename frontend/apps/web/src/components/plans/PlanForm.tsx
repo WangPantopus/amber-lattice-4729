@@ -16,6 +16,7 @@ import PlanScheduleFields, { readRepeat, readTimes } from './PlanScheduleFields'
 import PlanBusinessFields, { readBusinessFields } from './PlanBusinessFields';
 import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/components/reinvented/plan/WantToCome';
 import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
+import { askAboutTable } from '@/components/tableRequests/moves';
 import { askedStart } from '@/components/planMessages/planChange';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
@@ -246,6 +247,7 @@ function PlanEditor({
     onSuccess: async (plan) => {
       if (webDraft?.id) clearPendingPlan(webDraft.id);
       await client.invalidateQueries({ queryKey: ['plans'] });
+      if (initial) void askAboutTable(client, plan.table_question);
       router.replace(
         detailPath(plan.id) +
           (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations' : ''),
