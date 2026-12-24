@@ -50,7 +50,7 @@ function cardOf(ref, fields) {
   const kind = kindOf(ref.kind);
   const named = { kind: ref.kind, id: ref.id, label: kind.label, icon: kind.icon };
   if (!fields) {
-    return { ...named, available: false, title: `This ${kind.label.toLowerCase()} isn't available`, detail: null, note: null,
+    return { ...named, available: false, title: `This ${kind.noun.replace(/^(an?|someone's) /, '')} isn't available`, detail: null, note: null,
       tone: 'neutral', image_url: null, starts_at: null, href: null, action_label: null, actions: [] };
   }
   return { ...named, available: true, action_label: kind.action, actions: [], ...fields };
@@ -80,7 +80,9 @@ async function askCard(message, ask, identityUserId, people) {
   if (!mine && !asked) return null;
   const settled = ask.state === 'open' && kind.settled ? await kind.settled({ message }).catch(() => false) : false;
   const state = settled ? 'accepted' : ask.state;
-  const other = people.get(String(mine ? ask.asked : message.user_id))?.displayName?.split(/\s+/)[0] || 'They';
+  // A person goes by their first name, a business by all of its own.
+  const named = people.get(String(mine ? ask.asked : message.user_id))?.displayName;
+  const other = (mine && kind.with === 'business' ? named : named?.split(/\s+/)[0]) || 'They';
   // A changed time goes back to the one who asked: whoever didn't write it last answers it.
   const turn = same(ask.turn || ask.asked, identityUserId);
   const open = state === 'open';
@@ -161,6 +163,9 @@ function wordsFor(ref, card) {
   const { noun, ownLink } = kindOf(ref.kind);
   return card.href && !ownLink ? `Shared ${noun}: ${siteUrl()}${card.href}` : `Shared ${noun}`;
 }
+
+/** Those words for the chat list and a notification, where the link can't be pressed: "Shared a plan". */
+const withoutLink = (text) => String(text || '').replace(/^(Shared [^:]{2,60}): https?:\/\/\S+$/, '$1');
 
 /**
  * The send route's one step for these messages: null for any other. Checks who may send and see the thing, runs what a
@@ -314,4 +319,4 @@ async function check({ ref, actorUserId, memberIds }) {
   return { card, cannot_see: await whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))) };
 }
 
-module.exports = { hasCard, cardsForMessages, admit, act, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
+module.exports = { withoutLink, hasCard, cardsForMessages, admit, act, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };

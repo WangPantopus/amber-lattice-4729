@@ -18,18 +18,22 @@ public struct ContentDetailTopBarAction: Sendable {
     /// The dialogs this button opens, on a clear view drawn behind it: on a big screen a dialog is a bubble pointing at
     /// the view it is attached to. Nil draws nothing.
     public let dialogs: (@MainActor @Sendable () -> AnyView)?
+    /// Its choices, when the button opens a menu instead of doing one thing.
+    public let menu: (@MainActor @Sendable () -> AnyView)?
 
     public init(
         icon: PantopusIcon,
         accessibilityLabel: String,
         text: String? = nil,
         dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
+        menu: (@MainActor @Sendable () -> AnyView)? = nil,
         handler: @escaping @Sendable () -> Void
     ) {
         self.icon = icon
         self.accessibilityLabel = accessibilityLabel
         self.text = text
         self.dialogs = dialogs
+        self.menu = menu
         self.handler = handler
     }
 }
@@ -337,26 +341,20 @@ public struct ContentDetailTopBar: View {
             }
             Spacer()
             if let secondaryAction {
-                Button(action: secondaryAction.handler) {
+                control(secondaryAction) {
                     Icon(secondaryAction.icon, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         .pointerHighlight()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(secondaryAction.accessibilityLabel)
-                .background { secondaryAction.dialogs?() }
             }
             if let action {
-                Button(action: action.handler) {
+                control(action) {
                     Icon(action.icon, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         .pointerHighlight()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(action.accessibilityLabel)
-                .background { action.dialogs?() }
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
@@ -421,8 +419,22 @@ public struct ContentDetailTopBar: View {
         .backHiddenBesideList(when: !backCloses)
     }
 
+    /// The action as a button, or as a menu when it has choices.
+    private func control(_ action: ContentDetailTopBarAction, @ViewBuilder label: () -> some View) -> some View {
+        Group {
+            if let menu = action.menu {
+                Menu { menu() } label: { label() }.menuStyle(.button)
+            } else {
+                Button(action: action.handler) { label() }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(action.accessibilityLabel)
+        .background { action.dialogs?() }
+    }
+
     private func scalableAction(_ action: ContentDetailTopBarAction) -> some View {
-        Button(action: action.handler) {
+        control(action) {
             if let text = action.text {
                 Text(text).pulseFont(.button)
                     .padding(.horizontal, Spacing.s2)
@@ -434,9 +446,6 @@ public struct ContentDetailTopBar: View {
                     .pointerHighlight()
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(action.accessibilityLabel)
-        .background { action.dialogs?() }
     }
 }
 

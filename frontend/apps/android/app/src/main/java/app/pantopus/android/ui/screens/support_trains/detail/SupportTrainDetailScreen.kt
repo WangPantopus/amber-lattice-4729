@@ -71,6 +71,7 @@ import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
+import app.pantopus.android.ui.screens.inbox.items.ShareMenu
 import app.pantopus.android.ui.screens.support_trains.detail.components.RecipientCard
 import app.pantopus.android.ui.screens.support_trains.detail.components.SlotRow
 import app.pantopus.android.ui.screens.support_trains.detail.components.TypeDatesCard
@@ -349,6 +350,7 @@ internal fun SupportTrainDetailContentLayout(
             loaded?.hostedBy?.organizerUserId?.let { id -> actions.onOpenProfile?.let { open -> { open(id) } } }
         TopBar(
             onBack = actions.onBack,
+            trainId = loaded?.trainId,
             onShare = actions.onShare,
             onOpenManage = actions.onOpenManage?.takeIf { viewerIsOrganizer },
             onMessageHost = messageHost,
@@ -392,6 +394,7 @@ internal fun SupportTrainDetailContentLayout(
 @Composable
 private fun TopBar(
     onBack: () -> Unit,
+    trainId: String?,
     onShare: () -> Unit,
     onOpenManage: (() -> Unit)?,
     onMessageHost: (() -> Unit)?,
@@ -419,12 +422,10 @@ private fun TopBar(
             modifier = Modifier.align(Alignment.CenterStart).padding(start = Spacing.s2),
         )
         Row(modifier = Modifier.align(Alignment.CenterEnd).padding(end = Spacing.s2)) {
-            TopBarButton(
-                icon = PantopusIcon.Share,
-                label = "Share train",
-                tag = "supportTrainDetailShareButton",
-                onClick = onShare,
-            )
+            val share: @Composable (() -> Unit) -> Unit = { onClick ->
+                TopBarButton(icon = PantopusIcon.Share, label = "Share train", tag = "supportTrainDetailShareButton", onClick = onClick)
+            }
+            if (trainId != null) ShareMenu("support_train", trainId, onShare, share) else share(onShare)
             // Only live actions: the button hides when there is none.
             (onOpenManage ?: onMessageHost)?.let { action ->
                 OverflowMenuButton(onAction = action)

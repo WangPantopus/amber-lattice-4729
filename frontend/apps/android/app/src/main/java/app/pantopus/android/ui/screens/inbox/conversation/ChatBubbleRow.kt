@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +37,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.links.LinkPreview
+import app.pantopus.android.ui.screens.inbox.items.ChatItemMessage
 import app.pantopus.android.ui.screens.moments.components.momentsRing
+import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -63,7 +66,7 @@ internal fun BubbleRow(
     onResolveLink: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     // Null while selecting messages, so a tap selects instead of opening.
-    onOpenPhotos: ((List<String>, Int) -> Unit)? = null,
+    onOpenPhotos: ((List<PostMediaItem>, Int) -> Unit)? = null,
     onOpenAttachment: ((ChatBubbleBody.Attachment) -> Unit)? = null,
     // A room's sender's profile, from their name and photo; null while selecting and in one-to-one threads.
     onOpenSender: (() -> Unit)? = null,
@@ -72,7 +75,7 @@ internal fun BubbleRow(
     // A15.2 link bubbles: first http(s) URL in a plain text body drives
     // the preview card under the bubble (AI drafts / rich cards excluded).
     val firstLinkUrl =
-        when (val body = content.body) {
+        when (val body = content.body.takeIf { content.linkedItem == null }) {
             is ChatBubbleBody.Text -> firstHttpUrl(body.text)
             is ChatBubbleBody.TextWithImages -> firstHttpUrl(body.text)
             else -> null
@@ -90,7 +93,17 @@ internal fun BubbleRow(
                 .fillMaxWidth()
                 .then(if (isSelected) Modifier.background(PantopusColors.primary50) else Modifier)
                 .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-                .padding(top = if (content.isContinuation) 2.dp else Spacing.s1, bottom = if (content.stamp == null) 3.dp else 0.dp),
+                .padding(
+                    top =
+                        if (content.body is ChatBubbleBody.Item) {
+                            Spacing.s2
+                        } else if (content.isContinuation) {
+                            2.dp
+                        } else {
+                            Spacing.s1
+                        },
+                    bottom = if (content.stamp == null) 3.dp else 0.dp,
+                ),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = if (isOut) Arrangement.End else Arrangement.Start,
     ) {
@@ -162,10 +175,7 @@ internal fun BubbleRow(
             // Reactions float as pills overlapping the bubble's bottom
             // corner (design `.reaction { bottom: -10; left/right: 8 }`).
             Box {
-                val hasInlineAttachments =
-                    content.attachments.any {
-                        !it.mimeType.orEmpty().startsWith("image/") || it.liveVideoFileId != null
-                    }
+                val media = remember(content.attachments, content.body) { chatMediaOf(content) }
                 val scope =
                     ChatBubbleScope(
                         content = content,
@@ -182,8 +192,8 @@ internal fun BubbleRow(
                         onOpenPhotos = onOpenPhotos,
                         onOpenAttachment = onOpenAttachment,
                     )
-                if (hasInlineAttachments && canViewAttachments) {
-                    scope.InlineAttachmentsBubble()
+                if (!media.isEmpty && canViewAttachments) {
+                    scope.MediaMessage(media)
                 } else {
                     scope.BubbleBody(content.body)
                 }
@@ -207,6 +217,9 @@ internal fun BubbleRow(
             // A15.2 `.link-bubble`: preview card for the first URL, in the
             // same column as the bubble. Renders only once metadata has
             // resolved — no skeleton, and nothing at all on failure.
+            content.linkedItem?.takeIf { content.body !is ChatBubbleBody.Item }?.let { item ->
+                Box(Modifier.padding(top = Spacing.s1)) { ChatItemMessage(item, isOut) }
+            }
             firstLinkUrl?.let { url ->
                 linkPreviews[url]?.let { preview ->
                     LinkPreviewCard(

@@ -39,12 +39,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,11 +90,16 @@ import app.pantopus.android.ui.components.keepsKeyboardWhileScrolling
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiContextStrip
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiStarterRow
+import app.pantopus.android.ui.screens.inbox.items.ChatAskSheet
+import app.pantopus.android.ui.screens.inbox.items.ChatSendItemSheet
+import app.pantopus.android.ui.screens.inbox.items.LocalChatItems
+import app.pantopus.android.ui.screens.inbox.items.rememberChatItemsHost
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.plans.chat.PlanChatClosedBar
 import app.pantopus.android.ui.screens.plans.chat.PlanChatStrip
 import app.pantopus.android.ui.screens.plans.chat.rememberPlanChat
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import app.pantopus.android.ui.screens.shared.media.LocalMediaHeaders
 import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
@@ -250,8 +257,8 @@ fun ChatConversationScreen(
     val reviewPrompt = rememberChatReviewPrompt((state as? ChatConversationUiState.Loaded)?.rows.orEmpty(), snackbarHostState)
     // Coming back (from paying, or after the other person acted) reads the cards in this chat again.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshMoneyCards() }
-    var showGigPicker by remember { mutableStateOf(false) }
-    var showListingPicker by remember { mutableStateOf(false) }
+    var showSendItem by remember { mutableStateOf(false) }
+    var showAsk by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
@@ -262,7 +269,7 @@ fun ChatConversationScreen(
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
     var showAiDeleteConfirm by remember { mutableStateOf(false) }
     // Photos (and the tapped index) shown in the full-screen viewer.
-    var viewerPhotos by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var viewerPhotos by remember { mutableStateOf<Pair<List<PostMediaItem>, Int>?>(null) }
     var viewerFile by remember { mutableStateOf<ChatOpenFile?>(null) }
     // Images and videos share the same private attachment upload and viewer.
     val photoPicker =
@@ -468,6 +475,14 @@ fun ChatConversationScreen(
     val keyboardPx = WindowInsets.ime.getBottom(density)
     var belowChatPx by remember { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
+    // Cards of things in Pantopus: read, answered and opened from here (`backend/services/chatItems`).
+    val itemsHost = rememberChatItemsHost(viewModel, onSendQuote = { quotes.compose() }.takeIf { moneyHub?.canQuote == true })
+    val sendsItems = conversationMode == ChatConversationMode.Dm && args.mode !is ChatThreadMode.Ai
+    val mediaHeaders by produceState(emptyMap<String, String>()) { value = itemsHost.viewModel.mediaHeaders() }
+    LifecycleStartEffect(itemsHost) {
+        val watching = scope.launch { itemsHost.viewModel.keepFresh() }
+        onStopOrDispose { watching.cancel() }
+    }
     val composerFocusRequester = remember { FocusRequester() }
     val canShowComposer = !isSelectionMode && composerClosedNote == null && !planChat.closed
     val emojiPanelHeight by animateDpAsState(
@@ -504,766 +519,758 @@ fun ChatConversationScreen(
                 }
             }
         }
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { coords ->
-                    belowChatPx = (rootView.height - coords.boundsInWindow().bottom.roundToInt()).coerceAtLeast(0)
-                }.background(PantopusColors.appSurface)
-                // During keyboard/panel handoff reserve the larger height, never their sum.
-                .padding(bottom = (keyboardPadding - emojiPanelHeight).coerceAtLeast(0.dp))
-                .imeNestedScroll()
-                .testTag("chatConversation"),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (isSelectionMode) {
-                SelectionTopBar(
-                    count = selectedMessageIds.size,
-                    onCancel = viewModel::exitSelectionMode,
-                )
-            } else {
-                ChatHeader(
-                    conversationMode = conversationMode,
-                    counterparty = activeCounterparty,
-                    creatorContext = resolvedCreatorContext,
-                    onBack = onBack,
-                    onOpenDetails = { showDetailsSheet = true },
-                    onOpenProfile = profileTapFor(args.mode, conversationMode, onOpenProfile),
-                    momentsUserId =
-                        (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
-                    onNewAiChat = viewModel::startNewAiConversation,
-                    onDeleteAiChat = { showAiDeleteConfirm = true },
-                    isDeletingAiChat = isDeletingAi,
-                    // Nearby Plans (A4): a plan room counts everyone in, parties too ("7 people", as on iOS).
-                    planPeople = planChat.plan?.people?.takeIf { it.isNotEmpty() }?.sumOf { it.partySize.coerceAtLeast(1) },
-                )
-            }
-            gigContext?.let { strip ->
-                GigContextStrip(strip = strip, onTap = { onOpenGig(strip.gigId) })
-            }
-            PlanChatStrip(state = planChat, onOpenPlan = onOpenPlan)
-            // AI assistant phase 1: the screen Ask Pantopus was tapped on.
-            if (conversationMode == ChatConversationMode.AiAssistant) aiContext?.let { AiContextStrip(label = it.label) }
-            if (conversationMode == ChatConversationMode.CreatorThread) {
-                CreatorAudienceStrip(
-                    context = resolvedCreatorContext,
-                    onOpenAudienceProfile = chrome.creatorThread?.onOpenAudienceProfile ?: {},
-                )
-                resolvedCreatorContext.quota?.let { quota ->
-                    CreatorQuotaMeter(quota = quota)
-                    if (quota.isMaxed) {
-                        CreatorQuotaExhaustedPill(
-                            tierName = resolvedCreatorContext.fanTierName,
-                            fanName = activeCounterparty.displayName.firstWord(),
-                            total = quota.total,
-                        )
-                        val offer = resolvedCreatorContext.upgradeOffer
-                        if (offer != null && !upgradeCardDismissed) {
-                            CreatorUpgradeFanCard(
-                                fanName = activeCounterparty.displayName.firstWord(),
-                                currentTierName = resolvedCreatorContext.fanTierName,
-                                offer = offer,
-                                onDismiss = { upgradeCardDismissed = true },
-                            )
-                        }
-                    }
+    CompositionLocalProvider(LocalChatItems provides itemsHost, LocalMediaHeaders provides mediaHeaders) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        belowChatPx = (rootView.height - coords.boundsInWindow().bottom.roundToInt()).coerceAtLeast(0)
+                    }.background(PantopusColors.appSurface)
+                    // During keyboard/panel handoff reserve the larger height, never their sum.
+                    .padding(bottom = (keyboardPadding - emojiPanelHeight).coerceAtLeast(0.dp))
+                    .imeNestedScroll()
+                    .testTag("chatConversation"),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isSelectionMode) {
+                    SelectionTopBar(
+                        count = selectedMessageIds.size,
+                        onCancel = viewModel::exitSelectionMode,
+                    )
+                } else {
+                    ChatHeader(
+                        conversationMode = conversationMode,
+                        counterparty = activeCounterparty,
+                        creatorContext = resolvedCreatorContext,
+                        onBack = onBack,
+                        onOpenDetails = { showDetailsSheet = true },
+                        onOpenProfile = profileTapFor(args.mode, conversationMode, onOpenProfile),
+                        momentsUserId =
+                            (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
+                        onNewAiChat = viewModel::startNewAiConversation,
+                        onDeleteAiChat = { showAiDeleteConfirm = true },
+                        isDeletingAiChat = isDeletingAi,
+                        // Nearby Plans (A4): a plan room counts everyone in, parties too ("7 people", as on iOS).
+                        planPeople = planChat.plan?.people?.takeIf { it.isNotEmpty() }?.sumOf { it.partySize.coerceAtLeast(1) },
+                    )
                 }
-            }
-            if (isFanThread && fanEntitlement != null) {
-                FanMembershipStripe(
-                    entitlement = fanEntitlement,
-                    onManage = { showFanUpgradePrompt = true },
-                )
-            }
-            if (topics.isNotEmpty()) {
-                TopicStrip(
-                    topics = topics,
-                    selectedTopicId = selectedTopicId,
-                    onSelect = viewModel::selectTopic,
-                )
-            }
-            // A tap on the thread puts the keyboard away, so the whole conversation shows again, as on iOS; buttons,
-            // links and cards keep their own taps. Scrolling still scrolls, and Back still closes the keyboard too.
-            // Scrolling the thread leaves the keyboard to the chat (it follows the scroll at the newest message).
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .keepsKeyboardWhileScrolling()
-                        .nestedScroll(emojiDismissScroll)
-                        .pointerInput(state is ChatConversationUiState.Loaded) {
-                            // An empty conversation has no scrolling list to dismiss its input.
-                            if (state !is ChatConversationUiState.Loaded) {
-                                var dragged = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { dragged = 0f },
-                                    onVerticalDrag = { _, amount ->
-                                        dragged += amount
-                                        if (dragged > 36.dp.toPx()) dismissInput()
-                                    },
+                gigContext?.let { strip ->
+                    GigContextStrip(strip = strip, onTap = { onOpenGig(strip.gigId) })
+                }
+                PlanChatStrip(state = planChat, onOpenPlan = onOpenPlan)
+                // AI assistant phase 1: the screen Ask Pantopus was tapped on.
+                if (conversationMode == ChatConversationMode.AiAssistant) aiContext?.let { AiContextStrip(label = it.label) }
+                if (conversationMode == ChatConversationMode.CreatorThread) {
+                    CreatorAudienceStrip(
+                        context = resolvedCreatorContext,
+                        onOpenAudienceProfile = chrome.creatorThread?.onOpenAudienceProfile ?: {},
+                    )
+                    resolvedCreatorContext.quota?.let { quota ->
+                        CreatorQuotaMeter(quota = quota)
+                        if (quota.isMaxed) {
+                            CreatorQuotaExhaustedPill(
+                                tierName = resolvedCreatorContext.fanTierName,
+                                fanName = activeCounterparty.displayName.firstWord(),
+                                total = quota.total,
+                            )
+                            val offer = resolvedCreatorContext.upgradeOffer
+                            if (offer != null && !upgradeCardDismissed) {
+                                CreatorUpgradeFanCard(
+                                    fanName = activeCounterparty.displayName.firstWord(),
+                                    currentTierName = resolvedCreatorContext.fanTierName,
+                                    offer = offer,
+                                    onDismiss = { upgradeCardDismissed = true },
                                 )
                             }
                         }
-                        .pointerInput(focusManager) { detectTapGestures(onTap = { dismissInput() }) },
-            ) {
-                when (val s = state) {
-                    ChatConversationUiState.Loading -> LoadingFrame()
-                    ChatConversationUiState.Empty ->
-                        EmptyFrame(
-                            counterparty = activeCounterparty,
-                            emptyChips = viewModel.emptyChips,
-                            onChipTap = viewModel::tapPrompt,
-                            conversationMode = conversationMode,
-                            fanEntitlement = fanEntitlement,
-                            onCapabilityTap = viewModel::sendCapabilityPrompt,
-                            aiStarters = aiStarters,
-                        )
-                    is ChatConversationUiState.Loaded ->
-                        // A topic switch is a new timeline: it opens at that topic's newest message, never at the
-                        // previous topic's scroll anchor.
-                        key(selectedTopicId) {
-                            PopulatedFrame(
-                                rows = s.rows,
-                                onRetry = viewModel::retry,
-                                onLoadOlder = viewModel::loadOlder,
-                                olderPageFailed = olderPageFailed,
-                                onVisibleMessage = viewModel::markVisibleMessageRead,
-                                onViewport = viewModel::observeTimelineViewport,
-                                scrollToRowId = pendingScroll,
-                                onScrollConsumed = viewModel::consumePendingScroll,
-                                showLatestMessages = showLatestMessages,
-                                onLatestMessages = viewModel::returnToLatestMessages,
-                                conversationMode = conversationMode,
-                                incomingInitials = incomingInitialsFor(conversationMode, activeCounterparty),
-                                aiPrompts = viewModel.aiPrompts,
-                                onCapabilityTap = viewModel::sendCapabilityPrompt,
-                                onLockedAction = { showFanUpgradePrompt = true },
-                                onBubbleLongPress = {
-                                    if (isSelectionMode) viewModel.toggleSelection(it.id) else actionTarget = it
-                                },
-                                selectedMessageIds = if (isSelectionMode) selectedMessageIds else emptySet(),
-                                // A message takes the tap itself, so it puts the keyboard away too.
-                                onBubbleTap = { if (isSelectionMode) viewModel.toggleSelection(it.id) else dismissInput() },
-                                // A pickup-days card saves here; once saved it opens Today. Other drafts open composers.
-                                onUseAIDraft = { draft ->
-                                    when {
-                                        draft.pickup == null -> onUseAIDraft(draft)
-                                        draft.pickup.save == ChatAIPickupSave.Saved -> onOpenToday()
-                                        else -> viewModel.savePickupSchedule(draft)
-                                    }
-                                },
-                                aiReplyActions = aiReplyActions,
-                                onOpenGig = onOpenGig,
-                                onOpenListing = onOpenListing,
-                                onOpenLocation = { lat, lng ->
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))
-                                    runCatching { context.startActivity(intent) }
-                                },
-                                onReact = viewModel::react,
-                                linkPreviews = linkPreviews,
-                                onResolveLink = viewModel::resolveLinkPreview,
-                                // Links in messages and their previews are anyone's: they open only as web pages.
-                                onOpenUrl = { url -> ExternalLinks.open(context, url) },
-                                onOpenPhotos = { urls, index -> viewerPhotos = urls to index },
-                                onOpenAttachment = { attachment ->
-                                    val folder = ChatMediaUrl.openedFilesFolder(context.cacheDir).apply { mkdirs() }
-                                    viewModel.openAttachment(attachment, folder)
-                                },
-                                onOpenSender = onOpenProfile,
-                                timelineSession = viewModel.timelineSession,
-                                moneyCardActions =
-                                    ChatMoneyCardActions(
-                                        onPay = onOpenInvoice,
-                                        onOpen = onOpenInvoice,
-                                        onDecline = { id -> moneyConfirm = MoneyConfirm.Decline(id) },
-                                        onCancel = { id -> moneyConfirm = MoneyConfirm.Cancel(id) },
-                                        onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
-                                        onListBusiness = { DeepLinkRouter.handle("/businesses/new") },
-                                    ),
-                                quoteCardActions = quoteActions,
-                                reviewPrompt = reviewPrompt,
-                            )
-                        }
-                    is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
+                    }
                 }
-            }
-            if (isCounterpartyTyping) {
-                val typingInitials =
-                    incomingInitialsFor(conversationMode, activeCounterparty)
-                        ?: activeCounterparty.displayName.initials()
-                TypingIndicator(
-                    initials = typingInitials,
-                    imageUrl = (activeCounterparty as? ChatCounterparty.Person)?.avatarUrl,
-                )
-            }
-            if (queuedAttachments.isNotEmpty()) {
-                PrefetchLocalPhotos(queuedAttachments)
-                AttachmentStripView(
-                    attachments = queuedAttachments,
-                    onRemove = viewModel::removeQueuedAttachment,
-                )
-            }
-            if (isFanThread && fanEntitlement != null) {
-                FanQuotaGate(
-                    entitlement = fanEntitlement,
-                    onUpgrade = { showFanUpgradePrompt = true },
-                )
-            }
-            val closedNote = composerClosedNote
-            if (planChat.closed) {
-                PlanChatClosedBar(planChat)
-            } else if (closedNote != null) {
-                ChatClosedLine(text = closedNote)
-            } else if (isSelectionMode) {
-                SelectionDeleteBar(
-                    enabled = selectedMessageIds.isNotEmpty(),
-                    onDelete = { showBulkDeleteConfirm = true },
-                )
-            } else {
-                sendLimitNotice?.let { notice ->
-                    SendLimitNoticeBanner(text = notice, onDismiss = viewModel::dismissSendLimitNotice)
+                if (isFanThread && fanEntitlement != null) {
+                    FanMembershipStripe(
+                        entitlement = fanEntitlement,
+                        onManage = { showFanUpgradePrompt = true },
+                    )
                 }
-                ComposerContextBanner(
-                    reply = replyingTo,
-                    editing = editingMessageId != null,
-                    onCancel = viewModel::cancelMessageAction,
-                )
-                // The empty thread offers them in its welcome instead.
-                val aiThreadIdle = state is ChatConversationUiState.Loaded && !isAiStreaming
-                if (conversationMode == ChatConversationMode.AiAssistant && aiStarters.isNotEmpty() && aiThreadIdle) {
-                    AiStarterRow(starters = aiStarters, onTap = viewModel::sendAiStarter)
+                if (topics.isNotEmpty()) {
+                    TopicStrip(
+                        topics = topics,
+                        selectedTopicId = selectedTopicId,
+                        onSelect = viewModel::selectTopic,
+                    )
                 }
-                Composer(
-                    text = composerText,
-                    placeholder =
-                        composerPlaceholder(
-                            conversationMode = conversationMode,
-                            c = activeCounterparty,
-                            fanEntitlement = fanEntitlement,
-                            creatorQuota = if (isCreatorQuotaLocked) resolvedCreatorContext.quota else null,
-                        ),
-                    // Attachment-only sends are valid — the VM substitutes
-                    // "Attachment" text and sends as `file` (iOS parity).
-                    canSend =
-                        (composerText.isNotBlank() || queuedAttachments.isNotEmpty()) &&
-                            !isSending &&
-                            !isAiStreaming &&
-                            !isCreatorQuotaLocked,
-                    // The "−1" send-cost badge is a claim about the fan's
-                    // quota — only shown once the allowance is known.
-                    showsSendCost = isFanThread && fanEntitlement != null && !isFanReplyLocked,
-                    isLockedAction = isFanReplyLocked || isCreatorQuotaLocked,
-                    isAiStreaming = isAiStreaming,
-                    onTextChange = viewModel::setComposerText,
-                    onSend = {
-                        if (isFanReplyLocked) {
-                            showFanUpgradePrompt = true
-                        } else {
-                            viewModel.send()
-                            // The share sheet may offer this chat by name: a person's or a group's, never a
-                            // business inbox's, a creator's or fan's thread, or the assistant's.
-                            if (conversationMode == ChatConversationMode.Dm) {
-                                val app = lockContext.applicationContext
-                                val name = args.counterparty.displayName
-                                when (val thread = args.mode) {
-                                    is ChatThreadMode.Person -> ShareInShortcuts.chatUsed(app, "person", thread.otherUserId, name)
-                                    is ChatThreadMode.Room ->
-                                        if (thread.asBusinessUserId == null) ShareInShortcuts.chatUsed(app, "room", thread.id, name)
-                                    ChatThreadMode.Ai -> Unit
+                // A tap on the thread puts the keyboard away, so the whole conversation shows again, as on iOS; buttons,
+                // links and cards keep their own taps. Scrolling still scrolls, and Back still closes the keyboard too.
+                // Scrolling the thread leaves the keyboard to the chat (it follows the scroll at the newest message).
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .keepsKeyboardWhileScrolling()
+                            .nestedScroll(emojiDismissScroll)
+                            .pointerInput(state is ChatConversationUiState.Loaded) {
+                                // An empty conversation has no scrolling list to dismiss its input.
+                                if (state !is ChatConversationUiState.Loaded) {
+                                    var dragged = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragged = 0f },
+                                        onVerticalDrag = { _, amount ->
+                                            dragged += amount
+                                            if (dragged > 36.dp.toPx()) dismissInput()
+                                        },
+                                    )
                                 }
                             }
-                        }
-                    },
-                    onAttach = {
-                        dismissInput()
-                        showAttachSheet = true
-                    },
-                    onEmoji = {
-                        if (showEmojiPanel) {
-                            showEmojiPanel = false
-                            composerFocusRequester.requestFocus()
-                        } else {
-                            focusManager.clearFocus()
-                            showEmojiPanel = true
-                        }
-                    },
-                    isEmojiPickerPresented = showEmojiPanel,
-                    focusRequester = composerFocusRequester,
-                    onFocused = { showEmojiPanel = false },
-                    onStopAiStream = viewModel::cancelAiStream,
-                )
-                if (emojiPanelHeight > 0.dp) {
-                    Box(Modifier.height(emojiPanelHeight).clipToBounds()) {
-                        ChatEmojiPickerPanel(
-                            onDismiss = dismissInput,
-                            onPick = { emoji -> viewModel.setComposerText(viewModel.composerText.value + emoji) },
-                        )
+                            .pointerInput(focusManager) { detectTapGestures(onTap = { dismissInput() }) },
+                ) {
+                    when (val s = state) {
+                        ChatConversationUiState.Loading -> LoadingFrame()
+                        ChatConversationUiState.Empty ->
+                            EmptyFrame(
+                                counterparty = activeCounterparty,
+                                emptyChips = viewModel.emptyChips,
+                                onChipTap = viewModel::tapPrompt,
+                                conversationMode = conversationMode,
+                                fanEntitlement = fanEntitlement,
+                                onCapabilityTap = viewModel::sendCapabilityPrompt,
+                                aiStarters = aiStarters,
+                            )
+                        is ChatConversationUiState.Loaded ->
+                            // A topic switch is a new timeline: it opens at that topic's newest message, never at the
+                            // previous topic's scroll anchor.
+                            key(selectedTopicId) {
+                                PopulatedFrame(
+                                    rows = s.rows,
+                                    onRetry = viewModel::retry,
+                                    onLoadOlder = viewModel::loadOlder,
+                                    olderPageFailed = olderPageFailed,
+                                    onVisibleMessage = viewModel::markVisibleMessageRead,
+                                    onViewport = viewModel::observeTimelineViewport,
+                                    scrollToRowId = pendingScroll,
+                                    onScrollConsumed = viewModel::consumePendingScroll,
+                                    showLatestMessages = showLatestMessages,
+                                    onLatestMessages = viewModel::returnToLatestMessages,
+                                    conversationMode = conversationMode,
+                                    incomingInitials = incomingInitialsFor(conversationMode, activeCounterparty),
+                                    aiPrompts = viewModel.aiPrompts,
+                                    onCapabilityTap = viewModel::sendCapabilityPrompt,
+                                    onLockedAction = { showFanUpgradePrompt = true },
+                                    onBubbleLongPress = {
+                                        if (isSelectionMode) viewModel.toggleSelection(it.id) else actionTarget = it
+                                    },
+                                    selectedMessageIds = if (isSelectionMode) selectedMessageIds else emptySet(),
+                                    // A message takes the tap itself, so it puts the keyboard away too.
+                                    onBubbleTap = { if (isSelectionMode) viewModel.toggleSelection(it.id) else dismissInput() },
+                                    // A pickup-days card saves here; once saved it opens Today. Other drafts open composers.
+                                    onUseAIDraft = { draft ->
+                                        when {
+                                            draft.pickup == null -> onUseAIDraft(draft)
+                                            draft.pickup.save == ChatAIPickupSave.Saved -> onOpenToday()
+                                            else -> viewModel.savePickupSchedule(draft)
+                                        }
+                                    },
+                                    aiReplyActions = aiReplyActions,
+                                    onOpenGig = onOpenGig,
+                                    onOpenListing = onOpenListing,
+                                    onOpenLocation = { lat, lng ->
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))
+                                        runCatching { context.startActivity(intent) }
+                                    },
+                                    onReact = viewModel::react,
+                                    linkPreviews = linkPreviews,
+                                    onResolveLink = viewModel::resolveLinkPreview,
+                                    // Links in messages and their previews are anyone's: they open only as web pages.
+                                    onOpenUrl = { url -> ExternalLinks.open(context, url) },
+                                    onOpenPhotos = { items, index -> viewerPhotos = items to index },
+                                    onOpenAttachment = { attachment ->
+                                        val folder = ChatMediaUrl.openedFilesFolder(context.cacheDir).apply { mkdirs() }
+                                        viewModel.openAttachment(attachment, folder)
+                                    },
+                                    onOpenSender = onOpenProfile,
+                                    timelineSession = viewModel.timelineSession,
+                                    moneyCardActions =
+                                        ChatMoneyCardActions(
+                                            onPay = onOpenInvoice,
+                                            onOpen = onOpenInvoice,
+                                            onDecline = { id -> moneyConfirm = MoneyConfirm.Decline(id) },
+                                            onCancel = { id -> moneyConfirm = MoneyConfirm.Cancel(id) },
+                                            onRefund = { id -> moneyConfirm = MoneyConfirm.Refund(id) },
+                                            onListBusiness = { DeepLinkRouter.handle("/businesses/new") },
+                                        ),
+                                    quoteCardActions = quoteActions,
+                                    reviewPrompt = reviewPrompt,
+                                )
+                            }
+                        is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
                     }
                 }
-                if (isCreatorQuotaLocked) {
-                    CreatorQuotaLockRow(
-                        tierName = resolvedCreatorContext.fanTierName,
-                        fanName = activeCounterparty.displayName.firstWord(),
+                if (isCounterpartyTyping) {
+                    val typingInitials =
+                        incomingInitialsFor(conversationMode, activeCounterparty)
+                            ?: activeCounterparty.displayName.initials()
+                    TypingIndicator(
+                        initials = typingInitials,
+                        imageUrl = (activeCounterparty as? ChatCounterparty.Person)?.avatarUrl,
                     )
                 }
-            }
-        }
-
-        if (showAttachSheet) {
-            val billable = invoiceCustomer != null && invoiceBusinessId != null
-            // What this person may send was read when the chat opened; a read that failed then is made again now.
-            LaunchedEffect(invoiceBusinessId) { invoiceBusinessId?.let(quotes.viewModel::bindBusiness) }
-            val moneyOffer = (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null }
-            ChatAttachSheet(
-                items =
-                    chatAttachItems(
-                        ChatAttachActions(
-                            onCamera = {
-                                val granted =
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                                        PackageManager.PERMISSION_GRANTED
-                                if (granted) launchCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
-                            },
-                            // The assistant reads photos and PDFs (AI assistant phase 2 §7.1): its thread's Photos picks photos and its
-                            // Document picks PDFs.
-                            onPhotos = {
-                                val media =
-                                    if (args.mode is ChatThreadMode.Ai) {
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    } else {
-                                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
-                                    }
-                                photoPicker.launch(PickVisualMediaRequest(media))
-                            },
-                            onDocument = {
-                                attachmentPicker.launch(if (args.mode is ChatThreadMode.Ai) arrayOf("application/pdf") else arrayOf("*/*"))
-                            },
-                            onLocation = { viewModel.sendCurrentLocation() },
-                            onGig = { showGigPicker = true },
-                            onListing = { showListingPicker = true },
-                            // Each shows only to someone on the team the server would let send it; Invoice as before until it says.
-                            onSendQuote = { quotes.compose() }.takeIf { billable && moneyHub?.canQuote == true },
-                            onSendInvoice = { showSendInvoice = true }.takeIf { billable && moneyHub?.canManage != false },
-                            onRequestMoney =
-                                moneyOffer?.takeIf { it.showsRequest }?.let {
-                                    {
-                                        personMoney.open(PersonMoneyMode.Request)
-                                        showPersonMoney = true
-                                    }
-                                },
-                            onPayPerson =
-                                moneyOffer?.takeIf { it.showsPay }?.let {
-                                    {
-                                        personMoney.open(PersonMoneyMode.Pay)
-                                        showPersonMoney = true
-                                    }
-                                },
-                        ),
-                    ),
-                onDismiss = { showAttachSheet = false },
-            )
-        }
-        LaunchedEffect(personMoney) {
-            personMoney.events.collect { event ->
-                when (event) {
-                    is PersonMoneyEvent.Done -> {
-                        showPersonMoney = false
-                        snackbarHostState.showSnackbar(event.message)
-                        // The server wrote the card into this chat: read it in now rather than wait for the socket.
-                        viewModel.refresh()
-                    }
-                    is PersonMoneyEvent.PresentCheckout ->
-                        personPaymentSheet.presentWithPaymentIntent(
-                            paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
-                            configuration =
-                                StripePaymentSheets.paymentConfiguration(
-                                    context = context,
-                                    customerId = event.payment.customerId,
-                                    ephemeralKey = event.payment.ephemeralKey,
-                                    publishableKey = event.payment.publishableKey,
-                                ),
-                        )
-                    is PersonMoneyEvent.Notice -> snackbarHostState.showSnackbar(event.message)
+                if (queuedAttachments.isNotEmpty()) {
+                    PrefetchLocalPhotos(queuedAttachments)
+                    AttachmentStripView(
+                        attachments = queuedAttachments,
+                        onRemove = viewModel::removeQueuedAttachment,
+                    )
                 }
-            }
-        }
-        if (showPersonMoney && personMoneyUserId != null) {
-            ModalBottomSheet(
-                modifier = Modifier.sheetKeyboardRules(),
-                onDismissRequest = { showPersonMoney = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = PantopusColors.appBg,
-            ) {
-                PersonMoneySheet(
-                    viewModel = personMoney,
-                    otherName = activeCounterparty.displayName,
-                    onOpenPayouts = {
-                        showPersonMoney = false
-                        onOpenPersonalPayouts()
-                    },
-                )
-            }
-        }
-        moneyConfirm?.let { confirm ->
-            MoneyConfirmDialog(
-                confirm = confirm,
-                onDismiss = { moneyConfirm = null },
-                onConfirm = {
-                    moneyConfirm = null
-                    when (confirm) {
-                        is MoneyConfirm.Decline -> viewModel.declineMoney(confirm.invoiceId)
-                        is MoneyConfirm.Cancel -> viewModel.cancelMoney(confirm.invoiceId)
-                        is MoneyConfirm.Refund -> viewModel.refundMoney(confirm.invoiceId)
+                if (isFanThread && fanEntitlement != null) {
+                    FanQuotaGate(
+                        entitlement = fanEntitlement,
+                        onUpgrade = { showFanUpgradePrompt = true },
+                    )
+                }
+                val closedNote = composerClosedNote
+                if (planChat.closed) {
+                    PlanChatClosedBar(planChat)
+                } else if (closedNote != null) {
+                    ChatClosedLine(text = closedNote)
+                } else if (isSelectionMode) {
+                    SelectionDeleteBar(
+                        enabled = selectedMessageIds.isNotEmpty(),
+                        onDelete = { showBulkDeleteConfirm = true },
+                    )
+                } else {
+                    sendLimitNotice?.let { notice ->
+                        SendLimitNoticeBanner(text = notice, onDismiss = viewModel::dismissSendLimitNotice)
                     }
-                },
-            )
-        }
-        ChatQuotesOverlay(
-            state = quotes,
-            businessId = invoiceBusinessId,
-            customer = invoiceCustomer,
-            actions = quoteActions,
-            snackbar = snackbarHostState,
-            // The server wrote the card into this chat: read it in now rather than wait for the socket.
-            onSent = viewModel::refresh,
-            onOpenPayouts = onOpenBusinessPayouts,
-        )
-        val sendTo = invoiceCustomer
-        if (showSendInvoice && invoiceBusinessId != null && sendTo != null) {
-            ChatSendInvoiceSheet(
-                businessId = invoiceBusinessId,
-                customer = sendTo,
-                onDismiss = { showSendInvoice = false },
-                onOpenPayouts = {
-                    showSendInvoice = false
-                    onOpenBusinessPayouts(invoiceBusinessId)
-                },
-                onNotice = { notice -> scope.launch { snackbarHostState.showSnackbar(notice) } },
-            )
-        }
-        if (showGigPicker) {
-            val shareGigs by viewModel.shareableGigs.collectAsStateWithLifecycle()
-            val loadingShare by viewModel.isLoadingShareOptions.collectAsStateWithLifecycle()
-            val shareError by viewModel.shareOptionsError.collectAsStateWithLifecycle()
-            ChatShareGigPickerSheet(
-                gigs = shareGigs,
-                isLoading = loadingShare,
-                error = shareError,
-                onDismiss = { showGigPicker = false },
-                onSelect = { gig ->
-                    showGigPicker = false
-                    viewModel.sendGigOffer(gig)
-                },
-                onLoad = viewModel::loadShareableGigs,
-            )
-        }
-        if (showListingPicker) {
-            val shareListings by viewModel.shareableListings.collectAsStateWithLifecycle()
-            val loadingShare by viewModel.isLoadingShareOptions.collectAsStateWithLifecycle()
-            val shareError by viewModel.shareOptionsError.collectAsStateWithLifecycle()
-            ChatShareListingPickerSheet(
-                listings = shareListings,
-                isLoading = loadingShare,
-                error = shareError,
-                onDismiss = { showListingPicker = false },
-                onSelect = { listing ->
-                    showListingPicker = false
-                    viewModel.sendListingOffer(listing)
-                },
-                onLoad = viewModel::loadShareableListings,
-            )
-        }
-
-        if (showFanUpgradePrompt && fanEntitlement != null) {
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { showFanUpgradePrompt = false },
-                sheetState = sheetState,
-                containerColor = PantopusColors.appSurface,
-            ) {
-                FanTierUpgradePromptSheet(entitlement = fanEntitlement)
-            }
-        }
-        actionTarget?.let { target ->
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { actionTarget = null },
-                sheetState = sheetState,
-                containerColor = PantopusColors.appSurface,
-            ) {
-                MessageActionSheet(
-                    content = target,
-                    canManageMessages = viewModel.canManageMessage(target.id),
-                    canDiscardMessage = viewModel.canDiscardMessage(target.id),
-                    onDiscard = {
-                        viewModel.discardMessage(target.id)
-                        actionTarget = null
-                    },
-                    onCopy = { actionTarget = null },
-                    onReply = {
-                        viewModel.beginReply(target.id)
-                        actionTarget = null
-                    },
-                    onSelect = {
-                        viewModel.enterSelectionMode(target.id)
-                        actionTarget = null
-                    },
-                    onEdit = {
-                        viewModel.beginEdit(target.id)
-                        actionTarget = null
-                    },
-                    onDelete = {
-                        // Deleting removes the message for everyone, so confirm
-                        // it as bulk delete does.
-                        pendingDeleteId = target.id
-                        actionTarget = null
-                    },
-                    onReact = { reaction ->
-                        viewModel.react(target.id, reaction)
-                        actionTarget = null
-                    },
-                )
-            }
-        }
-        if (showDetailsSheet) {
-            ConversationDetailsSheet(
-                counterpartyName = activeCounterparty.displayName,
-                sendCardWords = thankYouOnly?.entry ?: "Send a Christmas card",
-                onSendCard =
-                    sendCardTo?.let { userId ->
-                        {
-                            showDetailsSheet = false
-                            onSendCard?.invoke(userId, activeCounterparty.displayName)
-                        }
-                    },
-                // Launch cut #3 (Marketplace): listing topics are hidden.
-                topics = topics.filter { isTopicLaunchAvailable(it.topicType) },
-                isBlocking = isBlocking,
-                onDismiss = { showDetailsSheet = false },
-                onReport = { showReportSheet = true },
-                onBlock = { showBlockConfirm = true },
-            )
-        }
-        if (showReportSheet) {
-            ChatReportUserSheet(
-                counterpartyName = activeCounterparty.displayName,
-                isSubmitting = isReporting,
-                onDismiss = { showReportSheet = false },
-                onSubmit = { reason, details ->
-                    viewModel.reportUser(reason, details, onFailed = { showReportFailed = true }) {
-                        showReportSheet = false
-                        showDetailsSheet = false
+                    ComposerContextBanner(
+                        reply = replyingTo,
+                        editing = editingMessageId != null,
+                        onCancel = viewModel::cancelMessageAction,
+                    )
+                    // The empty thread offers them in its welcome instead.
+                    val aiThreadIdle = state is ChatConversationUiState.Loaded && !isAiStreaming
+                    if (conversationMode == ChatConversationMode.AiAssistant && aiStarters.isNotEmpty() && aiThreadIdle) {
+                        AiStarterRow(starters = aiStarters, onTap = viewModel::sendAiStarter)
                     }
-                },
-            )
-        }
-        if (showBlockConfirm) {
-            AlertDialog(
-                onDismissRequest = { showBlockConfirm = false },
-                containerColor = PantopusColors.appSurface,
-                title = { Text(text = "Block ${activeCounterparty.displayName}?") },
-                text = { Text(text = "You won't be able to message each other or see each other's posts. You can unblock them later.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showBlockConfirm = false
-                            viewModel.blockUser(onFailed = { showBlockFailed = true }) {
-                                showDetailsSheet = false
-                                onBack()
+                    Composer(
+                        text = composerText,
+                        placeholder =
+                            composerPlaceholder(
+                                conversationMode = conversationMode,
+                                c = activeCounterparty,
+                                fanEntitlement = fanEntitlement,
+                                creatorQuota = if (isCreatorQuotaLocked) resolvedCreatorContext.quota else null,
+                            ),
+                        // Attachment-only sends are valid — the VM substitutes
+                        // "Attachment" text and sends as `file` (iOS parity).
+                        canSend =
+                            (composerText.isNotBlank() || queuedAttachments.isNotEmpty()) &&
+                                !isSending &&
+                                !isAiStreaming &&
+                                !isCreatorQuotaLocked,
+                        // The "−1" send-cost badge is a claim about the fan's
+                        // quota — only shown once the allowance is known.
+                        showsSendCost = isFanThread && fanEntitlement != null && !isFanReplyLocked,
+                        isLockedAction = isFanReplyLocked || isCreatorQuotaLocked,
+                        isAiStreaming = isAiStreaming,
+                        onTextChange = viewModel::setComposerText,
+                        onSend = {
+                            if (isFanReplyLocked) {
+                                showFanUpgradePrompt = true
+                            } else {
+                                viewModel.send()
+                                // The share sheet may offer this chat by name: a person's or a group's, never a
+                                // business inbox's, a creator's or fan's thread, or the assistant's.
+                                if (conversationMode == ChatConversationMode.Dm) {
+                                    val app = lockContext.applicationContext
+                                    val name = args.counterparty.displayName
+                                    when (val thread = args.mode) {
+                                        is ChatThreadMode.Person -> ShareInShortcuts.chatUsed(app, "person", thread.otherUserId, name)
+                                        is ChatThreadMode.Room ->
+                                            if (thread.asBusinessUserId == null) ShareInShortcuts.chatUsed(app, "room", thread.id, name)
+                                        ChatThreadMode.Ai -> Unit
+                                    }
+                                }
                             }
                         },
-                        modifier = Modifier.testTag("chatBlockConfirm"),
-                    ) {
-                        Text(text = "Block", color = PantopusColors.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showBlockConfirm = false }) {
-                        Text(text = "Cancel", color = PantopusColors.appTextSecondary)
-                    }
-                },
-            )
-        }
-        // Failures surface as dialogs: the details / report sheets stay open
-        // (keeping the typed report) and would cover the snackbar. iOS copy.
-        if (showBlockFailed) {
-            AlertDialog(
-                onDismissRequest = { showBlockFailed = false },
-                containerColor = PantopusColors.appSurface,
-                title = { Text(text = "Couldn't block ${activeCounterparty.displayName}") },
-                text = { Text(text = "Please try again.") },
-                confirmButton = {
-                    TextButton(onClick = { showBlockFailed = false }) { Text(text = "OK") }
-                },
-            )
-        }
-        if (showReportFailed) {
-            AlertDialog(
-                onDismissRequest = { showReportFailed = false },
-                containerColor = PantopusColors.appSurface,
-                title = { Text(text = "Couldn't send your report") },
-                text = { Text(text = "Something went wrong on our end. Please try again.") },
-                confirmButton = {
-                    TextButton(onClick = { showReportFailed = false }) { Text(text = "OK") }
-                },
-            )
-        }
-        if (showBulkDeleteConfirm) {
-            val count = selectedMessageIds.size
-            AlertDialog(
-                onDismissRequest = { showBulkDeleteConfirm = false },
-                containerColor = PantopusColors.appSurface,
-                title = { Text(text = "Delete $count ${if (count == 1) "message" else "messages"}?") },
-                text = { Text(text = "Deleted messages are removed for everyone in the conversation.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showBulkDeleteConfirm = false
-                            viewModel.deleteSelected()
+                        onAttach = {
+                            dismissInput()
+                            showAttachSheet = true
                         },
-                        modifier = Modifier.testTag("chatBulkDeleteConfirm"),
-                    ) {
-                        Text(text = "Delete", color = PantopusColors.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showBulkDeleteConfirm = false }) {
-                        Text(text = "Cancel", color = PantopusColors.appTextSecondary)
-                    }
-                },
-            )
-        }
-        if (showAiDeleteConfirm) {
-            AlertDialog(
-                onDismissRequest = { showAiDeleteConfirm = false },
-                containerColor = PantopusColors.appSurface,
-                title = { Text(text = "Delete this conversation?") },
-                text = {
-                    Text(
-                        text =
-                            "Pantopus AI won't remember it. Any earlier chats with Pantopus AI are deleted too. " +
-                                "What Pantopus remembers stays until you delete it in Settings.",
+                        onEmoji = {
+                            if (showEmojiPanel) {
+                                showEmojiPanel = false
+                                composerFocusRequester.requestFocus()
+                            } else {
+                                focusManager.clearFocus()
+                                showEmojiPanel = true
+                            }
+                        },
+                        isEmojiPickerPresented = showEmojiPanel,
+                        focusRequester = composerFocusRequester,
+                        onFocused = { showEmojiPanel = false },
+                        onStopAiStream = viewModel::cancelAiStream,
                     )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showAiDeleteConfirm = false
-                            viewModel.deleteAiConversations()
-                        },
-                        modifier = Modifier.testTag("chatAIDeleteConfirm"),
-                    ) {
-                        Text(text = "Delete", color = PantopusColors.error)
+                    if (emojiPanelHeight > 0.dp) {
+                        Box(Modifier.height(emojiPanelHeight).clipToBounds()) {
+                            ChatEmojiPickerPanel(
+                                onDismiss = dismissInput,
+                                onPick = { emoji -> viewModel.setComposerText(viewModel.composerText.value + emoji) },
+                            )
+                        }
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showAiDeleteConfirm = false }) {
-                        Text(text = "Cancel", color = PantopusColors.appTextSecondary)
+                    if (isCreatorQuotaLocked) {
+                        CreatorQuotaLockRow(
+                            tierName = resolvedCreatorContext.fanTierName,
+                            fanName = activeCounterparty.displayName.firstWord(),
+                        )
                     }
-                },
-            )
-        }
-        pendingDeleteId?.let { id ->
-            AlertDialog(
-                onDismissRequest = { pendingDeleteId = null },
-                containerColor = PantopusColors.appSurface,
-                title = { Text(text = "Delete message?") },
-                text = { Text(text = "Deleted messages are removed for everyone in the conversation.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingDeleteId = null
-                            viewModel.delete(id)
-                        },
-                        modifier = Modifier.testTag("chatDeleteConfirm"),
-                    ) {
-                        Text(text = "Delete", color = PantopusColors.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDeleteId = null }) {
-                        Text(text = "Cancel", color = PantopusColors.appTextSecondary)
-                    }
-                },
-            )
-        }
-        // One-shot report outcome toast (success or friendly failure).
-        LaunchedEffect(reportNotice) {
-            val notice = reportNotice ?: return@LaunchedEffect
-            snackbarHostState.showSnackbar(notice)
-            viewModel.dismissReportNotice()
-        }
-        // A failed delete, edit or reaction says so instead of rolling back silently.
-        LaunchedEffect(actionFailure) {
-            val failure = actionFailure ?: return@LaunchedEffect
-            snackbarHostState.showSnackbar(failure)
-            viewModel.dismissActionFailure()
-        }
-        // A downloaded attachment opens in the app that handles its type.
-        LaunchedEffect(openFile) {
-            val opened = openFile ?: return@LaunchedEffect
-            viewModel.consumeOpenFile()
-            if (opened.mimeType == "application/pdf" || opened.mimeType.startsWith("video/") || opened.liveFile != null) {
-                viewerFile = opened
-                return@LaunchedEffect
-            }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", opened.file)
-            val intent =
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, opened.mimeType)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            intent.clipData = ClipData.newRawUri(opened.file.name, uri)
-            try {
-                context.startActivity(intent)
-            } catch (_: ActivityNotFoundException) {
-                snackbarHostState.showSnackbar("No app on this device can open this file.")
-            }
-        }
-        viewerFile?.let { opened ->
-            DisposableEffect(opened) { onDispose { opened.file.parentFile?.deleteRecursively() } }
-            val kind =
-                when {
-                    opened.liveFile != null -> PostMediaKind.LivePhoto
-                    opened.mimeType == "application/pdf" -> PostMediaKind.Document
-                    else -> PostMediaKind.Video
                 }
-            MediaViewerDialog(
-                items =
-                    listOf(
-                        PostMediaItem(
-                            id = opened.file.name,
-                            kind = kind,
-                            url =
-                                Uri.fromFile(
-                                    opened.file,
-                                ).toString(),
-                            liveVideoUrl =
-                                opened.liveFile?.let {
-                                    Uri.fromFile(it).toString()
+            }
+
+            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.displayName?.firstWord()
+            if (showAttachSheet) {
+                val billable = invoiceCustomer != null && invoiceBusinessId != null
+                // What this person may send was read when the chat opened; a read that failed then is made again now.
+                LaunchedEffect(invoiceBusinessId) { invoiceBusinessId?.let(quotes.viewModel::bindBusiness) }
+                val moneyOffer = (personMoneyOffer as? PersonMoneyOffer.Known)?.takeIf { personMoneyUserId != null }
+                ChatAttachSheet(
+                    items =
+                        chatAttachItems(
+                            ChatAttachActions(
+                                onCamera = {
+                                    val granted =
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                            PackageManager.PERMISSION_GRANTED
+                                    if (granted) launchCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
                                 },
+                                // The assistant reads photos and PDFs (AI assistant phase 2 §7.1): its thread's Photos picks photos and its
+                                // Document picks PDFs.
+                                onPhotos = {
+                                    val media =
+                                        if (args.mode is ChatThreadMode.Ai) {
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        } else {
+                                            ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                        }
+                                    photoPicker.launch(PickVisualMediaRequest(media))
+                                },
+                                onDocument = {
+                                    attachmentPicker.launch(
+                                        if (args.mode is ChatThreadMode.Ai) arrayOf("application/pdf") else arrayOf("*/*"),
+                                    )
+                                },
+                                onLocation = { viewModel.sendCurrentLocation() },
+                                onPantopus = { showSendItem = true }.takeIf { sendsItems },
+                                onAsk = { showAsk = true }.takeIf { sendsItems },
+                                otherName = otherName,
+                                // Each shows only to someone on the team the server would let send it; Invoice as before until it says.
+                                onSendQuote = { quotes.compose() }.takeIf { billable && moneyHub?.canQuote == true },
+                                onSendInvoice = { showSendInvoice = true }.takeIf { billable && moneyHub?.canManage != false },
+                                onRequestMoney =
+                                    moneyOffer?.takeIf { it.showsRequest }?.let {
+                                        {
+                                            personMoney.open(PersonMoneyMode.Request)
+                                            showPersonMoney = true
+                                        }
+                                    },
+                                onPayPerson =
+                                    moneyOffer?.takeIf { it.showsPay }?.let {
+                                        {
+                                            personMoney.open(PersonMoneyMode.Pay)
+                                            showPersonMoney = true
+                                        }
+                                    },
+                            ),
                         ),
-                    ),
-                startIndex = 0,
-                localPdfFile = opened.file.takeIf { kind == PostMediaKind.Document },
-                onDismiss = { viewerFile = null },
+                    onDismiss = { showAttachSheet = false },
+                )
+            }
+            LaunchedEffect(personMoney) {
+                personMoney.events.collect { event ->
+                    when (event) {
+                        is PersonMoneyEvent.Done -> {
+                            showPersonMoney = false
+                            snackbarHostState.showSnackbar(event.message)
+                            // The server wrote the card into this chat: read it in now rather than wait for the socket.
+                            viewModel.refresh()
+                        }
+                        is PersonMoneyEvent.PresentCheckout ->
+                            personPaymentSheet.presentWithPaymentIntent(
+                                paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
+                                configuration =
+                                    StripePaymentSheets.paymentConfiguration(
+                                        context = context,
+                                        customerId = event.payment.customerId,
+                                        ephemeralKey = event.payment.ephemeralKey,
+                                        publishableKey = event.payment.publishableKey,
+                                    ),
+                            )
+                        is PersonMoneyEvent.Notice -> snackbarHostState.showSnackbar(event.message)
+                    }
+                }
+            }
+            if (showPersonMoney && personMoneyUserId != null) {
+                ModalBottomSheet(
+                    modifier = Modifier.sheetKeyboardRules(),
+                    onDismissRequest = { showPersonMoney = false },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = PantopusColors.appBg,
+                ) {
+                    PersonMoneySheet(
+                        viewModel = personMoney,
+                        otherName = activeCounterparty.displayName,
+                        onOpenPayouts = {
+                            showPersonMoney = false
+                            onOpenPersonalPayouts()
+                        },
+                    )
+                }
+            }
+            moneyConfirm?.let { confirm ->
+                MoneyConfirmDialog(
+                    confirm = confirm,
+                    onDismiss = { moneyConfirm = null },
+                    onConfirm = {
+                        moneyConfirm = null
+                        when (confirm) {
+                            is MoneyConfirm.Decline -> viewModel.declineMoney(confirm.invoiceId)
+                            is MoneyConfirm.Cancel -> viewModel.cancelMoney(confirm.invoiceId)
+                            is MoneyConfirm.Refund -> viewModel.refundMoney(confirm.invoiceId)
+                        }
+                    },
+                )
+            }
+            ChatQuotesOverlay(
+                state = quotes,
+                businessId = invoiceBusinessId,
+                customer = invoiceCustomer,
+                actions = quoteActions,
+                snackbar = snackbarHostState,
+                // The server wrote the card into this chat: read it in now rather than wait for the socket.
+                onSent = viewModel::refresh,
+                onOpenPayouts = onOpenBusinessPayouts,
+            )
+            val sendTo = invoiceCustomer
+            if (showSendInvoice && invoiceBusinessId != null && sendTo != null) {
+                ChatSendInvoiceSheet(
+                    businessId = invoiceBusinessId,
+                    customer = sendTo,
+                    onDismiss = { showSendInvoice = false },
+                    onOpenPayouts = {
+                        showSendInvoice = false
+                        onOpenBusinessPayouts(invoiceBusinessId)
+                    },
+                    onNotice = { notice -> scope.launch { snackbarHostState.showSnackbar(notice) } },
+                )
+            }
+            if (showSendItem) {
+                ChatSendItemSheet(itemsHost, invoiceBusinessId, otherName, onDismiss = { showSendItem = false }) { card ->
+                    showSendItem = false
+                    itemsHost.viewModel.remember(card)
+                    viewModel.sendItem(card)
+                }
+            }
+            if (showAsk) {
+                ChatAskSheet(itemsHost, invoiceBusinessId, otherName, onDismiss = { showAsk = false }) { ask, fields ->
+                    showAsk = false
+                    viewModel.sendAsk(ask, fields)
+                }
+            }
+
+            if (showFanUpgradePrompt && fanEntitlement != null) {
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { showFanUpgradePrompt = false },
+                    sheetState = sheetState,
+                    containerColor = PantopusColors.appSurface,
+                ) {
+                    FanTierUpgradePromptSheet(entitlement = fanEntitlement)
+                }
+            }
+            actionTarget?.let { target ->
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { actionTarget = null },
+                    sheetState = sheetState,
+                    containerColor = PantopusColors.appSurface,
+                ) {
+                    MessageActionSheet(
+                        content = target,
+                        canManageMessages = viewModel.canManageMessage(target.id),
+                        canDiscardMessage = viewModel.canDiscardMessage(target.id),
+                        onDiscard = {
+                            viewModel.discardMessage(target.id)
+                            actionTarget = null
+                        },
+                        onCopy = { actionTarget = null },
+                        onReply = {
+                            viewModel.beginReply(target.id)
+                            actionTarget = null
+                        },
+                        onSelect = {
+                            viewModel.enterSelectionMode(target.id)
+                            actionTarget = null
+                        },
+                        onEdit = {
+                            viewModel.beginEdit(target.id)
+                            actionTarget = null
+                        },
+                        onDelete = {
+                            // Deleting removes the message for everyone, so confirm
+                            // it as bulk delete does.
+                            pendingDeleteId = target.id
+                            actionTarget = null
+                        },
+                        onReact = { reaction ->
+                            viewModel.react(target.id, reaction)
+                            actionTarget = null
+                        },
+                    )
+                }
+            }
+            if (showDetailsSheet) {
+                ConversationDetailsSheet(
+                    counterpartyName = activeCounterparty.displayName,
+                    sendCardWords = thankYouOnly?.entry ?: "Send a Christmas card",
+                    onSendCard =
+                        sendCardTo?.let { userId ->
+                            {
+                                showDetailsSheet = false
+                                onSendCard?.invoke(userId, activeCounterparty.displayName)
+                            }
+                        },
+                    // Launch cut #3 (Marketplace): listing topics are hidden.
+                    topics = topics.filter { isTopicLaunchAvailable(it.topicType) },
+                    isBlocking = isBlocking,
+                    onDismiss = { showDetailsSheet = false },
+                    onReport = { showReportSheet = true },
+                    onBlock = { showBlockConfirm = true },
+                )
+            }
+            if (showReportSheet) {
+                ChatReportUserSheet(
+                    counterpartyName = activeCounterparty.displayName,
+                    isSubmitting = isReporting,
+                    onDismiss = { showReportSheet = false },
+                    onSubmit = { reason, details ->
+                        viewModel.reportUser(reason, details, onFailed = { showReportFailed = true }) {
+                            showReportSheet = false
+                            showDetailsSheet = false
+                        }
+                    },
+                )
+            }
+            if (showBlockConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showBlockConfirm = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Block ${activeCounterparty.displayName}?") },
+                    text = {
+                        Text(
+                            text = "You won't be able to message each other or see each other's posts. You can unblock them later.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showBlockConfirm = false
+                                viewModel.blockUser(onFailed = { showBlockFailed = true }) {
+                                    showDetailsSheet = false
+                                    onBack()
+                                }
+                            },
+                            modifier = Modifier.testTag("chatBlockConfirm"),
+                        ) {
+                            Text(text = "Block", color = PantopusColors.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showBlockConfirm = false }) {
+                            Text(text = "Cancel", color = PantopusColors.appTextSecondary)
+                        }
+                    },
+                )
+            }
+            // Failures surface as dialogs: the details / report sheets stay open
+            // (keeping the typed report) and would cover the snackbar. iOS copy.
+            if (showBlockFailed) {
+                AlertDialog(
+                    onDismissRequest = { showBlockFailed = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Couldn't block ${activeCounterparty.displayName}") },
+                    text = { Text(text = "Please try again.") },
+                    confirmButton = {
+                        TextButton(onClick = { showBlockFailed = false }) { Text(text = "OK") }
+                    },
+                )
+            }
+            if (showReportFailed) {
+                AlertDialog(
+                    onDismissRequest = { showReportFailed = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Couldn't send your report") },
+                    text = { Text(text = "Something went wrong on our end. Please try again.") },
+                    confirmButton = {
+                        TextButton(onClick = { showReportFailed = false }) { Text(text = "OK") }
+                    },
+                )
+            }
+            if (showBulkDeleteConfirm) {
+                val count = selectedMessageIds.size
+                AlertDialog(
+                    onDismissRequest = { showBulkDeleteConfirm = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Delete $count ${if (count == 1) "message" else "messages"}?") },
+                    text = { Text(text = "Deleted messages are removed for everyone in the conversation.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showBulkDeleteConfirm = false
+                                viewModel.deleteSelected()
+                            },
+                            modifier = Modifier.testTag("chatBulkDeleteConfirm"),
+                        ) {
+                            Text(text = "Delete", color = PantopusColors.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showBulkDeleteConfirm = false }) {
+                            Text(text = "Cancel", color = PantopusColors.appTextSecondary)
+                        }
+                    },
+                )
+            }
+            if (showAiDeleteConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showAiDeleteConfirm = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Delete this conversation?") },
+                    text = {
+                        Text(
+                            text =
+                                "Pantopus AI won't remember it. Any earlier chats with Pantopus AI are deleted too. " +
+                                    "What Pantopus remembers stays until you delete it in Settings.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showAiDeleteConfirm = false
+                                viewModel.deleteAiConversations()
+                            },
+                            modifier = Modifier.testTag("chatAIDeleteConfirm"),
+                        ) {
+                            Text(text = "Delete", color = PantopusColors.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showAiDeleteConfirm = false }) {
+                            Text(text = "Cancel", color = PantopusColors.appTextSecondary)
+                        }
+                    },
+                )
+            }
+            pendingDeleteId?.let { id ->
+                AlertDialog(
+                    onDismissRequest = { pendingDeleteId = null },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Delete message?") },
+                    text = { Text(text = "Deleted messages are removed for everyone in the conversation.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pendingDeleteId = null
+                                viewModel.delete(id)
+                            },
+                            modifier = Modifier.testTag("chatDeleteConfirm"),
+                        ) {
+                            Text(text = "Delete", color = PantopusColors.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingDeleteId = null }) {
+                            Text(text = "Cancel", color = PantopusColors.appTextSecondary)
+                        }
+                    },
+                )
+            }
+            // One-shot report outcome toast (success or friendly failure).
+            LaunchedEffect(reportNotice) {
+                val notice = reportNotice ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(notice)
+                viewModel.dismissReportNotice()
+            }
+            // A failed delete, edit or reaction says so instead of rolling back silently.
+            LaunchedEffect(actionFailure) {
+                val failure = actionFailure ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(failure)
+                viewModel.dismissActionFailure()
+            }
+            // A downloaded attachment opens in the app that handles its type.
+            LaunchedEffect(openFile) {
+                val opened = openFile ?: return@LaunchedEffect
+                viewModel.consumeOpenFile()
+                if (opened.mimeType == "application/pdf" || opened.mimeType.startsWith("video/") || opened.liveFile != null) {
+                    viewerFile = opened
+                    return@LaunchedEffect
+                }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", opened.file)
+                val intent =
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, opened.mimeType)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData = ClipData.newRawUri(opened.file.name, uri)
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    snackbarHostState.showSnackbar("No app on this device can open this file.")
+                }
+            }
+            viewerFile?.let { opened ->
+                DisposableEffect(opened) { onDispose { opened.file.parentFile?.deleteRecursively() } }
+                val kind =
+                    when {
+                        opened.liveFile != null -> PostMediaKind.LivePhoto
+                        opened.mimeType == "application/pdf" -> PostMediaKind.Document
+                        else -> PostMediaKind.Video
+                    }
+                MediaViewerDialog(
+                    items =
+                        listOf(
+                            PostMediaItem(
+                                id = opened.file.name,
+                                kind = kind,
+                                url =
+                                    Uri.fromFile(
+                                        opened.file,
+                                    ).toString(),
+                                liveVideoUrl =
+                                    opened.liveFile?.let {
+                                        Uri.fromFile(it).toString()
+                                    },
+                            ),
+                        ),
+                    startIndex = 0,
+                    localPdfFile = opened.file.takeIf { kind == PostMediaKind.Document },
+                    onDismiss = { viewerFile = null },
+                )
+            }
+            viewerPhotos?.let { (items, index) ->
+                MediaViewerDialog(
+                    items = items,
+                    startIndex = index,
+                    onDismiss = { viewerPhotos = null },
+                    actions = { item -> ChatMediaActions(item, viewModel::readMedia) },
+                )
+            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .testTag("chatReportSnackbar"),
             )
         }
-        viewerPhotos?.let { (urls, index) ->
-            MediaViewerDialog(
-                items = urls.mapIndexed { i, url -> PostMediaItem(id = "chat-photo-$i", kind = PostMediaKind.Image, url = url) },
-                startIndex = index,
-                onDismiss = { viewerPhotos = null },
-            )
-        }
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .testTag("chatReportSnackbar"),
-        )
     }
 }
 
