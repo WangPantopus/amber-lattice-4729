@@ -33,8 +33,6 @@ const { check } = require('./contract');
 const { FOOTERS } = require('./words');
 
 const CONTRACT_VERSION = 1;
-// How long the page waits on the county index, as a Home's screens do (homeRecord.js SCREEN_WAIT_MS).
-const RECORD_WAIT_MS = 1000;
 const HOME_FIELDS = 'id, address, address2, city, state, zipcode, niche_data, map_center_lat, map_center_lng, year_built, home_type';
 
 class HomeRecordError extends Error {
@@ -53,6 +51,8 @@ function subtitleOf({ city, state, zipcode }) {
 /**
  * The county record for a looked-up address, read from the index as a Home's screens read it, but without counting the
  * lookup (counts.js keeps a hash of each address it counts) and without keeping anything. Null when no live county has it.
+ * It waits as long as the page waits on its other parts, read beside it: the first lookup in a county loads that county's
+ * index, and nothing on this page fills in later, so a record given up on reads as no record.
  */
 async function recordForAddress(address) {
   if (!config.enabled() || !router.liveState(stateCode(address.state))) return null;
@@ -60,7 +60,7 @@ async function recordForAddress(address) {
   try {
     const read = lookup(address);
     read.catch(() => {});
-    const answer = await Promise.race([read, new Promise((resolve) => { timer = setTimeout(() => resolve(null), RECORD_WAIT_MS); })]);
+    const answer = await Promise.race([read, new Promise((resolve) => { timer = setTimeout(() => resolve(null), placeIntelligenceService.sectionBudgetMs()); })]);
     if (!answer) return null;
     return router.served(homeRecords.copyFromAnswer(answer, address)) || null;
   } catch (err) {
