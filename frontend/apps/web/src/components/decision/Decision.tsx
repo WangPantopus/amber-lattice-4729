@@ -24,11 +24,11 @@ export function ActionButton({ button, look, className = '' }: { button: Decisio
 export function Facts({ facts }: { facts: Fact[] }) {
   return (
     <ul className="space-y-3.5">
-      {facts.map(({ icon: Icon, title, line }) => (
+      {facts.map(({ icon: Icon, title, line, quiet = false }) => (
         <li key={title} className="flex items-start gap-3">
           <Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-text-secondary max-[260px]:hidden" />
           <span className="min-w-0">
-            <span className="block break-words text-[16px] font-semibold leading-6 text-app-text">{title}</span>
+            <span className={`block break-words text-app-text ${quiet ? 'text-[15px] leading-6' : 'text-[16px] font-semibold leading-6'}`}>{title}</span>
             {line ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
           </span>
         </li>
@@ -39,7 +39,7 @@ export function Facts({ facts }: { facts: Fact[] }) {
 
 /** The words that go out, as they go out. */
 function Words({ children }: { children: ReactNode }) {
-  return <blockquote className="break-words rounded-2xl bg-app-surface-sunken p-4 text-[16px] leading-7 text-app-text dark:bg-app-surface-raised">{children}</blockquote>;
+  return <blockquote className="whitespace-pre-line break-words rounded-2xl bg-app-surface-sunken p-4 text-[16px] leading-7 text-app-text dark:bg-app-surface-raised">{children}</blockquote>;
 }
 
 /**
@@ -62,9 +62,9 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
         </div>
       </div>
       {view.onWords ? (
-        <label className="block"><span className="sr-only">The message</span>
+        <label className="block"><span className={view.wordsLabel ? 'mb-1.5 block text-[16px] font-semibold text-app-text' : 'sr-only'}>{view.wordsLabel ?? 'The message'}</span>
           {/* It opens because the person asked to change it. */}
-          <textarea autoFocus rows={4} value={view.words ?? ''} onChange={(event) => view.onWords?.(event.target.value)} className={`w-full resize-y rounded-2xl border border-app-border-strong bg-app-surface p-4 text-[16px] leading-7 text-app-text ${FOCUS}`} /></label>
+          <textarea autoFocus rows={4} maxLength={view.wordsMax} value={view.words ?? ''} onChange={(event) => view.onWords?.(event.target.value)} className={`w-full resize-y rounded-2xl border border-app-border-strong bg-app-surface p-4 text-[16px] leading-7 text-app-text ${FOCUS}`} /></label>
       ) : view.words ? <Words>{view.words}</Words> : null}
       {view.card ? (
         <div className="flex items-start gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -136,7 +136,7 @@ export function Sent({ view, headingId }: { view: SentView; headingId?: string }
       <span aria-hidden className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-700 text-white"><Check className="h-7 w-7" strokeWidth={2.75} /></span>
       <div role="status">
         <h2 id={headingId} tabIndex={-1} className="px-8 outline-none text-[21px] font-bold leading-7 text-app-text">{view.title}</h2>
-        <p className="mt-1 text-[15px] leading-6 text-app-text-secondary">{view.line}</p>
+        <p className="mt-1 break-words text-[15px] leading-6 text-app-text-secondary">{view.line}</p>
       </div>
       {view.offer ? (
         <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 text-left dark:border-violet-500/30">
@@ -153,6 +153,7 @@ export function Sent({ view, headingId }: { view: SentView; headingId?: string }
           </div>
         </div>
       ) : null}
+      {view.close ? <ActionButton button={view.close} look={QUIET_BUTTON} className="min-h-[52px] w-full text-[17px]" /> : null}
     </div>
   );
 }

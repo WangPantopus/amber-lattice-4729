@@ -397,6 +397,9 @@ export interface NeedAction {
   plan_id?: string;
   coming?: boolean;
   week_id?: string;
+  /** With "booking_new_time_yes" and "booking_new_time_no": the time that was on the screen. */
+  booking_id?: string;
+  start_at?: string;
 }
 
 /** One thing that needs the person. Its words and its place in the order are the server's. */

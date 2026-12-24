@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
 import { DISPATCH_LOOK, NEED_LOOK, OTHER_LOOK } from '@/components/hub/TodayHouse';
+import { answerNewTime } from '@/components/scheduling/NewTime';
 import { TODAY_COMING_UP_ID, requestPickupLight } from '@/components/place/detail/pickupSaved';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
@@ -222,6 +223,16 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       setBusy(null);
     }
   };
+  // A business's new time for a booking: a yes counts only for the time that was here to read.
+  const newTime = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    if (busy) return;
+    setBusy(`${item.id}:${i}`);
+    const { done, words } = await answerNewTime(action.booking_id as string, action.start_at as string, action.kind === 'booking_new_time_yes');
+    if (!done && words) toast.info(words);
+    act();
+    await refetch();
+    setBusy(null);
+  };
   const buttonOf = (item: ai.NeedItem, action: ai.NeedAction, i: number): NeedButton[] => {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
@@ -234,6 +245,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
           ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
       case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
+      case 'booking_new_time_yes':
+      case 'booking_new_time_no': return action.booking_id && action.start_at ? [{ ...button, onPress: () => { void newTime(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
       default: return [];
     }
