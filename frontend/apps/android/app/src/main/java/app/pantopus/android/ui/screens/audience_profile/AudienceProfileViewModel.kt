@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.audience_profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.audience.AudienceCountsDto
 import app.pantopus.android.data.api.models.audience.AudienceListResponse
 import app.pantopus.android.data.api.models.audience.FanDto
@@ -225,14 +226,8 @@ class AudienceProfileViewModel
             val rank = _selectedTierRank.value
             var rows = current.content.followers
             if (rank != null) rows = rows.filter { it.tierRank == rank }
-            val query = _followerSearchText.value.trim().lowercase()
-            if (query.isNotEmpty()) {
-                rows =
-                    rows.filter {
-                        it.displayName.lowercase().contains(query) ||
-                            it.handle.lowercase().contains(query)
-                    }
-            }
+            val typed = TypedWords(_followerSearchText.value)
+            if (!typed.isEmpty) rows = rows.filter { typed.foundIn(it.displayName, it.handle) }
             return sortFollowers(rows, _followerSort.value)
         }
 

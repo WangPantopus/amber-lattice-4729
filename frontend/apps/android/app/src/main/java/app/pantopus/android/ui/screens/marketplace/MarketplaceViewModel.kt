@@ -51,6 +51,9 @@ class MarketplaceViewModel
         private val _searchText = MutableStateFlow("")
         val searchText: StateFlow<String> = _searchText.asStateFlow()
 
+        /** The words the grid answers, on every page of it: what is typed after them waits for the Search key. */
+        private var searchedWords = ""
+
         /** True while a pagination fetch is in flight — two tail skeletons. */
         private val _isLoadingMore = MutableStateFlow(false)
         val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
@@ -99,15 +102,19 @@ class MarketplaceViewModel
         fun selectCategory(category: MarketplaceCategory) {
             if (_activeCategory.value == category) return
             _activeCategory.value = category
+            searchedWords = _searchText.value.trim()
             _state.value = MarketplaceUiState.Loading
             fetch()
         }
 
         fun setSearchText(value: String) {
             _searchText.value = value
+            // Emptied by hand, as with its ✕: everything again.
+            if (value.isBlank() && searchedWords.isNotEmpty()) submitSearch()
         }
 
         fun submitSearch() {
+            searchedWords = _searchText.value.trim()
             _state.value = MarketplaceUiState.Loading
             fetch()
         }
@@ -160,7 +167,7 @@ class MarketplaceViewModel
                         hasMore = result.data.pagination?.hasMore ?: false
                         _state.value =
                             if (loadedItems.isEmpty()) {
-                                MarketplaceUiState.Empty(radiusMiles = radiusMiles)
+                                MarketplaceUiState.Empty(radiusMiles = radiusMiles, words = searchedWords.takeIf { it.isNotEmpty() })
                             } else {
                                 MarketplaceUiState.Loaded(rows = loadedItems.map(::projectCard))
                             }
@@ -233,7 +240,7 @@ class MarketplaceViewModel
                 radiusMiles = radiusMiles,
                 layer = category.layerParam,
                 isFree = if (category == MarketplaceCategory.Free) true else null,
-                search = _searchText.value.takeIf { it.isNotEmpty() },
+                search = searchedWords.takeIf { it.isNotEmpty() },
                 sort = "newest",
                 limit = PAGE_SIZE,
                 offset = offset,

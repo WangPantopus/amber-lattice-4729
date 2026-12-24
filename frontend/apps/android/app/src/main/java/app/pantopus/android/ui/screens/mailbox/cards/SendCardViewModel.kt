@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -151,6 +152,9 @@ sealed interface CardSearch {
         val message: String,
     ) : CardSearch
 }
+
+/** Someone to pick is showing. */
+internal val CardSearch.hasPeople: Boolean get() = this is CardSearch.Found && people.isNotEmpty()
 
 /** Where the person is in sending today's card, and what they've chosen so far. */
 data class SendCardForm(
@@ -436,6 +440,9 @@ class SendCardViewModel
         private val _search = MutableStateFlow<CardSearch>(CardSearch.Idle)
         val search: StateFlow<CardSearch> = _search.asStateFlow()
 
+        /** Counts "Try again" after a search that failed: the same name is looked for again. */
+        private val searchTries = MutableStateFlow(0)
+
         private val _fromName =
             MutableStateFlow(
                 (auth.state.value as? AuthRepository.State.SignedIn)?.user?.displayName?.takeIf { it.isNotBlank() } ?: "You",
@@ -459,14 +466,15 @@ class SendCardViewModel
             }
             // The name search, a quarter second after the typing stops.
             viewModelScope.launch {
-                _query.collectLatest { raw ->
+                combine(_query, searchTries) { raw, _ -> raw }.collectLatest { raw ->
                     val query = raw.trim()
                     if (query.length < 2) {
                         _search.value = CardSearch.Idle
                         return@collectLatest
                     }
+                    // The people found for the letters before stay until the new ones come, so the list doesn't blink.
+                    if (!_search.value.hasPeople) _search.value = CardSearch.Looking
                     delay(SEARCH_PAUSE_MS)
-                    _search.value = CardSearch.Looking
                     _search.value =
                         when (val result = repo.searchPeople(query)) {
                             is NetworkResult.Success -> CardSearch.Found(result.data)
@@ -532,6 +540,8 @@ class SendCardViewModel
         fun onQueryChange(text: String) {
             _query.value = text
         }
+
+        fun retrySearch() = searchTries.update { it + 1 }
 
         fun showEmail(show: Boolean) {
             _form.update { it.copy(byEmail = show, byLink = false) }

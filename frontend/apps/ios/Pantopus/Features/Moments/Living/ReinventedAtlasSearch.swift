@@ -93,6 +93,8 @@ final class ReinventedAtlasSearchModel {
     private(set) var results: [ReinventedAtlasResult] = []
     private(set) var reading = false
     private(set) var error: String?
+    /// The words typed are too few to search for.
+    private(set) var needsMore = false
     @ObservationIgnored private var cursor: String?
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -102,12 +104,19 @@ final class ReinventedAtlasSearchModel {
 
     func search(_ text: String) {
         let next = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        needsMore = next.count == 1
         guard next.count >= 2 else { return }
         task?.cancel()
         q = next
         results = []
         cursor = nil
         read(page: nil)
+    }
+
+    /// "Try again": the page that didn't come, the first or the next one.
+    func again() {
+        guard !reading else { return }
+        read(page: cursor)
     }
 
     func more() {
@@ -118,6 +127,7 @@ final class ReinventedAtlasSearchModel {
     func clear() {
         task?.cancel()
         (q, results, cursor, error, reading) = (nil, [], nil, nil, false)
+        needsMore = false
     }
 
     private func read(page: String?) {
@@ -175,12 +185,13 @@ struct ReinventedAtlasSearch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             field
-            if let error = model.error {
-                Text(error)
+            if model.needsMore {
+                Text("Search with at least two letters.")
                     .pulseFont(14)
-                    .foregroundStyle(Theme.Color.appText)
-                    .accessibilityIdentifier("reinventedAtlas.search.error")
-            } else if let q = model.q {
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("reinventedAtlas.search.short")
+            }
+            if let q = model.q {
                 results(q)
             } else {
                 // Curiosity constellations near you (CONTRACT 9c) and the cabinet (9d) while nothing is searched.
@@ -232,6 +243,8 @@ struct ReinventedAtlasSearch: View {
         if model.results.isEmpty, model.reading {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 60)
+        } else if model.results.isEmpty, model.error != nil {
+            problem
         } else if model.results.isEmpty {
             Text("Nothing found for \u{201C}\(q)\u{201D}. Try other words.")
                 .pulseFont(14)
@@ -242,7 +255,9 @@ struct ReinventedAtlasSearch: View {
                 ForEach(model.results) { result in
                     row(result)
                 }
-                if model.hasMore {
+                if model.error != nil {
+                    problem
+                } else if model.hasMore {
                     Button(model.reading ? "Loading…" : "Show more") { model.more() }
                         .pulseFont(14, weight: .semibold)
                         .disabled(model.reading)
@@ -251,6 +266,21 @@ struct ReinventedAtlasSearch: View {
             }
             Divider()
                 .padding(.vertical, Spacing.s1)
+        }
+    }
+
+    /// The search, or its next page, couldn't be read: what was found stays over it.
+    private var problem: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text(model.error ?? "")
+                .pulseFont(14)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityIdentifier("reinventedAtlas.search.error")
+            Button("Try again") { model.again() }
+                .pulseFont(14, weight: .semibold)
+                .frame(minHeight: 44)
+                .pointerHighlightsWords()
+                .accessibilityIdentifier("reinventedAtlas.search.retry")
         }
     }
 

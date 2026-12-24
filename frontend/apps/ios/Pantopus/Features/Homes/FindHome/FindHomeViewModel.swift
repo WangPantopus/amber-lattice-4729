@@ -29,8 +29,9 @@ public enum FindHomeState: Sendable, Equatable {
 public enum FindHomeOutboundEvent: Sendable, Equatable {
     /// Tapping a discovered home starts the ownership-claim wizard.
     case openClaimOwnership(homeId: String)
-    /// Empty-state / "add manually" CTA → the Add Home wizard.
-    case openAddHome
+    /// Empty-state / "add manually" CTA → the Add Home wizard, with the
+    /// address typed here already searched.
+    case openAddHome(typed: String)
     /// Invite code resolved — hand the raw token to the shared
     /// TokenAccept surface.
     case openInviteToken(token: String)
@@ -46,6 +47,8 @@ final class FindHomeViewModel {
     // MARK: - Published state
 
     private(set) var state: FindHomeState = .idle(hint: nil)
+    /// An answer is on its way; the homes found last stay listed until it comes.
+    private(set) var isSearching = false
     private(set) var query: String = ""
 
     /// Whether the collapsible invite-code drawer is open.
@@ -82,6 +85,8 @@ final class FindHomeViewModel {
     }
 
     func updateQuery(_ value: String) {
+        // The field writes its text back when typing ends: not a new search.
+        guard value != query else { return }
         query = value
         queryDidChange()
     }
@@ -93,11 +98,7 @@ final class FindHomeViewModel {
 
     private func queryDidChange() {
         searchTask?.cancel()
-        guard trimmedQuery.count >= Self.minimumQueryLength else {
-            state = .idle(hint: thresholdHint)
-            return
-        }
-        state = .loading
+        guard startsSearching() else { return }
         searchTask = Task { [weak self] in
             // 250ms debounce so every keystroke doesn't hit the API.
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -109,20 +110,26 @@ final class FindHomeViewModel {
     /// Explicit submit (keyboard "Search") — bypasses the debounce.
     func submitSearch() {
         searchTask?.cancel()
-        guard trimmedQuery.count >= Self.minimumQueryLength else {
-            state = .idle(hint: thresholdHint)
-            return
-        }
-        state = .loading
+        guard startsSearching() else { return }
         searchTask = Task { [weak self] in await self?.search() }
     }
 
     func refresh() async {
-        guard trimmedQuery.count >= Self.minimumQueryLength else {
-            state = .idle(hint: thresholdHint)
-            return
-        }
+        searchTask?.cancel()
+        guard startsSearching() else { return }
         await search()
+    }
+
+    /// False when the words are too few to search for.
+    private func startsSearching() -> Bool {
+        isSearching = trimmedQuery.count >= Self.minimumQueryLength
+        guard isSearching else {
+            state = .idle(hint: thresholdHint)
+            return false
+        }
+        if case .loaded = state { return true }
+        state = .loading
+        return true
     }
 
     private func search() async {
@@ -132,9 +139,11 @@ final class FindHomeViewModel {
                 HomeDiscoveryEndpoints.discover(query: term)
             )
             guard !Task.isCancelled, term == trimmedQuery else { return }
+            isSearching = false
             state = response.homes.isEmpty ? .empty : .loaded(response.homes)
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, term == trimmedQuery else { return }
+            isSearching = false
             state = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't search homes. Try again."
@@ -145,6 +154,7 @@ final class FindHomeViewModel {
     func clearQuery() {
         searchTask?.cancel()
         query = ""
+        isSearching = false
         state = .idle(hint: nil)
     }
 
@@ -155,7 +165,7 @@ final class FindHomeViewModel {
     }
 
     func addMissingHome() {
-        pendingEvent = .openAddHome
+        pendingEvent = .openAddHome(typed: trimmedQuery)
     }
 
     func toggleInviteSection() {

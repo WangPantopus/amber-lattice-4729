@@ -62,11 +62,12 @@ final class PendingPlaceViewModel {
         errorMessage = nil
         defer { isSaving = false }
         do {
+            let point = try await point(of: draft)
             let result = try await savePlace(SavePlaceBody(
                 label: draft.label,
                 placeType: "searched",
-                latitude: draft.latitude,
-                longitude: draft.longitude,
+                latitude: point.latitude,
+                longitude: point.longitude,
                 expectedUserId: userId
             ))
             guard currentUser() == userId, result.userId == userId, !result.id.isEmpty else {
@@ -79,6 +80,20 @@ final class PendingPlaceViewModel {
         } catch {
             errorMessage = "We couldn’t save this address. Your preview is still here — please try again."
         }
+    }
+
+    /// Where the address is: as it was kept, as the preview here says, else asked for now (a typed address whose
+    /// preview came from a server that doesn't say).
+    private func point(of draft: PlacePendingStore.Pending) async throws -> (latitude: Double, longitude: Double) {
+        if let latitude = draft.latitude, let longitude = draft.longitude { return (latitude, longitude) }
+        if let latitude = preview?.place?.latitude, let longitude = preview?.place?.longitude { return (latitude, longitude) }
+        let found: GeoAutocompleteResponse = try await APIClient.shared.request(
+            GeoEndpoints.autocomplete(query: draft.label, streetOnly: true)
+        )
+        guard let latitude = found.suggestions.first?.latitude, let longitude = found.suggestions.first?.longitude else {
+            throw APIError.invalidResponse
+        }
+        return (latitude, longitude)
     }
 
     func discard() {

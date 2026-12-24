@@ -1878,12 +1878,10 @@ public struct HubTabRoot: View {
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
         case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
-        // Home rows come from `/api/homes/discover`, which only returns
-        // `public_preview` homes the viewer may not belong to. The home
-        // dashboard falls back to the public profile for non-members
-        // (`HomeDashboardViewModel.fetchPublicProfile`), so it is the
-        // correct landing surface for both cases.
-        case let .home(homeId): .homeDashboard(homeId: homeId)
+        // Home rows come from `/api/homes/discover`: `public_preview` homes the viewer may not belong to. The
+        // dashboard is for who lives there; anyone else can say it's theirs, as from Find or Add Home.
+        case let .home(homeId, isMember):
+            if isMember { .homeDashboard(homeId: homeId) } else { .claimOwnership(homeId: homeId) }
         }
     }
 
@@ -4837,7 +4835,9 @@ public struct HubTabRoot: View {
                 onOpenClaimOwnership: { homeId in
                     Task { @MainActor in push(.claimOwnership(homeId: homeId)) }
                 },
-                onOpenAddHome: { Task { @MainActor in push(.addHome) } }
+                onOpenAddHome: { typed in
+                    Task { @MainActor in push(typed.isEmpty ? .addHome : .addHomeAt(address: typed)) }
+                }
             )
         case let .placeDashboard(homeId):
             placeDashboard(homeId: homeId, isActive: path.last == route && rootTabs.selected == owningTab)

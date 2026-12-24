@@ -2028,6 +2028,20 @@ public struct PlacePreviewPlaceRef: Decodable, Sendable, Hashable {
     public let city: String?
     public let state: String?
     public let zipcode: String?
+    /// Where the address is; nil from an older server.
+    public let latitude: Double?
+    public let longitude: Double?
+
+    /// The whole address as the preview shows it: "616 Northeast 4th Avenue, Camas, WA 98607". Nil without a street line.
+    var oneLine: String? {
+        func said(_ part: String?) -> String? {
+            let trimmed = part?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        guard let street = said(address) else { return nil }
+        let region = [said(state), said(zipcode)].compactMap(\.self).joined(separator: " ")
+        return [street, said(city), said(region)].compactMap(\.self).joined(separator: ", ")
+    }
 }
 
 /// The free demonstration subset (present on ready/partial).

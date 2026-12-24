@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -221,15 +222,16 @@ class MyBookingsViewModel
             }
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
-            val wanted = _query.value.trim()
-            if (wanted.isNotEmpty()) {
+            // Every word of the search is in the row: the service, the business or the day.
+            val wanted = TypedWords(_query.value)
+            if (!wanted.isEmpty) {
                 val (upcoming, past) = bookings.partition { it.isUpcoming(now) }
                 val found =
                     listOf(
                         "Upcoming" to upcoming.sortedBy { parseInstant(it.startAt) }.map { it.toRow(zone) },
                         "Past" to past.map { it.toRow(zone, true) },
                     )
-                        .map { (name, rows) -> MyBookingGroup(name, rows.filter { it.matches(wanted) }) }
+                        .map { (name, rows) -> MyBookingGroup(name, rows.filter { wanted.foundIn(it.title, it.subtitle) }) }
                         .filter { it.rows.isNotEmpty() }
                 _state.value = MyBookingsUiState.Loaded(_tab.value, found, searching = true)
                 return
@@ -243,10 +245,6 @@ class MyBookingsViewModel
                 }
             _state.value = MyBookingsUiState.Loaded(_tab.value, groups, toPay.map { it.toRow(zone) })
         }
-
-        /** Every word of the search is in the row: the service, the business or the day. */
-        private fun MyBookingRow.matches(text: String): Boolean =
-            text.split(' ').filter { it.isNotBlank() }.all { word -> listOf(title, subtitle).any { it.contains(word, ignoreCase = true) } }
 
         private fun upcomingGroups(
             bookings: List<BookingDto>,

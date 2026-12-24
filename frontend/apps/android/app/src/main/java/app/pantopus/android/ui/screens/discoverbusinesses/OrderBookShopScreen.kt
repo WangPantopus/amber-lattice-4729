@@ -74,6 +74,7 @@ import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSearchAnswerRow
@@ -314,6 +315,10 @@ private fun SearchRow(
 ) {
     val text = state.text
     val focus = LocalFocusManager.current
+    val search = {
+        viewModel.submit()
+        focus.clearFocus()
+    }
     Row(
         modifier =
             Modifier
@@ -344,12 +349,13 @@ private fun SearchRow(
                 textStyle = TextStyle(color = PantopusColors.appText, fontSize = 14.sp),
                 cursorBrush = SolidColor(PantopusColors.primary600),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions =
-                    KeyboardActions(onSearch = {
-                        viewModel.submit()
-                        focus.clearFocus()
-                    }),
-                modifier = Modifier.weight(1f).semantics { contentDescription = SEARCH_WORDS }.testTag("orderBookShop.field"),
+                keyboardActions = KeyboardActions(onSearch = { search() }),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .onHardwareEnter(search)
+                        .semantics { contentDescription = SEARCH_WORDS }
+                        .testTag("orderBookShop.field"),
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (text.isEmpty()) {

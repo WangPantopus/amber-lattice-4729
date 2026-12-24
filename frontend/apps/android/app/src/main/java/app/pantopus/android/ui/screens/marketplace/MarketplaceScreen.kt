@@ -127,6 +127,7 @@ fun MarketplaceScreen(
                     is MarketplaceUiState.Empty ->
                         EmptyFrame(
                             radiusMiles = s.radiusMiles,
+                            words = s.words,
                             canWiden = viewModel.canWidenRadius,
                             onWiden = viewModel::widenRadius,
                             onCompose = onCompose,
@@ -261,7 +262,6 @@ private fun MarketSearchBar(
                         .clip(CircleShape)
                         .clickable {
                             onTextChange("")
-                            onSubmit()
                         },
                 contentAlignment = Alignment.Center,
             ) {
@@ -395,6 +395,8 @@ internal fun EmptyFrame(
     canWiden: Boolean,
     onWiden: () -> Unit,
     onCompose: () -> Unit,
+    /** What was searched for, when that is why there is nothing. */
+    words: String? = null,
 ) {
     Column(
         modifier =
@@ -423,7 +425,7 @@ internal fun EmptyFrame(
         }
         Spacer(modifier = Modifier.size(Spacing.s3))
         Text(
-            text = "Nothing for sale nearby yet",
+            text = if (words == null) "Nothing for sale nearby yet" else "Nothing for “$words” nearby",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -432,7 +434,12 @@ internal fun EmptyFrame(
         )
         Spacer(modifier = Modifier.size(Spacing.s1))
         Text(
-            text = "Be the first to post. Tap the camera to snap and sell.",
+            text =
+                if (words == null) {
+                    "Be the first to post. Tap the camera to snap and sell."
+                } else {
+                    "Try other words, or look farther away."
+                },
             fontSize = 13.5.sp,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,

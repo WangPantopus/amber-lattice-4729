@@ -165,10 +165,11 @@ struct BusinessMapView: View {
             BusinessMapTopLine(
                 list: list,
                 map: map,
-                onSearch: search,
+                onSearch: submit,
                 onClear: clearSearch,
                 onFocusChange: handleSuggestFocus,
                 onTextChange: handleSuggestText,
+                typesAgain: suggest.notFound,
                 onBack: onBack
             )
             .frame(maxWidth: sides?.line, alignment: .leading)

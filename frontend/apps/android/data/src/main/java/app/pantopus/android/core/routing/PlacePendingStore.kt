@@ -15,8 +15,9 @@ object PlacePendingStore {
     data class Pending(
         val id: String,
         val label: String,
-        val latitude: Double,
-        val longitude: Double,
+        /** Null for an address typed in full whose preview had no point: it is looked up when the address is saved. */
+        val latitude: Double?,
+        val longitude: Double?,
         val expiresAt: Long,
         val userId: String? = null,
     )
@@ -37,22 +38,34 @@ object PlacePendingStore {
         clear()
         val lat = suggestion.latitude ?: return false
         val lng = suggestion.longitude ?: return false
-        if (!valid(suggestion.label, lat, lng)) return false
-        return write(Pending(UUID.randomUUID().toString(), suggestion.label, lat, lng, now + TTL_MS))
+        return stashTyped(suggestion.label, lat, lng, now)
+    }
+
+    /** An address typed in full and previewed, with the preview's point when it had one. */
+    fun stashTyped(
+        label: String,
+        latitude: Double?,
+        longitude: Double?,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        clear()
+        if (!valid(label, latitude, longitude)) return false
+        return write(Pending(UUID.randomUUID().toString(), label, latitude, longitude, now + TTL_MS))
     }
 
     fun read(now: Long = System.currentTimeMillis()): Pending? {
         val store = prefs ?: return null
         val id = store.getString("id", null)
         val label = store.getString("label", null).orEmpty()
-        val lat = store.getString("lat", null)?.toDoubleOrNull()
-        val lng = store.getString("lng", null)?.toDoubleOrNull()
+        // A point that can't be read is not a missing one (NaN is never valid).
+        val lat = store.getString("lat", null)?.let { it.toDoubleOrNull() ?: Double.NaN }
+        val lng = store.getString("lng", null)?.let { it.toDoubleOrNull() ?: Double.NaN }
         val expires = store.getLong("expires_at", 0L)
-        if (id.isNullOrBlank() || lat == null || lng == null) {
+        if (id.isNullOrBlank() || !valid(label, lat, lng)) {
             clear()
             return null
         }
-        if (!valid(label, lat, lng) || expires <= now || expires - now > TTL_MS) {
+        if (expires <= now || expires - now > TTL_MS) {
             clear()
             return null
         }
@@ -80,17 +93,21 @@ object PlacePendingStore {
 
     private fun valid(
         label: String,
-        lat: Double,
-        lng: Double,
-    ): Boolean =
-        label.isNotBlank() && lat.isFinite() && lng.isFinite() && lat in -MAX_LATITUDE..MAX_LATITUDE && lng in -MAX_LONGITUDE..MAX_LONGITUDE
+        lat: Double?,
+        lng: Double?,
+    ): Boolean {
+        if (label.isBlank()) return false
+        // Both halves of the point, or neither.
+        if (lat == null || lng == null) return lat == null && lng == null
+        return lat.isFinite() && lng.isFinite() && lat in -MAX_LATITUDE..MAX_LATITUDE && lng in -MAX_LONGITUDE..MAX_LONGITUDE
+    }
 
     private fun write(draft: Pending): Boolean {
         val store = prefs ?: return false
         // Persist before leaving the funnel; a process restart must retain the draft.
         return store.edit().clear()
             .putString("id", draft.id).putString("label", draft.label)
-            .putString("lat", draft.latitude.toString()).putString("lng", draft.longitude.toString())
+            .putString("lat", draft.latitude?.toString()).putString("lng", draft.longitude?.toString())
             .putLong("expires_at", draft.expiresAt).putString("user_id", draft.userId).commit()
     }
 }

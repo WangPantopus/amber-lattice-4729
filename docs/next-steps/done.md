@@ -1201,3 +1201,13 @@ Also checked:
 
 - [x] **The typical prices** shown before a neighborhood has finished tasks of its own, in `backend/config/gigStartingPrices.js`: you adjusted and approved them on December 23 (for example a 30-minute dog walk $16 to $30, an hour of tutoring $30 to $60). The apps say they are our estimates.
 - [x] **Gigs handles paid help from people nearby** (your decision, December 23). Real-World Dispatch keeps asking businesses, free favors, Crew Days, and lending and giving away; its own paid help (`real_world_dispatch_paid_help`) stays off.
+
+## Search, checked everywhere (added December 24)
+
+- [x] **Every search on the web, iPhone and Android was read and tried,** about 60 in each app, and one list of rules now holds for all of them: results never stay under words they don't answer, a failed search says so instead of "no results", and Enter always does something.
+- [x] **An address goes to its place.** On the maps, Enter on a typed address, ZIP code or town goes there. A typed street address lists the nearest first: "2000 SE 8th Ave" typed in Camas used to list two in Portland before the one down the road.
+- [x] **Any apostrophe, any order, accents or not.** iPhones type ’ where keyboards type ', so "Joe’s" found no mail from Joe's Plumbing. "mow lawn" now finds "Lawn mowing", "garcia" finds García in mail recipients, "lee ann" finds Ann Lee.
+- [x] **Everybody you know can be found.** Connections, New message, Pay and Support Train invites looked at the newest 50 connections only.
+- [x] **Typing in Pulse's search** no longer uses up the 60 changes a minute a person may make, and "Best Buy" finds Best Buy, not "buy".
+- [x] **A typed address on the first screen** can be kept through sign-up without choosing a suggestion.
+

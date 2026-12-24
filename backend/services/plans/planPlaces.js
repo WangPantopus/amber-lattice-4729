@@ -39,6 +39,7 @@ const { DateTime } = require('luxon');
 const logger = require('../../utils/logger');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { timezoneFromCoordinates } = require('../../utils/timezone');
+const { typedWords, holdsWord } = require('../../utils/typedWords');
 const placeSectionCache = require('../placeSectionCache');
 const placesIndex = require('./placesIndex');
 const placeRefs = require('../placeRefs');
@@ -575,14 +576,14 @@ async function placesNear({
   knownCells.set(cell, Date.now() + KNOWN_CELL_MS);
   const { places: payload, loading } = await areaPlaces(cell, { waitMs });
   const origin = { latitude, longitude };
-  const needle = String(q || '').trim().toLowerCase();
+  const words = typedWords(q);
   const fitKind = PREFERRED[kind] ? kind : null;
   const window = planWindow(startsAt, endsAt);
   const timezone = timezoneFromCoordinates(latitude, longitude, 'America/Los_Angeles');
   const places = (payload || [])
     .map((p) => ({ ...p, distance_m: Math.round(rules.distanceMeters(origin, p)) }))
     .filter((p) => p.distance_m <= SHOW_RADIUS_METERS)
-    .filter((p) => !needle || p.name.toLowerCase().includes(needle) || p.category.includes(needle))
+    .filter((p) => words.every((word) => holdsWord([p.name, p.category.replace(/_/g, ' ')], word)))
     .filter((p) => fitKind !== 'playdate' || p.category !== 'bar')
     .map((p) => {
       const hours = window && p.opening_hours

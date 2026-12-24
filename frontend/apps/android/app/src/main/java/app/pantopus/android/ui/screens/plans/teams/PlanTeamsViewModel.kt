@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.plans.teams
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.api.models.feed.FeedPreferencesUpdateRequest
 import app.pantopus.android.data.api.models.plans.PlanTeamDto
 import app.pantopus.android.data.api.models.plans.SportsPreferencesDto
@@ -24,6 +25,10 @@ data class PlanTeamsUi(
     val preferences: SportsPreferencesDto = SportsPreferencesDto(),
     val suggested: List<PlanTeamDto> = emptyList(),
     val results: List<PlanTeamDto> = emptyList(),
+    /** The answer to the words typed is on its way; [results] are still the last one's. */
+    val searching: Boolean = false,
+    /** Why the search failed, with its own Try again; null when it didn't. */
+    val searchError: String? = null,
     val known: Map<String, PlanTeamDto> = emptyMap(),
     val loaded: Boolean = false,
     val saving: Boolean = false,
@@ -71,7 +76,8 @@ class PlanTeamsViewModel
 
         fun search(query: String) {
             searchJob?.cancel()
-            _ui.update { it.copy(query = query, results = emptyList()) }
+            // What the letters before found stays until these words are answered; "No teams found." waits for the answer.
+            _ui.update { it.copy(query = query, searching = true, searchError = null) }
             searchJob =
                 viewModelScope.launch {
                     delay(SEARCH_DELAY_MS)
@@ -81,12 +87,19 @@ class PlanTeamsViewModel
                             if (scope.confirmCurrent() && query == _ui.value.query) {
                                 _ui.update {
                                     it.copy(
-                                        suggested = reply.data.suggested, results = reply.data.results,
+                                        suggested = reply.data.suggested, results = reply.data.results, searching = false,
                                         known = it.known + (reply.data.suggested + reply.data.results).associateBy { team -> team.id },
                                     )
                                 }
                             }
-                        is NetworkResult.Failure -> _ui.update { it.copy(error = "Couldn't search teams. Try again.") }
+                        is NetworkResult.Failure ->
+                            _ui.update {
+                                it.copy(
+                                    results = emptyList(),
+                                    searching = false,
+                                    searchError = reply.error.searchFailure("Couldn't search teams."),
+                                )
+                            }
                     }
                 }
         }

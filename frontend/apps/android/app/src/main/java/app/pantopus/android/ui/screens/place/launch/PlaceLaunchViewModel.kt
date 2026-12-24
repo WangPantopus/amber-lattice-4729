@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.place.launch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.routing.PlacePendingStore
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.geo.GeoSuggestion
 import app.pantopus.android.data.api.models.place.PlacePreview
 import app.pantopus.android.data.api.models.place.PlacePreviewStatus
@@ -46,6 +47,9 @@ class PlaceLaunchViewModel
         val loadingPreview: StateFlow<Boolean> = _loadingPreview.asStateFlow()
 
         private var selected: GeoSuggestion? = null
+
+        /** The address whose preview was asked for last: Try again asks for the same one, not for suggestions. */
+        private var lookedUp: String? = null
         private val _error = MutableStateFlow<String?>(null)
         val error: StateFlow<String?> = _error.asStateFlow()
         private var lookupJob: Job? = null
@@ -80,6 +84,7 @@ class PlaceLaunchViewModel
             clearReading()
             autocompleteJob?.cancel()
             selected = null
+            lookedUp = null
             _query.value = ""
             _suggestions.value = emptyList()
             _error.value = null
@@ -93,10 +98,12 @@ class PlaceLaunchViewModel
             lookupJob?.cancel()
             _loadingPreview.value = false
             _error.value = null
-            _suggestions.value = emptyList()
+            lookedUp = null
             if (selected?.label != value) selected = null
             val q = value.trim()
+            // The addresses for the letters before stay until the new ones come, so the list doesn't blink.
             if (q.length < MIN_QUERY_LENGTH) {
+                _suggestions.value = emptyList()
                 return
             }
             autocompleteJob =
@@ -108,13 +115,15 @@ class PlaceLaunchViewModel
                         is NetworkResult.Success -> _suggestions.value = r.data.suggestions
                         // Out of suggestions for today (or everyone's are busy): a typed
                         // address still works through See your place.
-                        is NetworkResult.Failure ->
+                        is NetworkResult.Failure -> {
+                            _suggestions.value = emptyList()
                             _error.value =
                                 if (r.error.code == HTTP_TOO_MANY_REQUESTS) {
                                     "Address suggestions aren’t available right now. Type the full address, then tap See your place."
                                 } else {
                                     "We couldn’t look up addresses. Please try again."
                                 }
+                        }
                     }
                 }
         }
@@ -127,9 +136,22 @@ class PlaceLaunchViewModel
             loadPreview(suggestion.label)
         }
 
-        fun loadPreview(address: String) {
+        /** "See your place", and the keyboard's Go: the suggestion that says what was typed, else the words as typed. */
+        fun seeTypedPlace() {
+            val address = _query.value.trim()
+            if (address.isEmpty() || _loadingPreview.value) return
+            val typed = TypedWords(address)
+            val match = selected?.takeIf { it.label == _query.value } ?: _suggestions.value.firstOrNull { typed.foundIn(it.label) }
+            if (match != null) return select(match)
+            autocompleteJob?.cancel()
+            _suggestions.value = emptyList()
+            loadPreview(address)
+        }
+
+        private fun loadPreview(address: String) {
             lookupJob?.cancel()
             clearReading()
+            lookedUp = address
             _error.value = null
             _loadingPreview.value = true
             lookupJob =
@@ -160,22 +182,29 @@ class PlaceLaunchViewModel
 
         fun retryPreview() {
             if (_loadingPreview.value) return
-            val suggestion = selected
-            if (suggestion != null && suggestion.label == _query.value) {
-                loadPreview(suggestion.label)
-            } else {
-                onQueryChange(_query.value)
-            }
+            lookedUp?.let(::loadPreview) ?: onQueryChange(_query.value)
         }
 
+        /** Keeps the address on screen through sign-in: the suggestion picked, or the one typed in full and previewed. */
         fun prepareForAuth(): Boolean {
-            val suggestion = selected
-            if (suggestion == null || suggestion.label != _query.value || !PlacePendingStore.stash(suggestion)) {
+            val suggestion = selected?.takeIf { it.label == _query.value }
+            val kept = if (suggestion != null) PlacePendingStore.stash(suggestion) else keepTyped()
+            if (!kept) {
                 _step.value = LaunchStep.Hero
-                _error.value = "Choose an address suggestion to keep this preview through sign-in."
-                return false
+                _error.value = "We couldn’t find that address. Check it, or choose it from the list."
             }
-            return true
+            return kept
+        }
+
+        private fun keepTyped(): Boolean {
+            val shown = _step.value as? LaunchStep.Preview ?: return false
+            if (shown.preview.status == PlacePreviewStatus.COULD_NOT_PLACE) return false
+            val place = shown.preview.place
+            // As the server read it ("616 NE 4th Ave, Camas, WA 98607"), or as typed when it only has the area.
+            val region = listOfNotNull(place?.state, place?.zipcode).joinToString(" ").trim()
+            val asRead = listOfNotNull(place?.address, place?.city, region).filter { it.isNotBlank() }.joinToString(", ")
+            val label = if (place?.address.isNullOrBlank()) shown.address else asRead
+            return PlacePendingStore.stashTyped(label, place?.latitude, place?.longitude)
         }
 
         /** The signed-in entry must not hand an unbound preview to another account. */

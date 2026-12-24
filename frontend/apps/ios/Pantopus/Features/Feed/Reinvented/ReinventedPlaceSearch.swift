@@ -161,7 +161,8 @@ struct ReinventedFoundPlace: Identifiable {
         for result in results {
             let title = result.title.trimmingCharacters(in: .whitespaces)
             guard !title.isEmpty, result.subtitle != "Search Nearby" else { continue }
-            let isAddress = title.first?.isNumber == true
+            // A ZIP code is an area, shown at a town's size.
+            let isAddress = title.first?.isNumber == true && !TypedPlace.isZip(title)
             let region = result.subtitle.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
             let label = title.contains(",") || region.isEmpty ? title : "\(title), \(region)"
             guard seen.insert(label).inserted else { continue }
@@ -175,7 +176,13 @@ struct ReinventedFoundPlace: Identifiable {
 /// Under the open lens's field, once it holds words: the places & street addresses found, with Follow on towns/areas.
 struct ReinventedLensPlaces: View {
     let words: String
+    /// The map on screen: what is there comes first.
+    var region: MKCoordinateRegion?
+    /// Goes up with Return: the place the words name is picked, as by a tap on its row.
+    var returns = 0
     let onPlace: (String, CLLocationCoordinate2D, Bool) -> Void
+    /// Return on words that name no place; nil where the field finds places only, and the first one found is picked.
+    var onNoPlace: (() -> Void)?
     @State private var search = ReinventedPlaceSearch()
     @State private var following: [String: Bool] = [:] // label: true once followed, false while saving
     private let places = ReinventedPlacesYouFollow.shared
@@ -183,8 +190,11 @@ struct ReinventedLensPlaces: View {
     @State private var finding: Task<Void, Never>?
     @State private var notFound = false
 
+    private var found: [ReinventedFoundPlace] {
+        words.count >= 2 ? ReinventedFoundPlace.found(search.results) : []
+    }
+
     var body: some View {
-        let found = words.count >= 2 ? ReinventedFoundPlace.found(search.results) : []
         VStack(alignment: .leading, spacing: 0) {
             ForEach(found) { place in
                 row(place)
@@ -207,25 +217,49 @@ struct ReinventedLensPlaces: View {
             }
         }
         .onChange(of: words, initial: true) { _, now in
+            search.region = region
             search.text = now.count >= 2 ? now : ""
             notFound = false
+            finding?.cancel()
         }
+        .onChange(of: returns) { goToNamed() }
         .onDisappear { finding?.cancel() }
+    }
+
+    /// Return: once the phone has looked the words up, the place they name.
+    private func goToNamed() {
+        let typed = TypedPlace(words), onlyPlaces = onNoPlace == nil
+        finding?.cancel()
+        notFound = false
+        finding = Task {
+            await search.waitForAnswer(atMost: typed.isAddressOrZip || onlyPlaces ? .seconds(3) : .seconds(1))
+            guard !Task.isCancelled else { return }
+            let named = found.first { typed.isNamed(title: $0.completion.title, subtitle: $0.completion.subtitle) }
+            if let place = named ?? (onlyPlaces ? found.first : nil) {
+                look(for: place)
+            } else if typed.isAddressOrZip || onlyPlaces {
+                notFound = true
+            } else {
+                onNoPlace?()
+            }
+        }
+    }
+
+    /// One look-up at a time, let go when another place is tapped or the lens closes: an answer that came late moved the
+    /// map after the person had gone on, and one that failed did nothing, with no word.
+    private func look(for place: ReinventedFoundPlace) {
+        finding?.cancel()
+        notFound = false
+        finding = Task {
+            let coordinate = await search.coordinate(of: place.completion)
+            guard !Task.isCancelled else { return }
+            if let coordinate { onPlace(place.label, coordinate, place.isAddress) } else { notFound = true }
+        }
     }
 
     private func row(_ place: ReinventedFoundPlace) -> some View {
         HStack(spacing: Spacing.s2) {
-            Button {
-                // One look-up at a time, let go when another place is tapped or the lens closes: an answer that came late
-                // moved the map after the person had gone on, and one that failed did nothing, with no word.
-                finding?.cancel()
-                notFound = false
-                finding = Task {
-                    let coordinate = await search.coordinate(of: place.completion)
-                    guard !Task.isCancelled else { return }
-                    if let coordinate { onPlace(place.label, coordinate, place.isAddress) } else { notFound = true }
-                }
-            } label: {
+            Button { look(for: place) } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(place.isAddress ? .navigation : .mapPin, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryTint)
                     Text(place.label)
@@ -275,60 +309,6 @@ struct ReinventedLensPlaces: View {
         .disabled(state != nil)
         .accessibilityLabel(state == true ? "Following \(place.label)" : "Follow \(place.label)")
         .accessibilityIdentifier("reinventedPulse.lens.follow")
-    }
-}
-
-/// The place searched, as a pill with ✕ (the top line, and the top of the list).
-struct ReinventedPlacePill: View {
-    let place: ReinventedSearchedPlace.Place
-    let onClear: () -> Void
-    /// On a phone's top line this pill is the scope pill too (2026-12-22): its pin and name open the reach dial, and a
-    /// name longer than the room left is cut at its end.
-    var onOpenDial: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if let onOpenDial {
-                Button(action: onOpenDial) {
-                    pinAndName.frame(height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .frame(height: 32)
-                .accessibilityLabel("Showing \(place.label). Change what Pulse shows")
-                .accessibilityIdentifier("reinventedPulse.scope")
-            } else {
-                pinAndName
-            }
-            Button(action: onClear) {
-                // 30 drawn, 44 to the finger, over the end of the name: on its other side Map begins.
-                Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryTint)
-                    .frame(width: 30, height: 44)
-                    .frame(width: 44, alignment: .trailing)
-                    .contentShape(Rectangle())
-                    .pointerHighlight(cornerRadius: Radii.md)
-            }
-            .buttonStyle(.plain)
-            .frame(width: 30, height: 32, alignment: .trailing)
-            .accessibilityLabel("Stop showing \(place.label)")
-            .accessibilityIdentifier("reinventedPulse.place.clear")
-        }
-        .frame(height: 32)
-        .background(Capsule().fill(.regularMaterial))
-        .overlay(Capsule().fill(Theme.Color.primaryTint.opacity(0.12)).allowsHitTesting(false))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("reinventedPulse.place")
-    }
-
-    private var pinAndName: some View {
-        HStack(spacing: 2) {
-            Icon(.mapPin, size: 13, strokeWidth: 2.2, color: Theme.Color.primaryTint)
-            Text(place.name)
-                .pulseFont(sized: 13, weight: .semibold)
-                .foregroundStyle(Theme.Color.primaryTint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85) // as the town's in the scope pill
-        }
-        .padding(.leading, 10)
     }
 }
 

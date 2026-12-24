@@ -150,6 +150,8 @@ data class GigDto(
     @Json(name = "starts_asap") val startsAsap: Boolean? = null,
     @Json(name = "creator") val creator: GigCreator? = null,
     @Json(name = "User") val legacyCreator: GigCreator? = null,
+    /** List rows carry the poster's photo on its own, beside no `creator`. */
+    @Json(name = "poster_profile_picture_url") val posterPhotoUrl: String? = null,
 ) {
     fun posterIdentity(): GigCreator? = creator ?: legacyCreator
 

@@ -1456,6 +1456,16 @@ You asked for every business Pantopus knows to be found from every search. It is
 - Not seen here: an iPad with the list beside the map. The big screens' build changes that very part and looks at it.
 - Left as they are: a shop only OpenStreetMap knows isn't found more than about 10 miles from the middle of a county-wide view, until the map is closer. A business on Pantopus and its old listing can both stand on the map. On the iPhone, "Not you?" on the sign-in page forgets a link that was waiting to open, and Back from a listing opened in Pulse leads to Place.
 
+## Search, checked everywhere (added December 24)
+
+*Finished: [see it](docs/next-steps/done.md#search-checked-everywhere-added-december-24).*
+
+You asked on December 24 that every search work as designed and be simple: an address, a person, a post, a business, a task, a plan, your mail, your home. It is on by itself, with no switch. It needs one database migration, `20261224121500_search_words`.
+
+- [ ] **Yours, on real phones:** type an address on the Pulse map, press Search, and see the map go there. Then type a name with an apostrophe (O'Brien, Joe's) in Mail and in Messages.
+- Not checked here: Google's and Apple's real maps on phones, and the address service with a real key on our own server (a stand-in answered with rows like the real ones).
+- Left as they are: tasks and the Marketplace match every word but don't forgive typing mistakes, as people and businesses do. A business inbox searches only the conversations it has loaded, and says so.
+
 ## Upgrades due (added December 21)
 
 - [ ] **Next.js 16 for the website**, before January 31, when security fixes for version 15 end. A session has been on this since December 21.

@@ -145,7 +145,8 @@ public enum UniversalSearchDestination: Sendable, Hashable {
     case business(businessId: String)
     /// A place on the business map, and where the search looked (nil: around home), for one that only serves an area.
     case businessListing(BusinessMapSearchListing, around: UserCoordinate?)
-    case home(homeId: String)
+    /// A home on Pantopus; `isMember`: the person lives there.
+    case home(homeId: String, isMember: Bool)
 }
 
 /// One unified search row — the native mirror of RN's `UnifiedResult`.

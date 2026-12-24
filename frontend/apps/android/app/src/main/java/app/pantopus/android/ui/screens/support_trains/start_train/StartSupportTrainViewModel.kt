@@ -166,6 +166,8 @@ class StartSupportTrainViewModel
         }
 
         fun selectBeneficiary(recipient: MailRecipientDto) {
+            searchJob?.cancel()
+            _isSearching.value = false
             _selectedBeneficiary.value = recipient
             _form.value = _form.value.copy(beneficiaryQuery = displayName(recipient))
             _beneficiaryResults.value = emptyList()

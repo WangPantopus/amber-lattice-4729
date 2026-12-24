@@ -428,8 +428,9 @@ class PostGigV1ViewModel
         var addressSearchArea: Pair<Double, Double>? = null
 
         private fun searchAddresses(text: String) {
-            cancelAddressSearch()
             val query = text.trim()
+            // The addresses for the letters before stay until the new ones come, so the list doesn't blink.
+            cancelAddressSearch(keepSuggestions = query.length >= MIN_ADDRESS_QUERY_LENGTH)
             if (query.length < MIN_ADDRESS_QUERY_LENGTH) return
             val revision = addressRevision
             updateContent { it.copy(isFindingAddress = true) }
@@ -437,7 +438,7 @@ class PostGigV1ViewModel
                 viewModelScope.launch {
                     delay(ADDRESS_SEARCH_DEBOUNCE_MILLIS)
                     val area = addressSearchArea
-                    val result = safeApiCall { geoApi.autocomplete(query, lat = area?.first, lng = area?.second) }
+                    val result = safeApiCall { geoApi.autocomplete(query, lat = area?.first, lng = area?.second, kind = "address") }
                     if (revision != addressRevision) return@launch
                     updateContent { content ->
                         when (result) {
@@ -452,6 +453,7 @@ class PostGigV1ViewModel
                             is NetworkResult.Failure ->
                                 content.copy(
                                     isFindingAddress = false,
+                                    addressSuggestions = emptyList(),
                                     addressSearchError = "Address search is unavailable. Try again.",
                                 )
                         }

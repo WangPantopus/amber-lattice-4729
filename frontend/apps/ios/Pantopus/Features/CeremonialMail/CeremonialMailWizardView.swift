@@ -92,6 +92,14 @@ public struct CeremonialMailWizardView: View {
             recipientSearchField
             if !viewModel.recipientResults.isEmpty {
                 recipientResults
+            } else if let failure = viewModel.recipientSearchFailure {
+                RefreshNotice(text: failure) { viewModel.retryRecipientSearch() }
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            } else if viewModel.noRecipientFound {
+                Text("No one by that name. Check the spelling, or try their username.")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("ceremonialRecipientNone")
             }
             if let selected = viewModel.selectedRecipient {
                 selectedRecipientCard(selected)

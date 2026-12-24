@@ -39,8 +39,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.reinvented.ReinventedCircleChangeBody
 import app.pantopus.android.data.api.models.reinvented.ReinventedCircleDto
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.feed.living.LivingCircleWindowChoice
 import app.pantopus.android.ui.screens.moments.components.MomentFace
@@ -131,7 +133,7 @@ internal fun NewCirclePage(
         fontSize = 13.sp,
         color = PantopusColors.appTextSecondary,
     )
-    PeoplePicker(ui, chosen, exclude = emptySet()) { id ->
+    PeoplePicker(ui, chosen, exclude = emptySet(), onRetry = model::readConnections) { id ->
         chosen =
             if (id in chosen) {
                 chosen - id
@@ -236,7 +238,7 @@ private fun OwnerTools(
     var chosen by remember(circle.id) { mutableStateOf(emptySet<String>()) }
     val listed = circle.members.map { it.person.id }.toSet()
     val room = (8 - circle.members.size).coerceAtLeast(0)
-    PeoplePicker(ui, chosen, exclude = listed) { id ->
+    PeoplePicker(ui, chosen, exclude = listed, onRetry = model::readConnections) { id ->
         chosen =
             if (id in chosen) {
                 chosen - id
@@ -304,17 +306,26 @@ private fun PeoplePicker(
     ui: ReinventedCirclesUi,
     chosen: Set<String>,
     exclude: Set<String>,
+    onRetry: () -> Unit,
     onToggle: (String) -> Unit,
 ) {
     val people = ui.connections
+    if (people == null && ui.connectionsFailed) return SearchFailedLine(onRetry = onRetry, message = "Couldn't load your connections.")
     if (people == null) {
         Text("Loading your connections…", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
         return
     }
     var query by remember { mutableStateOf("") }
     Field(query, "Search your connections", "reinventedPulse.circle.search") { query = it }
-    val shown = people.filter { it.id !in exclude && (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true)) }
-    if (shown.isEmpty()) Text("No connections to add.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+    val shown =
+        remember(people, exclude, query) {
+            val typed = TypedWords(query)
+            people.filter { it.id !in exclude && typed.foundIn(it.name) }
+        }
+    if (shown.isEmpty()) {
+        val none = if (query.isBlank()) "No connections to add." else "No connection by that name. Check the spelling."
+        Text(none, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+    }
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
         items(shown, key = { it.id }) { person ->
             Row(

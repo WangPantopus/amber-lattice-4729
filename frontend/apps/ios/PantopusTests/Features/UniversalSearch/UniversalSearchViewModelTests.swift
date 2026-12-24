@@ -90,8 +90,13 @@ final class UniversalSearchViewModelTests: XCTestCase {
             .businessProfile(businessId: "b1")
         )
         XCTAssertEqual(
-            HubTabRoot.route(forUniversalSearch: .home(homeId: "h1")),
+            HubTabRoot.route(forUniversalSearch: .home(homeId: "h1", isMember: true)),
             .homeDashboard(homeId: "h1")
+        )
+        // Someone who doesn't live there has no dashboard to open: they can say it's theirs.
+        XCTAssertEqual(
+            HubTabRoot.route(forUniversalSearch: .home(homeId: "h1", isMember: false)),
+            .claimOwnership(homeId: "h1")
         )
     }
 }
