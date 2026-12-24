@@ -34,21 +34,22 @@ final class MyHomesListViewModelTests: XCTestCase {
     }
 
     func testLoadPopulatedRendersRichRows() async {
+        let homes = """
+        {"homes":[
+          {"id":"00000000-0000-4000-8000-000000000001","name":"Birch Lane","address":"412 Birch Ln","city":"Elm Park","state":"NY",
+           "ownership_status":"verified","is_primary_owner":true,
+           "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
+           "occupancy":{"id":"o1","role":"owner","role_base":"owner","is_active":true,
+                        "verification_status":"verified"}},
+          {"id":"00000000-0000-4000-8000-000000000002","name":null,"address":"88 Greenwood Ave","city":"Sellwood","state":"OR",
+           "ownership_status":null,
+           "access_kind":"shared","has_home_access":true,"role_base":"lease_resident","can_delete_home":false,
+           "occupancy":{"id":"o2","role":"lease_resident","role_base":"lease_resident",
+                        "is_active":true,"verification_status":"verified"}}
+        ]}
+        """
         SequencedURLProtocol.routeResponses = [
-            "/api/homes/my-homes": [.status(200, body: """
-            {"homes":[
-              {"id":"00000000-0000-4000-8000-000000000001","name":"Birch Lane","address":"412 Birch Ln","city":"Elm Park","state":"NY",
-               "ownership_status":"verified","is_primary_owner":true,
-               "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
-               "occupancy":{"id":"o1","role":"owner","role_base":"owner","is_active":true,
-                            "verification_status":"verified"}},
-              {"id":"00000000-0000-4000-8000-000000000002","name":null,"address":"88 Greenwood Ave","city":"Sellwood","state":"OR",
-               "ownership_status":null,
-               "access_kind":"shared","has_home_access":true,"role_base":"lease_resident","can_delete_home":false,
-               "occupancy":{"id":"o2","role":"lease_resident","role_base":"lease_resident",
-                            "is_active":true,"verification_status":"verified"}}
-            ]}
-            """)],
+            "/api/homes/my-homes": [.status(200, body: homes)],
             "/api/homes/my-ownership-claims": [.status(200, body: "{\"claims\":[]}")],
             "/api/homes/my-residency": [.status(200, body: "{\"requests\":[],\"next_cursor\":null}")]
         ]
@@ -80,19 +81,20 @@ final class MyHomesListViewModelTests: XCTestCase {
     }
 
     func testVerifiedMemberAdmissionDoesNotInventResidencyOrOwnershipProof() async {
+        let homes = """
+        {"homes":[
+          {"id":"00000000-0000-4000-8000-000000000001","name":"Invited household",
+           "access_kind":"shared","has_home_access":true,"role_base":"member","can_delete_home":false,
+           "ownership_status":null,"verification_tier":null,
+           "occupancy":{"id":"membership","role":"member","role_base":"member","is_active":true,
+                        "verification_status":"verified"}},
+          {"id":"00000000-0000-4000-8000-000000000002","name":"Independent owner proof",
+           "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
+           "ownership_status":"verified","verification_tier":"legal","occupancy":null}
+        ]}
+        """
         SequencedURLProtocol.routeResponses = [
-            "/api/homes/my-homes": [.status(200, body: """
-            {"homes":[
-              {"id":"00000000-0000-4000-8000-000000000001","name":"Invited household",
-               "access_kind":"shared","has_home_access":true,"role_base":"member","can_delete_home":false,
-               "ownership_status":null,"verification_tier":null,
-               "occupancy":{"id":"membership","role":"member","role_base":"member","is_active":true,
-                            "verification_status":"verified"}},
-              {"id":"00000000-0000-4000-8000-000000000002","name":"Independent owner proof",
-               "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
-               "ownership_status":"verified","verification_tier":"legal","occupancy":null}
-            ]}
-            """)],
+            "/api/homes/my-homes": [.status(200, body: homes)],
             "/api/homes/my-ownership-claims": [.status(200, body: "{\"claims\":[]}")],
             "/api/homes/my-residency": [.status(200, body: "{\"requests\":[],\"next_cursor\":null}")]
         ]
@@ -129,12 +131,13 @@ final class MyHomesListViewModelTests: XCTestCase {
         await empty.load()
         XCTAssertNil(empty.fab)
 
+        let homes = """
+        {"homes":[{"id":"00000000-0000-4000-8000-000000000001","name":"Birch Lane","address":"412 Birch Ln",
+          "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
+          "occupancy":{"id":"o1","role":"owner","role_base":"owner","is_active":true,"verification_status":"verified"}}]}
+        """
         SequencedURLProtocol.routeResponses = [
-            "/api/homes/my-homes": [.status(200, body: """
-            {"homes":[{"id":"00000000-0000-4000-8000-000000000001","name":"Birch Lane","address":"412 Birch Ln",
-              "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
-              "occupancy":{"id":"o1","role":"owner","role_base":"owner","is_active":true,"verification_status":"verified"}}]}
-            """)],
+            "/api/homes/my-homes": [.status(200, body: homes)],
             "/api/homes/my-ownership-claims": [.status(200, body: "{\"claims\":[]}")],
             "/api/homes/my-residency": [.status(200, body: "{\"requests\":[],\"next_cursor\":null}")]
         ]

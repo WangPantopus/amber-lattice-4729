@@ -198,13 +198,13 @@ private struct RepRow: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     if let phone = rep.phone, let url = URL(string: "tel:\(phone.filter(\.isNumber))") {
-                        contactButton(.bell, url: url, label: "Call \(rep.name)")
+                        contactButton(.phone, url: url, label: "Call \(rep.name)")
                     }
                     if let email = rep.email, let url = URL(string: "mailto:\(email)") {
                         contactButton(.mail, url: url, label: "Email \(rep.name)")
                     }
                     if let url = ExternalLink.webURL(rep.website) {
-                        contactButton(.mapPin, url: url, label: "Visit \(rep.name)'s website")
+                        contactButton(.globe, url: url, label: "Visit \(rep.name)'s website")
                     }
                 }
             }
