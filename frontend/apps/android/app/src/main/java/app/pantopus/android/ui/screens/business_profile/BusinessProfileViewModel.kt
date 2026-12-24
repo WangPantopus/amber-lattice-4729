@@ -547,7 +547,6 @@ class BusinessProfileViewModel
         private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
             BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
 
-        /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         /** Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone. */
         suspend fun findFurther(ids: List<String>) {
             val now = page ?: return
@@ -561,6 +560,7 @@ class BusinessProfileViewModel
             publish()
         }
 
+        /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {
             val current = page ?: return
             val content = BusinessProfileMapper.build(current.detail, current.publicResponse, reviews, booksHere = ::booksHere)

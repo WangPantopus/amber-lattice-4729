@@ -28,6 +28,7 @@ import app.pantopus.android.ui.theme.PantopusColors
  * the place reaches neither the assistant nor the conversation that is kept.
  */
 @Composable
+@Suppress("ReturnCount", "LongMethod") // each thing the card can be leaves at once
 fun IdeaInChat(
     cardId: String,
     first: IdeaAnswerDto,
