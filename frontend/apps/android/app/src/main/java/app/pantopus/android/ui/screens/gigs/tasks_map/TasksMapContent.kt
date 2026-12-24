@@ -40,6 +40,8 @@ data class TaskMapItem(
     val scheduleType: String? = null,
     val acceptedBy: String? = null,
     val createdAt: String? = null,
+    /** What [bidCount] counts: offers, quotes or bids. */
+    val priceStyle: String? = null,
 ) {
     /** Projection into the shell's pin model — colour from the gig category
      * swatch, white-ring / dashed-outline treatment from [state]. */
@@ -64,6 +66,7 @@ data class TaskMapItem(
             price = price,
             bidCount = bidCount,
             distanceLabel = distanceLabel,
+            priceStyle = priceStyle,
         )
 }
 

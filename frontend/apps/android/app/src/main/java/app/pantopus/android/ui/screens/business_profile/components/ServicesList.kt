@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceRow
+import app.pantopus.android.ui.screens.businesses.catalog.CatalogItemPicture
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
@@ -184,21 +185,25 @@ private fun ServiceLine(service: BusinessServiceRow) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(PantopusColors.businessBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            PantopusIconImage(
-                icon = service.icon,
-                contentDescription = null,
-                size = 16.dp,
-                strokeWidth = 2f,
-                tint = PantopusColors.business,
-            )
+        if (service.imageUrl != null) {
+            CatalogItemPicture(service.imageUrl, 44.dp)
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .background(PantopusColors.businessBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = service.icon,
+                    contentDescription = null,
+                    size = 16.dp,
+                    strokeWidth = 2f,
+                    tint = PantopusColors.business,
+                )
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(

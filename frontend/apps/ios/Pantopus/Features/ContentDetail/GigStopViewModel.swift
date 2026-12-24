@@ -13,6 +13,8 @@ final class GigStopViewModel: Identifiable {
 
     nonisolated let id = UUID()
     let action: GigStopAction
+    /// The reason the screen opens on. Kept here because a sheet's content can still hold the page's previous state.
+    @ObservationIgnored var openingReason = GigStopReason.changedPlans
     private(set) var busy = false
     private(set) var error: String?
     private var preview: GigStopPreview?

@@ -106,12 +106,12 @@ public struct OffersView: View {
 
     private var rejectMessage: String {
         let title = viewModel.rejectCandidate?.gig?.title ?? "this task"
-        return "The bidder on \u{201C}\(title)\u{201D} is notified and can't be selected afterwards."
+        return "They're told their offer on \u{201C}\(title)\u{201D} wasn't taken this time."
     }
 
     private var withdrawMessage: String {
         let title = viewModel.withdrawCandidate?.gig?.title ?? "this task"
-        return "Your offer on \u{201C}\(title)\u{201D} will be removed. You can bid again while it stays open."
+        return "Your offer on \u{201C}\(title)\u{201D} will be removed. You can offer again while it stays open."
     }
 
     // MARK: - Toast

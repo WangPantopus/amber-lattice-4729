@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import ClaimEvidenceReview from '@/components/home/ClaimEvidenceReview';
 import ClaimReviewApprovalPanel from '@/components/homes/ClaimReviewApprovalPanel';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, CheckCircle, XCircle, HelpCircle, MapPin, User,
@@ -641,6 +642,7 @@ export default function AdminReviewClaimsPage() {
         <button aria-label="Back" onClick={() => (window.history.length > 1 ? router.back() : router.replace('/app'))} className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
         <h1 className="text-xl font-bold text-app-text flex-1">Review Claims</h1>
         <span className="bg-violet-600 text-white text-xs font-bold px-2.5 py-1 rounded-full min-w-[24px] text-center">{claims.length}</span>
+        <Link href="/app/admin/address-review" className="text-sm font-medium text-violet-700 dark:text-violet-300 hover:underline">Address review</Link>
         <button aria-label="Refresh" onClick={() => { setLoading(true); fetchClaims().finally(() => setLoading(false)); }} className="p-1.5 hover:bg-app-hover rounded-lg transition">
           <RefreshCw className={`w-4.5 h-4.5 text-app-text-secondary ${loading ? 'animate-spin' : ''}`} />
         </button>

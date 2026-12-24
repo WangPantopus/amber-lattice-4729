@@ -77,7 +77,7 @@ struct CatalogOptionGroupDraft: Hashable, Identifiable {
             if name.count > 60 { return "Keep a group's name to 60 characters or fewer." }
             if group.named.isEmpty { return "Add at least one option to \(name), or remove it." }
             for option in group.named {
-                if option.name.trimmed.count > 80 { return "Keep each option to 80 characters or fewer." }
+                if option.name.trimmed.count > 60 { return "Keep each option to 60 characters or fewer." }
                 if CatalogPrice.error(option.price, label: "price") != nil {
                     return "In \(name), enter what \(option.name.trimmed) adds in dollars, like 1 or 0.50."
                 }

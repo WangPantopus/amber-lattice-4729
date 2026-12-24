@@ -113,6 +113,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let modifiers: [StorefrontModifierGroupDTO]
     /// The till it is kept in step with; its price and stock are changed there.
     public let externalProvider: String?
+    public let imageUrl: String?
+    public let imageFileId: String?
 
     public init(
         id: String,
@@ -134,8 +136,12 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         stockQuantity: Int? = nil,
         prepMinutes: Int? = nil,
         modifiers: [StorefrontModifierGroupDTO] = [],
-        externalProvider: String? = nil
+        externalProvider: String? = nil,
+        imageUrl: String? = nil,
+        imageFileId: String? = nil
     ) {
+        self.imageUrl = imageUrl
+        self.imageFileId = imageFileId
         self.prepMinutes = prepMinutes
         self.modifiers = modifiers
         self.isOrderable = isOrderable
@@ -218,6 +224,11 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     private var seededPrep = ""
     /// The server takes orders: only then is any of it sent.
     public var offersOrdering = false
+    /// Its photo, already uploaded; nil for none.
+    public var imageUrl: String?
+    public var imageFileId: String?
+    /// The photo the item came with: only a change is sent.
+    private var seededImageUrl: String?
 
     public init(
         name: String = "",
@@ -264,6 +275,27 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         seededPrep = prepMinutes
         options = row.modifiers.map(CatalogOptionGroupDraft.init)
         seededOptions = options
+        imageUrl = row.imageUrl
+        imageFileId = row.imageFileId
+        seededImageUrl = row.imageUrl
+    }
+
+    /// A new item that starts as `row`: everything but its place, its count and being featured.
+    public init(copyOf row: BusinessCatalogItemRow) {
+        self.init(row: row)
+        name = String("\(row.name) (copy)".prefix(200))
+        isFeatured = false
+        stock = ""
+        // Nothing of it is on the new item yet, so all of it is sent.
+        seededStock = ""
+        seededPrep = ""
+        seededOptions = []
+        seededImageUrl = nil
+    }
+
+    private var photo: BusinessCatalogItemRequest.Photo? {
+        guard imageUrl != seededImageUrl else { return nil }
+        return imageUrl.map { .uploaded(url: $0, fileId: imageFileId) } ?? .removed
     }
 
     /// Only a product or a menu item is picked up.
@@ -363,7 +395,8 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             durationMinutes: isDonation ? nil : Int(durationMinutes.trimmingCharacters(in: .whitespacesAndNewlines)),
             isFeatured: isFeatured,
             categoryId: categoryId,
-            ordering: ordering
+            ordering: ordering,
+            photo: photo
         )
     }
 }

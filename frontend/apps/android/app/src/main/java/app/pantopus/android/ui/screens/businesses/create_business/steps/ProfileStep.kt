@@ -286,6 +286,13 @@ private fun LocationSection(
             picked.zipcode?.takeIf { it.isNotBlank() }?.let(callbacks.onZipChange)
         }
         PantopusTextField(
+            label = "Suite or unit (optional)",
+            value = state.suite,
+            onValueChange = callbacks.onSuiteChange,
+            placeholder = "Suite 200",
+            fieldTestTag = "createBusiness_suite",
+        )
+        PantopusTextField(
             label = "City",
             value = state.city,
             onValueChange = callbacks.onCityChange,

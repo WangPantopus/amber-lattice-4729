@@ -428,6 +428,8 @@ struct PublicProfilePostsFeed: View {
     /// the host wires this to `follow()` (persona) or open-messages
     /// (local). Defaults to a no-op so previews / tests can opt out.
     var onEmptyCTA: @MainActor () -> Void = {}
+    /// False for someone the viewer can't message (`mayMessage`): the empty Local list offers no "Say hi".
+    var canSayHi = true
     /// A21.2 — the profile owner's display name, so the Local empty state
     /// can name the neighbour ("No posts yet from Priya. …"). `nil` falls
     /// back to the un-personalised copy.
@@ -647,15 +649,15 @@ struct PublicProfilePostsFeed: View {
             return "You blocked \(first ?? "this person"). Neither of you sees the other's posts while the block is on."
         }
         if isOwnProfile { return "Your posts show up here, the way others see them." }
-        if joinedRecently { return "No posts yet. A quick hello goes a long way." }
-        return "\(first ?? "They") hasn't posted yet. A quick hello goes a long way."
+        let news = joinedRecently ? "No posts yet." : "\(first ?? "They") hasn't posted yet."
+        return canSayHi ? news + " A quick hello goes a long way." : news
     }
 
     /// Try again after a failed read; Say hi otherwise, except on your own
-    /// profile and for someone you blocked.
+    /// profile and for someone you blocked or can't message.
     private var localCTA: EmptyAction? {
         if loadFailed { return EmptyAction(title: "Try again", icon: .refreshCw, action: onRetry) }
-        if showsHiddenByBlock || isOwnProfile { return nil }
+        if showsHiddenByBlock || isOwnProfile || !canSayHi { return nil }
         return EmptyAction(title: "Say hi", icon: .messageSquare, action: onEmptyCTA)
     }
 

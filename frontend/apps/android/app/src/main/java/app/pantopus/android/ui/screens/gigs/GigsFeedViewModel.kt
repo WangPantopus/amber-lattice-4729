@@ -990,6 +990,7 @@ class GigsFeedViewModel
                     bidCount = gig.bidCount ?: 0,
                     distanceLabel = distance,
                     isUrgent = gig.isUrgent == true,
+                    priceStyle = gig.priceStyle,
                 )
             }
 
@@ -1047,6 +1048,7 @@ class GigsFeedViewModel
                     distanceLabel = distanceLabel(resolvedDistanceMiles(gig)),
                     bidCount = gig.bidCount ?: 0,
                     imageUrl = gig.firstImage,
+                    priceStyle = gig.priceStyle,
                 )
 
             /** Spatial-RPC rows carry `distance_meters`; list rows `distance_miles`. */

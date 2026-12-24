@@ -128,12 +128,13 @@ class GigsRepository
             radiusMeters: Int? = null,
         ): NetworkResult<GigsBrowseResponse> = safeApiCall { api.browse(lat, lng, radiusMeters) }
 
-        /** `GET /api/gigs/price-benchmark` — category price percentiles for the composer hint. */
+        /** `GET /api/gigs/price-benchmark` — the typical price for this kind of job ([category]: the backend's name) and length. */
         suspend fun priceBenchmark(
             category: String,
             lat: Double? = null,
             lng: Double? = null,
-        ): NetworkResult<PriceBenchmarkResponse> = safeApiCall { api.priceBenchmark(category, lat, lng) }
+            durationHours: Double? = null,
+        ): NetworkResult<PriceBenchmarkResponse> = safeApiCall { api.priceBenchmark(category, lat, lng, durationHours) }
 
         /** `POST /api/gigs/:gigId/dismiss` — "Not interested". */
         suspend fun dismissGig(

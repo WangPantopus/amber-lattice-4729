@@ -68,6 +68,7 @@ import app.pantopus.android.R
 import app.pantopus.android.data.location.UserCoordinate
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.gigs.offerCount
 import app.pantopus.android.ui.screens.gigs.tasks_map.taskCategoryGlyph
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -1147,7 +1148,7 @@ private fun NearbyEntityRow(
                                 .padding(horizontal = 7.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = "${entity.bidCount} bids",
+                            text = offerCount(entity.priceStyle, entity.bidCount),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = PantopusColors.warning,

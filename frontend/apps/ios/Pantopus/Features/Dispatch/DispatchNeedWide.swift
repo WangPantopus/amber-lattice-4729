@@ -123,3 +123,25 @@ struct DispatchNeedSentPanel: View {
         }
     }
 }
+
+extension DispatchNeedSheet {
+    /// The bar at the foot, with its one button.
+    func barFrame(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .padBottomActionWidth()
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s2)
+            .background(alignment: .top) {
+                Theme.Color.appSurface
+                    .overlay(alignment: .top) { Divider() }
+                    .ignoresSafeArea(edges: .bottom)
+            }
+    }
+
+    /// A Crew Day is within the next five days.
+    static var crewDays: ClosedRange<Date> {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
+        return tomorrow...(calendar.date(byAdding: .day, value: 4, to: tomorrow) ?? tomorrow)
+    }
+}

@@ -49,7 +49,7 @@ async function read(input) { const result = await rpc('get_home_postcard_verific
 async function cancel(input) { const result = await rpc('cancel_home_postcard_verification', identity(input)); delete result.replayed; return result; }
 
 // Home claims PR 4: someone the household said no to proved the address, so a dispute waits in the Pantopus
-// review queue (verify_home_postcard_current). The admins are emailed once per new dispute: the queue has no screen.
+// review queue (verify_home_postcard_current). The admins are emailed once per new dispute.
 function alertDispute(homeId, actorId) {
   (async () => {
     const { data, error } = await db.from('AddressReviewCase').select('id').eq('home_id', homeId).eq('user_id', actorId)

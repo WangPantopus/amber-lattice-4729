@@ -400,10 +400,7 @@ extension PublicProfileView {
                 }
             default:
                 // Someone signed in you aren't connected to, at any distance.
-                ProfileActionRow {
-                    ProfileActionButton(title: "Connect", icon: .userPlus)
-                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
-                }
+                ProfileActionButton(title: "Connect", icon: .userPlus)
             }
         }
         .allowsHitTesting(false)

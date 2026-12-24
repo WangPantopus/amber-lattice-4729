@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -229,27 +230,23 @@ class PostGigV1ViewModelTest {
             assertTrue((vm.state.value as PostGigV1UiState.Content).form.photos.isEmpty())
         }
 
-    // MARK: - P4 Free price type
+    // MARK: - The three ways to post
 
     @Test
-    fun free_price_type_clears_price_and_submits_offers_sentinel() =
+    fun quotes_submit_without_a_price() =
         runTest {
             val bodySlot = slot<CreateGigBody>()
             coEvery { repo.create(capture(bodySlot)) } returns
                 NetworkResult.Success(CreateGigResponse(gig = GigDto(id = "server-gig", title = "t")))
             val vm = filledVm()
-            vm.updatePriceType(PostGigV1PriceType.Free)
-            val form = (vm.state.value as PostGigV1UiState.Content).form
-            assertEquals("", form.price)
-            // Disabled field — stray edits are ignored while Free.
-            vm.updatePrice("25")
-            assertEquals("", (vm.state.value as PostGigV1UiState.Content).form.price)
-
+            vm.updatePrice("")
+            vm.selectWay(GigEngagementMode.Quotes)
             vm.submit(now = PostGigV1SampleData.referenceNow)
-            // Free ships a true price 0 with pay_type `offers` (backend
+            // Quotes ship a true price 0 with pay_type `offers` (backend
             // schema accepts zero — gigs.js:428 Joi.number().min(0)).
             assertEquals(0.0, bodySlot.captured.price, 0.0)
             assertEquals("offers", bodySlot.captured.payType)
+            assertEquals("quotes", bodySlot.captured.engagementMode)
         }
 
     // MARK: - P4 Edit mode

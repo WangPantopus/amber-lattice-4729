@@ -57,8 +57,10 @@ final class CreateBusinessWizardViewModel: WizardModel {
     var descriptionText: String = ""
     private(set) var usernameStatus: UsernameCheckStatus = .idle
 
-    // Location + hours (step 3)
+    /// Location + hours (step 3)
     var address: String = ""
+    /// Suite or unit: a building with several businesses in it needs one.
+    var suite: String = ""
     var city: String = ""
     var state: String = ""
     var zip: String = ""
@@ -273,6 +275,11 @@ final class CreateBusinessWizardViewModel: WizardModel {
         if let city = picked.city, !city.isEmpty { setCity(city) }
         if let state = picked.state, !state.isEmpty { setState(state) }
         if let zip = picked.zipcode, !zip.isEmpty { setZip(zip) }
+    }
+
+    func setSuite(_ value: String) {
+        suite = value
+        submitError = nil
     }
 
     func setCity(_ value: String) {
@@ -560,6 +567,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         let locationPayload: CreateBusinessLocationPayload? = hasLocation
             ? CreateBusinessLocationPayload(
                 address: address.trimmingCharacters(in: .whitespacesAndNewlines),
+                address2: suite.trimmingCharacters(in: .whitespacesAndNewlines),
                 city: city.trimmingCharacters(in: .whitespacesAndNewlines),
                 state: state.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 zipcode: zip.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,

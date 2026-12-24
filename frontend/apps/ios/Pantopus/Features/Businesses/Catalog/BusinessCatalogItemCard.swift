@@ -2,34 +2,40 @@
 //  BusinessCatalogItemCard.swift
 //  Pantopus
 //
-//  One item in the owner's catalog (`BusinessCatalogView`).
+//  The rows of the owner catalog manager: an item, and an archived one.
 //
 
 import SwiftUI
 
-/// One catalog row: reorder chevrons · name + badges + meta · price ·
-/// archive. Mirrors RN's `catalogCard`.
+// MARK: - Item card
+
+/// One catalog row: reorder chevrons · photo · name + badges + meta · price ·
+/// what else can be done with it.
 @MainActor
 struct BusinessCatalogItemCard: View {
     let row: BusinessCatalogItemRow
     var rights = BusinessCatalogRights()
+    /// Only the whole list, in its own order, can be put in another.
+    var canReorder = true
     var isChangingStock = false
     /// Sold out or back in stock, on an item people can order (Wave D).
     var onStock: @MainActor (Bool) -> Void = { _ in }
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onEdit: @MainActor () -> Void
-    let onMoveUp: @MainActor () -> Void
-    let onMoveDown: @MainActor () -> Void
+    let onMove: @MainActor (BusinessCatalogMoveDirection) -> Void
+    let onCopy: @MainActor () -> Void
+    let onStatus: @MainActor (BusinessCatalogStatus) -> Void
     let onDelete: @MainActor () -> Void
     /// Open in the editor beside the list, on a big screen.
     var isOpen = false
-    /// Asked at the card's own archive button on a big screen; phones ask from the screen.
+    /// Asked at the card's own menu on a big screen; phones ask from the screen.
     var archiveQuestion: (@MainActor (DialogPlace) -> CatalogArchiveQuestion)?
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
-            if rights.edits { reorderColumn }
+            if rights.edits, canReorder { reorderColumn }
+            if let photo = row.imageUrl.flatMap(URL.init(string:)) { StorefrontItemPicture(url: photo, size: 44) }
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if rights.edits {
                     Button(action: onEdit) { detail.pointerRowHover(outset: Spacing.s2) }
@@ -41,18 +47,7 @@ struct BusinessCatalogItemCard: View {
                     if rights.changesStock { stock } else { stockWords }
                 }
             }
-            if rights.manages {
-                Button(action: onDelete) {
-                    Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                        .pointerHighlight()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Archive \(row.name)")
-                .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
-                .dialogsOpenHere { if let archiveQuestion { $0.modifier(archiveQuestion(.button(row.id))) } }
-            }
+            if rights.edits || rights.manages { more }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
@@ -63,6 +58,35 @@ struct BusinessCatalogItemCard: View {
                 .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         )
         .accessibilityIdentifier("businessCatalog.item.\(row.id)")
+    }
+
+    /// Everything else, by name: a bin alone said nothing of what it did.
+    private var more: some View {
+        Menu {
+            if rights.edits {
+                Button("Copy into a new item") { onCopy() }
+                if row.status == .draft {
+                    Button("Show on your page") { onStatus(.active) }
+                } else {
+                    Button("Hide from your page") { onStatus(.draft) }
+                }
+                if canReorder {
+                    if canMoveUp { Button("Move to the top") { onMove(.top) } }
+                    if canMoveDown { Button("Move to the end") { onMove(.end) } }
+                }
+            }
+            if rights.manages {
+                Button("Archive", role: .destructive) { onDelete() }
+            }
+        } label: {
+            Icon(.moreVertical, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                .frame(width: 36, height: 44)
+                .contentShape(Rectangle())
+                .pointerHighlight()
+        }
+        .accessibilityLabel("More for \(row.name)")
+        .accessibilityIdentifier("businessCatalog.more.\(row.id)")
+        .dialogsOpenHere { if let archiveQuestion { $0.modifier(archiveQuestion(.button(row.id))) } }
     }
 
     /// One switch, and where the item comes from when a till keeps it.
@@ -94,7 +118,7 @@ struct BusinessCatalogItemCard: View {
 
     private var reorderColumn: some View {
         VStack(spacing: Spacing.s1) {
-            Button(action: onMoveUp) {
+            Button { onMove(.up) } label: {
                 Icon(
                     .chevronUp,
                     size: 16,
@@ -110,7 +134,7 @@ struct BusinessCatalogItemCard: View {
             .accessibilityLabel("Move \(row.name) up")
             .accessibilityIdentifier("businessCatalog.moveUp.\(row.id)")
 
-            Button(action: onMoveDown) {
+            Button { onMove(.down) } label: {
                 Icon(
                     .chevronDown,
                     size: 16,
@@ -155,23 +179,25 @@ struct BusinessCatalogItemCard: View {
         .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 
-    /// On one line, as on a phone. On a big screen a name that doesn't fit beside its badges stands whole over them: a list
-    /// beside an open item is narrower than a phone.
+    /// On a big screen a name that doesn't fit beside its badges stands whole over them: a list beside an open item is
+    /// narrower than a phone.
     @ViewBuilder private var nameAndBadges: some View {
-        let onOneLine = HStack(spacing: Spacing.s1) {
-            name.lineLimit(1)
-            badges
-        }
         if WideLayout.isBigScreen {
             ViewThatFits(in: .horizontal) {
-                onOneLine
+                HStack(spacing: Spacing.s1) {
+                    name.lineLimit(1)
+                    badges
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     name.lineLimit(2)
                     HStack(spacing: Spacing.s1) { badges }
                 }
             }
         } else {
-            onOneLine
+            HStack(spacing: Spacing.s1) {
+                name.lineLimit(2)
+                badges
+            }
         }
     }
 
@@ -202,6 +228,52 @@ struct BusinessCatalogItemCard: View {
     }
 }
 
+/// An archived item, and the way back.
+@MainActor
+struct BusinessCatalogArchivedCard: View {
+    let row: BusinessCatalogItemRow
+    let canPutBack: Bool
+    let onPutBack: @MainActor () -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            if let photo = row.imageUrl.flatMap(URL.init(string:)) { StorefrontItemPicture(url: photo, size: 44).opacity(0.6) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name)
+                    .scaledFont(13.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Text([row.metaLabel, row.priceLabel].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                    .scaledFont(11)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Spacer(minLength: Spacing.s2)
+            Button { onPutBack() } label: {
+                Text("Put back")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(minHeight: 36)
+                    .background(Theme.Color.businessBg, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canPutBack)
+            .accessibilityLabel("Put \(row.name) back on your page")
+            .accessibilityIdentifier("businessCatalog.putBack.\(row.id)")
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, 10)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+    }
+}
+
 /// What archiving an item asks first.
 struct CatalogArchiveQuestion: ViewModifier {
     /// The one being asked about; nil once answered.
@@ -222,7 +294,7 @@ struct CatalogArchiveQuestion: ViewModifier {
             }
             Button("Cancel", role: .cancel) { target = nil }
         } message: { row in
-            Text("Archive “\(row.name)”? It disappears from your page but stays in your records.")
+            Text("Archive “\(row.name)”? It goes off your page. You can put it back from Archived.")
         }
     }
 }

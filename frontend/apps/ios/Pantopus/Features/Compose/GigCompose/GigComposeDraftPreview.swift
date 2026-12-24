@@ -62,14 +62,13 @@ struct GigComposeDraftPreview: View {
         )
     }
 
-    /// The price as the feed writes it. A task carries one figure, the "from" one, so a range shows as the feed will
-    /// show it rather than as the range.
+    /// The price as the feed writes it.
     private var price: String {
-        guard let type = form.budgetType else { return "Budget" }
-        if type == .offers { return "Open to offers" }
+        let style = GigMagicPostBuilder.priceStyle(for: form)
+        guard style.hasPostersPrice else { return "Open to offers" }
         // A pasted figure can be far past what the feed writes as whole dollars.
-        guard let amount = Double(form.budgetMin), amount > 0, amount < 1_000_000_000 else { return "Budget" }
-        return GigsFeedViewModel.priceLabel(price: amount, payType: type.wireValue)
+        guard let amount = form.pricing.amount, amount > 0, amount < 1_000_000_000 else { return "Price" }
+        return GigsFeedViewModel.priceLabel(price: amount, payType: style.payType)
     }
 
     /// The text without the space around it; nil when there is none.

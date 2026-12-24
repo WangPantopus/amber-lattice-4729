@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  A12.8 Post-a-Task wizard. Four-step describe-first flow (Describe →
-//  Fill gaps → Budget & mode → Review) + terminal success step with a
+//  Fill gaps → Price → Review) + terminal success step with a
 //  10-second undo window, built on the shared `WizardShell`. Mirrors
 //  `AddHomeWizardView`'s structure: a `@SceneStorage` mirror of the
 //  form, an `onChange` persist hook, and a `pendingEvent` handler that
@@ -29,15 +29,19 @@ public struct GigComposeWizardView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let preselectedCategory: GigComposeCategory?
+    /// Words to start from (a request that found nobody): the form then starts from them, not from a kept draft.
+    private let words: String?
     private let onOpenGigDetail: (String) -> Void
 
     init(
         preselectedCategoryKey: String? = nil,
         checklistLink: GigChecklistLink? = nil,
+        words: String? = nil,
         viewModel: GigComposeViewModel? = nil,
         onOpenGigDetail: @escaping (String) -> Void
     ) {
         preselectedCategory = GigComposeCategory.from(rawKey: preselectedCategoryKey)
+        self.words = words
         self.onOpenGigDetail = onOpenGigDetail
         // Always start with `.empty` so the SceneStorage restore can win
         // when the user backgrounds + resumes mid-wizard. The
@@ -136,6 +140,10 @@ public struct GigComposeWizardView: View {
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
+        if let words, !words.isEmpty {
+            viewModel.setDescribeText(words)
+            return
+        }
         if storedFormOwner != ScreenStore.accountKey {
             storedForm = ""
         } else if let data = storedForm.data(using: .utf8),
@@ -265,7 +273,7 @@ private struct WhenFields: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             SectionOverline("WHEN")
             ForEach(GigComposeScheduleType.allCases, id: \.self) { type in
-                RadioRow(
+                GigRadioRow(
                     label: type.label,
                     subcopy: subcopy(for: type),
                     isSelected: viewModel.form.scheduleType == type,
@@ -297,7 +305,7 @@ private struct WhereFields: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             SectionOverline("WHERE")
             ForEach(GigComposeLocationMode.allCases, id: \.self) { mode in
-                RadioRow(
+                GigRadioRow(
                     label: mode.label,
                     subcopy: mode.subcopy,
                     isSelected: viewModel.form.locationMode == mode,
@@ -1351,191 +1359,19 @@ private struct GigPhotoTile: View {
     }
 }
 
-// MARK: - Step 3: Budget & mode
+// MARK: - Step 3: Price
 
 private struct BudgetStep: View {
     @Bindable var viewModel: GigComposeViewModel
 
     var body: some View {
-        HeadlineBlock("Budget & mode")
-        SubcopyBlock("Pick a price model and how helpers engage. Helpers see this on the gig card.")
-        VStack(spacing: Spacing.s2) {
-            ForEach(GigComposeBudgetType.allCases, id: \.self) { type in
-                RadioRow(
-                    label: type.label,
-                    subcopy: subcopy(for: type),
-                    isSelected: viewModel.form.budgetType == type,
-                    identifier: "composeGig_budget_\(type.rawValue)"
-                ) {
-                    viewModel.selectBudgetType(type)
-                }
-            }
-        }
-        // G — entering the budget step fetches the nearby price
-        // benchmark for the chosen category (silent on failure).
-        .task { await viewModel.loadPriceBenchmark() }
-        if let selected = viewModel.form.budgetType, selected != .offers {
-            BudgetRangeFields(viewModel: viewModel, type: selected)
-            if selected == .hourly {
-                PantopusTextField(
-                    "Estimated hours",
-                    text: estimatedHoursBinding,
-                    placeholder: "2",
-                    keyboardType: .decimalPad,
-                    identifier: "composeGig_estimatedHours"
-                )
-            }
-        }
-        if viewModel.form.budgetType == .fixed, let benchmark = viewModel.priceBenchmark {
-            PriceBenchmarkHint(
-                benchmark: benchmark,
-                categoryLabel: viewModel.form.category?.label.lowercased() ?? "similar"
-            )
-        }
-        EngagementOverrideControl(
-            selected: viewModel.effectiveEngagementMode
-        ) { mode in
-            viewModel.selectEngagementOverride(mode)
-        }
-    }
-
-    private var estimatedHoursBinding: Binding<String> {
-        Binding(
-            get: { viewModel.form.estimatedHours },
-            set: { viewModel.setEstimatedHours($0) }
-        )
-    }
-
-    private func subcopy(for type: GigComposeBudgetType) -> String {
-        switch type {
-        case .fixed: "One total price for the whole job."
-        case .hourly: "Pay by the hour worked."
-        case .offers: "Helpers send their own price and you pick."
-        }
-    }
-}
-
-/// A12.8 — backend engagement-mode selector (instant accept / curated
-/// offers / quotes). Pre-selected from the archetype + schedule
-/// inference; tapping stores an explicit override.
-private struct EngagementOverrideControl: View {
-    let selected: GigEngagementMode
-    let onSelect: (GigEngagementMode) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("HOW HELPERS ENGAGE")
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            HStack(spacing: Spacing.s2) {
-                ForEach(GigEngagementMode.allCases, id: \.self) { option in
-                    let active = option == selected
-                    Button { onSelect(option) } label: {
-                        VStack(spacing: 2) {
-                            Text(option.label)
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(active ? Theme.Color.primary700 : Theme.Color.appText)
-                                .multilineTextAlignment(.center)
-                            Text(option.subcopy)
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(active ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Spacing.s2)
-                        .background(active ? Theme.Color.primary50 : Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .stroke(
-                                    active ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                    lineWidth: active ? 1.5 : 1
-                                )
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .pointerCardHover()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("gigCompose.engagementMode_\(option.rawValue)")
-                    .accessibilityLabel("\(option.label), \(option.subcopy)")
-                    .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
-                }
-            }
-        }
-    }
-}
-
-/// Work item G — "Similar handyman tasks nearby: $40–$120 · median $60"
-/// hint under the budget fields, with the benchmark's basis line as a
-/// sub-caption. Renders only when a benchmark with comparables landed.
-private struct PriceBenchmarkHint: View {
-    let benchmark: GigPriceBenchmarkDTO
-    let categoryLabel: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(
-                "Similar \(categoryLabel) tasks nearby: "
-                    + "\(money(benchmark.low))–\(money(benchmark.high))"
-                    + " · median \(money(benchmark.median))"
-            )
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            if let basis = benchmark.basis, !basis.isEmpty {
-                Text(basis)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("gigCompose.priceBenchmark")
-    }
-
-    private func money(_ value: Double) -> String {
-        value.truncatingRemainder(dividingBy: 1) == 0
-            ? "$\(Int(value))"
-            : String(format: "$%.2f", value)
-    }
-}
-
-private struct BudgetRangeFields: View {
-    @Bindable var viewModel: GigComposeViewModel
-    let type: GigComposeBudgetType
-
-    var body: some View {
-        let suffix = type == .hourly ? "/ hr" : "total"
-        FormFieldsBlock {
-            HStack(alignment: .top, spacing: Spacing.s2) {
-                PantopusTextField(
-                    "Min \(suffix)",
-                    text: minBinding,
-                    placeholder: "20",
-                    keyboardType: .decimalPad,
-                    identifier: "composeGig_budgetMin"
-                )
-                PantopusTextField(
-                    "Max \(suffix)",
-                    text: maxBinding,
-                    placeholder: "Optional",
-                    keyboardType: .decimalPad,
-                    identifier: "composeGig_budgetMax"
-                )
-            }
-        }
-    }
-
-    private var minBinding: Binding<String> {
-        Binding(
-            get: { viewModel.form.budgetMin },
-            set: { viewModel.setBudgetMin($0) }
-        )
-    }
-
-    private var maxBinding: Binding<String> {
-        Binding(
-            get: { viewModel.form.budgetMax },
-            set: { viewModel.setBudgetMax($0) }
+        HeadlineBlock("Price")
+        GigPriceFields(
+            model: viewModel.priceStep,
+            choice: Binding(get: { viewModel.form.pricing }, set: { viewModel.setPricing($0) }),
+            style: viewModel.priceStyle,
+            styles: viewModel.priceStyles,
+            job: viewModel.priceJob
         )
     }
 }
@@ -1553,11 +1389,10 @@ private struct ReviewStep: View {
             ReviewSummaryRow(label: "Title", value: viewModel.form.title.isEmpty ? "—" : viewModel.form.title),
             ReviewSummaryRow(label: "Description", value: condensedDescription),
             ReviewSummaryRow(label: "Photos", value: photosSummary),
-            ReviewSummaryRow(label: "Budget", value: budgetSummary),
-            ReviewSummaryRow(label: "Effort", value: viewModel.effortSummary ?? "—"),
+            ReviewSummaryRow(label: "Price", value: viewModel.priceSummary ?? "—"),
+            ReviewSummaryRow(label: "How long", value: viewModel.effortSummary ?? "—"),
             ReviewSummaryRow(label: "Schedule", value: scheduleSummary),
-            ReviewSummaryRow(label: "Location", value: locationSummary),
-            ReviewSummaryRow(label: "Engagement", value: viewModel.effectiveEngagementMode.label)
+            ReviewSummaryRow(label: "Location", value: locationSummary)
         ])
         // E.1 — optional composer fields backed by the picker sheets.
         GigComposeOptionsBlock(viewModel: viewModel)
@@ -1574,21 +1409,6 @@ private struct ReviewStep: View {
         let count = viewModel.form.photoIds.count
         if count == 0 { return "None" }
         return count == 1 ? "1 photo" : "\(count) photos"
-    }
-
-    private var budgetSummary: String {
-        guard let type = viewModel.form.budgetType else { return "—" }
-        switch type {
-        case .offers: return "Open to offers"
-        case .fixed, .hourly:
-            let suffix = type == .hourly ? "/hr" : ""
-            let min = viewModel.form.budgetMin
-            let max = viewModel.form.budgetMax
-            if !max.isEmpty {
-                return "$\(min)–$\(max)\(suffix)"
-            }
-            return "$\(min)\(suffix)"
-        }
     }
 
     private var scheduleSummary: String {
@@ -1727,10 +1547,18 @@ private struct OptionFieldRow: View {
 private struct SuccessStep: View {
     @Bindable var viewModel: GigComposeViewModel
 
+    private var nextLine: String {
+        switch viewModel.priceStyle {
+        case .needNow: "We'll tell you as soon as someone accepts."
+        case .quotes: "We'll tell you when quotes come in."
+        case .setPrice, .openBids: "We'll tell you when someone says yes."
+        }
+    }
+
     var body: some View {
         SuccessHeroBlock(
             headline: "Task posted",
-            subcopy: "Helpers can now see it on the Gigs feed. We'll notify you when bids come in."
+            subcopy: "Helpers can now see it on the Gigs feed. \(nextLine)"
         )
         if viewModel.notifiedCount > 0 || viewModel.nearbyHelpers > 0 {
             HStack(spacing: Spacing.s2) {
@@ -1768,7 +1596,8 @@ private struct SuccessStep: View {
 
 // MARK: - Helpers
 
-private struct RadioRow: View {
+/// A choice with a line under it, selected like a radio button.
+struct GigRadioRow: View {
     let label: String
     let subcopy: String
     let isSelected: Bool

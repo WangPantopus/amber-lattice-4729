@@ -145,9 +145,13 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let modifiers: [StorefrontModifierGroupDTO]?
     /// The till it is kept in step with: `square`, `shopify` or `stripe_products`.
     public let externalProvider: String?
+    public let imageUrl: String?
+    public let imageFileId: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category, modifiers
+        case imageUrl = "image_url"
+        case imageFileId = "image_file_id"
         case prepMinutes = "prep_minutes"
         case isOrderable = "is_orderable"
         case inStock = "in_stock"
@@ -211,6 +215,13 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
     public let clientRequestId: String?
     /// Ordering it for pickup (Wave D); nil leaves it as it is.
     public let ordering: Ordering?
+    /// Its photo; nil leaves the one it has.
+    public let photo: Photo?
+
+    public enum Photo: Sendable, Hashable {
+        case removed
+        case uploaded(url: String, fileId: String?)
+    }
 
     public struct Ordering: Sendable, Hashable {
         public enum Stock: Sendable, Hashable {
@@ -255,7 +266,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         isFeatured: Bool,
         categoryId: String?,
         clientRequestId: String? = nil,
-        ordering: Ordering? = nil
+        ordering: Ordering? = nil,
+        photo: Photo? = nil
     ) {
         self.name = name
         self.description = description
@@ -269,6 +281,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         self.categoryId = categoryId
         self.clientRequestId = clientRequestId
         self.ordering = ordering
+        self.photo = photo
     }
 
     /// The same body carrying a create's client key.
@@ -285,7 +298,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             isFeatured: isFeatured,
             categoryId: categoryId,
             clientRequestId: id,
-            ordering: ordering
+            ordering: ordering,
+            photo: photo
         )
     }
 
@@ -303,6 +317,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case stockQuantity = "stock_quantity"
         case prepMinutes = "prep_minutes"
         case modifiers
+        case imageUrl = "image_url"
+        case imageFileId = "image_file_id"
     }
 
     /// Explicit — the synthesized encoder would `encodeIfPresent` the
@@ -320,6 +336,16 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         try container.encode(isFeatured, forKey: .isFeatured)
         try container.encode(categoryId, forKey: .categoryId)
         try container.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
+        switch photo {
+        case nil:
+            break
+        case .removed:
+            try container.encodeNil(forKey: .imageUrl)
+            try container.encodeNil(forKey: .imageFileId)
+        case let .uploaded(url, fileId):
+            try container.encode(url, forKey: .imageUrl)
+            try container.encode(fileId, forKey: .imageFileId)
+        }
         if let ordering {
             try container.encode(ordering.isOrderable, forKey: .isOrderable)
             if let making = ordering.making {
@@ -365,5 +391,32 @@ public struct BusinessCatalogReorderRequest: Encodable, Sendable, Hashable {
 
     public init(items: [BusinessCatalogReorderEntry]) {
         self.items = items
+    }
+}
+
+/// `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back.
+public struct BusinessCatalogStatusRequest: Encodable, Sendable, Hashable {
+    let itemIds: [String]
+    let status: String
+
+    private enum CodingKeys: String, CodingKey {
+        case itemIds = "item_ids"
+        case status
+    }
+}
+
+/// `POST …/catalog/items/bulk` answer: how many items changed.
+struct BusinessCatalogBulkResponse: Decodable {
+    let updated: Int
+}
+
+/// `POST /api/upload/catalog-item-media/:businessId` answer: both go on the item when it is saved.
+struct CatalogItemPhotoDTO: Decodable, Hashable {
+    let url: String
+    let fileId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case fileId = "file_id"
     }
 }

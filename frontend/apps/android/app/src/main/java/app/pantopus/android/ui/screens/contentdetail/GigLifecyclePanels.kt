@@ -62,6 +62,7 @@ import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -117,15 +118,20 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
     var proposeChangeSheetVisible by remember { mutableStateOf(false) }
 
     val gig = viewModel.gigSnapshot()
+    val word = offerWord(gig?.priceStyle)
+    val newPrice by viewModel.newPrice.collectAsStateWithLifecycle()
     // Single source of truth with the projection: whenever this panel
     // renders, the read-only "N bids" module is suppressed above it.
     // Launch cut #4 (Open Gigs): the owner's bids panel (accept / counter / reject) is hidden.
     val ownerSeesBidsPanel =
         gig != null && GigDetailViewModel.Projection.ownerPanelHandlesBids(gig, viewModel.viewerIsOwner()) && LaunchFeatures.openGigs
 
-    if (ownerSeesBidsPanel) {
+    if (ownerSeesBidsPanel && gig?.hasPostedPrice == true) {
+        GigOfferPicksPanel(viewModel)
+    } else if (ownerSeesBidsPanel) {
         GigOwnerBidsPanel(
             bids = bids,
+            word = word,
             actionInFlightBidId = bidActionInFlight ?: bidCheckout.bidId?.takeIf { bidCheckout.blocksNewBidActions },
             onAccept = { viewModel.acceptBidAsOwner(it.id) },
             onCounter = { counterTarget = it },
@@ -179,7 +185,7 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
         AlertDialog(
             onDismissRequest = { withdrawCounterTarget = null },
             title = { Text("Withdraw counter-offer?") },
-            text = { Text("The bid will revert to its original amount.") },
+            text = { Text("The $word will revert to its original amount.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -234,6 +240,7 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
             onWorkerAck = { viewModel.workerAck() },
             onRunningLate = { runningLateSheetVisible = true },
             onStartTask = { viewModel.startTask() },
+            startWaits = newPrice is GigNewPrice.Waiting,
             onConfirmCompletion = { completionPrompt = viewModel.completionConfirmation() },
             confirmingCompletion = confirmingCompletion,
             onReportNoShow = { noShowSheetVisible = true },
@@ -244,10 +251,15 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
         )
     }
 
+    // One new price before the start, when the job is bigger than described.
+    val asksNewPrice = gig?.hasPostedPrice == true && LaunchFeatures.openGigs
+    if (asksNewPrice) GigNewPricePanel(viewModel)
+
     // 5b work item 2 — "Changes" card directly under the active panel.
     if (viewModel.showChangeOrders()) {
         GigChangeOrdersCard(
-            orders = changeOrders,
+            // A new price waiting for its answer has the panel above.
+            orders = changeOrders.filterNot { asksNewPrice && it.isPending && (it.amountChange ?: 0.0) > 0.0 },
             viewerUserId = viewModel.viewerUserId(),
             priceChangeUnavailableReason = viewModel.priceChangeUnavailableReason(),
             actionInFlightOrderId = changeOrderActionInFlight,
@@ -341,6 +353,7 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
         ) {
             GigCounterSheetContent(
                 bid = target,
+                word = word,
                 onSubmit = { amount, message ->
                     if (submit.begin()) {
                         viewModel.counterBidAsOwner(target.id, amount, message, onFailure = submit::fail) { ok ->
@@ -360,6 +373,7 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
         ModalBottomSheet(onDismissRequest = { rejectTarget = null }, sheetState = sheetState) {
             GigRejectConfirmContent(
                 bid = target,
+                word = word,
                 onConfirm = {
                     viewModel.rejectBidAsOwner(target.id)
                     rejectTarget = null
@@ -407,6 +421,8 @@ private fun GigOwnerBidsPanel(
     readError: String? = null,
     refreshing: Boolean = false,
     onRetry: () -> Unit = {},
+    /** "bid", or "quote" on a task that asks for quotes. */
+    word: String = "bid",
 ) {
     Column(
         modifier =
@@ -417,7 +433,7 @@ private fun GigOwnerBidsPanel(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         Text(
-            text = "Bids on your task",
+            text = "${word.replaceFirstChar { it.uppercase() }}s on your task",
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -426,7 +442,7 @@ private fun GigOwnerBidsPanel(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 Text(readError, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
                 if (bids.isNotEmpty()) {
-                    Text("Showing the last loaded bids.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+                    Text("Showing the last loaded ${word}s.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
                 }
                 TextButton(onClick = onRetry, enabled = !refreshing) {
                     Text(if (refreshing) "Retrying…" else "Retry")
@@ -444,7 +460,7 @@ private fun GigOwnerBidsPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "No bids yet",
+                    text = "No ${word}s yet",
                     fontSize = 13.sp,
                     color = PantopusColors.appTextSecondary,
                 )
@@ -459,6 +475,7 @@ private fun GigOwnerBidsPanel(
                     onReject = { onReject(bid) },
                     onWithdrawCounter = { onWithdrawCounter(bid) },
                     ranking = rankings[bid.id],
+                    word = word,
                 )
             }
         }
@@ -491,6 +508,7 @@ private fun GigOwnerBidRow(
     onReject: () -> Unit,
     onWithdrawCounter: () -> Unit,
     ranking: GigOfferRanking? = null,
+    word: String = "bid",
 ) {
     val identity = bid.bidderIdentity()
     val name = identity?.resolvedDisplayName() ?: "Bidder"
@@ -521,7 +539,7 @@ private fun GigOwnerBidRow(
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,
                     )
-                    if (identity?.resolvedVerified() == true) {
+                    if (bid.hasVerifiedHome()) {
                         PantopusIconImage(
                             icon = PantopusIcon.ShieldCheck,
                             contentDescription = "Verified home",
@@ -572,7 +590,8 @@ private fun GigOwnerBidRow(
                     modifier = Modifier.fillMaxWidth().testTag("gigDetail.bid_${bid.id}.resume"),
                     onClick = onAccept,
                 )
-            bid.status == "accepted" -> Text("Bid accepted", color = PantopusColors.appTextSecondary)
+            bid.status == "accepted" ->
+                Text("${word.replaceFirstChar { it.uppercase() }} accepted", color = PantopusColors.appTextSecondary)
             countered ->
                 // RN keeps the poster in control while the bidder mulls it
                 // over: the counter can be pulled back and the bid reverts
@@ -641,7 +660,7 @@ private fun GigOwnerBidRow(
 }
 
 @Composable
-private fun BidderAvatar(
+internal fun BidderAvatar(
     name: String,
     avatarUrl: String?,
 ) {
@@ -671,7 +690,7 @@ private fun BidderAvatar(
 }
 
 @Composable
-private fun BidActionButton(
+internal fun BidActionButton(
     label: String,
     prominent: Boolean,
     enabled: Boolean,
@@ -712,6 +731,7 @@ fun GigCounterSheetContent(
     onSubmit: (amount: Double, message: String?) -> Unit,
     onCancel: () -> Unit,
     errorText: String? = null,
+    word: String = "bid",
 ) {
     var amountText by remember { mutableStateOf("") }
     var messageText by remember { mutableStateOf("") }
@@ -734,7 +754,7 @@ fun GigCounterSheetContent(
             )
             Text(
                 text =
-                    "Their bid is ${formatBidAmount(bid.bidAmount ?: bid.amount ?: 0.0)}. " +
+                    "Their $word is ${formatBidAmount(bid.bidAmount ?: bid.amount ?: 0.0)}. " +
                         "Propose your price — they can accept or decline.",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -826,6 +846,7 @@ private fun GigRejectConfirmContent(
     bid: GigBidDto,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    word: String = "bid",
 ) {
     val name = bid.bidderIdentity()?.resolvedDisplayName() ?: "this bidder"
     Column(
@@ -833,20 +854,20 @@ private fun GigRejectConfirmContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
         Text(
-            text = "Reject this bid?",
+            text = "Reject this $word?",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = "$name will be notified that their bid wasn't selected. This can't be undone.",
+            text = "$name will be notified that their $word wasn't selected. This can't be undone.",
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            SheetGhostButton(label = "Keep bid", modifier = Modifier.weight(1f), onClick = onCancel)
+            SheetGhostButton(label = "Keep $word", modifier = Modifier.weight(1f), onClick = onCancel)
             SheetDestructiveButton(
-                label = "Reject bid",
+                label = "Reject $word",
                 modifier = Modifier.weight(1f).testTag("gigDetail.rejectConfirm"),
                 onClick = onConfirm,
             )
@@ -865,6 +886,8 @@ private fun GigActiveTaskPanel(
     onConfirmCompletion: () -> Unit,
     onReportNoShow: () -> Unit,
     onCantMakeIt: () -> Unit,
+    /** The helper asked for a new price: Start waits for the answer. */
+    startWaits: Boolean = false,
     /** Owner's confirm-completion request is running; the button shows it. */
     confirmingCompletion: Boolean = false,
     /** Poster-only "Remind worker" nudge — assigned, pre-start. */
@@ -888,6 +911,16 @@ private fun GigActiveTaskPanel(
             color = PantopusColors.appText,
         )
         GigPhaseStrip(activeIndex = panel.phaseIndex)
+        // Need now: whether the helper can set off yet.
+        panel.needNowLine?.let { line ->
+            Text(
+                text = line,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                modifier = Modifier.testTag("gigDetail.needNow"),
+            )
+        }
         // 5b work item 3 — both roles see the late badge under the strip.
         if (panel.runningLate) {
             Row(
@@ -949,7 +982,8 @@ private fun GigActiveTaskPanel(
                 ActivePanelButton(
                     label = "Start task",
                     icon = PantopusIcon.Play,
-                    prominent = true,
+                    prominent = !startWaits,
+                    enabled = !startWaits,
                     modifier = Modifier.testTag("gigDetail.startTask"),
                     onClick = onStartTask,
                 )
@@ -1527,7 +1561,7 @@ private fun changeAmountLabel(order: GigChangeOrderDto): String? {
 /**
  * Propose-a-change sheet → `POST /change-orders`. When the server refuses price changes on this task,
  * [priceChangeUnavailableReason] says why: the sheet leaves out the two price types and the amount
- * field and shows that sentence in their place.
+ * field and shows that sentence in their place (nothing when it is empty).
  */
 @Composable
 fun GigProposeChangeSheetContent(
@@ -1564,7 +1598,7 @@ fun GigProposeChangeSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            if (priceChangeUnavailableReason != null) {
+            if (!priceChangeUnavailableReason.isNullOrEmpty()) {
                 Text(
                     text = priceChangeUnavailableReason,
                     fontSize = 13.sp,
@@ -2438,7 +2472,7 @@ private fun ReasonRadioRow(
 }
 
 @Composable
-private fun SheetPrimaryButton(
+internal fun SheetPrimaryButton(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -2488,7 +2522,7 @@ private fun SheetDestructiveButton(
 }
 
 @Composable
-private fun SheetGhostButton(
+internal fun SheetGhostButton(
     label: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,

@@ -66,7 +66,7 @@ async function report({ homeId, actorId, targetId, note = null }) {
     logger.info('home_moved_out.reported', { home_id: home, case_id: data.case_id });
     const place = await homeOf(home);
     await tell({ userId: target, type: 'home_moved_out_report', title: 'Do you still live here?',
-      body: `Someone who lives at ${place.name || place.address || 'your home'} told Pantopus you moved out. You keep your access while we look into it. If you still live there, say so on the home's Members page at pantopus.com. If you moved out, you can leave the home there.`,
+      body: `Someone who lives at ${place.name || place.address || 'your home'} told Pantopus you moved out. You keep your access while we look into it. If you still live there, say so on the home's Members page, in the latest app or at pantopus.com. If you moved out, you can leave the home there.`,
       icon: '🏠', link: `/homes/${home}/members`, metadata: { home_id: home }, idempotencyKey: `moved-out-report:${data.case_id}` });
     require('./adminAlerts').notifyMovedOutToReview({ caseId: data.case_id, home: place }).catch(() => {});
   }

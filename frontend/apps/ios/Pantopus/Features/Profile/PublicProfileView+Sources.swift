@@ -257,8 +257,8 @@ extension PublicProfileView {
         }
     }
 
-    /// Connect and Message as today's rules allow (the server says which), today's buttons and confirms for each
-    /// state, then Call and Email when the person shows them to this viewer. Shake hands is in the top bar.
+    /// Connect, and Message for someone who may (`mayMessage`), with today's buttons and confirms for each state,
+    /// then Call and Email when the person shows them to this viewer. Shake hands is in the top bar.
     @ViewBuilder
     private func visitorSourcesActions(
         _ content: ProfileSourcesContent,
@@ -279,7 +279,7 @@ extension PublicProfileView {
                 }
                 ProfileActionRow {
                     connectButton(state: state)
-                    if offered.canMessage {
+                    if viewModel.mayMessage {
                         ProfileActionButton(
                             title: "Message",
                             icon: .messageSquare,
@@ -386,10 +386,7 @@ extension PublicProfileView {
                 }
             default:
                 // Someone signed in you aren't connected to, at any distance.
-                ProfileActionRow {
-                    ProfileActionButton(title: "Connect", icon: .userPlus)
-                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
-                }
+                ProfileActionButton(title: "Connect", icon: .userPlus)
             }
         }
         .allowsHitTesting(false)
@@ -426,6 +423,7 @@ extension PublicProfileView {
                         showSourcesPosts = false
                         onOpenMessages(payload.profile)
                     },
+                    canSayHi: viewModel.mayMessage,
                     localName: payload.header.displayName,
                     loadFailed: viewModel.postsLoadFailed,
                     onRetry: retryLoad,
@@ -462,7 +460,6 @@ struct ProfileOpenedPiece: Identifiable {
 
 /// What the page offers this viewer, read from its `actions`.
 struct ProfileOfferedActions {
-    var canMessage = false
     var connectState: String?
     var phone: String?
     var email: String?
@@ -474,7 +471,6 @@ struct ProfileOfferedActions {
     init(_ actions: [ProfilePageActionDTO]) {
         for action in actions {
             switch action {
-            case .message: canMessage = true
             case let .connect(state): connectState = state
             case let .call(phone): self.phone = phone
             case let .email(email): self.email = email

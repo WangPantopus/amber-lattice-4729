@@ -186,6 +186,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
     public let asksQuote: Bool
     /// "Book" shows on it instead: a time can be picked online.
     public let booking: BusinessServiceBooking?
+    /// Its photo, where the business gave it one.
+    public let imageURL: String?
 
     public init(
         id: String,
@@ -195,8 +197,10 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         unit: String? = nil,
         icon: PantopusIcon = .tag,
         asksQuote: Bool = false,
-        booking: BusinessServiceBooking? = nil
+        booking: BusinessServiceBooking? = nil,
+        imageURL: String? = nil
     ) {
+        self.imageURL = imageURL
         self.id = id
         self.name = name
         self.detail = detail

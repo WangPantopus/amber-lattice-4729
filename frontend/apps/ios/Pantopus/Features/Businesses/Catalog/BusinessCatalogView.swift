@@ -17,13 +17,22 @@ import SwiftUI
 /// Which editor is open. An item stays the same one after it is saved and read again.
 enum BusinessCatalogEditorTarget: Identifiable, Hashable {
     case create
+    /// A new item that starts as this one.
+    case copy(BusinessCatalogItemRow)
     case edit(BusinessCatalogItemRow)
 
     var id: String {
         switch self {
         case .create: "create"
+        case let .copy(row): "copy-\(row.id)"
         case let .edit(row): row.id
         }
+    }
+
+    /// An item of the catalog, not a new one or a copy that isn't added yet.
+    var isSaved: Bool {
+        if case .edit = self { return true }
+        return false
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -38,7 +47,7 @@ enum BusinessCatalogEditorTarget: Identifiable, Hashable {
 /// Owner catalog manager frame.
 @MainActor
 public struct BusinessCatalogView: View {
-    @State private var viewModel: BusinessCatalogViewModel
+    @State var viewModel: BusinessCatalogViewModel
     @State private var editorTarget: BusinessCatalogEditorTarget?
     /// The item open beside the list, on a big screen. Elsewhere it opens in a sheet (`editorTarget`).
     @State private var form = BesideForm<BusinessCatalogEditorTarget>()
@@ -47,6 +56,7 @@ public struct BusinessCatalogView: View {
     @State private var showsCategories = false
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
+    @State var filter = BusinessCatalogFilter()
 
     private let onBack: @MainActor () -> Void
     /// Where the address and hours are, and payouts: what an import can find still missing.
@@ -55,7 +65,7 @@ public struct BusinessCatalogView: View {
 
     /// Drawn as Business Mode's Catalog · Items & stock (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
-    private let rights: BusinessCatalogRights
+    let rights: BusinessCatalogRights
     /// Counts what changed the catalog from beside this screen (the tab's registers): it is read again.
     private let changes: Int
 
@@ -120,6 +130,7 @@ public struct BusinessCatalogView: View {
         .accessibilityIdentifier("businessCatalog")
         .task { await viewModel.load() }
         .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
+        .onChange(of: filter.show) { _, show in if show == .archived { Task { await viewModel.loadArchived() } } }
         // The role was changed while an item was open: nothing left here to save.
         .onChange(of: rights.edits) { _, edits in
             guard !edits else { return }
@@ -215,11 +226,19 @@ public struct BusinessCatalogView: View {
         switch state {
         case .loading:
             loadingLayout
+        // An empty catalog may still have archived items to put back.
+        case let .empty(categories) where filter.show == .archived:
+            list(BusinessCatalogContent(items: [], categories: categories), beside: beside)
         case .empty:
             VStack(spacing: Spacing.s0) {
                 importCard
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
+                // Everything was archived: the way back to it. A new business has nothing there, and is shown nothing.
+                if !archivedRows.isEmpty {
+                    BusinessCatalogFilterBar(filter: $filter, itemCount: 0, categories: [])
+                        .padding(.horizontal, Spacing.s4)
+                }
                 if beside, viewModel.importTemplates != nil {
                     // Importing on this side, adding the first one by hand on the other (`placeholder`).
                     Spacer(minLength: Spacing.s0)
@@ -276,25 +295,24 @@ public struct BusinessCatalogView: View {
     }
 
     private func list(_ content: BusinessCatalogContent, beside: Bool) -> some View {
-        ScrollView {
-            cards {
-                importCard
-                ForEach(Array(content.items.enumerated()), id: \.element.id) { index, row in
-                    BusinessCatalogItemCard(
-                        row: row,
-                        rights: rights,
-                        isChangingStock: viewModel.changingStock.contains(row.id),
-                        onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
-                        canMoveUp: index > 0 && !viewModel.isMutating,
-                        canMoveDown: index < content.items.count - 1 && !viewModel.isMutating,
-                        onEdit: { open(.edit(row), beside: beside) },
-                        onMoveUp: { Task { await viewModel.move(itemId: row.id, direction: .up) } },
-                        onMoveDown: { Task { await viewModel.move(itemId: row.id, direction: .down) } },
-                        onDelete: { pendingDelete = row },
-                        isOpen: beside && form.item?.id == row.id,
-                        archiveQuestion: archiveQuestion
-                    )
-                    .listKeyHighlight(row.id)
+        let isArchive = filter.show == .archived
+        let shown = isArchive ? [] : filter.narrowed(content.items)
+        return ScrollView {
+            LazyVStack(spacing: Spacing.s2) {
+                if !isArchive { importCard }
+                BusinessCatalogFilterBar(
+                    filter: $filter,
+                    itemCount: isArchive ? archivedRows.count : content.items.count,
+                    categories: content.categories
+                )
+                if isArchive {
+                    archivedItems
+                } else if shown.isEmpty {
+                    nothing("No items match.")
+                } else if looksOnly {
+                    LevelCardGrid(phoneSpacing: Spacing.s2) { itemCards(shown, beside: beside) }
+                } else {
+                    itemCards(shown, beside: beside)
                 }
             }
             .wideColumnsMargins(Spacing.s4)
@@ -303,19 +321,49 @@ public struct BusinessCatalogView: View {
         }
         // The room of the bar over the list's end, as an inset: the arrow keys scroll an item clear of it.
         .safeAreaPadding(.bottom, WideLayout.mayBeBigScreen ? 96 : Spacing.s0)
-        .refreshable { await viewModel.refresh() }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable {
+            await viewModel.refresh()
+            if isArchive { await viewModel.loadArchived() }
+        }
         .accessibilityIdentifier("businessCatalog.list")
-        .listKeys(content.items, opened: form.item?.id, isOn: rights.edits) { open(.edit($0), beside: beside) }
+        .listKeys(shown, opened: form.item?.id, isOn: rights.edits) { open(.edit($0), beside: beside) }
     }
 
-    /// One under another, as they are put in order; on a big screen, for someone who may only look, as many across as fit:
-    /// nothing opens beside them.
+    private func itemCards(_ shown: [BusinessCatalogItemRow], beside: Bool) -> some View {
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
+            BusinessCatalogItemCard(
+                row: row,
+                rights: rights,
+                canReorder: filter.isWhole,
+                isChangingStock: viewModel.changingStock.contains(row.id),
+                onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
+                canMoveUp: index > 0 && !viewModel.isMutating,
+                canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
+                onEdit: { open(.edit(row), beside: beside) },
+                onMove: { direction in Task { await viewModel.move(itemId: row.id, direction: direction) } },
+                onCopy: { open(.copy(row), beside: beside) },
+                onStatus: { status in Task { await viewModel.setStatus(status, of: row) } },
+                onDelete: { pendingDelete = row },
+                isOpen: beside && form.item?.id == row.id,
+                archiveQuestion: archiveQuestion
+            )
+            .listKeyHighlight(row.id)
+        }
+    }
+
+    /// Someone who may only look: on a big screen the items stand as many across as fit, since nothing opens beside them.
+    private var looksOnly: Bool {
+        !rights.edits && WideLayout.mayBeBigScreen
+    }
+
+    /// One under another, as they are put in order; as many across as fit for someone who may only look.
     @ViewBuilder
     private func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
-        if rights.edits || !WideLayout.mayBeBigScreen {
-            VStack(spacing: Spacing.s2) { rows() }
-        } else {
+        if looksOnly {
             LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
+        } else {
+            VStack(spacing: Spacing.s2) { rows() }
         }
     }
 
@@ -325,10 +373,12 @@ public struct BusinessCatalogView: View {
             CatalogImportCard { isImporting = true }
         }
     }
+}
 
-    // MARK: - Dock
+// MARK: - Dock
 
-    private func dock(beside: Bool) -> some View {
+private extension BusinessCatalogView {
+    func dock(beside: Bool) -> some View {
         Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
                 Icon(.plus, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
@@ -358,7 +408,7 @@ public struct BusinessCatalogView: View {
         .offersKeys(create: AppCommandAction(title: "Add Item") { open(.create, beside: beside) })
     }
 
-    @ViewBuilder private var toastOverlay: some View {
+    @ViewBuilder var toastOverlay: some View {
         if let toast = viewModel.toast {
             ToastView(message: toast)
                 .besideFold()
@@ -399,6 +449,8 @@ private extension BusinessCatalogView {
             errorMessage: error,
             businessId: viewModel.businessId,
             offersOrdering: viewModel.importTemplates != nil,
+            isUploadingPhoto: viewModel.isUploadingPhoto,
+            onUploadPhoto: { await viewModel.uploadPhoto($0) },
             onCancel: onCancel,
             onSave: onSave
         )
@@ -406,7 +458,7 @@ private extension BusinessCatalogView {
 
     func save(_ draft: BusinessCatalogItemDraft, to target: BusinessCatalogEditorTarget) async -> Bool {
         switch target {
-        case .create: await viewModel.createItem(draft)
+        case .create, .copy: await viewModel.createItem(draft)
         case let .edit(row): await viewModel.updateItem(id: row.id, draft: draft)
         }
     }
@@ -419,7 +471,7 @@ private extension BusinessCatalogView {
         guard form.item == target else { return ok }
         if !ok {
             besideError = viewModel.mutationError
-        } else if target == .create {
+        } else if !target.isSaved {
             form.close()
         }
         return ok

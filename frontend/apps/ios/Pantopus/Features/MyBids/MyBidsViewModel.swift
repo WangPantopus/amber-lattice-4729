@@ -148,6 +148,9 @@ public enum MyBidsStatus: Sendable, Hashable {
 public enum MyBidsFooter: Sendable, Hashable {
     /// Active bid: ghost "Withdraw" (destructive) + primary "Edit bid".
     case edit
+    /// Active offer on a set price: "Take it back" + "View details". There
+    /// is no amount to edit: the task's page has the yes and the one suggestion.
+    case offer
     /// Countered bid awaiting the bidder's response: destructive
     /// "Decline counter" + primary "Accept $X".
     case counter(amount: String)
@@ -162,6 +165,8 @@ public enum MyBidsFooter: Sendable, Hashable {
     case review(firstName: String)
     /// Terminal rejection: single full-width primary "Bid again".
     case rebid
+    /// The same for an offer on a set price: "Browse tasks".
+    case browse
     /// No footer.
     case none
 }
@@ -174,11 +179,14 @@ public struct WithdrawSheetTarget: Identifiable, Sendable {
     public let id: String
     public let gigId: String
     public let gigTitle: String
+    /// An offer on a set price rather than a bid.
+    public let isOffer: Bool
 
-    public init(id: String, gigId: String, gigTitle: String) {
+    public init(id: String, gigId: String, gigTitle: String, isOffer: Bool = false) {
         self.id = id
         self.gigId = gigId
         self.gigTitle = gigTitle
+        self.isOffer = isOffer
     }
 }
 
@@ -539,7 +547,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func requestWithdraw(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
         let title = dto.gig?.title ?? "this task"
-        withdrawTarget = WithdrawSheetTarget(id: dto.id, gigId: gigId, gigTitle: title)
+        withdrawTarget = WithdrawSheetTarget(id: dto.id, gigId: gigId, gigTitle: title, isOffer: dto.postedPrice != nil)
     }
 
     /// Cancel the sheet without performing a withdrawal.
@@ -870,7 +878,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             if case let .countered(amount) = status {
                 return .counter(amount: amount)
             }
-            return .edit
+            return dto.postedPrice == nil ? .edit : .offer
         case MyBidsTab.accepted:
             // "Mark complete" only when the gig is in progress; before
             // that the worker just messages the poster.
@@ -890,7 +898,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             }
             return .none
         case MyBidsTab.rejected:
-            return .rebid
+            return dto.postedPrice == nil ? .rebid : .browse
         default:
             return .none
         }
@@ -1070,6 +1078,23 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                     handler: callbacks.onEditBid
                 )
             ])
+        case .offer:
+            return RowFooter(actions: [
+                RowFooterAction(
+                    title: "Take it back",
+                    icon: .x,
+                    variant: .destructive,
+                    identifier: "myBids.offer_\(bidId).takeBack",
+                    handler: callbacks.onWithdraw
+                ),
+                RowFooterAction(
+                    title: "View details",
+                    icon: .fileText,
+                    variant: .primary,
+                    identifier: "myBids.offer_\(bidId).view",
+                    handler: callbacks.onTap
+                )
+            ])
         case let .counter(amount):
             return RowFooter(actions: [
                 RowFooterAction(
@@ -1133,6 +1158,15 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 RowFooterAction(
                     title: "Bid on similar",
                     icon: .arrowsRepeat,
+                    variant: .ghost,
+                    handler: callbacks.onRebid
+                )
+            ])
+        case .browse:
+            return RowFooter(actions: [
+                RowFooterAction(
+                    title: "Browse tasks",
+                    icon: .compass,
                     variant: .ghost,
                     handler: callbacks.onRebid
                 )
@@ -1206,7 +1240,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             bidder: dto.bidder,
             shortlisted: dto.shortlisted,
             yourRank: dto.yourRank,
-            topPrice: dto.topPrice
+            topPrice: dto.topPrice,
+            postedPrice: dto.postedPrice
         )
     }
 
@@ -1254,7 +1289,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             bidder: dto.bidder,
             shortlisted: dto.shortlisted,
             yourRank: dto.yourRank,
-            topPrice: dto.topPrice
+            topPrice: dto.topPrice,
+            postedPrice: dto.postedPrice
         )
     }
 
@@ -1282,7 +1318,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             bidder: dto.bidder,
             shortlisted: dto.shortlisted,
             yourRank: dto.yourRank,
-            topPrice: dto.topPrice
+            topPrice: dto.topPrice,
+            postedPrice: dto.postedPrice
         )
     }
 
@@ -1320,7 +1357,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             bidder: dto.bidder,
             shortlisted: dto.shortlisted,
             yourRank: dto.yourRank,
-            topPrice: dto.topPrice
+            topPrice: dto.topPrice,
+            postedPrice: dto.postedPrice
         )
     }
 }

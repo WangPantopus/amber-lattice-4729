@@ -900,6 +900,8 @@ public struct UsernameAvailabilityDTO: Decodable, Sendable, Hashable {
 /// Route `backend/routes/businesses.js:554`.
 public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
     public let address: String
+    /// Its suite or unit; "" says the screen asked and there is none, nil that it didn't ask.
+    public let address2: String?
     public let city: String
     public let state: String?
     public let zipcode: String?
@@ -907,12 +909,14 @@ public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
 
     public init(
         address: String,
+        address2: String? = nil,
         city: String,
         state: String? = nil,
         zipcode: String? = nil,
         country: String = "US"
     ) {
         self.address = address
+        self.address2 = address2
         self.city = city
         self.state = state
         self.zipcode = zipcode
@@ -922,6 +926,7 @@ public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(address, forKey: .address)
+        try c.encodeIfPresent(address2, forKey: .address2)
         try c.encode(city, forKey: .city)
         try c.encodeIfPresent(state, forKey: .state)
         try c.encodeIfPresent(zipcode, forKey: .zipcode)
@@ -929,7 +934,7 @@ public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case address, city, state, zipcode, country
+        case address, address2, city, state, zipcode, country
     }
 }
 

@@ -672,7 +672,7 @@ public final class OffersViewModel: ListOfRowsDataSource {
             guard status == "pending" || status == "countered" else { return nil }
             return RowFooter(actions: [
                 RowFooterAction(
-                    title: "Withdraw",
+                    title: dto.postedPrice == nil ? "Withdraw" : "Take it back",
                     icon: .x,
                     variant: .destructive,
                     identifier: "offers.\(dto.id).withdraw"

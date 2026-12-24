@@ -13,6 +13,9 @@ class GigStopScopeChanged : IllegalStateException("Your session or access change
 
 object GigStopValidation {
     val actions = setOf("cancel", "reopen_bidding", "worker_release", "close")
+
+    /** The helper's reason for leaving a job that was bigger than described, before the start (`worker_release` only). */
+    const val BIGGER_THAN_DESCRIBED = "bigger_than_described"
     val reasons =
         listOf(
             "changed_plans",
@@ -23,6 +26,7 @@ object GigStopValidation {
             "schedule_conflict",
             "unable_to_complete",
             "safety_concern",
+            BIGGER_THAN_DESCRIBED,
         )
     private val uuid = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 

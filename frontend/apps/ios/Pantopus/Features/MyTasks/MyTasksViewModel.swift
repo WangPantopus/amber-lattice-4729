@@ -915,7 +915,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
             : Self.formatBudget(price: dto.price, payType: dto.payType)
         let title = dto.title.isEmpty ? "Untitled task" : dto.title
         let statusChip = RowChip(
-            text: projection.status.label,
+            text: worded(projection.status.label, for: dto),
             icon: projection.status.icon,
             tint: .status(projection.status.chipVariant)
         )
@@ -946,17 +946,22 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
         return RowModel(
             id: dto.id,
             title: title,
-            subtitle: subtitle(for: dto, now: now, status: projection.status),
+            subtitle: worded(subtitle(for: dto, now: now, status: projection.status), for: dto),
             template: .statusChip,
             leading: leading,
             trailing: .priceStack(amount: budget.amount, sublabel: budget.sublabel),
             onTap: callbacks.onTap,
             chips: chips,
             highlight: highlight(for: projection.status),
-            footer: footer(for: projection.footer, callbacks: callbacks),
+            footer: footer(for: projection.footer, callbacks: callbacks, noun: worded("bids", for: dto)),
             bidderStack: bidderStack,
             archetypeOverline: overline
         )
+    }
+
+    /// On a price the poster set people make offers, they don't bid.
+    private static func worded(_ text: String, for dto: MyGigDTO) -> String {
+        dto.hasPostersPrice ? text.replacingOccurrences(of: "bid", with: "offer") : text
     }
 
     /// Neutral-tinted chip rendering for the engagement-mode badge.
@@ -1094,7 +1099,8 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
 
     private static func footer(
         for variant: MyTasksFooter,
-        callbacks: RowCallbacks
+        callbacks: RowCallbacks,
+        noun: String
     ) -> RowFooter? {
         switch variant {
         case .none:
@@ -1108,7 +1114,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     handler: callbacks.onEdit
                 ),
                 RowFooterAction(
-                    title: bidCount > 0 ? "Review \(bidCount) bids" : "Review bids",
+                    title: bidCount > 0 ? "Review \(bidCount) \(noun)" : "Review \(noun)",
                     icon: .inbox,
                     variant: .primary,
                     flex: 2,
@@ -1125,7 +1131,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     handler: callbacks.onEdit
                 ),
                 RowFooterAction(
-                    title: bidCount > 0 ? "Review \(bidCount) bids" : "Review bids",
+                    title: bidCount > 0 ? "Review \(bidCount) \(noun)" : "Review \(noun)",
                     icon: .inbox,
                     variant: .primary,
                     flex: 2,
@@ -1256,7 +1262,8 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
             taskArchetype: dto.taskArchetype,
             taskFormat: dto.taskFormat,
             completionReview: dto.completionReview,
-            ownerConfirmedAt: dto.ownerConfirmedAt
+            ownerConfirmedAt: dto.ownerConfirmedAt,
+            priceStyle: dto.priceStyle
         )
     }
 }

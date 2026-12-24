@@ -74,7 +74,7 @@ final class GigBidAcceptanceCoordinator {
             }
         } catch {
             if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
-            return .failed("Payment progress is unconfirmed. Resume this same bid to check it.")
+            return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
         }
     }
 
@@ -94,7 +94,7 @@ final class GigBidAcceptanceCoordinator {
             guard receipt.bid?.id == bidId, receipt.bid?.status == "accepted" else { throw APIError.invalidResponse }
             return .accepted
         } catch {
-            return .failed("Authorization may be complete. Resume this same bid to confirm acceptance.")
+            return .failed("Authorization may be complete. Resume this same offer to confirm it.")
         }
     }
 

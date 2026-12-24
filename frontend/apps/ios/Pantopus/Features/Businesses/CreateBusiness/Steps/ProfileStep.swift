@@ -151,6 +151,15 @@ struct ProfileStep: View {
                     Task { await viewModel.chooseAddressSuggestion(item) }
                 }
                 PantopusTextField(
+                    "Suite or unit (optional)",
+                    text: Binding(
+                        get: { viewModel.suite },
+                        set: { viewModel.setSuite($0) }
+                    ),
+                    placeholder: "Suite 200",
+                    identifier: "createBusiness_suite"
+                )
+                PantopusTextField(
                     "City",
                     text: Binding(
                         get: { viewModel.city },
@@ -292,8 +301,10 @@ struct ProfileStep: View {
         }
         .padding(.vertical, Spacing.s2)
     }
+}
 
-    private func skippedCard(
+private extension ProfileStep {
+    func skippedCard(
         icon: PantopusIcon,
         label: String,
         subcopy: String,

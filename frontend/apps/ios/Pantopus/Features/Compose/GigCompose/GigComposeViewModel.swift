@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  Drives the A12.8 describe-first Post-a-Task wizard (Describe → Fill
-//  gaps → Budget & mode → Review → Success). State machine + chrome
+//  gaps → Price → Review → Success). State machine + chrome
 //  derivation mirror `AddHomeWizardViewModel`; submission posts to
 //  `POST /api/gigs/magic-post` via `GigsEndpoints.magicPost(...)` with
 //  a 10-second undo window.
@@ -159,11 +159,8 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
         isLoadingDrop || picksLoading > 0
     }
 
-    /// Work item G — nearby price benchmark for the budget step
-    /// ("Similar handyman tasks nearby: $40–$120 · median $60"). Fetched
-    /// on entering the budget step with a category set; nil hides the
-    /// hint (no category, fetch failed, or `comparable_count == 0`).
-    private(set) var priceBenchmark: GigPriceBenchmarkDTO?
+    /// The price step's typical range and saved cards.
+    let priceStep: GigPriceStepModel
 
     /// P6c — identity-picker rows: Personal plus one row per business
     /// seat from `GET /api/businesses/my-businesses`. Stays `[.personal]`
@@ -233,6 +230,7 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
         self.location = location
         self.draftQueue = draftQueue
         self.isOnlineProvider = isOnlineProvider
+        priceStep = GigPriceStepModel(api: api)
         form = initialState
         seedAttachmentsFromPhotoIds()
     }
@@ -539,15 +537,10 @@ extension GigComposeViewModel {
         }
     }
 
-    /// A12.8 — explicit backend engagement-mode override (Budget & mode
-    /// step segmented control).
-    func selectEngagementOverride(_ mode: GigEngagementMode) {
-        form.engagementOverride = mode
-    }
-
-    /// A12.8 — optional effort estimate, hours as text ("2", "2.5").
-    func setEstimatedHours(_ value: String) {
-        form.estimatedHours = sanitizeBudget(value)
+    /// The price step: how long, who names the price, the price and the card.
+    func setPricing(_ choice: GigPriceChoice) {
+        form.pricing = choice
+        form.pricing.price = sanitizeBudget(choice.price)
     }
 
     func setTitle(_ title: String) {
@@ -643,18 +636,6 @@ extension GigComposeViewModel {
         }
     }
     #endif
-
-    func selectBudgetType(_ type: GigComposeBudgetType) {
-        form.budgetType = type
-    }
-
-    func setBudgetMin(_ value: String) {
-        form.budgetMin = sanitizeBudget(value)
-    }
-
-    func setBudgetMax(_ value: String) {
-        form.budgetMax = sanitizeBudget(value)
-    }
 
     func selectScheduleType(_ type: GigComposeScheduleType) {
         form.scheduleType = type
@@ -789,6 +770,8 @@ extension GigComposeViewModel {
         case .fillGaps:
             transition(to: .budget)
         case .budget:
+            // The way shown as chosen is the way it is posted, also when nobody tapped it.
+            form.pricing.style = priceStyle
             transition(to: .review)
         case .review:
             await submit()
@@ -810,31 +793,10 @@ extension GigComposeViewModel {
         if form.description.isEmpty, let description = draft.description, !description.isEmpty {
             form.description = String(description.prefix(GigComposeLimits.descriptionMax))
         }
-        if form.budgetType == nil, form.budgetMin.isEmpty, form.budgetMax.isEmpty {
-            switch draft.payType {
-            case "fixed":
-                form.budgetType = .fixed
-                if let fixed = draft.budgetFixed, fixed > 0 {
-                    form.budgetMin = Self.formatBudgetValue(fixed)
-                }
-            case "hourly":
-                form.budgetType = .hourly
-                if let rate = draft.hourlyRate, rate > 0 {
-                    form.budgetMin = Self.formatBudgetValue(rate)
-                }
-            case "offers":
-                form.budgetType = .offers
-            default:
-                break
-            }
-            if let range = draft.budgetRange, form.budgetType != .offers, form.budgetType != nil {
-                if form.budgetMin.isEmpty, range.min > 0 {
-                    form.budgetMin = Self.formatBudgetValue(range.min)
-                }
-                if range.max > 0 {
-                    form.budgetMax = Self.formatBudgetValue(range.max)
-                }
-            }
+        // The price they described; a range never becomes one.
+        if form.pricing.style == nil, form.pricing.price.isEmpty,
+           draft.payType == "fixed", let fixed = draft.budgetFixed, fixed > 0 {
+            form.pricing.price = Self.formatBudgetValue(fixed)
         }
         if form.scheduleType == nil {
             // Only the clean maps: backend "scheduled" → one-time,
@@ -851,8 +813,8 @@ extension GigComposeViewModel {
                 addTag(tag)
             }
         }
-        if form.estimatedHours.isEmpty, let hours = draft.estimatedHours, hours > 0 {
-            form.estimatedHours = Self.formatBudgetValue(hours)
+        if form.pricing.length == nil, let hours = draft.estimatedHours {
+            form.pricing.length = GigTaskLength.nearest(to: hours)
         }
         if form.taskArchetype == nil, let archetype = draft.taskArchetype, !archetype.isEmpty {
             form.taskArchetype = archetype
@@ -964,15 +926,15 @@ extension GigComposeViewModel {
                 key: .photos,
                 icon: .camera,
                 label: "Photos",
-                value: photosSummaryValue ?? "Recommended for better bids",
+                value: photosSummaryValue ?? "Recommended for better offers",
                 isFilled: photosSummaryValue != nil
             ),
             GigModulePrompt(
                 key: .budget,
                 icon: .wallet,
-                label: "Budget",
-                value: budgetSummaryValue ?? "Set a budget",
-                isFilled: budgetSummaryValue != nil
+                label: "Price",
+                value: priceSummary ?? "Set a price",
+                isFilled: priceSummary != nil
             )
         ]
     }
@@ -1012,13 +974,9 @@ extension GigComposeViewModel {
         }
     }
 
-    /// "~2 hours" — nil when no estimate is set.
+    /// "2 hours" — nil when nobody said how long.
     var effortSummary: String? {
-        guard let hours = Double(form.estimatedHours), hours > 0 else { return nil }
-        let rendered = hours.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(hours))
-            : String(format: "%.1f", hours)
-        return "~\(rendered) hour\(hours == 1 ? "" : "s")"
+        form.pricing.length?.label
     }
 
     private var photosSummaryValue: String? {
@@ -1027,19 +985,12 @@ extension GigComposeViewModel {
         return count == 1 ? "1 photo added" : "\(count) photos added"
     }
 
-    private var budgetSummaryValue: String? {
-        guard let type = form.budgetType else { return nil }
-        switch type {
-        case .offers:
-            return "Open to offers"
-        case .fixed, .hourly:
-            guard !form.budgetMin.isEmpty else { return nil }
-            let suffix = type == .hourly ? "/hr" : ""
-            if !form.budgetMax.isEmpty {
-                return "$\(form.budgetMin)–\(form.budgetMax)\(suffix)"
-            }
-            return "$\(form.budgetMin)\(suffix)"
-        }
+    /// "$40", "$40 · Need now" or "Get quotes" — nil until there is a price or quotes were chosen.
+    var priceSummary: String? {
+        guard priceStyle.hasPostersPrice else { return form.pricing.style == nil ? nil : priceStyle.label }
+        guard let amount = form.pricing.amount else { return nil }
+        let price = GigOwnerBidsPanel.amountLabel(amount)
+        return priceStyle == .needNow ? "\(price) · \(priceStyle.label)" : price
     }
 
     /// Which archetype module field group the Fill-gaps step renders.
@@ -1051,66 +1002,25 @@ extension GigComposeViewModel {
         GigMagicPostBuilder.moduleGroup(for: form)
     }
 
-    // MARK: - A12.8 Engagement mode
+    // MARK: - Price step
 
-    /// Default backend `engagement_mode` per the A12.8 inference rules:
-    /// pro-quote archetype → quotes; ASAP/urgent (non-pro) → instant
-    /// accept; everything else → curated offers.
-    static func inferEngagementMode(
-        archetype: String?,
-        scheduleType: String?,
-        isUrgent: Bool
-    ) -> GigEngagementMode {
-        if archetype == "pro_service_quote" { return .quotes }
-        if scheduleType == "asap" || isUrgent { return .instantAccept }
-        return .curatedOffers
+    /// Who names the price: the poster's choice, else the first one for this kind of work.
+    var priceStyle: GigPriceStyle {
+        GigMagicPostBuilder.priceStyle(for: form)
     }
 
-    /// The engagement mode the post will carry — user override first,
-    /// inference otherwise (shared with the draft-queue retry).
-    var effectiveEngagementMode: GigEngagementMode {
-        GigMagicPostBuilder.engagementMode(for: form, fallbackScheduleType: magicDraft?.scheduleType)
+    var priceStyles: [GigPriceStyle] {
+        GigMagicPostBuilder.priceStyles(for: form)
     }
 
-    // MARK: - G. Price benchmark
-
-    /// Fetch the low/median/high benchmark for the chosen category
-    /// (`GET /api/gigs/price-benchmark`), scoped to the task address.
-    /// Failures are silent — the hint
-    /// simply doesn't render — and a benchmark with no comparables is
-    /// treated as absent.
-    func loadPriceBenchmark() async {
-        guard let category = form.category else {
-            priceBenchmark = nil
-            return
+    /// What the typical range is asked for: the kind of work, near the task's address when it has one.
+    var priceJob: GigPriceFields.Job {
+        let address: GigComposePlaceAddress? = switch form.locationMode {
+        case .yourAddress: form.homeAddress
+        case .aPlace: form.placeAddress
+        case .virtual, nil: nil
         }
-        let requestedForm = form
-        do {
-            let address = form.locationMode == .yourAddress
-                ? form.homeAddress
-                : form.locationMode == .aPlace ? form.placeAddress : nil
-            guard let latitude = address?.latitude, let longitude = address?.longitude else {
-                priceBenchmark = nil
-                return
-            }
-            priceBenchmark = nil
-            let response: GigPriceBenchmarkResponse = try await api.request(
-                GigsEndpoints.priceBenchmark(
-                    category: category.rawValue,
-                    lat: latitude,
-                    lng: longitude
-                )
-            )
-            guard form == requestedForm else { return }
-            if let benchmark = response.benchmark, (benchmark.comparableCount ?? 0) > 0 {
-                priceBenchmark = benchmark
-            } else {
-                priceBenchmark = nil
-            }
-        } catch {
-            guard form == requestedForm else { return }
-            priceBenchmark = nil
-        }
+        return GigPriceFields.Job(category: form.category?.rawValue, latitude: address?.latitude, longitude: address?.longitude)
     }
 
     // MARK: - API
@@ -1244,7 +1154,6 @@ extension GigComposeViewModel {
     func buildMagicPostBody() -> MagicPostBody? {
         GigMagicPostBuilder.body(
             from: form,
-            fallbackScheduleType: magicDraft?.scheduleType,
             privacyLevel: magicDraft?.privacyLevel ?? "exact_after_accept",
             aiConfidence: draftConfidence,
             aiDraft: magicDraft
@@ -1313,7 +1222,7 @@ extension GigComposeViewModel {
         case .fillGaps:
             hasValidFillGaps
         case .budget:
-            hasValidBudget
+            form.pricing.isComplete(for: priceStyle)
         case .review:
             // P15.5 — don't allow posting while a photo upload is still
             // settling (the URL wouldn't make it into `attachments`).
@@ -1371,17 +1280,6 @@ private extension GigComposeViewModel {
     var hasValidModules: Bool {
         guard activeModuleGroup == .proService else { return true }
         return form.proServiceDetails?.isDepositAmountMissing != true
-    }
-
-    var hasValidBudget: Bool {
-        guard let type = form.budgetType else { return false }
-        switch type {
-        case .offers:
-            return true
-        case .fixed, .hourly:
-            let min = Double(form.budgetMin) ?? 0
-            return min > 0
-        }
     }
 
     var hasValidSchedule: Bool {

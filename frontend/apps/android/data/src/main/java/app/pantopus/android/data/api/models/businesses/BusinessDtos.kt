@@ -651,6 +651,8 @@ data class UsernameAvailabilityDto(
 @JsonClass(generateAdapter = true)
 data class CreateBusinessLocationPayload(
     val address: String,
+    /** Its suite or unit; empty says the screen asked and there is none, null that it didn't ask. */
+    val address2: String? = null,
     val city: String,
     val state: String? = null,
     val zipcode: String? = null,

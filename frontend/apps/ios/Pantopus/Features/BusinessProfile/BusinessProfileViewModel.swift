@@ -789,7 +789,8 @@ extension BusinessProfileViewModel {
             unit: nil,
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
-            booking: mayBook ? BusinessServiceBooking(item) : nil
+            booking: mayBook ? BusinessServiceBooking(item) : nil,
+            imageURL: item.imageURL
         )
     }
 
@@ -804,11 +805,11 @@ extension BusinessProfileViewModel {
             }
             return String(format: "%@%.2f", symbol, value)
         }
+        let unitSuffix = item.priceUnit.map { $0.isEmpty ? "" : "/\($0)" } ?? ""
         switch (item.priceCents, item.priceMaxCents) {
         case let (min?, max?) where max > min:
-            return "\(formatDollars(min)) – \(formatDollars(max))"
+            return "\(formatDollars(min)) – \(formatDollars(max))\(unitSuffix)"
         case let (price?, _):
-            let unitSuffix = item.priceUnit.map { $0.isEmpty ? "" : "/\($0)" } ?? ""
             return "\(formatDollars(price))\(unitSuffix)"
         default:
             return item.kind == "donation" ? "Suggested" : "Contact"

@@ -78,7 +78,7 @@ async function openWatchCase(homeId, userId) {
 }
 
 /**
- * Email the admins about a new address-watch case (the queue has no screen yet). A case about the home always
+ * Email the admins about a new address-watch case. A case about the home always
  * emails. A case about a person doesn't when their home or their account already had an open one, so a flood of
  * accounts at one home is an email for the first of them and one for the home, not one per account.
  */
@@ -286,24 +286,185 @@ async function flagFloorPlanSheet({ userId, sheet, permission, summary, original
   }
 }
 
+// Cases that decide something for a person: whether they get into a home or stay in it, or a hold on their request. The
+// rest (a county record, a floor-plan sheet, an address check) only record what a reviewer found.
+const MEMBERSHIP_TRIGGERS = ['probation_dispute', 'moved_out_report', 'removal_vote'];
+const PEOPLE_TRIGGERS = [...MEMBERSHIP_TRIGGERS, 'address_watch', POSTCARD_REPORT];
+const GROUPS = ['people', 'records'];
+
+function inGroup(query, group) {
+  if (group === 'people') return query.in('trigger', PEOPLE_TRIGGERS);
+  if (group === 'records') return query.or(`trigger.is.null,trigger.not.in.(${PEOPLE_TRIGGERS.join(',')})`);
+  return query;
+}
+
 /** Oldest-first page of cases awaiting a reviewer. */
-async function listOpenCases({ limit = 50, offset = 0, status = null } = {}) {
+async function listOpenCases({ limit = 50, offset = 0, status = null, group = null } = {}) {
   let query = supabaseAdmin
     .from('AddressReviewCase')
-    .select('*')
+    .select('*', { count: 'exact' })
     .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
     .range(offset, offset + limit - 1);
 
-  query = status ? query.eq('status', status) : query.in('status', OPEN_STATUSES);
+  query = inGroup(status ? query.eq('status', status) : query.in('status', OPEN_STATUSES), group);
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
 
   if (error) {
     logger.error('addressReview: failed to list cases', { error: error.message });
     return { cases: [], error: error.message };
   }
 
-  return { cases: data || [] };
+  return { cases: data || [], total: count ?? (data || []).length };
+}
+
+/** How many open cases each half of the queue has. */
+async function countOpenCases() {
+  const counts = await Promise.all(GROUPS.map(async (group) => {
+    const { count, error } = await inGroup(supabaseAdmin.from('AddressReviewCase')
+      .select('id', { count: 'exact', head: true }).in('status', OPEN_STATUSES), group);
+    if (error) throw error;
+    return [group, count || 0];
+  }));
+  return Object.fromEntries(counts);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PERSON_COLUMNS = 'id, username, name, email, created_at, profile_picture_url';
+const HOME_COLUMNS = 'id, name, address, address2, city, state, zipcode';
+const ADDRESS_COLUMNS = 'id, address_line1_norm, address_line2_norm, city_norm, state, postal_code';
+
+async function read(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+
+async function byId(table, columns, ids) {
+  const wanted = [...new Set(ids.filter((id) => UUID.test(String(id || ''))))];
+  if (!wanted.length) return new Map();
+  return new Map((await read(supabaseAdmin.from(table).select(columns).in('id', wanted)) || []).map((row) => [row.id, row]));
+}
+
+const reasonOf = (row, code) => (Array.isArray(row.reasons) ? row.reasons : []).find((reason) => reason?.code === code) || null;
+const reporterOf = (row) => (row.trigger === 'moved_out_report' ? reasonOf(row, 'MOVED_OUT_REPORTED')?.reporter_id || null : null);
+
+/** Cases with the home, the address and the people they name, as the claims queue shows them (routes/admin.js). */
+async function describeCases(cases) {
+  const [homes, addresses, people] = await Promise.all([
+    byId('Home', HOME_COLUMNS, cases.map((row) => row.home_id)),
+    byId('HomeAddress', ADDRESS_COLUMNS, cases.map((row) => row.address_id)),
+    byId('User', PERSON_COLUMNS, cases.flatMap((row) => [row.user_id, reporterOf(row), row.resolved_by])),
+  ]);
+  return cases.map((row) => {
+    const address = addresses.get(row.address_id);
+    const resolver = people.get(row.resolved_by);
+    return {
+      ...row,
+      home: homes.get(row.home_id) || null,
+      address: address ? { line1: address.address_line1_norm, line2: address.address_line2_norm, city: address.city_norm,
+        state: address.state, zip: address.postal_code } : null,
+      person: people.get(row.user_id) || null,
+      reporter: people.get(reporterOf(row)) || null,
+      resolver: resolver ? { id: resolver.id, name: resolver.name, username: resolver.username } : null,
+    };
+  });
+}
+
+/** Who lives at or owns the home on Pantopus now, by name. */
+async function householdOf(homeId) {
+  const [members, owners] = await Promise.all([
+    read(supabaseAdmin.from('HomeOccupancy').select('user_id, role, role_base, verification_source').eq('home_id', homeId)
+      .eq('is_active', true).eq('verification_status', 'verified')),
+    read(supabaseAdmin.from('HomeOwner').select('subject_id').eq('home_id', homeId).eq('subject_type', 'user').eq('owner_status', 'verified')),
+  ]);
+  const owning = new Set((owners || []).map((owner) => owner.subject_id));
+  const people = new Map((members || []).map((member) => [member.user_id, member]));
+  for (const id of owning) if (!people.has(id)) people.set(id, null);
+  const names = await byId('User', 'id, name, username', [...people.keys()]);
+  return [...people].map(([id, member]) => ({
+    id, name: names.get(id)?.name || null, username: names.get(id)?.username || null, owner: owning.has(id),
+    role: member?.role_base || member?.role || null, verified_by: member?.verification_source || null,
+  })).sort((a, b) => Number(b.owner) - Number(a.owner) || String(a.name || a.username).localeCompare(String(b.name || b.username)));
+}
+
+/** A dispute's two sides: the postcard that proves the address (never its code), and who in the household said no. */
+async function disputeOf(row, home, membership) {
+  const postcardId = reasonOf(row, 'PROBATION_DISPUTED')?.postcard_id;
+  const [request, postcard, challenge] = await Promise.all([
+    read(supabaseAdmin.from('HomeResidencyClaim').select('status, claimed_role, created_at, reviewed_at, reviewed_by, review_note')
+      .eq('home_id', row.home_id).eq('user_id', row.user_id).maybeSingle()),
+    UUID.test(String(postcardId || '')) ? read(supabaseAdmin.from('HomePostcardCode')
+      .select('status, requested_at, verified_at, destination, reported_at').eq('id', postcardId).eq('home_id', row.home_id)
+      .eq('user_id', row.user_id).maybeSingle()) : null,
+    membership?.id ? read(supabaseAdmin.from('HomeAuditLog').select('actor_user_id, created_at').eq('home_id', row.home_id)
+      .eq('action', 'MEMBER_CHALLENGED').eq('target_id', membership.id).order('created_at', { ascending: false }).limit(1)) : [],
+  ]);
+  const declined = request?.status === 'rejected' && request.reviewed_by;
+  const answer = declined ? { by: request.reviewed_by, at: request.reviewed_at, note: request.review_note || null }
+    : challenge?.[0] ? { by: challenge[0].actor_user_id, at: challenge[0].created_at, note: null } : null;
+  const person = answer && (await byId('User', 'id, name, username', [answer.by])).get(answer.by);
+  const sentTo = postcard?.destination || null;
+  return {
+    request: request ? { status: request.status, claimed_role: request.claimed_role, created_at: request.created_at } : null,
+    household_answer: answer ? { by: person || null, at: answer.at, note: answer.note } : null,
+    postcard: postcard ? { status: postcard.status, requested_at: postcard.requested_at, verified_at: postcard.verified_at,
+      reported_at: postcard.reported_at, sent_to: sentTo,
+      matches_home: Boolean(sentTo && home) && ['address', 'address2', 'city', 'state', 'zipcode']
+        .every((field) => (sentTo[field] ?? null) === (home[field] ?? null)) } : null,
+  };
+}
+
+/** Nobody decides who lives in their own home: not the people in the case, and nobody who owns or belongs to it now. */
+async function decidesOwnHome(row, reviewerId) {
+  if (!MEMBERSHIP_TRIGGERS.includes(row.trigger)) return false;
+  if ([row.user_id, reporterOf(row)].includes(reviewerId)) return true;
+  if (!row.home_id) return false;
+  const [home, owner, member] = await Promise.all([
+    read(supabaseAdmin.from('Home').select('id').eq('id', row.home_id).eq('owner_id', reviewerId).limit(1)),
+    read(supabaseAdmin.from('HomeOwner').select('id').eq('home_id', row.home_id).eq('subject_type', 'user')
+      .eq('subject_id', reviewerId).eq('owner_status', 'verified').limit(1)),
+    read(supabaseAdmin.from('HomeOccupancy').select('id').eq('home_id', row.home_id).eq('user_id', reviewerId).eq('is_active', true).limit(1)),
+  ]);
+  return [home, owner, member].some((rows) => rows?.length > 0);
+}
+
+async function findCase(caseId) {
+  if (!UUID.test(String(caseId))) return null;
+  return read(supabaseAdmin.from('AddressReviewCase').select('*').eq('id', caseId).maybeSingle());
+}
+
+/** One case, open or decided, with what a reviewer needs to decide it. Null when there is none. Throws when it can't be read. */
+async function readCase({ caseId, reviewerId }) {
+  const row = await findCase(caseId);
+  if (!row) return null;
+  const aboutPerson = row.home_id && row.user_id && PEOPLE_TRIGGERS.includes(row.trigger);
+  const [[described], membership, household, ownHome] = await Promise.all([
+    describeCases([row]),
+    aboutPerson ? read(supabaseAdmin.from('HomeOccupancy').select('id, role, role_base, is_active, verification_status, verification_source, verified_at, start_at, end_at')
+      .eq('home_id', row.home_id).eq('user_id', row.user_id).maybeSingle()) : null,
+    row.home_id && PEOPLE_TRIGGERS.includes(row.trigger) ? householdOf(row.home_id) : null,
+    decidesOwnHome(row, reviewerId),
+  ]);
+  return { ...described, membership, household, can_decide: !ownHome,
+    ...(row.trigger === 'probation_dispute' && aboutPerson ? await disputeOf(row, described.home, membership) : {}) };
+}
+
+/**
+ * Why this reviewer can't decide this case as they see it, or null. `seen` is the updated_at of the case they read: an
+ * answer that came in since is read before anyone's access changes. A missing or decided case is left to its resolver.
+ */
+async function decisionRefusal({ caseId, reviewerId, seen = null }) {
+  const row = await findCase(caseId);
+  if (!row || !OPEN_STATUSES.includes(row.status)) return null;
+  if (await decidesOwnHome(row, reviewerId)) {
+    return { status: 403, code: 'REVIEW_CASE_OWN_HOME', error: 'You can\'t decide a case about your own home. Another Pantopus admin has to.' };
+  }
+  if (seen && Date.parse(seen) !== Date.parse(row.updated_at)) {
+    return { status: 409, code: 'REVIEW_CASE_CHANGED', error: 'Something was added to this case since you opened it. Read it again, then decide.' };
+  }
+  return null;
 }
 
 /**
@@ -343,4 +504,5 @@ async function resolveCase({ caseId, reviewerId, outcome, note = null }) {
   return { success: true };
 }
 
-module.exports = { needsReview, openCase, flagAddressWatch, flagPostcardReport, postcardReportOpen, flagRecordProblem, flagFloorPlanSheet, openRecordProblems, listOpenCases, resolveCase, OPEN_STATUSES };
+module.exports = { needsReview, openCase, flagAddressWatch, flagPostcardReport, postcardReportOpen, flagRecordProblem, flagFloorPlanSheet, openRecordProblems, listOpenCases, countOpenCases,
+  describeCases, readCase, decisionRefusal, resolveCase, GROUPS, OPEN_STATUSES };

@@ -1082,7 +1082,7 @@ internal fun GigRow(
                 color = PantopusColors.primary600,
             )
             if (content.bidCount > 0) {
-                BidPill(count = content.bidCount)
+                BidPill(count = content.bidCount, priceStyle = content.priceStyle)
             } else {
                 BeTheFirstPill()
             }
@@ -1153,7 +1153,10 @@ private fun UrgentPill() {
 }
 
 @Composable
-private fun BidPill(count: Int) {
+private fun BidPill(
+    count: Int,
+    priceStyle: String?,
+) {
     Row(
         modifier =
             Modifier
@@ -1171,7 +1174,7 @@ private fun BidPill(count: Int) {
             tint = PantopusColors.warning,
         )
         Text(
-            text = "$count bids",
+            text = offerCount(priceStyle, count),
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.warning,

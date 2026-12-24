@@ -297,7 +297,13 @@ public final class GigsFeedViewModel {
             toast = ToastMessage(text: "Draft posted", kind: .success)
             await fetch()
         } catch {
-            toast = ToastMessage(text: "Couldn't post your draft — it's still saved.", kind: .error)
+            // A refusal says what to fix (a card that expired since); the draft stays either way.
+            var refusal: String?
+            switch error as? APIError {
+            case .clientError, .forbidden: refusal = (error as? APIError)?.errorDescription
+            default: break
+            }
+            toast = ToastMessage(text: refusal ?? "Couldn't post your draft — it's still saved.", kind: .error)
         }
     }
 
@@ -736,7 +742,8 @@ extension GigsFeedViewModel {
             price: price,
             bidCount: gig.bidCount ?? 0,
             distanceLabel: Self.distanceLabel(miles: gig.distanceMiles),
-            isUrgent: gig.isUrgent ?? false
+            isUrgent: gig.isUrgent ?? false,
+            hasPostersPrice: gig.priceStyle?.hasPostersPrice == true
         )
     }
 

@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pantopus Autopilot — Live Unit Economics &amp; Break-Even Calculator</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="max-w-6xl mx-auto px-4 py-5 space-y-5 min-w-0">
+
+    <!-- Header -->
+    <div class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[var(--card-border)]">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">Pantopus Autopilot · Financial model, with guessed sales</div>
+        <h1 class="text-xl font-bold mt-0.5">Live AI / SMS / Stripe Unit Economics &amp; Break-Even Calculator</h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">Opens on the careful case. None of these sales are measured yet. Provider prices were checked on December 23, 2026.</p>
+      </div>
+
+      <!-- Preset Scale Buttons -->
+      <div class="flex flex-wrap gap-1.5 text-xs">
+        <button onclick="applyPreset('careful')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Careful</button>
+        <button onclick="applyPreset('published')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Published conversion rates</button>
+        <button onclick="applyPreset('hopeful')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Hopeful</button>
+      </div>
+    </div>
+
+    <!-- Top KPI Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="kpiStrip"></div>
+
+    <!-- Main 2-Col Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Left: Controls -->
+      <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 space-y-4 min-w-0">
+        <div class="text-xs font-bold uppercase tracking-wider text-[var(--primary)]">Assumptions &amp; Levers</div>
+
+        <!-- Scale -->
+        <div class="space-y-3 pb-3 border-b border-[var(--card-border)]">
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Monthly Active Users (MAU)</span><strong id="vMau" class="font-mono"></strong></div>
+            <input id="sMau" type="range" min="250" max="250000" step="250" value="2000" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Paid Consumer Conversion</span><strong id="vSubPct" class="font-mono"></strong></div>
+            <input id="sSubPct" type="range" min="0.5" max="35" step="0.1" value="2.1" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Autopilot Monthly Price (blended w/ annual)</span><strong id="vSubPrice" class="font-mono"></strong></div>
+            <input id="sSubPrice" type="range" min="6" max="20" step="1" value="10" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+        </div>
+
+        <!-- B2B & Marketplace -->
+        <div class="space-y-3 pb-3 border-b border-[var(--card-border)]">
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Paid Business Twin Pro Accounts</span><strong id="vBiz" class="font-mono"></strong></div>
+            <input id="sBiz" type="range" min="0" max="5000" step="1" value="7" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Business Twin Pro Price / mo</span><strong id="vBizPrice" class="font-mono"></strong></div>
+            <input id="sBizPrice" type="range" min="49" max="149" step="10" value="79" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Home Service / Crew Day Jobs per 1K MAU / mo</span><strong id="vJobs" class="font-mono"></strong></div>
+            <input id="sJobs" type="range" min="0" max="80" step="0.5" value="7.5" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Golf / Dining / Reverse Bookings per 1K MAU / mo</span><strong id="vBooks" class="font-mono"></strong></div>
+            <input id="sBooks" type="range" min="0" max="200" step="1" value="19" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Marketplace Platform Fee (10% founding → 15% std)</span><strong id="vTake" class="font-mono"></strong></div>
+            <input id="sTake" type="range" min="10" max="15" step="1" value="12" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+          </div>
+        </div>
+
+        <!-- Engineering Cost Toggles & Burn -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs gap-2">
+            <div>
+              <div class="font-semibold">AI Routing Strategy</div>
+              <div class="text-[var(--muted-foreground)]">Haiku 5.5 background + cached Sonnet 5.5</div>
+            </div>
+            <select id="sAiMode" onchange="recalc()" class="px-2.5 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--content)] text-xs text-[var(--foreground)]">
+              <option value="smart" selected>Smart (Haiku 5.5 + Cache)</option>
+              <option value="naive">Naive (All Sonnet, No Cache)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between text-xs gap-2">
+            <div>
+              <div class="font-semibold">Fixed Monthly Burn</div>
+              <div class="text-[var(--muted-foreground)]">Infra + team overhead</div>
+            </div>
+            <select id="sBurn" onchange="recalc()" class="px-2.5 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--content)] text-xs text-[var(--foreground)]">
+              <option value="1500" selected>Bootstrapped Infra (\$1.5K/mo)</option>
+              <option value="40000">Lean 3–4 Person Team (\$40K/mo)</option>
+              <option value="140000">Seed 10-Person Team (\$140K/mo)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Live Breakdown, Margin Bars & Break-Even Readout -->
+      <div class="lg:col-span-7 space-y-4 min-w-0">
+
+        <!-- Revenue vs Cost Breakdown -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">Monthly Revenue Mix &amp; Direct Costs</h2>
+            <span id="marginBadge" class="text-xs px-2.5 py-0.5 rounded-full font-semibold"></span>
+          </div>
+          <div id="revBars" class="space-y-2.5"></div>
+          <div class="pt-3 border-t border-[var(--card-border)] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs" id="costBreakdown"></div>
+        </div>
+
+        <!-- Break-Even Engine -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-5 space-y-3" id="breakevenCard"></div>
+
+        <!-- Small-Ticket Coffee Trap Inspector -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 space-y-2 text-xs">
+          <div class="font-bold text-[var(--warning)]">⚡ Key Catch From stripeService.js: Small-Ticket (\$6.25 Coffee) Math</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--card-border)] space-y-1">
+              <div class="font-semibold">Per-Cup Card Charge (Pantopus pays Stripe)</div>
+              <div class="text-[var(--muted-foreground)]">10% fee = \$0.62 · Stripe (2.9%+\$0.30) = <strong>−\$0.48 (7.7%)</strong> → Net: <strong>+\$0.14</strong> (loses money if rate &lt;7.7%!)</div>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--primary)]/35 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">Fixed: \$50 Wallet Load / Flat \$0.35 Fee</div>
+              <div class="text-[var(--muted-foreground)]">1× \$50 load amortizes Stripe to 3.5% (\$0.22/cup) OR business bears card fee → Clean <strong>+\$0.35–\$0.40/cup</strong>!</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fmt = (n) => {
+      const abs = Math.abs(n);
+      const sign = n < 0 ? '−' : '';
+      if (abs >= 1_000_000) return `${sign}\$${(abs / 1_000_000).toFixed(2)}M`;
+      if (abs >= 10_000) return `${sign}\$${Math.round(abs).toLocaleString()}`;
+      return `${sign}\$${abs.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    };
+
+    // The three cases of 03-unit-economics-and-pricing.md, for the number of active users on the slider.
+    const CASES = {
+      careful:   { sub: 2.1, bizPerK: 3.6, jobs: 7.5, books: 19, extras: 88 },
+      published: { sub: 2.1, bizPerK: 3.6, jobs: 30, books: 75, extras: 350 },
+      hopeful:   { sub: 15, bizPerK: 20, jobs: 30, books: 75, extras: 350 },
+    };
+    let extrasPerK = CASES.careful.extras;
+    function applyPreset(p) {
+      const c = CASES[p];
+      sSubPct.value = c.sub; sJobs.value = c.jobs; sBooks.value = c.books;
+      sBiz.value = Math.round(Number(sMau.value) / 1000 * c.bizPerK);
+      extrasPerK = c.extras;
+      recalc();
+    }
+
+    function recalc() {
+      const mau = Number(sMau.value);
+      const subPct = Number(sSubPct.value) / 100;
+      const subPrice = Number(sSubPrice.value);
+      const bizCount = Number(sBiz.value);
+      const bizPrice = Number(sBizPrice.value);
+      const jobsPerK = Number(sJobs.value);
+      const booksPerK = Number(sBooks.value);
+      const takePct = Number(sTake.value) / 100;
+      const aiMode = sAiMode.value;
+      const fixedBurn = Number(sBurn.value);
+
+      vMau.textContent = mau.toLocaleString();
+      vSubPct.textContent = `${(subPct * 100).toFixed(1)}% (${Math.round(mau * subPct).toLocaleString()})`;
+      vSubPrice.textContent = `\$${subPrice}/mo`;
+      vBiz.textContent = bizCount.toLocaleString();
+      vBizPrice.textContent = `\$${bizPrice}/mo`;
+      vJobs.textContent = `${jobsPerK} (${Math.round(mau / 1000 * jobsPerK).toLocaleString()}/mo)`;
+      vBooks.textContent = `${booksPerK} (${Math.round(mau / 1000 * booksPerK).toLocaleString()}/mo)`;
+      vTake.textContent = `${Math.round(takePct * 100)}% gross`;
+
+      // Revenues (Gross Platform Revenue)
+      const paidUsers = Math.round(mau * subPct);
+      const freeUsers = mau - paidUsers;
+      const revConsumerGross = paidUsers * subPrice;
+      const revBizGross = bizCount * bizPrice;
+
+      // Marketplace net-of-Stripe take (~takePct - 3.1% Stripe drag)
+      const netServiceRate = Math.max(0.05, takePct - 0.031);
+      const totalJobs = (mau / 1000) * jobsPerK;
+      const revServicesNet = totalJobs * 230 * netServiceRate; // avg $230 job/Crew Day share
+
+      const totalBooks = (mau / 1000) * booksPerK;
+      const revBookingsNet = totalBooks * 11.5; // blended golf empty-slot ($17.50) & group dining ($3-$6)
+
+      const revCardsTravel = (mau / 1000) * extrasPerK; // postal cards + travel affiliates
+
+      // Payment fees on subscriptions: consumer blended 10.2% (50% Apple 15% + 50% Web Stripe), biz Web Stripe 3.3%
+      const subPayFees = revConsumerGross * 0.102 + revBizGross * 0.033;
+
+      const totalNetRev = revConsumerGross + revBizGross - subPayFees + revServicesNet + revBookingsNet + revCardsTravel;
+
+      // Direct AI + SMS + Postmark + Included Card COGS
+      const aiPerPaid = aiMode === 'smart' ? 0.18 : 1.05;
+      const aiPerFree = aiMode === 'smart' ? 0.04 : 0.24;
+      const aiPerBiz = aiMode === 'smart' ? 0.24 : 1.45;
+      const aiCost = paidUsers * aiPerPaid + freeUsers * aiPerFree + bizCount * aiPerBiz;
+
+      const smsEmailCost = paidUsers * 0.16 + freeUsers * 0.03 + bizCount * 0.55 + 16.5; // +Postmark Pro base
+      const cardCost = paidUsers * 0.65; // avg 0.85 included physical card stamp/mo (Lob)
+      const totalCogs = aiCost + smsEmailCost + cardCost;
+
+      const grossProfit = totalNetRev - totalCogs;
+      const grossMargin = totalNetRev > 0 ? (grossProfit / totalNetRev) * 100 : 0;
+      const netOperating = grossProfit - fixedBurn;
+      const contribPerMau = grossProfit / mau;
+      const breakevenMau = contribPerMau > 0 ? Math.ceil(fixedBurn / contribPerMau) : Infinity;
+
+      // Render KPI Strip
+      kpiStrip.innerHTML = [
+        ['Monthly Net Revenue', fmt(totalNetRev), `${fmt(totalNetRev * 12)} ARR`],
+        ['Direct AI+SMS+Mail COGS', fmt(totalCogs), `\$${(totalCogs / mau).toFixed(2)} / MAU (${aiMode === 'smart' ? 'Haiku+Cache' : 'All-Sonnet!'})`],
+        ['Gross Profit', fmt(grossProfit), `${grossMargin.toFixed(1)}% gross margin`],
+        ['Net After Fixed Burn', fmt(netOperating), netOperating >= 0 ? 'Covers its costs in this case' : `Need ${breakevenMau.toLocaleString()} MAU to break even`],
+      ].map(([label, val, sub], idx) => `
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-3.5 space-y-1">
+          <div class="text-xs text-[var(--muted-foreground)]">${label}</div>
+          <div class="text-lg font-bold font-mono ${idx === 3 ? (netOperating >= 0 ? 'text-[var(--success)]' : 'text-[var(--warning)]') : ''}">${val}</div>
+          <div class="text-xs text-[var(--muted-foreground)]">${sub}</div>
+        </div>
+      `).join('');
+
+      marginBadge.textContent = `${grossMargin.toFixed(1)}% Gross Margin`;
+      marginBadge.className = `text-xs px-2.5 py-0.5 rounded-full font-semibold ${grossMargin >= 75 ? 'bg-[var(--success)]/15 text-[var(--success)]' : 'bg-[var(--warning)]/15 text-[var(--warning)]'}`;
+
+      const rows = [
+        ['Consumer Autopilot Subs (net of IAP/Stripe)', revConsumerGross * 0.898, 'var(--chart-1)'],
+        ['Business Twin Pro SaaS (net of Stripe)', revBizGross * 0.967, 'var(--chart-2)'],
+        ['Golf / Dining / Reverse / MCP Bookings (net)', revBookingsNet, 'var(--chart-3)'],
+        ['Home Services & Crew Days (net of Stripe)', revServicesNet, 'var(--chart-4)'],
+        ['Cards & Travel Commissions (net)', revCardsTravel, 'var(--chart-5)'],
+      ];
+      const maxVal = Math.max(...rows.map(r => r[1]), 1);
+      revBars.innerHTML = rows.map(([label, val, color]) => `
+        <div class="space-y-1 text-xs">
+          <div class="flex justify-between gap-2">
+            <span class="text-[var(--muted-foreground)]">${label}</span>
+            <strong class="font-mono">${fmt(val)}</strong>
+          </div>
+          <div class="w-full h-2 rounded-full bg-[var(--content)] overflow-hidden">
+            <div class="h-full rounded-full" style="width:${Math.max(2, (val / maxVal) * 100)}%; background:${color};"></div>
+          </div>
+        </div>
+      `).join('');
+
+      costBreakdown.innerHTML = `
+        <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--card-border)] space-y-1">
+          <div class="font-semibold">AI API Spend (${aiMode === 'smart' ? 'Haiku 5.5 + Cached Sonnet' : 'Uncached All-Sonnet'})</div>
+          <div class="font-mono text-sm font-bold">${fmt(aiCost)} / mo</div>
+          <div class="text-[var(--muted-foreground)]">\$${(aiCost / mau).toFixed(3)} per MAU/mo</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--card-border)] space-y-1">
+          <div class="font-semibold">Twilio SMS + Postmark + Lob Cards</div>
+          <div class="font-mono text-sm font-bold">${fmt(smsEmailCost + cardCost)} / mo</div>
+          <div class="text-[var(--muted-foreground)]">SMS/Email ${fmt(smsEmailCost)} · Lob Cards ${fmt(cardCost)}</div>
+        </div>
+      `;
+
+      const pctToBe = Math.min(100, Math.round((grossProfit / fixedBurn) * 100));
+      breakevenCard.innerHTML = `
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold">Exact Break-Even Tracker (Burn: ${fmt(fixedBurn)}/mo)</h2>
+          <span class="text-xs font-mono font-bold ${netOperating >= 0 ? 'text-[var(--success)]' : 'text-[var(--warning)]'}">${pctToBe}% covered</span>
+        </div>
+        <div class="w-full h-3 rounded-full bg-[var(--content)] overflow-hidden border border-[var(--card-border)]">
+          <div class="h-full rounded-full transition-all" style="width:${pctToBe}%; background:${netOperating >= 0 ? 'var(--success)' : 'var(--primary)'};"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-1">
+          <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--card-border)]">
+            <div class="text-[var(--muted-foreground)]">Net Contribution / MAU</div>
+            <div class="font-mono font-bold text-sm mt-0.5">\$${contribPerMau.toFixed(2)} / mo</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--card-border)]">
+            <div class="text-[var(--muted-foreground)]">Break-Even MAU</div>
+            <div class="font-mono font-bold text-sm mt-0.5">${Number.isFinite(breakevenMau) ? breakevenMau.toLocaleString() : '∞'} MAU</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--card-border)]">
+            <div class="text-[var(--muted-foreground)]">Or Solely in Business Twins</div>
+            <div class="font-mono font-bold text-sm mt-0.5">${Math.ceil(fixedBurn / (bizPrice * 0.958))} shops</div>
+          </div>
+        </div>
+      `;
+    }
+
+    recalc();
+  </script>
+</body>
+</html>

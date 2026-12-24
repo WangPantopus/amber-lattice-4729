@@ -55,6 +55,10 @@ data class GigScoredOfferDto(
     @Json(name = "match_rank") val matchRank: Int? = null,
     @Json(name = "is_recommended") val isRecommended: Boolean? = null,
     @Json(name = "trust_capsule") val trustCapsule: GigOfferTrustCapsuleDto? = null,
+    @Json(name = "is_suggested_price") val isSuggestedPrice: Boolean? = null,
+    @Json(name = "bidder_verified_home") val bidderVerifiedHome: Boolean? = null,
+    @Json(name = "bidder_is_new") val bidderIsNew: Boolean? = null,
+    @Json(name = "expires_at") val expiresAt: String? = null,
 ) {
     /**
      * The offer projected onto the shared bid shape the owner bids panel
@@ -71,6 +75,11 @@ data class GigScoredOfferDto(
             message = message,
             createdAt = createdAt,
             bidder = bidder,
+            isSuggestedPrice = isSuggestedPrice,
+            bidderVerifiedHome = bidderVerifiedHome,
+            bidderIsNew = bidderIsNew,
+            bidderDistanceMiles = trustCapsule?.distanceMiles,
+            expiresAt = expiresAt,
         )
 }
 

@@ -842,3 +842,92 @@ export async function approveListingSubmission(id: string): Promise<{ submission
 export async function rejectListingSubmission(id: string): Promise<{ submission: ListingSubmission }> {
   return post(`/api/admin/business-listing-submissions/${encodeURIComponent(id)}/reject`, {});
 }
+
+// ── Address review queue ────────────────────────────────────
+
+/** `people`: a decision changes something for someone. `records`: it only records what the reviewer found. */
+export type AddressReviewGroup = 'people' | 'records';
+export type AddressReviewOutcome = 'approved' | 'rejected' | 'dismissed';
+
+export interface AddressReviewPerson {
+  id: string;
+  name: string | null;
+  username: string | null;
+  email?: string | null;
+  created_at?: string | null;
+  profile_picture_url?: string | null;
+}
+
+export interface AddressReviewCase {
+  id: string;
+  /** Which kind of case: probation_dispute, moved_out_report, removal_vote and so on; null on older address checks. */
+  trigger: string | null;
+  verdict_status: string;
+  /** What was recorded, by kind: codes, or objects such as the reporter's note and the person's answer. */
+  reasons: (string | Record<string, any>)[];
+  status: 'open' | 'in_review' | AddressReviewOutcome;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  resolution_note: string | null;
+  home: { id: string; name: string | null; address: string; address2: string | null; city: string; state: string; zipcode: string } | null;
+  /** The address that was checked, on an address check. */
+  address: { line1: string; line2: string | null; city: string; state: string; zip: string } | null;
+  /** Who the case is about. */
+  person: AddressReviewPerson | null;
+  /** Who said that person moved out. Never shown to them or to the household. */
+  reporter: AddressReviewPerson | null;
+  /** The admin who decided it. */
+  resolver: AddressReviewPerson | null;
+}
+
+export interface AddressReviewCaseDetail extends AddressReviewCase {
+  /** False when the reviewer is part of the case or of that home: the server refuses their decision. */
+  can_decide: boolean;
+  membership: {
+    role: string | null;
+    role_base: string | null;
+    is_active: boolean;
+    verification_status: string | null;
+    verification_source: string | null;
+    verified_at: string | null;
+    start_at: string | null;
+    end_at: string | null;
+  } | null;
+  household: { id: string; name: string | null; username: string | null; owner: boolean; role: string | null; verified_by: string | null }[] | null;
+  /** Residency disputes only. */
+  request?: { status: string; claimed_role: string | null; created_at: string } | null;
+  household_answer?: { by: AddressReviewPerson | null; at: string | null; note: string | null } | null;
+  /** The postcard whose code they entered. Never the code. */
+  postcard?: {
+    status: string;
+    requested_at: string;
+    verified_at: string | null;
+    reported_at: string | null;
+    sent_to: { address?: string | null; address2?: string | null; city?: string | null; state?: string | null; zipcode?: string | null } | null;
+    /** The postcard went to the address the home has now. Letting someone in needs it. */
+    matches_home: boolean;
+  } | null;
+}
+
+/** Open cases, oldest first, with how many each half of the queue has. */
+export async function getAddressReviewQueue(params: { group?: AddressReviewGroup; limit?: number; offset?: number } = {}): Promise<{
+  cases: AddressReviewCase[];
+  total: number;
+  counts: Record<AddressReviewGroup, number>;
+}> {
+  return get('/api/admin/address-review/queue', params);
+}
+
+/** One case, open or decided. */
+export async function getAddressReviewCase(caseId: string): Promise<{ case: AddressReviewCaseDetail }> {
+  return get(`/api/admin/address-review/${encodeURIComponent(caseId)}`);
+}
+
+/** Decide a case. `seen` is its updated_at as read: 409 REVIEW_CASE_CHANGED when something was added since. */
+export async function resolveAddressReviewCase(
+  caseId: string,
+  decision: { outcome: AddressReviewOutcome; note?: string; seen: string },
+): Promise<{ message: string; outcome: AddressReviewOutcome }> {
+  return post(`/api/admin/address-review/${encodeURIComponent(caseId)}/resolve`, decision);
+}

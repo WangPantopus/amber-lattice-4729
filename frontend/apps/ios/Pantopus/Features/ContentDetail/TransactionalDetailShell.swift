@@ -47,6 +47,7 @@ public struct TransactionalDetailShell: View {
     private let onBack: @MainActor () -> Void
     private let onPrimaryAction: @MainActor () -> Void
     private let onSecondaryAction: (@MainActor () -> Void)?
+    private let onQuietAction: @MainActor () -> Void
     private let onRetry: @MainActor () -> Void
     private let onMessageCounterparty: (@MainActor () -> Void)?
     /// Opens the counterparty's profile from their photo and name.
@@ -81,6 +82,7 @@ public struct TransactionalDetailShell: View {
         onBack: @escaping @MainActor () -> Void,
         onPrimaryAction: @escaping @MainActor () -> Void = {},
         onSecondaryAction: (@MainActor () -> Void)? = nil,
+        onQuietAction: @escaping @MainActor () -> Void = {},
         onRetry: @escaping @MainActor () -> Void = {},
         onOpenCounterparty: (@MainActor (String) -> Void)? = nil,
         onMessageCounterparty: (@MainActor () -> Void)? = nil,
@@ -90,6 +92,7 @@ public struct TransactionalDetailShell: View {
         self.onBack = onBack
         self.onPrimaryAction = onPrimaryAction
         self.onSecondaryAction = onSecondaryAction
+        self.onQuietAction = onQuietAction
         self.onRetry = onRetry
         self.onMessageCounterparty = onMessageCounterparty
         self.onOpenCounterparty = onOpenCounterparty
@@ -274,7 +277,7 @@ public struct TransactionalDetailShell: View {
                     }
                     contentBody(content)
                     scrollFooter
-                    Spacer(minLength: 110)
+                    Spacer(minLength: content.dock.quiet == nil ? 110 : 154)
                 }
             }
             .scrollIndicators(.hidden)
@@ -1468,6 +1471,39 @@ public struct TransactionalDetailShell: View {
     // MARK: - Sticky dock
 
     private func stickyDock(_ dock: ContentDetailDock) -> some View {
+        VStack(spacing: Spacing.s0) {
+            dockButtons(dock)
+            if let quiet = dock.quiet {
+                Button(action: onQuietAction) {
+                    Text(quiet.label)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!quiet.enabled)
+                .accessibilityIdentifier("contentDetailDockQuiet")
+            }
+        }
+        // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,
+        // on one side of the iPhone Duo's fold. The bar's material still runs the whole width.
+        .padBottomActionWidth()
+        .besideFold()
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s3)
+        .padding(.bottom, dock.quiet == nil ? Spacing.s6 : Spacing.s3)
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("contentDetailDock")
+    }
+
+    private func dockButtons(_ dock: ContentDetailDock) -> some View {
         HStack(spacing: 10) {
             if let secondary = dock.secondary {
                 Button(action: { onSecondaryAction?() }) {
@@ -1527,20 +1563,6 @@ public struct TransactionalDetailShell: View {
             .disabled(!dock.primary.enabled)
             .accessibilityIdentifier("contentDetailDockPrimary")
         }
-        // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,
-        // on one side of the iPhone Duo's fold. The bar's material still runs the whole width.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s3)
-        .padding(.bottom, Spacing.s6)
-        .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("contentDetailDock")
     }
 }
 

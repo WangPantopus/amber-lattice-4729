@@ -352,13 +352,15 @@ private struct StepPreviewMeta: View {
 struct BusinessSearchField: View {
     @Binding var text: String
     let focused: Bool
+    var prompt = "Search categories — e.g. \"tutor\", \"lawn care\""
+    var identifier = "createBusinessSearchField"
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
             Icon(.search, size: 16, color: Theme.Color.appTextSecondary)
                 .allowsHitTesting(false)
             TextField(
-                "Search categories — e.g. \"tutor\", \"lawn care\"",
+                prompt,
                 text: $text
             )
             .font(Theme.Font.body)
@@ -366,7 +368,7 @@ struct BusinessSearchField: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .submitLabel(.search)
-            .accessibilityIdentifier("createBusinessSearchField")
+            .accessibilityIdentifier(identifier)
             if !text.isEmpty {
                 Button {
                     text = ""
