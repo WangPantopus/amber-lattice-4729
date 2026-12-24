@@ -7,8 +7,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Clock, Info, Users } from 'lucide-react';
-import { getAuthToken, tableRequests } from '@pantopus/api';
+import { CalendarDays, Clock, Info, MapPin, Users } from 'lucide-react';
+import { businesses, getAuthToken, tableRequests } from '@pantopus/api';
 import { Decision } from '@/components/decision/Decision';
 import type { DecisionButton, DecisionView } from '@/components/decision/types';
 import { LOOKS } from '@/components/dayHelp/looks';
@@ -53,6 +53,9 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   const [answered, setAnswered] = useState<Request | null>(null);
   const requests = read.data?.requests ?? [];
   const inList = requests.find((one) => one.id === requestId);
+  // Which place a table is for is said only where there is more than one.
+  const places = useQuery({ queryKey: ['business-places', businessId], queryFn: () => businesses.getLocations(businessId), enabled: signedIn && requests.length > 0, staleTime: 5 * 60_000, retry: 1 });
+  const several = (places.data?.locations.length ?? 0) > 1;
   const one = requestId ? inList ?? (answered?.id === requestId ? answered : null) : null;
 
   const answer = async (request: Request, what: tableRequests.CafeAnswer): Promise<string | null> => {
@@ -88,8 +91,8 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   let body: ReactNode;
   if (refused) body = <p className="px-1 text-[15px] leading-6 text-app-text">Your role can’t open table requests. Ask the business owner for access.</p>;
   else if (!read.data) body = read.isError ? <CouldNotLoad title="Couldn’t load table requests" body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={again} testId="cafeTables.error" /> : <RowsWaiting rows={3} label="Loading table requests" />;
-  else if (requestId) body = one ? <OneRequest key={one.id} request={one} onAnswer={(what) => answer(one, what)} /> : read.isFetching ? <RowsWaiting rows={2} label="Loading the request" /> : <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="cafeTables.gone">This request has ended.</p>;
-  else body = <List requests={requests} hrefOf={(id) => `${list}/${id}`} />;
+  else if (requestId) body = one ? <OneRequest key={one.id} request={one} several={several} onAnswer={(what) => answer(one, what)} /> : read.isFetching ? <RowsWaiting rows={2} label="Loading the request" /> : <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="cafeTables.gone">This request has ended.</p>;
+  else body = <List requests={requests} several={several} hrefOf={(id) => `${list}/${id}`} />;
   return (
     <PageFrame title={requestId ? 'Table request' : 'Table requests'} back={requestId ? list : `/app/businesses/${businessId}/dashboard`} testId="cafeTables.screen">
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!read.data} />
@@ -98,10 +101,10 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   );
 }
 
-export function List({ requests, hrefOf }: { requests: Request[]; hrefOf: (id: string) => string }) {
+export function List({ requests, several = false, hrefOf }: { requests: Request[]; /** The café has more than one place. */ several?: boolean; hrefOf: (id: string) => string }) {
   const waiting = requests.filter((one) => one.state === 'asked');
   const rest = requests.filter((one) => one.state !== 'asked');
-  const rows = (some: Request[]) => <RowList>{some.map((one) => <Row key={one.id} look={LOOKS.shop} title={one.title} line={<>{one.line}<span className="block">{one.state === 'asked' ? one.answer_line ?? one.from : one.note ?? one.from}</span></>} href={hrefOf(one.id)} testId={`cafeTables.row.${one.state}`} />)}</RowList>;
+  const rows = (some: Request[]) => <RowList>{some.map((one) => <Row key={one.id} look={LOOKS.shop} title={one.title} line={<>{one.line}{several && one.place ? <span className="block">{one.place}</span> : null}<span className="block">{one.state === 'asked' ? one.answer_line ?? one.from : one.note ?? one.from}</span></>} href={hrefOf(one.id)} testId={`cafeTables.row.${one.state}`} />)}</RowList>;
   if (!requests.length) return <p className="px-1 text-[15px] leading-6 text-app-text-secondary" data-testid="cafeTables.empty">Nobody has asked for a table right now.</p>;
   return <>{waiting.length ? <Section title="Waiting for you">{rows(waiting)}</Section> : null}{rest.length ? <Section title="Nothing to answer">{rows(rest)}</Section> : null}</>;
 }
@@ -111,7 +114,7 @@ const instant = (typed: string, zone: string) => zonedIso(typed.slice(0, 10), ty
 const clock = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
 
 /** One request, with its answers. */
-export function OneRequest({ request, onAnswer }: { request: Request; onAnswer: (what: tableRequests.CafeAnswer) => Promise<string | null> }) {
+export function OneRequest({ request, several = false, onAnswer }: { request: Request; several?: boolean; onAnswer: (what: tableRequests.CafeAnswer) => Promise<string | null> }) {
   const id = useId();
   const { isOnline } = useOnlineStatus();
   const zone = request.time_zone;
@@ -189,7 +192,7 @@ export function OneRequest({ request, onAnswer }: { request: Request; onAnswer: 
 
   const base: Pick<DecisionView, 'look' | 'business' | 'warning'> = { look: LOOKS.shop, business: true, warning: !isOnline ? 'You’re offline. You can look, but not answer.' : problem ?? undefined };
   const view: DecisionView = step === 'time' ? {
-    ...base, title: 'Offer another time', line: `${request.from}. They asked for ${request.line}.`,
+    ...base, title: 'Offer another time', line: `${request.from}. They asked for ${request.line}${several && request.place ? `, ${request.place}` : ''}.`,
     extra: <div className="space-y-5"><div><label htmlFor={`${id}-time`} className="mb-1.5 block text-[16px] font-semibold text-app-text">What time, the same day?</label>
       <input id={`${id}-time`} type="time" step={900} value={time} onChange={(event) => { setTime(event.target.value); setProblem(null); }} className={FIELD} /></div>{hold}</div>,
     yes: { label: offered && timeFits ? `Offer ${clock(offered, zone)}` : 'Offer this time', disabled: !isOnline || !timeFits || !endFits, working: busy === 'table_other_time' ? 'Saving…' : undefined, onPress: () => { if (offered && end) void send('table_other_time', { answer: 'other_time', at: offered, until: end }); } },
@@ -197,7 +200,7 @@ export function OneRequest({ request, onAnswer }: { request: Request; onAnswer: 
     nothing: request.nothing_line ?? undefined,
   } : {
     ...base, title: request.title, line: request.line,
-    facts: [{ icon: Users, title: request.from }, ...(request.note ? [{ icon: Info, title: request.note }] : []), ...(request.state === 'asked' && request.answer_line ? [{ icon: Clock, title: request.answer_line }] : [])],
+    facts: [{ icon: Users, title: request.from }, ...(several && request.place ? [{ icon: MapPin, title: request.place }] : []), ...(request.note ? [{ icon: Info, title: request.note }] : []), ...(request.state === 'asked' && request.answer_line ? [{ icon: Clock, title: request.answer_line }] : [])],
     extra: hold ?? undefined,
     yes: button('table_hold', () => { if (end) void send('table_hold', { answer: 'hold', until: end }); }, endFits ? {} : { disabled: true })[0] ?? button('table_take_back', () => { void takeBack(); }).map((one) => ({ ...one, plain: true }))[0],
     others: [...button('table_other_time', () => goTo('time')), ...button('table_no', () => { void sayNo(); })],
