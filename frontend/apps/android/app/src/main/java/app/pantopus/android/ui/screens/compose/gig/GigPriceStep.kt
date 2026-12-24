@@ -16,9 +16,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +33,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -41,8 +45,14 @@ data class GigPriceChoice(
     val length: GigTaskLength?,
     val price: String,
     /** The range under the price, or null. */
-    val typicalPrice: String? = null,
+    val typicalPrice: GigTypicalPrice? = null,
     val priceError: String? = null,
+)
+
+/** The typical range in words, and the server's amounts to show as buttons. */
+data class GigTypicalPrice(
+    val text: String,
+    val suggested: List<Double> = emptyList(),
 )
 
 /**
@@ -67,7 +77,7 @@ internal fun GigPriceFields(
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
             GigTaskLength.entries.forEach { length ->
-                LengthChip(length = length, selected = choice.length == length, onSelect = { onLength(length) })
+                ChoiceChip(length.label, choice.length == length, "gigPrice.length.${length.name}") { onLength(length) }
             }
         }
     }
@@ -84,26 +94,56 @@ internal fun GigPriceFields(
         }
     }
     if (choice.way.asksPrice) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            PantopusTextField(
-                label = "Your price ($)",
-                value = choice.price,
-                onValueChange = onPrice,
-                placeholder = "0",
-                state = choice.priceError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
-                keyboardType = KeyboardType.Decimal,
-                fieldTestTag = "gigPrice.amount",
-            )
-            choice.typicalPrice?.let { range ->
-                Text(
-                    text = range,
-                    style = PantopusTextStyle.caption,
-                    color = PantopusColors.appTextSecondary,
-                    modifier = Modifier.fillMaxWidth().testTag("gigPrice.range"),
-                )
+        PriceField(choice, onPrice)
+        if (choice.way == GigEngagementMode.InstantAccept) holdCard()
+    }
+}
+
+/** The price, the amounts that fill it in with a tap ("Custom" goes to the field instead), and the typical range. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PriceField(
+    choice: GigPriceChoice,
+    onPrice: (String) -> Unit,
+) {
+    val field = remember { FocusRequester() }
+    val suggested = choice.typicalPrice?.suggested.orEmpty()
+    val amount = choice.price.trim().toDoubleOrNull()
+    val isCustom = amount != null && amount !in suggested
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        PantopusTextField(
+            label = "Your price ($)",
+            value = choice.price,
+            onValueChange = onPrice,
+            modifier = Modifier.focusRequester(field),
+            placeholder = "0",
+            state = choice.priceError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+            keyboardType = KeyboardType.Decimal,
+            fieldTestTag = "gigPrice.amount",
+        )
+        if (suggested.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                suggested.forEach { price ->
+                    val typed = price.toLong().toString()
+                    ChoiceChip(gigMoney(price), amount == price, "gigPrice.suggested.$typed") { onPrice(typed) }
+                }
+                ChoiceChip("Custom", isCustom, "gigPrice.suggested.custom", Modifier.keepsKeyboard()) {
+                    if (!isCustom) onPrice("")
+                    field.requestFocus()
+                }
             }
         }
-        if (choice.way == GigEngagementMode.InstantAccept) holdCard()
+        choice.typicalPrice?.let { range ->
+            Text(
+                text = range.text,
+                style = PantopusTextStyle.caption,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.fillMaxWidth().testTag("gigPrice.range"),
+            )
+        }
     }
 }
 
@@ -113,25 +153,27 @@ private fun PriceStepQuestion(text: String) {
 }
 
 @Composable
-private fun LengthChip(
-    length: GigTaskLength,
+private fun ChoiceChip(
+    label: String,
     selected: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier,
     onSelect: () -> Unit,
 ) {
     Box(
         modifier =
-            Modifier
+            modifier
                 .clip(CircleShape)
                 .background(if (selected) PantopusColors.primary600 else PantopusColors.appSurfaceSunken)
                 .border(1.dp, if (selected) PantopusColors.primary600 else PantopusColors.appBorder, CircleShape)
                 .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
                 .heightIn(min = 40.dp)
                 .padding(horizontal = Spacing.s4)
-                .testTag("gigPrice.length.${length.name}"),
+                .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = length.label,
+            text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (selected) PantopusColors.appTextInverse else PantopusColors.appText,
@@ -145,12 +187,14 @@ internal suspend fun GigsRepository.typicalPrice(
     length: GigTaskLength?,
     latitude: Double?,
     longitude: Double?,
-): String? {
+): GigTypicalPrice? {
     val hours = length?.hours ?: return null
     if (category == null) return null
     val placed = latitude != null && longitude != null
     val reply = priceBenchmark(category.backendLabel, latitude.takeIf { placed }, longitude.takeIf { placed }, hours)
-    return (reply as? NetworkResult.Success)?.data?.benchmark?.let { typicalPriceText(it, length) }
+    return (reply as? NetworkResult.Success)?.data?.benchmark?.let { benchmark ->
+        typicalPriceText(benchmark, length)?.let { GigTypicalPrice(it, benchmark.suggested.orEmpty()) }
+    }
 }
 
 /** What neighbors paid nearby, or our own starting range, which is never called a local price. */
@@ -163,7 +207,8 @@ internal fun typicalPriceText(
     val range = "${gigMoney(low)} to ${gigMoney(high)} for ${length.words}."
     return when (benchmark.source) {
         "local" -> "Neighbors paid $range"
-        "estimate" -> "Typical: $range Our estimate, not prices from your area."
+        "estimate" ->
+            "Typical: $range Our estimate, not prices from your area.\nFor one person. Materials and mileage are extra."
         else -> null
     }
 }

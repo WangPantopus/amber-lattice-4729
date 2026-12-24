@@ -104,8 +104,13 @@ class GigComposeSnapshotTest {
                         GigPriceChoice(
                             way = GigEngagementMode.CuratedOffers,
                             length = GigTaskLength.OneHour,
-                            price = "60",
-                            typicalPrice = "Typical: $50 to $90 for about an hour. Our estimate, not prices from your area.",
+                            price = "65",
+                            typicalPrice =
+                                GigTypicalPrice(
+                                    "Typical: $50 to $90 for about an hour. Our estimate, not prices from your area.\n" +
+                                        "For one person. Materials and mileage are extra.",
+                                    suggested = listOf(50.0, 65.0, 90.0),
+                                ),
                         ),
                     onLength = {},
                     onWay = {},

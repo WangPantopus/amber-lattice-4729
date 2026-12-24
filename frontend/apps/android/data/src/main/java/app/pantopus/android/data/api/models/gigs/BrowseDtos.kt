@@ -67,6 +67,8 @@ data class PriceBenchmarkDto(
     @Json(name = "comparable_count") val comparableCount: Int? = null,
     val category: String? = null,
     val source: String? = null,
+    /** Up to three whole-dollar amounts to show as buttons; sent only when a length was asked for. */
+    val suggested: List<Double>? = null,
 )
 
 /** Body for `POST /api/gigs/:gigId/dismiss` ("Not interested"). */

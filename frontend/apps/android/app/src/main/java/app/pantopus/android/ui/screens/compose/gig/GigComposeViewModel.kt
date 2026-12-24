@@ -76,7 +76,7 @@ data class GigComposeUiState(
     /** P0.2 — in-flight / failed photo uploads (uploaded URLs live in [form.photoIds]). */
     val photoUploads: List<GigComposePhotoUpload> = emptyList(),
     /** "Typical: $35 to $55 for about an hour. …" under the price; null when there is no range to show. */
-    val typicalPrice: String? = null,
+    val typicalPrice: GigTypicalPrice? = null,
     /** A12.8 — smart-template chips for the empty describe state. */
     val templates: List<GigComposeTemplate> = emptyList(),
     /** A12.8 — magic-post result driving the success step (undo + counts). */

@@ -82,8 +82,8 @@ class GigComposeBenchmarkTest {
             val vm = makeVm()
             vm.selectCategory(GigComposeCategory.PetCare)
             vm.selectLength(GigTaskLength.OneHour)
-            assertEquals("Neighbors paid \$35 to \$55 for about an hour.", vm.state.value.typicalPrice)
-            assertEquals("The range never fills in the price.", "", vm.state.value.form.price)
+            assertEquals("Neighbors paid \$35 to \$55 for about an hour.", vm.state.value.typicalPrice?.text)
+            assertEquals("Only a tap fills in the price.", "", vm.state.value.form.price)
         }
 
     @Test
@@ -112,7 +112,8 @@ class GigComposeBenchmarkTest {
     @Test
     fun our_estimate_is_never_called_a_local_price() {
         assertEquals(
-            "Typical: \$22.50 to \$47.25 for about 30 minutes. Our estimate, not prices from your area.",
+            "Typical: \$22.50 to \$47.25 for about 30 minutes. Our estimate, not prices from your area.\n" +
+                "For one person. Materials and mileage are extra.",
             typicalPriceText(range(source = "estimate", low = 22.5, high = 47.25), GigTaskLength.HalfHour),
         )
         assertNull(typicalPriceText(range(high = null), GigTaskLength.OneHour))

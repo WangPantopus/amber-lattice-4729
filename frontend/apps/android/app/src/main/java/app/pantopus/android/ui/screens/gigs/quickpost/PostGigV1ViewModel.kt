@@ -22,6 +22,7 @@ import app.pantopus.android.ui.screens.compose.gig.GigComposeCategory
 import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
 import app.pantopus.android.ui.screens.compose.gig.GigHoldCard
 import app.pantopus.android.ui.screens.compose.gig.GigTaskLength
+import app.pantopus.android.ui.screens.compose.gig.GigTypicalPrice
 import app.pantopus.android.ui.screens.compose.gig.typicalPrice
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -206,7 +207,7 @@ sealed interface PostGigV1UiState {
         val isFindingAddress: Boolean = false,
         val addressSearchError: String? = null,
         /** New task: the typical range for its kind and length; null when there is none to show. */
-        val typicalPrice: String? = null,
+        val typicalPrice: GigTypicalPrice? = null,
     ) : PostGigV1UiState {
         /** P0.2 — true while any photo upload is still in flight. */
         val hasUploadsInFlight: Boolean = form.photos.any { it.status == PostGigV1PhotoStatus.Uploading }
