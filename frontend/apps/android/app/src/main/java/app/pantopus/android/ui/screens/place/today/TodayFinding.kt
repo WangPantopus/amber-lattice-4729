@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package app.pantopus.android.ui.screens.place.today
 
 import androidx.compose.foundation.layout.Arrangement

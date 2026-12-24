@@ -270,6 +270,7 @@ class SimplerToday internal constructor(
     @Composable
     fun Toasts(modifier: Modifier) = NeedsNowToasts(needs, modifier)
 
+    @Suppress("CyclomaticComplexMethod") // one line for each thing the card can say
     private fun nowUi(): NeedsYouNowUi? {
         val answer = state.answer
         val lead = state.items.firstOrNull()

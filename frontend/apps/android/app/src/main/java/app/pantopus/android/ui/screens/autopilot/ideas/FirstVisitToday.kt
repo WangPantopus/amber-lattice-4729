@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package app.pantopus.android.ui.screens.autopilot.ideas
 
 import androidx.activity.compose.BackHandler
@@ -304,6 +306,7 @@ private fun TroubleCard(
 }
 
 @Composable
+@Suppress("LongParameterList") // what a card in words may hold, most of it optional
 internal fun WordsCard(
     title: String,
     line: String?,

@@ -173,8 +173,8 @@ class IdeasViewModel
             if (place != aroundPlace) close()
             aroundPlace = place
             checkTheClock()
-            val now = _state.value
-            if (now.busy || System.currentTimeMillis() - now.readAt < CARD_FRESH_MS || System.currentTimeMillis() < repo.waitsUntil()) return
+            val now = System.currentTimeMillis()
+            if (_state.value.busy || now - _state.value.readAt < CARD_FRESH_MS || now < repo.waitsUntil()) return
             asked = Ask(null, emptyList())
             _state.update { it.copy(want = AROUND) }
             send(asked)

@@ -55,6 +55,7 @@ class IdeasRepository
          */
         fun waitsUntil(): Long = waits?.takeIf { it.first == feature.account }?.second ?: 0L
 
+        @Suppress("ReturnCount") // each reason not to ask leaves at once
         suspend fun find(
             want: String,
             where: IdeaWhereDto?,

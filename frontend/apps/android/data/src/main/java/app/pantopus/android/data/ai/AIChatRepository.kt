@@ -389,19 +389,30 @@ class AIChatRepository
             }
         }
 
+        private fun actionCard(
+            type: String,
+            valid: Boolean,
+            draft: JSONObject,
+        ): ChatAIDraftCard? =
+            AIActionCardParser.card(draft)?.let { card ->
+                ChatAIDraftCard(id = "action_${card.id}", type = type, title = card.title, valid = valid, action = card)
+            }
+
+        private fun ideaCard(
+            type: String,
+            draft: JSONObject,
+        ): ChatAIDraftCard? =
+            ideaOf(draft)?.let { answer ->
+                val title = answer.idea?.title ?: answer.message?.title.orEmpty()
+                ChatAIDraftCard(id = "idea_${java.util.UUID.randomUUID()}", type = type, title = title, idea = answer)
+            }
+
         private fun parseDraft(json: JSONObject): ChatAIDraftCard? {
             val type = json.optString("type", "draft")
             val valid = json.optBoolean("valid", true)
             val draft = json.optJSONObject("draft") ?: JSONObject()
-            if (type == "action") {
-                val card = AIActionCardParser.card(draft) ?: return null
-                return ChatAIDraftCard(id = "action_${card.id}", type = type, title = card.title, valid = valid, action = card)
-            }
-            if (type == IDEA_CARD) {
-                val answer = ideaOf(draft) ?: return null
-                val title = answer.idea?.title ?: answer.message?.title.orEmpty()
-                return ChatAIDraftCard(id = "idea_${java.util.UUID.randomUUID()}", type = type, title = title, idea = answer)
-            }
+            if (type == "action") return actionCard(type, valid, draft)
+            if (type == IDEA_CARD) return ideaCard(type, draft)
             // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
             if (type in COMPOSER_TYPES) return AIComposerDraft.of(type, draft)?.let { composerCard(type, valid, it) }
             val story = draft.text("story")
