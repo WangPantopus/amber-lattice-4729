@@ -10,13 +10,19 @@
 
 ## 1. Core Promise, Minute-One Utility & Commercial Bridge
 
-### The First Promise to Prove
+### What a New Person Sees First
+> **“Know what your home needs this week, and who’s got it.”**
+
+This is the line on the front door. It is true in the first minute, alone, with nothing connected. The promise below is what earns a second month.
+
+### The Promise That Earns Trust
 > **“When plans change, I don’t have to start over.”**
 
 A rain alert is trivial. Getting seven friends together anyway—with the right headcount, a willing café, one accurate message per guest, and no second reservation—**and** staying calm and honest when *no café replies* so nobody travels to an unconfirmed table, is what earns lasting trust.
 
 ### Minute One (Zero Prerequisites)
 - **No home, calendar, payment method, or history required.** A brand-new user can drop a Saturday invitation or enter a city + return time, see a useful backup and what is uncertain, and tap **`Watch this once`**.
+- An address is enough for a home. Without one, a town and the forecast are enough.
 - Request each permission **only when it improves the plan in front of them**. A one-off photo picker, manual location, or entered deadline stays useful indefinitely.
 - Keep full monthly goal setup (**My Ideal Month**) optional and prominently offered once a person sees their first real win.
 
@@ -37,9 +43,37 @@ Ask once, in context, with a sensible editable default. The person's definition 
 
 ### Keeping the Commercial Engine Connected
 Trust and restraint win retention; Pantopus's existing local commerce rails ([`stripeService.js`](../../../backend/stripe/stripeService.js), [`crewDays.js`](../../../backend/services/dispatch/crewDays.js), [`orderTender.js`](../../../backend/services/businessCommerce/orderTender.js)) fund it cleanly:
-- **Crew Days & Dispatch:** Real completed services (e.g., Apex $145 settled on Tue Jan 26 vs. $220 like-for-like solo quote; never claiming savings on an unconfirmed quote).
+- **Crew Days & Dispatch:** Real completed services (e.g., Fernhollow $145 settled on Tue Jan 26 vs. $220 like-for-like solo quote; never claiming savings on an unconfirmed quote).
 - **Zero-Pitch Merchant Reply → Business Twin:** Independent shops accept, counter-offer with a real time picker, limit party size, or quiet future inquiries **without creating an account or seeing a pitch**. Only *after* a genuinely useful exchange completes does Pantopus invite them to set up Business Mode.
 - **Financial Guardrails Carried From Unit Economics:** `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5` + prompt caching for background tasks, deterministic checks first, and Wallet/Gift-Card or business-borne card fees on `<$25` tickets.
+
+---
+
+## 1A. Six Tests Every Feature Has to Pass
+
+A review on December 23 found that the first version proved Pantopus is safe, not that anyone would want it. Each problem became a rule. A feature that fails one doesn't ship until it passes.
+
+| # | The problem | The rule | Where it shows |
+|---|---|---|---|
+| 1 | Nothing made a new person want it | **One useful answer in the first minute.** Type an address, see something true about this week, tap one reminder. No account until there is something to send. | Scene 0 (January 1), with a home and without one |
+| 2 | Doing nothing got you nothing | **Nothing ends at nothing.** Silence never spends and never speaks for you. But when an offer lapses, the card shows the next step, ready to tap, and an open job goes into Sunday’s plan by itself. | January 8 (the message to six friends), January 21 and 24 (the gutters) |
+| 3 | It leaned on cafés, crews and courses we don’t have | **It works alone first.** Every scene has a path that needs only the person and people already in it. A business makes it better, never possible. | The table below |
+| 4 | Too quiet can mean forgotten | **Quiet about offers, reliable about promises.** Five kinds of message always arrive (section 4). | January 1, and Sunday’s email |
+| 5 | General assistants are a hard place to compete | **Ours or not at all.** Each feature must use something a general assistant doesn’t have: this address’s verified facts, a second person at home who can say yes, or neighbors and local businesses who agreed. | The test below |
+| 6 | People saw nothing until the fifth of eight PRs | **Every PR after this one changes something a person can see.** The next one reaches the apps people already have. | Build order in [02](./02-technical-contract.md), section 5 |
+
+### Working Alone First
+| Scene | Alone, from day one | Better when it’s there | Switched on when |
+|---|---|---|---|
+| Rain on a plan | A message ready for the guests: still on, or called off | A café with a table | Three cafés nearby have agreed in person, and at least half of ten requests made by hand were answered within the hour |
+| Home jobs | A task, a date, a reminder, and who has it | A crew’s offer | One Crew Day finished by hand on a real street |
+| Golf and other outings | What the person tells us, and the cancellation date they booked with | A course that bills players separately | The course says so in writing |
+| Free afternoon | A free place, the forecast and a leave-by time | A paid option | Its price and hours were checked that week |
+
+The numbers are proposals until the first requests made by hand give real ones.
+
+### Ours or Not at All
+Pantopus is not a general assistant, and doesn’t call itself one on screen. People see “Your week”, not “Autopilot”, which promises more than something that asks first. It doesn’t summarize email, answer general questions or plan trips from nothing: others do that, some for free, and family assistants that tried closed this year ([Ollie](https://techcrunch.com/2026/10/30/ollie-a-privacy-focused-ai-assistant-is-shutting-down/), [Milo](https://joinmilo.substack.com/p/hellogoodbye)). When an idea needs none of the three things in rule 5, leave it to them.
 
 ---
 
@@ -68,7 +102,7 @@ Pantopus tracks **seven orthogonal facts** independently (keeping plain words li
    - On missing reply/timeout: show **`"The café hasn't confirmed. Don't reorder yet. I'll check again by 7:56."`**
    - Reordering while an earlier order is unresolved requires an explicit second confirmation sheet showing possible double total (`Original $6.25 pending + New $6.25 = Possible total $12.50`) with `[Place another order · $6.25]` vs. `[Wait for the first order]`.
 3. **Define Merchant Inventory Commitment Explicitly (Two Valid Models):**
-   - **Guaranteed Hold Offer** *(default for short ≤35-min offers like Kafiex 10:40 → 11:15)*: Merchant explicitly holds capacity until the single offer expiry; after offering, hide earlier inquiry deadlines so the owner sees only one clock.
+   - **Guaranteed Hold Offer** *(default for short ≤35-min offers like Tidewren 10:40 → 11:15)*: Merchant explicitly holds capacity until the single offer expiry; after offering, hide earlier inquiry deadlines so the owner sees only one clock.
    - **Availability Indication (`availability_only`)**: Explicitly tells both sides capacity is not held and moves through a genuine `awaiting_recheck` confirmation step with the merchant before messaging guests or showing seats as confirmed.
 4. **Zero Inferred Attendance, Explicit Booking State & Fact-Preserving Goals:**
    - Delivery of 6 guest messages never implies *"All seven met."* Ask cleanly (`Did everyone make it? [Yes] [Some did] [We didn't go]`).
@@ -100,7 +134,7 @@ Pantopus tracks **seven orthogonal facts** independently (keeping plain words li
 - **Silence & Dynamic Deadlines:**
   - Every step states its default if untouched (e.g., *"If you leave this, the offer expires. Nobody else has been asked. Your walk stays at 9."*).
   - **Existing obligations vs. new spend:** Silence may preserve a pre-existing booking the user already made (such as a $196 four-player golf booking made earlier in the week), and cards must clearly establish that origin (`You reserved four spots on Wednesday at $49 each · Pantopus hasn't made a new purchase`) and confirm explicit acknowledgment (`You kept all four`). Silence may **never** create a new financial commitment without prior authorization.
-  - **Lapsed offers surface calmly in-app without a push:** When an untouched offer expires (such as Apex's Tuesday $145 offer lapsing at noon Thursday), show a calm status row on `Today` after expiry (**0 pushes**, noting `Nothing was booked and $0 was charged`) so the user never wonders whether the offer is still open or gone.
+  - **Lapsed offers surface calmly in-app without a push:** When an untouched offer expires (such as Fernhollow's Tuesday $145 offer lapsing at noon Thursday), show a calm status row on `Today` after expiry (**0 pushes**, noting `Nothing was booked and $0 was charged`) so the user never wonders whether the offer is still open or gone.
   - **Consistent single clock per scene:** Never display an offer as still reviewable after its expiry timestamp or show expired text before the expiry clock has passed.
   - **Explicit actor attribution on group changes:** Never claim Pantopus released another person's spot when the organizer never touched the phone. If the course supports separate player liability, state clearly **`"Marcus canceled his spot directly"`** and ask the organizer whether to keep 3 players or invite a 4th; if the organizer is the sole guarantor ($196), all 4 spots remain untouched and waiting for the organizer's explicit tap.
   - Real deadline = earliest of: supplier cancellation cutoff, preparation lead time, travel cutoff, or permission expiry, minus execution buffer.
@@ -115,7 +149,7 @@ Pantopus tracks **seven orthogonal facts** independently (keeping plain words li
 - **Spending Precision:**
   - Explicitly distinguish **per-transaction**, **daily**, **rolling 7-day**, and **calendar-month** limits (with explicit timezone, tax, tip, fee, pending-hold, and refund rules) and reserve against all applicable limits atomically.
   - A confirmed taste preference, a connected Wallet, and a time-value setting (e.g., $20/hr, where $11 for 50 min = **$13.20/hr**) each convey **zero spending authority** on their own.
-  - **Hard Identity Wall:** A Work busy block can be checked privately for conflict with a Home appointment without any Work details crossing into Home/Apex or any Household details crossing into Work.
+  - **Hard Identity Wall:** A Work busy block can be checked privately for conflict with a Home appointment without any Work details crossing into Home/Fernhollow or any Household details crossing into Work.
 - **People & Privacy Boundaries:**
   - A contact entry never grants access to a relative's flight—use volunteered updates only.
   - A shared household task never grants access to a partner's commute, calendar, or gate access.
@@ -129,11 +163,15 @@ Pantopus tracks **seven orthogonal facts** independently (keeping plain words li
 
 ## 4. The Quietness Contract (Attention Ceiling & Honest Interruption Counting)
 
-1. **Pull-Based Morning Brief by Default:** When Autopilot is active, the Morning Brief lives calmly on `Today` for pull-reading. *(31-day simulation benchmark: Maya = **14 pushes / 31 days (0.45/day, 18 quiet days)**; Sam = **1 push (0.03/day, 30 quiet days)**; Devon = **4 pushes (0.13/day, 27 quiet days)**; **16 days completely quiet for all three**. Any opted-in pushed brief counts directly against the user's daily interruption ceiling.)*
-2. **Hard Push Ceiling & Sticky Sent Ledger:** Use Pantopus's existing ceiling (`max 2 proactive pushes/local day` when Morning Brief is pull) as a **ceiling, not a target**.
-   - Every delivered push writes an immutable sent record; acting on or dismissing an item later (such as handling bins after a 6:00 PM reminder) **never** erases that push from interruption metrics.
+1. **Reliable About a Few Things, Quiet About the Rest.** Two kinds of message, counted apart.
+   - **Messages that always arrive**, because the person asked for them or someone is waiting: the reminder the night before pickup; the Sunday plan, by notification and by email, in any week with something in it; an answer from someone they asked; a job that is still theirs when nobody took it; a deadline today on something they already booked. Each can be stopped on its own. Quiet hours move them earlier, never drop them.
+   - **Everything else is a suggestion**, and waits in the app unless it earns one of the day’s two.
+   - **The morning brief keeps arriving as it does today** (the founder’s decision of October 17). Reading it only in the app is a choice the person makes, never the default.
+   - *(The prototype’s script, not a measurement: with the reminders turned on and nothing else touched, Maya gets 14 suggestions and alerts plus 4 reminders in 31 days.)*
+2. **Hard Push Ceiling & Sticky Sent Ledger:** Use Pantopus's existing ceiling (one morning brief and at most 2 suggestions a local day) as a **ceiling, not a target**.
+   - Every delivered push writes a sent record that nothing later changes, kept 90 days like the assistant’s other steps; acting on or dismissing an item later (such as handling bins after a 6:00 PM reminder) **never** erases that push from interruption metrics.
    - Combine related decisions within a 20-minute window while preserving individual deadlines.
-   - Skip the Sunday weekly push when fewer than 2 worthwhile items exist.
+   - Skip the Sunday plan in a week with nothing worth doing.
    - Respect quiet hours strictly: surface deadlines *before* quiet hours begin when possible, or follow the disclosed default. A push can never grant permission.
 3. **Calm UI Hierarchy & Clean Human Copy:**
    - **`Today`:** Leads with the decision carrying the nearest meaningful consequence; routine successes collapse into **`Handled`**; quiet days have **zero manufactured recommendations**.
@@ -158,10 +196,11 @@ Pantopus tracks **seven orthogonal facts** independently (keeping plain words li
 
 ---
 
-## 6. The 4 Green-Light Usability Scenes (Prototype Verification Protocol)
+## 6. The First Minute and the 4 Green-Light Scenes (Prototype Verification Protocol)
 
-Run these **4 scenes** in [04-prototype-v2.1.4.html](./04-prototype-v2.1.4.html) (using clean **Participant Mode**, advancing time with **`Later today`**, and asking *"If you closed Pantopus right now, what would you expect to happen next?"* before advancing dates) with a busy organizer, a hesitant household partner, a person without a linked home, and a small-business operator—**including a second run where they leave the phone untouched**:
+Start with **Scene 0**, then run the **4 scenes** in [04-prototype-v2.1.4.html](./04-prototype-v2.1.4.html) (using clean **Participant Mode**, advancing time with **`Later today`**, and asking *"If you closed Pantopus right now, what would you expect to happen next?"* before advancing dates) with a busy organizer, a hesitant household partner, a person without a linked home, and a small-business operator—**including a second run where they leave the phone untouched**:
 
+0. **The first minute (Jan 1).** Give someone the phone and say nothing. Can they get from the address to “Garbage is Saturday this week, not Friday” and turn on the reminder by themselves? Then ask: *“Would you keep this? What would you miss if it stopped?”* Run it with a home (Maya) and without one (Devon). Then ask Sam “Who’s got the bins?” and answer from Sam’s phone. **If people shrug here, the other scenes don’t matter.**
 1. **Save Saturday (Jan 8–9):** Café offers 9 AM or alternate time (under either Guaranteed Hold or Availability-Only re-check), offer expires cleanly at 11:15 when advancing to 2:00 PM / 5:00 PM, or 1 of 6 guests (`Jordan`) misses the update (`Retry Jordan` / `Contact Jordan`). Every participant must know who is expected where, who still needs a message, and whether seats are actually reserved.
 2. **Protect the Household (Jan 19–21):** Crew moves dates during Maya's work trip; Sam declines bins (or Maya takes them back and closes Sam's ask, or 6:00 PM unanswered fallback fires with sticky push count); Maya undoes prep batch after Sam checks downspout; or Maya leaves the Tuesday offer untouched until expiry. Zero leaked trip details, zero forced Sam assignment, zero accidental $145 charge.
 3. **Recover Breakfast (Jan 7 & Jan 18):** Pause immediately after coffee order while café confirms late (reconciles once; rule stays paused), OR outcome stays `Unknown` (clear reference, 3-way payment verification separating `You reported this to us` from processor verification, 7-day hold drop window, two-step reorder confirmation). Rewind to Jan 18: turn Location back on while Wallet stays off (manual menu works; paid rule blocked); turn both back on → real read-only Resume Review sheet before reactivating.

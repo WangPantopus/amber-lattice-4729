@@ -1,7 +1,7 @@
 # Pantopus Autopilot — AI, SMS, Mail & Stripe Unit Economics & Break-Even Model
 
 > **Date:** December 23, 2026 · **Grounded in:** [`anthropic.js`](../../../backend/config/anthropic.js), [`stripeService.js`](../../../backend/stripe/stripeService.js), [`assistantBudget.js`](../../../backend/services/ai/assistantBudget.js), and verified 2026 provider rates  
-> **Live Interactive Calculator:** Open [05-unit-economics-calculator.html](./05-unit-economics-calculator.html) locally in any browser to stress-test MAU, pricing, take rates, All-Sonnet vs. Haiku-5.5 routing, and break-even thresholds in real time.
+> **Live Interactive Calculator:** Open [05-unit-economics-calculator.html](./05-unit-economics-calculator.html) in any browser to try other numbers. It opens on the careful case.
 
 ---
 
@@ -31,7 +31,7 @@ The difference between a **healthy ~88% gross margin** and an **AI cost blowup**
 | **4. Heavy Power User (Top 5%)** | Daily briefs, 4 `Your Week`, 20 forwards, 10 watches, 35 Sonnet turns (multi-tool), 10 SMS | $2.35 | **$0.48** | $0.30 | **$0.78 / mo** *(>90% margin on $11.99 sub)* |
 | **5. Paid Business Twin Pro** | 30 overnight digests, 60 Haiku customer Q&A/quotes, 15 Sonnet turns, 25 SMS | $1.45 | **$0.24** | $0.55 | **$0.79 / mo** *(~99% margin before Stripe on $79/mo)* |
 
-> **Immediate config win (1 line in `.env`):** Setting `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5` (and adding Anthropic `cache_control` on system prompts + Batch API for scheduled Sunday `Your Week` & Morning Briefs) reduces background AI spend by **~20×–35×** before Autopilot launches.
+> **One line in `.env`, after a comparison:** `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5` makes background work about 20× cheaper per token. System prompts are already cached (`systemBlocks` in `llm.js`), and the Batch API would halve the scheduled Sunday work. The same setting also moves the post check, listings and other drafts to Haiku, so compare its answers with Sonnet’s on the same inputs first.
 
 ---
 
@@ -43,7 +43,7 @@ Using Pantopus's real fee engine in [`stripeService.js`](../../../backend/stripe
 |---|---|---|---|---|---|---|
 | **Coffee Pickup ($6.25)** *(Current default)* | $6.25 | 10% founding | $0.62 | **−$0.48 (7.7%)** | **+$0.14** *(negative if rate <7.7%)* | **Trap if paid per-cup by card** |
 | **Coffee Pickup ($6.25)** *(Fixed via Wallet Load or Business-Pays-Card + $0.35 fee)* | $6.25 | $50 Wallet load (3.5% amortized) OR $0.35 flat | $0.35–$0.62 | −$0.22 (amortized) or $0 | **+$0.35 – $0.40** | **Daily habit & retention hook** |
-| **Group Dining Confirmation** *(7 seats @ Kafiex / dinner)* | $180 | $3.00 flat booking fee *(or 5%)* | $3.00–$9.00 | $0 *(billed to merchant invoice)* | **+$3.00 – $8.50** | **High-frequency local habit + B2B conversion** |
+| **Group Dining Confirmation** *(7 seats @ Tidewren / dinner)* | $180 | $3.00 flat booking fee *(or 5%)* | $3.00–$9.00 | $0 *(billed to merchant invoice)* | **+$3.00 – $8.50** | **High-frequency local habit + B2B conversion** |
 | **Golf Foursome / Empty-Slot Drop** *(4 × $49)* | $196 | 12% empty-slot fill | $23.52 | −$5.98 | **+$17.54 (8.9% net)** | **High-margin perishable inventory** |
 | **Solo Home Service / Dispatch** *(gutters, HVAC, cleaning)* | $220 | 10% founding → **15% std** | $22.00 → **$33.00** | −$6.68 | **+$15.32 → +$26.32** | **Core marketplace profit engine** |
 | **4-Home Autonomous Crew Day** *(4 × $155 = $620 GMV)* | $620 | 10% founding → **15% std** | $62.00 → **$93.00** | −$19.20 *(4 holds)* | **+$42.80 → +$73.80** | **Super-engine: saves homes $75/ea + ~$74/afternoon** |
@@ -66,26 +66,40 @@ Using Pantopus's real fee engine in [`stripeService.js`](../../../backend/stripe
 | Tier | Price | What's Included | Net Monthly Contribution / Paid Biz |
 |---|---|---|---|
 | **Free Business Page** | **$0 / mo** | Claimed listing, zero-pitch `/m/reply/:token` requests, standard Business Mode storefront/invoices/quotes. Pay **only** transaction fee when Pantopus brings a completed sale. | Zero barrier to supply growth. |
-| **Business Twin Pro** | **$79 / mo** *(Solo/Café/Crew)* · **$149 / mo** *(Multi-bay Golf / Multi-crew)* | Overnight AI receptionist, automated cancellation & empty-slot drops, **Reverse Commerce** demand matching, automated **Crew Day** route bundling, repeat-customer win-back, and priority verified placement in **Pantopus MCP**. | **$75.66 / mo** (at $79 via Web Stripe, **95.8% net margin**). Pays for itself on 1 extra job or 2 filled tee times. |
+| **Business Twin Pro** | **$79 / mo** *(Solo/Café/Crew)* · **$149 / mo** *(Multi-bay Golf / Multi-crew)* | Overnight AI receptionist, automated cancellation & empty-slot drops, **Reverse Commerce** demand matching, automated **Crew Day** route bundling, repeat-customer win-back, and priority verified placement in **Pantopus MCP**. | **$75.66 / mo** (at $79 via Web Stripe, **95.8% net margin**). Could pay for itself with one extra job, if Pantopus brings one. |
 
 ---
 
-## 5. Exact Break-Even Math (3 Operating Structures)
+## 5. Break-Even, in Three Cases
 
-Under conservative blended local economics (per 1,000 Monthly Active Users + ~60 local businesses):
-- **Consumer Subs (15% paid = 150 subs, 60% monthly / 40% annual → avg $8.33 net contribution):** **$1,250 / mo**
-- **Free-user AI/infra drag (850 free × $0.10):** **−$85 / mo**
-- **Business Twin Pro (20 paid of 60 businesses × $75.66 net):** **$1,513 / mo**
-- **Home Services & Crew Days (30 jobs/mo × $22 avg net):** **$660 / mo**
-- **Golf / Empty Slots / Group Dining / Reverse + MCP (75 bookings/mo × $11 avg net):** **$825 / mo**
-- **Cards & Travel Commissions (net):** **$350 / mo**
-- **Blended Net Contribution per 1,000 MAU:** **~$4,513 / month** (**~$4.51 net contribution per MAU / month**)
+None of these sales are measured. The first version of this page used only the hopeful case and called it conservative. It isn’t, so all three are shown, and **plans should use the careful one** until real numbers replace it.
 
-| Operating Stage | Fixed Monthly Burn | **Exact Break-Even Footprint** | Real-World Scale |
+Per 1,000 monthly active users and about 60 local businesses:
+
+| | Hopeful | Published conversion rates | Careful |
 |---|---|---|---|
-| **1. Bootstrapped / Infra-Only** | **~$1,500 / mo** *(EC2, Supabase Pro, Postmark Pro, Vercel, Twilio, monitoring, buffer)* | **~335 MAU** *(~50 paid consumers + 7 Business Twins + 10 jobs/mo)* | **1 local cluster** (e.g., Camas + East Vancouver). |
-| **2. Lean Core Team** *(3–4 engineers/ops + infra)* | **~$40,000 / mo** | **~8,900 MAU** *(~1,330 paid consumers + ~178 Business Twins + ~265 jobs/mo + ~670 local bookings/mo)* | **1–2 active metros** (e.g., Portland/Vancouver metro). |
-| **3. Seed-Scale Company** *(10-person team + growth)* | **~$140,000 / mo** | **~31,000 MAU** *(~4,650 paid consumers + ~620 Business Twins + ~930 jobs/mo + ~2,300 bookings/mo)* | **3–5 metros** (~$1.9M ARR at break-even, scaling at ~88% gross margin). |
+| Members paying ($8.33 net each) | 150 (15%) | 21 (2.1%) | 21 (2.1%) |
+| Businesses on Twin Pro ($75.66 net) | 20 (a third) | 3.6 (6%) | 3.6 (6%) |
+| Home jobs a month ($22 net) | 30 | 30 | 7.5 |
+| Bookings a month ($11 net) | 75 | 75 | 19 |
+| Cards and travel | $350 | $350 | $88 |
+| Free members’ running cost | −$85 | −$98 | −$98 |
+| **Net a month** | **$4,513** | **$2,184** | **$808** |
+
+| To cover each month | Hopeful | Published conversion rates | Careful |
+|---|---|---|---|
+| **$1,500** (servers and services) | 330 active users | 690 | 1,860 |
+| **$40,000** (a team of 3–4) | 8,900 | 18,300 | 49,500 |
+| **$140,000** (a team of 10) | 31,000 | 64,100 | 173,200 |
+
+**Where the rates come from**
+- **2.1%:** the median share of downloads that pay within 35 days in apps with a free version ([RevenueCat, 2026](https://www.revenuecat.com/state-of-subscription-apps)). It is a share of downloads, not of active users, so the real figure could be higher once people stay.
+- **6%:** our own arithmetic from Yelp’s published figures on claimed businesses that pay for ads, in the December growth report.
+- **Jobs and bookings:** guesses in every column. The careful case takes a quarter of the hopeful one.
+
+**What this leaves out:** refunds, support, disputes, and members who leave. RevenueCat’s median keeps 28% of yearly and 8% of monthly subscribers after a year, so a member’s first year is not every year.
+
+**What follows from it:** the subscription doesn’t carry the company early. Don’t charge people before week-eight numbers show they stay.
 
 ---
 
@@ -94,5 +108,5 @@ Under conservative blended local economics (per 1,000 Monthly Active Users + ~60
 1. **Enforce Model Tier Split in Code:** Route all background jobs (`brief.js`, `weekPlan.js`, `inboundAutopilot.js`, `merchantInquiry.js`, Business Twin Q&A) strictly to `DRAFT_MODEL` (`claude-haiku-5-5`) with prompt caching + Batch API where non-urgent. Reserve `CHAT_MODEL` (`claude-sonnet-5-5`) for active user chat turns.
 2. **Per-User Hard AI Ceiling (Already in [`assistantBudget.js`](../../../backend/services/ai/assistantBudget.js)):** Keep per-user daily caps (e.g., Free = 15 chat turns + 4 background calls/day; Paid Autopilot = 100 chat turns + 12 background calls/day) so no runaway loop or abuser can burn more than ~$1.50/mo per user.
 3. **Small-Ticket Payment Floor:** Enforce `cardFeeBorneBy = 'business'` or Wallet/Gift-Card tender on any storefront order `<$25` so Pantopus never runs negative net margin on small tickets.
-4. **SMS Spend Guard:** Cap unclaimed-merchant SMS inquiries at `max 1 open inquiry per merchant per event` (enforced via `merchant_inquiry_one_open_idx` in Postgres) and `max 10 SMS/user/month` on Free (30 on Paid).
+4. **SMS Guard:** No text goes to a business that hasn’t agreed first, and a business with no account has one open request at a time across all customers (both enforced in Postgres: `merchant_inquiry_contact_consent`, `merchant_inquiry_guard`). Cap texts at `max 10 SMS/user/month` on Free (30 on Paid).
 5. **Lob Tier Trigger:** Stay on Lob Developer ($0/mo) until monthly physical mail exceeds 1,000 pieces, then switch to Startup ($260/mo, saving $0.26/piece).

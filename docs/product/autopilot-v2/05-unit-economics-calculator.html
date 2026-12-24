@@ -12,16 +12,16 @@
     <!-- Header -->
     <div class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[var(--card-border)]">
       <div class="min-w-0">
-        <div class="text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">Pantopus Autopilot · Financial Model (2026 Verified Rates)</div>
+        <div class="text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">Pantopus Autopilot · Financial model, with guessed sales</div>
         <h1 class="text-xl font-bold mt-0.5">Live AI / SMS / Stripe Unit Economics &amp; Break-Even Calculator</h1>
-        <p class="text-xs text-[var(--muted-foreground)] mt-1">Adjust user scale, pricing, Crew Days, empty-slot fills, AI model routing, and fixed burn to test exact margins and break-even thresholds.</p>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">Opens on the careful case. None of these sales are measured yet. Provider prices were checked on December 23, 2026.</p>
       </div>
 
       <!-- Preset Scale Buttons -->
       <div class="flex flex-wrap gap-1.5 text-xs">
-        <button onclick="applyPreset('local')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Local Proof (2K)</button>
-        <button onclick="applyPreset('regional')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Regional (25K)</button>
-        <button onclick="applyPreset('national')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">National (250K)</button>
+        <button onclick="applyPreset('careful')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Careful</button>
+        <button onclick="applyPreset('published')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Published conversion rates</button>
+        <button onclick="applyPreset('hopeful')" class="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-medium">Hopeful</button>
       </div>
     </div>
 
@@ -43,7 +43,7 @@
           </div>
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Paid Consumer Conversion</span><strong id="vSubPct" class="font-mono"></strong></div>
-            <input id="sSubPct" type="range" min="5" max="35" step="1" value="15" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+            <input id="sSubPct" type="range" min="0.5" max="35" step="0.1" value="2.1" oninput="recalc()" class="w-full accent-[var(--primary)]" />
           </div>
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Autopilot Monthly Price (blended w/ annual)</span><strong id="vSubPrice" class="font-mono"></strong></div>
@@ -55,7 +55,7 @@
         <div class="space-y-3 pb-3 border-b border-[var(--card-border)]">
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Paid Business Twin Pro Accounts</span><strong id="vBiz" class="font-mono"></strong></div>
-            <input id="sBiz" type="range" min="0" max="5000" step="5" value="35" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+            <input id="sBiz" type="range" min="0" max="5000" step="1" value="7" oninput="recalc()" class="w-full accent-[var(--primary)]" />
           </div>
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Business Twin Pro Price / mo</span><strong id="vBizPrice" class="font-mono"></strong></div>
@@ -63,11 +63,11 @@
           </div>
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Home Service / Crew Day Jobs per 1K MAU / mo</span><strong id="vJobs" class="font-mono"></strong></div>
-            <input id="sJobs" type="range" min="5" max="80" step="5" value="30" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+            <input id="sJobs" type="range" min="0" max="80" step="0.5" value="7.5" oninput="recalc()" class="w-full accent-[var(--primary)]" />
           </div>
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Golf / Dining / Reverse Bookings per 1K MAU / mo</span><strong id="vBooks" class="font-mono"></strong></div>
-            <input id="sBooks" type="range" min="10" max="200" step="5" value="75" oninput="recalc()" class="w-full accent-[var(--primary)]" />
+            <input id="sBooks" type="range" min="0" max="200" step="1" value="19" oninput="recalc()" class="w-full accent-[var(--primary)]" />
           </div>
           <div class="space-y-1">
             <div class="flex justify-between text-xs"><span>Marketplace Platform Fee (10% founding → 15% std)</span><strong id="vTake" class="font-mono"></strong></div>
@@ -146,17 +146,18 @@
       return `${sign}\$${abs.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
     };
 
+    // The three cases of 03-unit-economics-and-pricing.md, for the number of active users on the slider.
+    const CASES = {
+      careful:   { sub: 2.1, bizPerK: 3.6, jobs: 7.5, books: 19, extras: 88 },
+      published: { sub: 2.1, bizPerK: 3.6, jobs: 30, books: 75, extras: 350 },
+      hopeful:   { sub: 15, bizPerK: 20, jobs: 30, books: 75, extras: 350 },
+    };
+    let extrasPerK = CASES.careful.extras;
     function applyPreset(p) {
-      if (p === 'local') {
-        sMau.value = 2000; sSubPct.value = 15; sSubPrice.value = 10;
-        sBiz.value = 35; sBizPrice.value = 79; sJobs.value = 30; sBooks.value = 75; sTake.value = 10; sBurn.value = 1500;
-      } else if (p === 'regional') {
-        sMau.value = 25000; sSubPct.value = 18; sSubPrice.value = 10;
-        sBiz.value = 400; sBizPrice.value = 89; sJobs.value = 35; sBooks.value = 100; sTake.value = 13; sBurn.value = 40000;
-      } else {
-        sMau.value = 250000; sSubPct.value = 18; sSubPrice.value = 11;
-        sBiz.value = 4000; sBizPrice.value = 89; sJobs.value = 35; sBooks.value = 110; sTake.value = 14; sBurn.value = 140000;
-      }
+      const c = CASES[p];
+      sSubPct.value = c.sub; sJobs.value = c.jobs; sBooks.value = c.books;
+      sBiz.value = Math.round(Number(sMau.value) / 1000 * c.bizPerK);
+      extrasPerK = c.extras;
       recalc();
     }
 
@@ -173,7 +174,7 @@
       const fixedBurn = Number(sBurn.value);
 
       vMau.textContent = mau.toLocaleString();
-      vSubPct.textContent = `${Math.round(subPct * 100)}% (${Math.round(mau * subPct).toLocaleString()})`;
+      vSubPct.textContent = `${(subPct * 100).toFixed(1)}% (${Math.round(mau * subPct).toLocaleString()})`;
       vSubPrice.textContent = `\$${subPrice}/mo`;
       vBiz.textContent = bizCount.toLocaleString();
       vBizPrice.textContent = `\$${bizPrice}/mo`;
@@ -195,7 +196,7 @@
       const totalBooks = (mau / 1000) * booksPerK;
       const revBookingsNet = totalBooks * 11.5; // blended golf empty-slot ($17.50) & group dining ($3-$6)
 
-      const revCardsTravel = (mau / 1000) * 350; // postal cards + travel affiliates
+      const revCardsTravel = (mau / 1000) * extrasPerK; // postal cards + travel affiliates
 
       // Payment fees on subscriptions: consumer blended 10.2% (50% Apple 15% + 50% Web Stripe), biz Web Stripe 3.3%
       const subPayFees = revConsumerGross * 0.102 + revBizGross * 0.033;
@@ -223,7 +224,7 @@
         ['Monthly Net Revenue', fmt(totalNetRev), `${fmt(totalNetRev * 12)} ARR`],
         ['Direct AI+SMS+Mail COGS', fmt(totalCogs), `\$${(totalCogs / mau).toFixed(2)} / MAU (${aiMode === 'smart' ? 'Haiku+Cache' : 'All-Sonnet!'})`],
         ['Gross Profit', fmt(grossProfit), `${grossMargin.toFixed(1)}% gross margin`],
-        ['Net After Fixed Burn', fmt(netOperating), netOperating >= 0 ? '✓ Profitable!' : `Need ${breakevenMau.toLocaleString()} MAU to break even`],
+        ['Net After Fixed Burn', fmt(netOperating), netOperating >= 0 ? 'Covers its costs in this case' : `Need ${breakevenMau.toLocaleString()} MAU to break even`],
       ].map(([label, val, sub], idx) => `
         <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-3.5 space-y-1">
           <div class="text-xs text-[var(--muted-foreground)]">${label}</div>

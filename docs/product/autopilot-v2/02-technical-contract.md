@@ -9,6 +9,7 @@
 ## 1. Launch Scope, Feature Flags & Cost Guardrails
 
 ### Wave 1 Ship Order (Aligned on Trust + Unit Economics)
+0. **The first minute + Your Week** (address → one useful answer → one reminder; the Sunday plan by notification and email; “Who’s got it?”). Moved first on December 23, so every later piece lands with people already using it.
 1. **Household Service Recovery** (storm moves, gate access vs. private busy block, Crew Days / Dispatch)
 2. **Save Saturday** (rain pivot, zero-pitch café reply with Guaranteed Hold or Availability-Only re-check, named guest retry `Retry Jordan` / `Contact Jordan`, `I handled this`, zero inferred attendance)
 3. **Household Delegation & Undo** (version-safe per-item Undo preserving partner's completed work; minimal-disclosure bins ask + sticky 6:00 PM fallback)
@@ -22,8 +23,8 @@ Inserted via standard `public."FeatureFlag"` rows (matching [`20261127073000_pul
 - `autopilot_merchant_inquiry` — zero-pitch `/m/reply/:token` 3-button merchant reply loop
 - `autopilot_spend_mandate` — bounded spending mandates, Practice Mode & dynamic Veto Windows (later wave)
 
-### Production Cost-Safety Defaults (Locked From Unit Economics; Ship in PR-2 Runtime)
-- **Model routing ([`anthropic.js`](../../../backend/config/anthropic.js)):** Set `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5` for all background briefs, `Your Week`, email extraction, and watch formatting; enable prompt caching (`cache_control`) on system prompts; reserve `claude-sonnet-5-5` for interactive chat turns.
+### Production Cost-Safety Defaults (Locked From Unit Economics; Ship With the First Runtime PR That Needs Each)
+- **Model routing ([`anthropic.js`](../../../backend/config/anthropic.js)):** Set `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5` for all background briefs, `Your Week`, email extraction, and watch formatting; keep the prompt caching the app already has (`systemBlocks` in `llm.js`); switch a job to Haiku only after its answers are compared with Sonnet’s on the same inputs; reserve `claude-sonnet-5-5` for interactive chat turns.
 - **Small-ticket floor (`<$25`):** Storefront orders under $25 must use Wallet/gift-card tender ([`orderTender.js`](../../../backend/services/businessCommerce/orderTender.js)) or business-borne card fees (`cardFeeBorneBy = 'business'`).
 - **8-day forecast fix:** Update daily fetch length from `7` → `8` days in [`weatherkit.js`](../../../backend/services/context/providers/weatherkit.js) and [`openMeteo.js`](../../../backend/services/context/providers/openMeteo.js) (displaying `—` if day 8 is absent, never assuming dry).
 
@@ -31,14 +32,15 @@ Inserted via standard `public."FeatureFlag"` rows (matching [`20261127073000_pul
 
 ## 2. Frozen Postgres SQL DDL ([`supabase/migrations/20261224000000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224000000_autopilot_v2_foundation.sql))
 
-> **Schema precision note:** Splitting ongoing wishes (`AgentWatch`) from individual attempts (`AgentAttempt`) and per-recipient delivery receipts (`DeliveryOutcome`) directly implements v2.1's **7 Independent Truth Answers** and **3-Way Payment Verification (`user_reported` ≠ `merchant_ack` ≠ `processor_verified`)**. Every new table has explicit literal RLS enabled and zero client grants (`service_role` only), and `public.reserve_mandate_spend` uses `SECURITY DEFINER SET search_path = public, pg_temp` with `REVOKE ALL FROM PUBLIC, anon, authenticated`. `ReverseDemandOffer` stays deferred to Phase 4.
+> **Schema precision note:** Splitting ongoing wishes (`AgentWatch`) from individual attempts (`AgentAttempt`) and per-recipient delivery receipts (`DeliveryOutcome`) directly implements v2.1's **7 Independent Truth Answers** and **3-Way Payment Verification (`user_reported` ≠ `merchant_ack` ≠ `processor_verified`)**. Every new table has explicit literal RLS enabled and zero client grants (`service_role` only), and the two spending functions use `SECURITY DEFINER SET search_path = public, pg_temp` with `REVOKE ALL FROM PUBLIC, anon, authenticated`. `ReverseDemandOffer` stays deferred to Phase 4.
 
 ```sql
 -- Backwards compatible: yes. Adds additive columns and wider check lists on
 -- existing AI/notification tables, 6 new server-only Autopilot foundation
--- tables (approved by the founder on 2026-12-23; RLS enabled, no client
--- policies, service_role only), 1 service-only spend-cap RPC
--- (reserve_mandate_spend), and 4 off-by-default FeatureFlag rows.
+-- tables (RLS enabled, no client policies, service_role only), 2 service-only
+-- spending RPCs (reserve_mandate_spend, release_mandate_spend), 1 guard trigger
+-- on MerchantInquiry, and 4 off-by-default FeatureFlag rows. The founder chose on
+-- 2026-12-23 to keep the full six-table scope; merging the PR is the approval.
 --
 -- Deployed iPhone/Android/Web clients never query these tables and ignore the
 -- new nullable/defaulted columns; every previously valid enum/check value
@@ -50,8 +52,10 @@ SET LOCAL lock_timeout = '5s';
 -- 1. ADDITIVE EXTENSIONS TO EXISTING TABLES
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- 1a. UserNotificationPreferences: weekly review schedule, pull-brief default,
---     optional time-value preference, priority weights, and global pause clock.
+-- 1a. UserNotificationPreferences: weekly review schedule and its email, how the
+--     morning brief arrives, optional time-value preference, priority weights, and
+--     global pause clock. The brief keeps arriving as it does today ('push'; founder,
+--     October 17: briefings start on); 'pull' is a choice the person makes.
 ALTER TABLE public."UserNotificationPreferences"
   ADD COLUMN IF NOT EXISTS week_plan_enabled boolean NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS week_plan_day smallint NOT NULL DEFAULT 7
@@ -60,7 +64,8 @@ ALTER TABLE public."UserNotificationPreferences"
     CHECK (week_plan_time ~ '^([01]\d|2[0-3]):[0-5]\d$'),
   ADD COLUMN IF NOT EXISTS week_plan_kinds jsonb NOT NULL DEFAULT '{}'::jsonb
     CHECK (jsonb_typeof(week_plan_kinds) = 'object'),
-  ADD COLUMN IF NOT EXISTS morning_brief_push_mode text NOT NULL DEFAULT 'pull'
+  ADD COLUMN IF NOT EXISTS week_plan_email_enabled boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS morning_brief_push_mode text NOT NULL DEFAULT 'push'
     CHECK (morning_brief_push_mode IN ('pull', 'push')),
   ADD COLUMN IF NOT EXISTS time_value_cents_per_hour integer
     CHECK (time_value_cents_per_hour IS NULL OR time_value_cents_per_hour BETWEEN 0 AND 50000),
@@ -68,20 +73,22 @@ ALTER TABLE public."UserNotificationPreferences"
     CHECK (jsonb_typeof(priority_weights) = 'object'),
   ADD COLUMN IF NOT EXISTS autopilot_paused_at timestamptz;
 
--- 1b. AgentMemoryItem: 5-pillar personal knowledge + Inferred vs. Confirmed firewall.
---     An inferred preference can never be marked sensitive and conveys zero
---     spending or sharing authority.
+-- 1b. AgentMemoryItem: 5-pillar personal knowledge, and who first said it: the person
+--     ('confirmed') or Pantopus ('suggested'). Either is saved only after the person taps
+--     Remember, as the privacy page says; a guess nobody confirmed is never stored. A
+--     suggested fact can't be a sensitive one, and no fact conveys spending or sharing
+--     authority.
 ALTER TABLE public."AgentMemoryItem"
   ADD COLUMN IF NOT EXISTS pillar text NOT NULL DEFAULT 'other'
     CHECK (pillar IN ('like', 'live', 'people', 'have', 'want', 'other')),
   ADD COLUMN IF NOT EXISTS provenance text NOT NULL DEFAULT 'confirmed'
-    CHECK (provenance IN ('confirmed', 'inferred'));
+    CHECK (provenance IN ('confirmed', 'suggested'));
 
 ALTER TABLE public."AgentMemoryItem"
-  DROP CONSTRAINT IF EXISTS agent_memory_inferred_not_sensitive;
+  DROP CONSTRAINT IF EXISTS agent_memory_suggested_not_sensitive;
 ALTER TABLE public."AgentMemoryItem"
-  ADD CONSTRAINT agent_memory_inferred_not_sensitive
-  CHECK (provenance <> 'inferred' OR sensitive = false);
+  ADD CONSTRAINT agent_memory_suggested_not_sensitive
+  CHECK (provenance <> 'suggested' OR sensitive = false);
 
 -- 1c. AgentRequest & AgentStep: additive widening of origin/type/status checks.
 --     Every value permitted before remains permitted.
@@ -164,6 +171,7 @@ CREATE TABLE IF NOT EXISTS public."AgentSpendMandate" (
   group_payment_mode text NOT NULL DEFAULT 'my_share_only'
     CHECK (group_payment_mode IN ('my_share_only', 'front_for_group')),
   require_free_cancellation boolean NOT NULL DEFAULT true,
+  -- The businesses this may pay. Empty means none: nothing is ever paid by default.
   allowed_business_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
   stripe_customer_id text,
   stripe_payment_method_id text,
@@ -275,6 +283,15 @@ CREATE TABLE IF NOT EXISTS public."AgentAttempt" (
   liability_cents integer NOT NULL DEFAULT 0 CHECK (liability_cents >= 0),
   -- Distinguishes pre-existing booking from new Autopilot spend
   existing_obligation boolean NOT NULL DEFAULT false,
+  -- Money set aside under a mandate, written only by reserve_mandate_spend and
+  -- release_mandate_spend. It counts against the caps from the moment it is set aside
+  -- until it is released, whatever the watch points at later. A mandate that has
+  -- attempts can't be deleted (it is revoked instead), so its caps can't be reset.
+  mandate_id uuid REFERENCES public."AgentSpendMandate"(id),
+  reservation_state text NOT NULL DEFAULT 'none'
+    CHECK (reservation_state IN ('none', 'reserved', 'released')),
+  reserved_cents integer NOT NULL DEFAULT 0 CHECK (reserved_cents >= 0),
+  reserved_at timestamptz,
   payment_id uuid REFERENCES public."Payment"(id) ON DELETE SET NULL,
   user_reported_payment text NOT NULL DEFAULT 'none'
     CHECK (user_reported_payment IN ('none', 'staff_made', 'staff_voided')),
@@ -293,7 +310,11 @@ CREATE TABLE IF NOT EXISTS public."AgentAttempt" (
   approved_while_paused boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (watch_id, attempt_seq)
+  UNIQUE (watch_id, attempt_seq),
+  CONSTRAINT agent_attempt_reservation CHECK (
+    reservation_state = 'none'
+    OR (mandate_id IS NOT NULL AND reserved_at IS NOT NULL AND reserved_cents > 0)
+  )
 );
 
 CREATE INDEX IF NOT EXISTS agent_attempt_watch_idx
@@ -307,6 +328,8 @@ CREATE INDEX IF NOT EXISTS agent_attempt_veto_due_idx
 CREATE INDEX IF NOT EXISTS agent_attempt_ack_timeout_idx
   ON public."AgentAttempt" (merchant_ack_deadline_at)
   WHERE merchant_ack_state = 'awaiting_ack';
+CREATE INDEX IF NOT EXISTS agent_attempt_mandate_idx
+  ON public."AgentAttempt" (mandate_id, reserved_at DESC) WHERE mandate_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agent_attempt_hold_drop_idx
   ON public."AgentAttempt" (hold_auto_drop_at)
   WHERE processor_payment_state = 'pending_verification' AND hold_auto_drop_at IS NOT NULL;
@@ -326,7 +349,9 @@ CREATE TABLE IF NOT EXISTS public."DeliveryOutcome" (
   recipient_user_id uuid REFERENCES public."User"(id) ON DELETE SET NULL,
   -- Plain human display label (e.g. "Jordan") so organizer knows who missed the update
   recipient_label text NOT NULL CHECK (char_length(recipient_label) BETWEEN 1 AND 80),
-  channel text NOT NULL CHECK (channel IN ('pantopus_chat', 'push', 'sms', 'email')),
+  -- 'shared_link': the sender passed it on themselves (their own text or message), so
+  -- Pantopus wrote to nobody who hadn't agreed to hear from it.
+  channel text NOT NULL CHECK (channel IN ('pantopus_chat', 'push', 'sms', 'email', 'shared_link')),
   message_hash text NOT NULL,
   delivery_state text NOT NULL DEFAULT 'queued'
     CHECK (delivery_state IN ('queued', 'sent', 'delivered', 'failed')),
@@ -334,6 +359,13 @@ CREATE TABLE IF NOT EXISTS public."DeliveryOutcome" (
   -- Tracked strictly separately from Pantopus delivery_state
   user_reached_directly boolean NOT NULL DEFAULT false,
   user_reached_directly_at timestamptz,
+  -- "Who's got it?": one yes or no, given from the message with no account. Only the
+  -- token's HMAC is kept. No answer is never a yes.
+  reply_token_hash text UNIQUE,
+  reply_expires_at timestamptz,
+  reply_state text NOT NULL DEFAULT 'not_asked'
+    CHECK (reply_state IN ('not_asked', 'waiting', 'yes', 'no', 'withdrawn')),
+  replied_at timestamptz,
   last_attempt_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -352,11 +384,20 @@ COMMENT ON TABLE public."DeliveryOutcome" IS
 -- 2f. MerchantInquiry — Zero-Pitch 3-Button Merchant Reply Page (/m/reply/:token).
 CREATE TABLE IF NOT EXISTS public."MerchantInquiry" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  attempt_id uuid NOT NULL REFERENCES public."AgentAttempt"(id) ON DELETE CASCADE,
-  requester_user_id uuid NOT NULL REFERENCES public."User"(id) ON DELETE CASCADE,
+  -- Both are required when a request is made (merchant_inquiry_guard). They empty when the
+  -- customer deletes their account: the business's wish for quiet outlives the customer.
+  attempt_id uuid REFERENCES public."AgentAttempt"(id) ON DELETE SET NULL,
+  requester_user_id uuid REFERENCES public."User"(id) ON DELETE SET NULL,
   -- Nullable when querying an unclaimed Business Catalog v2 listing
   business_user_id uuid REFERENCES public."User"(id) ON DELETE SET NULL,
   catalog_place_id text NOT NULL,
+  -- How the business was reached. Pantopus sends a text or an email only to a business that
+  -- agreed first, and keeps when and how (Twilio asks for proof of consent). 'by_hand': a
+  -- person called or walked in and gave them the link.
+  contact_channel text NOT NULL CHECK (contact_channel IN ('in_app', 'by_hand', 'sms', 'email')),
+  contact_consent_basis text
+    CHECK (contact_consent_basis IS NULL OR contact_consent_basis IN ('claimed_business', 'opted_in', 'wrote_to_us_first')),
+  contact_consent_at timestamptz,
   -- HMAC-SHA256 of opaque URL token; raw token never persisted
   token_hash text NOT NULL UNIQUE,
   party_size integer NOT NULL CHECK (party_size BETWEEN 1 AND 50),
@@ -376,15 +417,60 @@ CREATE TABLE IF NOT EXISTS public."MerchantInquiry" (
   merchant_quiet_until timestamptz,
   post_confirm_claim_prompted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT merchant_inquiry_contact_consent CHECK (
+    contact_channel NOT IN ('sms', 'email')
+    OR (contact_consent_basis IS NOT NULL AND contact_consent_at IS NOT NULL)
+  )
 );
 
--- Sequential exclusive inquiry guard: max 1 open inquiry per requester + venue + slot
+-- One open request per customer, venue and time. What protects the business, whoever asks,
+-- is merchant_inquiry_guard below.
 CREATE UNIQUE INDEX IF NOT EXISTS merchant_inquiry_one_open_idx
   ON public."MerchantInquiry" (requester_user_id, catalog_place_id, requested_start_at)
   WHERE status IN ('sent', 'offered', 'awaiting_recheck');
 CREATE INDEX IF NOT EXISTS merchant_inquiry_attempt_idx
   ON public."MerchantInquiry" (attempt_id);
+CREATE INDEX IF NOT EXISTS merchant_inquiry_place_idx
+  ON public."MerchantInquiry" (catalog_place_id, created_at DESC);
+
+-- The business's side of the limits, across every customer: nobody asks a business that asked
+-- for quiet, and a business with no account has at most one open request at a time. The lock
+-- makes two customers asking at once take turns.
+CREATE OR REPLACE FUNCTION public.merchant_inquiry_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.attempt_id IS NULL OR NEW.requester_user_id IS NULL THEN
+    RAISE EXCEPTION 'MERCHANT_INQUIRY_INCOMPLETE' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('merchant_inquiry:' || NEW.catalog_place_id, 0));
+  IF EXISTS (
+    SELECT 1 FROM public."MerchantInquiry" m
+    WHERE m.catalog_place_id = NEW.catalog_place_id AND m.merchant_quiet_until > now()
+  ) THEN
+    RAISE EXCEPTION 'MERCHANT_QUIET' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.business_user_id IS NULL AND EXISTS (
+    SELECT 1 FROM public."MerchantInquiry" m
+    WHERE m.catalog_place_id = NEW.catalog_place_id
+      AND m.status IN ('sent', 'offered', 'awaiting_recheck')
+      AND COALESCE(m.offer_expires_at, m.inquiry_expires_at) > now()
+  ) THEN
+    RAISE EXCEPTION 'MERCHANT_BUSY' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.merchant_inquiry_guard() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS merchant_inquiry_guard ON public."MerchantInquiry";
+CREATE TRIGGER merchant_inquiry_guard
+  BEFORE INSERT ON public."MerchantInquiry"
+  FOR EACH ROW EXECUTE FUNCTION public.merchant_inquiry_guard();
 
 ALTER TABLE public."MerchantInquiry" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public."MerchantInquiry" FROM PUBLIC, anon, authenticated;
@@ -418,10 +504,15 @@ ALTER TABLE public."AgentRule"
   ));
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- 4. ATOMIC SPEND-CAP RPC (SERVICE-ROLE ONLY) & FEATURE FLAGS
+-- 4. ATOMIC SPEND-CAP RPCS (SERVICE-ROLE ONLY) & FEATURE FLAGS
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- 4a. Atomic Mandate Cap Check & Reservation
+-- 4a. Set money aside under a mandate, or say why not. The check and the record are one
+--     step: the mandate row is locked, what is already set aside is added up, and this
+--     attempt's amount is written before the lock is let go, so two at once can't both fit
+--     under a cap with room for one. Only spending the person allowed ahead of time comes
+--     here; a purchase they tap for themselves needs no mandate. Asking again for the same
+--     attempt and amount answers the same and sets nothing more aside.
 CREATE OR REPLACE FUNCTION public.reserve_mandate_spend(
   p_mandate_id uuid,
   p_attempt_id uuid,
@@ -435,6 +526,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_m public."AgentSpendMandate"%ROWTYPE;
+  v_a public."AgentAttempt"%ROWTYPE;
   v_wallet_on boolean;
   v_user_paused timestamptz;
   v_day_sum bigint;
@@ -457,6 +549,30 @@ BEGIN
   IF v_m.revoked_at IS NOT NULL OR v_m.paused_at IS NOT NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MANDATE_PAUSED');
   END IF;
+  -- 'off' and 'watch' never act, and 'ask_always' means the person taps each time.
+  IF v_m.initiative_mode <> 'prepare' OR v_m.authority_mode = 'ask_always' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NEEDS_APPROVAL');
+  END IF;
+  IF v_m.daily_cap_cents IS NULL AND v_m.rolling_7d_cap_cents IS NULL AND v_m.calendar_month_cap_cents IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_PERIOD_CAP');
+  END IF;
+
+  SELECT * INTO v_a
+  FROM public."AgentAttempt"
+  WHERE id = p_attempt_id
+  FOR UPDATE;
+  IF NOT FOUND OR v_a.user_id <> v_m.user_id OR v_a.identity_context <> v_m.identity_context
+     OR v_a.existing_obligation THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ATTEMPT_NOT_ELIGIBLE');
+  END IF;
+  IF v_a.reservation_state = 'reserved' THEN
+    IF v_a.mandate_id = p_mandate_id AND v_a.reserved_cents = p_amount_cents THEN
+      RETURN jsonb_build_object('ok', true, 'reserved_cents', p_amount_cents, 'replayed', true);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_RESERVED');
+  ELSIF v_a.reservation_state = 'released' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ATTEMPT_CLOSED');
+  END IF;
 
   SELECT autopilot_paused_at INTO v_user_paused
   FROM public."UserNotificationPreferences"
@@ -472,12 +588,13 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'MISSING_WALLET_KEY');
   END IF;
 
-  IF v_m.require_free_cancellation AND NOT COALESCE(p_is_free_cancel, false) THEN
+  IF (v_m.require_free_cancellation OR v_m.authority_mode = 'veto_reversible')
+     AND NOT COALESCE(p_is_free_cancel, false) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NON_CANCELLABLE_BLOCKED');
   END IF;
 
-  IF cardinality(v_m.allowed_business_ids) > 0
-     AND (p_business_id IS NULL OR NOT (p_business_id = ANY(v_m.allowed_business_ids))) THEN
+  -- An empty list allows nobody.
+  IF p_business_id IS NULL OR NOT (p_business_id = ANY(v_m.allowed_business_ids)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_NOT_ALLOWLISTED');
   END IF;
 
@@ -487,18 +604,15 @@ BEGIN
 
   v_now_local := now() AT TIME ZONE v_m.cap_timezone;
 
-  -- Sum active/settled Autopilot liability across daily, rolling 7-day, and calendar-month windows
+  -- What this mandate has set aside and not released, in each window.
   SELECT
-    COALESCE(SUM(CASE WHEN (a.created_at AT TIME ZONE v_m.cap_timezone) >= date_trunc('day', v_now_local) THEN a.liability_cents ELSE 0 END), 0::bigint),
-    COALESCE(SUM(CASE WHEN a.created_at >= now() - interval '7 days' THEN a.liability_cents ELSE 0 END), 0::bigint),
-    COALESCE(SUM(CASE WHEN (a.created_at AT TIME ZONE v_m.cap_timezone) >= date_trunc('month', v_now_local) THEN a.liability_cents ELSE 0 END), 0::bigint)
+    COALESCE(SUM(a.reserved_cents) FILTER (WHERE (a.reserved_at AT TIME ZONE v_m.cap_timezone) >= date_trunc('day', v_now_local)), 0::bigint),
+    COALESCE(SUM(a.reserved_cents) FILTER (WHERE a.reserved_at >= now() - interval '7 days'), 0::bigint),
+    COALESCE(SUM(a.reserved_cents) FILTER (WHERE (a.reserved_at AT TIME ZONE v_m.cap_timezone) >= date_trunc('month', v_now_local)), 0::bigint)
   INTO v_day_sum, v_week_sum, v_month_sum
   FROM public."AgentAttempt" a
-  JOIN public."AgentWatch" w ON w.id = a.watch_id
-  WHERE w.mandate_id = p_mandate_id
-    AND (p_attempt_id IS NULL OR a.id <> p_attempt_id)
-    AND a.existing_obligation = false
-    AND a.processor_payment_state IN ('pending_verification', 'authorized', 'settled');
+  WHERE a.mandate_id = p_mandate_id
+    AND a.reservation_state = 'reserved';
 
   IF v_m.daily_cap_cents IS NOT NULL AND (v_day_sum + p_amount_cents::bigint) > v_m.daily_cap_cents::bigint THEN
     RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_CAP');
@@ -510,14 +624,56 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'OVER_MONTHLY_CAP');
   END IF;
 
-  RETURN jsonb_build_object('ok', true, 'reserved_cents', p_amount_cents);
+  UPDATE public."AgentAttempt"
+  SET mandate_id = p_mandate_id, reservation_state = 'reserved', reserved_cents = p_amount_cents,
+      reserved_at = now(), updated_at = now()
+  WHERE id = p_attempt_id;
+
+  RETURN jsonb_build_object('ok', true, 'reserved_cents', p_amount_cents, 'replayed', false);
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.reserve_mandate_spend(uuid, uuid, integer, uuid, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reserve_mandate_spend(uuid, uuid, integer, uuid, boolean) TO service_role;
 
--- 4b. Feature Flags (Off by default until the founder enables per wave)
+-- 4b. Give the money back to the caps once nothing can still be charged: the order never
+--     went out, or the payment company says it was released, refunded or lapsed. While a
+--     payment is open or settled it stays counted, whatever anyone reports.
+CREATE OR REPLACE FUNCTION public.release_mandate_spend(p_attempt_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_mandate_id uuid;
+  v_a public."AgentAttempt"%ROWTYPE;
+BEGIN
+  SELECT mandate_id INTO v_mandate_id FROM public."AgentAttempt" WHERE id = p_attempt_id;
+  IF v_mandate_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_RESERVED');
+  END IF;
+  -- The same order of locks as reserving: the mandate, then the attempt.
+  PERFORM 1 FROM public."AgentSpendMandate" WHERE id = v_mandate_id FOR UPDATE;
+  SELECT * INTO v_a FROM public."AgentAttempt" WHERE id = p_attempt_id FOR UPDATE;
+  IF v_a.reservation_state = 'released' THEN
+    RETURN jsonb_build_object('ok', true, 'replayed', true);
+  END IF;
+  IF v_a.reservation_state <> 'reserved' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_RESERVED');
+  END IF;
+  IF v_a.processor_payment_state IN ('pending_verification', 'authorized', 'settled') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PAYMENT_STILL_COUNTS');
+  END IF;
+  UPDATE public."AgentAttempt" SET reservation_state = 'released', updated_at = now() WHERE id = p_attempt_id;
+  RETURN jsonb_build_object('ok', true, 'replayed', false);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.release_mandate_spend(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.release_mandate_spend(uuid) TO service_role;
+
+-- 4c. Feature Flags (Off by default until the founder enables per wave)
 INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
 VALUES
   ('autopilot_week_plan', false, false, ARRAY[]::uuid[],
@@ -533,6 +689,20 @@ ON CONFLICT (flag_name) DO NOTHING;
 COMMIT;
 ```
 
+### 2.1 What the Database Itself Refuses
+Checked on December 23 by running this file in a throwaway database, including three requests at once.
+
+| Rule | How |
+|---|---|
+| Spending can’t pass a cap | `reserve_mandate_spend` locks the mandate, adds up what is already set aside, and records this amount in the same step. With room for one $60 purchase and three asked for at once, one passed in each of eight rounds. |
+| Nothing is spent without a standing yes | It refuses `ask_always`, `off` and `watch` (`NEEDS_APPROVAL`), an empty list of businesses, a mandate with no daily, weekly or monthly cap, and another person’s attempt. A purchase the person taps for themselves never comes here. |
+| Money stays counted | It is counted on the attempt, not the watch, so changing the watch can’t reset a cap. `release_mandate_spend` gives it back only once the payment company says nothing is owed. |
+| No text or email to a business that didn’t agree | `MerchantInquiry` refuses channel `sms` or `email` without a consent basis and date. [Twilio](https://www.twilio.com/en-us/legal/messaging-policy) requires consent before the first message, businesses included. The first contact is in person, by phone, or in the app. |
+| A business’s quiet covers every customer | `merchant_inquiry_guard` refuses any request to a place that asked for quiet, and a second open one to a business with no account. The row outlives the customer’s account, with no link to them. |
+| No stored guesses about people | `provenance` is `confirmed` or `suggested`, and both are saved only after the person taps Remember, as the privacy page says. |
+
+**How long things are kept (the jobs ship with the first PR that writes them):** the daily purge (`assistantAgentPurge.js`) already deletes every step but cards and rule runs after 90 days. The new `delivery` and `practice_sim` steps follow that; `veto` steps are kept a year, like a rule’s runs. Finished watches and their attempts go after a year, reply links stop working when they expire, and a merchant request goes 90 days after it closes unless its quiet is still running. Deleting an account deletes the rest at once.
+
 ---
 
 ## 3. Unified Quietness Arbitrator Contract (`backend/services/ai/nudges/engine.js`)
@@ -541,10 +711,11 @@ All proactive pushes—weekly review, status alerts, unanswered-request fallback
 
 | Rule | Exact Server Behavior |
 |---|---|
-| **Global Daily Ceiling** | Hard cap of **`2 proactive pushes / local day`** when `morning_brief_push_mode = 'pull'` (default). If user opts into `'push'` for Morning Brief, the brief consumes 1 slot (preserving a clean ceiling and surfacing the tradeoff in Settings). |
-| **Sticky Sent Ledger** | Every actually delivered push writes an immutable `AgentStep (type='notify', status='sent')`. Acting on or dismissing an item later (such as handling bins after the 6:00 PM reminder) **never** erases that sent push from interruption metrics. |
+| **Always Sent** | The night-before pickup reminder, the Sunday plan, an answer to something they asked, a job still theirs, and a deadline today on something already booked. They don’t use the day’s two suggestions, and are counted apart. Quiet hours send them earlier. Each has its own switch. |
+| **Daily Ceiling for Suggestions** | At most **2 suggestions / local day**, beside the morning brief, as today. The brief keeps arriving (`morning_brief_push_mode = 'push'`, the default); `'pull'` is the person’s own choice. |
+| **Sticky Sent Ledger** | Every actually delivered push writes an `AgentStep (type='notify', status='sent')` that nothing later changes (kept 90 days). Acting on or dismissing an item later (such as handling bins after the 6:00 PM reminder) **never** erases that sent push from interruption metrics. |
 | **Decision Bundling** | Non-urgent decisions queued within a 20-minute window collapse into **1 bundled push** preserving each item's exact deadline. |
-| **Zero-Push In-App Lapses** | Untouched offers expiring (e.g., Apex Thursday noon) write status updates directly to `AgentAttempt` → appear calmly on `Today` with **`0 pushes`**. |
+| **Zero-Push In-App Lapses** | Untouched offers expiring (e.g., Fernhollow Thursday noon) write status updates directly to `AgentAttempt` → appear on `Today` with **`0 pushes`** and the next step ready to tap. An open job joins the next Sunday plan by itself. |
 | **Protected Window & Quiet Hours** | While `now() < watch.quiet_until` (e.g., *"Keep it open until 4:30 PM"*) or inside a user's protected window (Sundays 12–5 PM), discovery/paid suggestions are hard-suppressed (`0 pushes`, `0 replacement cards`). Deadlines falling inside OS quiet hours are pre-surfaced beforehand or follow the disclosed `silence_default`. |
 
 ---
@@ -559,7 +730,7 @@ All personal endpoints live under `/api/ai/*` (behind existing `verifyToken`, ra
   - **Newer apps (`include=on_it,handled`):**
     - Deduplicates any item already folded into an open `week_plan` request (resolving either view updates both).
     - Adds `on_it: WatchSummary[]` (each row carries: `watch_id`, `attempt_id`, `title`, `next_actor` (`'you'|'merchant'|'pantopus'|'household'`), `next_check_at`, `decision_deadline_at`, `silence_default`, `provider_state`, `offer_model`, `liability_summary`, `failed_deliveries: [{ id, recipient_label }]`).
-    - Adds `handled: ReceiptSummary[]` (collapsed routine receipts + lapsed-without-push notices like Thursday's Apex expiry).
+    - Adds `handled: ReceiptSummary[]` (collapsed routine receipts + lapsed-without-push notices like Thursday's Fernhollow expiry).
 
 ### 4.2 `Your Week, Handled` (Homeowners & Non-Homeowners)
 - **`GET /api/ai/week-plan`** — Returns active weekly review (`AgentRequest` `origin='week_plan'`):
@@ -577,6 +748,14 @@ All personal endpoints live under `/api/ai/*` (behind existing `verifyToken`, ra
   - Executes conditional revert `WHERE updated_at = expected_updated_at AND status = 'open'`.
   - Returns `{ results: [{ item_id, outcome: 'reverted' | 'preserved_completed' | 'preserved_modified', label }] }` (e.g., *"Removed your prep reminder. Kept 'Downspout check' — Sam already finished it."*).
 - **`PATCH /api/ai/week-plan/:requestId/items/:itemId`** — Edit day/time/assignee, `leave_out_this_week`, or `mute_kind` (specific kind mute leaves `Your Week` intact).
+
+- **The Sunday email** carries the same plan: the days ahead, what to approve and what to send, each a link that opens the app or the web page. It never approves anything by itself, has one-tap unsubscribe (`week_plan_email_enabled`), and isn’t sent in a week with nothing in it.
+
+### 4.2A The First Minute and “Who’s Got It?”
+- **`GET /api/public/place/week?…`** extends the address lookup that already works with no account: the next pickup with its holiday change (only where the schedule is official or the household set it), and one seasonal job. It says nothing it can’t source, and nothing about the people who live there.
+- **`POST /api/ai/asks`** — Body `{ task_id, recipient_user_id? | recipient_label, client_request_id }`. Someone in the household is asked in the app. Anyone else gets a link **the sender passes on themselves**; Pantopus texts nobody who hasn’t agreed.
+- **`GET | POST /api/public/asks/:token`** — Shows the one job, who asked and when it’s due, and takes `yes` or `no`. No address, no other tasks, no account. It stops working when the job is done, taken back or past.
+- A yes moves the reminder to the person who said it, when they can receive one; otherwise the sender keeps it. **No answer is never a yes:** the job stays with the sender, who is told at 6 PM.
 
 ### 4.3 Watches, Attempts, Delivery Recovery & 3-Way Evidence
 - **`GET /api/ai/watches/:watchId`** — Returns the exact **7 Independent Truth Answers** (`wish`, `current_attempt`, `permissions`, `provider_commitment`, `liability`, `deliveries`, `outcome`) plus plain-English `audit_log` (`"What happened?"`).
@@ -598,23 +777,26 @@ All personal endpoints live under `/api/ai/*` (behind existing `verifyToken`, ra
 - **`POST /api/ai/rules/:ruleId/resume`** — Body `{ reviewed_terms_digest }`. Refuses (`409 REVIEW_REQUIRED`) if `requires_review_before_resume = true` and no fresh `reviewed_terms_digest` from the read-only Resume Review sheet is supplied.
 
 ### 4.5 Public Zero-Pitch Merchant Reply API (`/api/public/merchant-inquiries/:token`)
+- A request is created with how the business was reached (`by_hand`, `in_app`, or `sms` / `email` with its consent). **`MERCHANT_QUIET`** and **`MERCHANT_BUSY`** come back as “Can’t ask them right now”, with the path that needs no café.
 - **`GET /api/public/merchant-inquiries/:token`** — Validates HMAC-SHA256 `token_hash`; returns `{ business_name, party_size, requested_window, offer_model, status, active_deadline_at }` (single active clock; zero guest names, zero home address, zero account pitch).
 - **`POST /api/public/merchant-inquiries/:token/offer`** — Body `{ offered_start_at, offered_end_at, offer_expires_at, fee_cents, note }`. Refuses `409 ALREADY_CLOSED` if expired, confirmed, or closed by customer.
 - **`POST /api/public/merchant-inquiries/:token/confirm-availability`** — Used only for `availability_only` re-check to lock the booking before Maya's guests are messaged.
-- **`POST /api/public/merchant-inquiries/:token/decline`** — Sets `status = 'declined'`, notifies Maya cleanly (`"Kafiex answered that it can't take your group"`), leaves original walk intact.
+- **`POST /api/public/merchant-inquiries/:token/decline`** — Sets `status = 'declined'`, notifies Maya cleanly (`"Tidewren answered that it can't take your group"`), leaves original walk intact.
 - **`POST /api/public/merchant-inquiries/:token/quiet`** — Sets `merchant_quiet_until` without requiring an account.
 
 ---
 
-## 5. Exact Implementation PR Sequence
+## 5. Build Order
 
-| PR | Scope | Exact Verification Gate |
-|---|---|---|
-| **PR-1** *(this PR)* | Product & Quietness Spec, Unit Economics, Participant-Ready Prototype (`docs/product/autopilot-v2/`) + Migration [`20261224000000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224000000_autopilot_v2_foundation.sql) (6 server-only tables, `reserve_mandate_spend` RPC, 4 off flags) | `check-migrations.cjs`, fresh-DB replay, `plpgsql_check` function lint, SQL contracts, and PostgREST baseline check pass in CI; zero runtime behavior changes. |
-| **PR-2** | 8-day weather ([`weatherkit.js`](../../../backend/services/context/providers/weatherkit.js), [`openMeteo.js`](../../../backend/services/context/providers/openMeteo.js)) + `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5` + backend `permissionKeys.js`, `watches.js`, `attempts.js`, `deliveries.js`, Quietness Arbitrator in [`engine.js`](../../../backend/services/ai/nudges/engine.js), and `include=on_it,handled` in [`needsYou.js`](../../../backend/services/ai/needsYou.js) | Verify 8-day Sunday forecast (or `—`), byte-identical 2.2/2.3 responses without `include`, sticky sent-push count, `keep-open` silence lock, `Pause all` atomic halt, and `409 REVIEW_REQUIRED` on rule resume. |
-| **PR-3** | Backend `nudges/weekPlan.js` + `GET/POST/PATCH /api/ai/week-plan` (homeowner + non-homeowner, reversible-only batch, version-safe Undo, Dispatch/Crew Day chips, Card Spark) + per-wave `/privacy` copy update | Two-person home + no-home account: Sam's completed downspout survives Maya's Undo; zero notifications inside reversible batch; prompt injection neutralized. |
-| **PR-4** | Zero-pitch Merchant Inquiry backend + public web page `/m/reply/[token]` (Guaranteed Hold + Availability-Only re-check + expired/closed locks + post-confirm claim invite) | End-to-end Maya ↔ Kafiex flow (offer, alternate time, decline, expiry, `I handled this`, `Retry Jordan`, `Contact Jordan`) with zero guest names leaked. |
-| **PR-5** | iOS native surfaces ([`TodayNeedsYou.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/TodayNeedsYou.swift) + `YourWeek`, `OnIt`, `WatchDetail`, `KeysSettings`, coarse EventKit sync) | Full verification in iOS Simulator across all 4 Green-Light Scenes (including silent/untouched runs & relaunch persistence). |
-| **PR-6** | Android native surfaces ([`NeedsYouCard.kt`](../../../frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/place/today/NeedsYouCard.kt) + `YourWeek`, `OnIt`, `WatchDetail`, `KeysSettings`, coarse CalendarContract sync) | Full parity verification in Android Emulator across all 4 Green-Light Scenes. |
-| **PR-7** | Web surfaces (`/app/week`, `On it`, Keys settings) + Forwarding Inbox (`u-<token>@in.pantopus.com` zero-tool extraction sandbox) + `"Give to Pantopus"` ([`PantopusShare`](../../../frontend/apps/ios/PantopusShare)) | Verify forwarded warranty/flight extraction ignores injected instructions, purges raw MIME, and isolates Work vs. Personal billing. |
-| **PR-8** | Bounded Spending Mandates + Dynamic Cancellation Veto Worker (`spendMandate.js` + `reserve_mandate_spend` RPC + 7-day hold expiry sweep + `<$25` Wallet floor) | Verify atomic cap enforcement, 3-way payment verification (`user_reported` never clears `pending_verification`), double re-check at veto expiry, and zero duplicate charges. |
+Same scope as before, in a new order. Each PR after this one changes something a person can see, and its server, iPhone and Android parts ship together. Nothing is switched on past chosen accounts without the founder.
+
+| PR | What a person gets | What it contains | Done when |
+|---|---|---|---|
+| **PR-1** *(this one)* | Nothing yet | These documents, the prototype, and the migration: 6 server-only tables, 2 spending functions, 1 guard, 4 switches that are off | Migration checks, a fresh database replay, function lint and SQL contracts pass in CI |
+| **PR-2** | **Your week, in the apps they already have,** and by email | Server only: 8-day forecast; the Sunday plan as cards in the assistant conversation ([design](../your-week-2026-12-23/README.md), behind `autopilot_week_plan`); the Sunday email; the messages that always arrive; the sent record | On the founder’s own account, then five households ([06](./06-first-five-households.md)): the right night, a holiday week, quiet hours, an empty week, unsubscribe |
+| **PR-3** | **The first minute, and “Who’s got it?”** | Address → answer → reminder on the web, iPhone and Android; the Your week page with approve together and per-item Undo; asks, with answers from a link | Five strangers finish the first minute unaided; two people in one home; Sam’s finished job survives Maya’s Undo |
+| **PR-4** | **Plans that survive rain** | The message ready for guests, calling it off, guests answering from a link, who missed it (`Retry` / `Contact`), “Did everyone make it?” | A plan with six guests, one unreachable, on both phones, with no café anywhere in it |
+| **PR-5** | **On it** | Watches, attempts, storm moves through Dispatch and Crew Days, the next date after a lapse, `Keep it open`, Quiet Afternoon, `include=on_it,handled` | Untouched runs of scenes 2 and 4; older apps get byte-identical answers |
+| **PR-6** | **A café for the rainy day** | Requests, `/m/reply/:token`, both offer models, quiet, the invitation after a finished visit | Switched on only where section 1A’s bar for cafés is met |
+| **PR-7** | **Give it to Pantopus** | The seven keys one at a time, the forwarding address, sharing from other apps, coarse calendar | A forwarded email with instructions in it changes nothing; `/privacy` names each source before its key exists |
+| **PR-8** | **“Always do this,” with money** | Mandates, the veto window, the hold sweep, the `<$25` floor, Practice Mode | Caps hold under load in Stripe’s test mode; no double charge; counsel has read the terms |
