@@ -406,7 +406,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public let userId: String?
     public private(set) var messageText: String?
     public let messageType: String
-    public let metadata: JSONValue?
+    public private(set) var metadata: JSONValue?
     public let replyToId: String?
     /// Conversation-topic the message was filed under (`topic_id`
     /// column — the serializer spreads all message columns). `nil` for
@@ -530,6 +530,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         var updated = self
         updated.messageText = edited.messageText
         updated.editedAt = edited.editedAt
+        // A line only the server writes, such as a voice call, says how it stands here.
+        if messageType == "system", let metadata = edited.metadata { updated.metadata = metadata }
         return updated
     }
 

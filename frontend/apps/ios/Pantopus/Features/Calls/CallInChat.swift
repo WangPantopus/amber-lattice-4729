@@ -29,26 +29,20 @@ enum CallAvailability {
     }
 }
 
-/// The phone button in the header. Nothing where the two can't call each other.
+/// The phone button in the header, for someone this person may call.
 struct ChatCallButton: View {
-    let userId: String
-    @State private var person: CallPersonDTO?
+    let person: CallPersonDTO
 
     var body: some View {
-        Group {
-            if let person {
-                Button { CallCenter.shared.startCall(to: person) } label: {
-                    Icon(.phone, size: 22, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .pointerHighlight()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Call \(person.name)")
-                .accessibilityIdentifier("chatCallButton")
-            }
+        Button { CallCenter.shared.startCall(to: person) } label: {
+            Icon(.phone, size: 20, color: Theme.Color.appTextStrong)
+                .frame(width: 34, height: 34)
+                .hitArea(horizontal: 5, vertical: 5)
         }
-        .task(id: userId) { person = await CallAvailability.person(userId: userId) }
+        .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
+        .accessibilityLabel("Call \(person.name)")
+        .accessibilityIdentifier("chatCallButton")
     }
 }
 
@@ -98,8 +92,9 @@ struct ChatCallLine: Hashable {
     }
 }
 
-/// A call's line in the chat. A tap calls them back, where the two may still call each other.
+/// A call's line in the chat. A tap calls them back, where the two may still call each other, or returns to the call.
 struct ChatCallLineView: View {
+    let id: String
     let line: ChatCallLine
     let isMine: Bool
     let time: String?
@@ -107,12 +102,13 @@ struct ChatCallLineView: View {
 
     var body: some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: Spacing.s1) {
-            Button {
-                if let person { CallCenter.shared.startCall(to: person) }
-            } label: { card }
-                .buttonStyle(.plain)
-                .disabled(person == nil)
-                .accessibilityIdentifier("chatCallLine")
+            if let next {
+                Button(action: act) { card(next: next) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("chatCallLine")
+            } else {
+                card(next: nil).accessibilityElement(children: .combine).accessibilityIdentifier("chatCallLine")
+            }
             if let time {
                 Text(time)
                     .font(.system(size: 11))
@@ -127,7 +123,22 @@ struct ChatCallLineView: View {
         }
     }
 
-    private var card: some View {
+    /// This device is on it, or rings.
+    private var isHere: Bool {
+        CallCenter.shared.showing != nil && CallCenter.shared.call?.id == id
+    }
+
+    /// What a tap does, in words.
+    private var next: String? {
+        if line.state != "ended" { return isHere ? "Return to call" : nil }
+        return person == nil ? nil : isMine ? "Call again" : "Call back"
+    }
+
+    private func act() {
+        if isHere { CallCenter.shared.isSmall = false } else if let person { CallCenter.shared.startCall(to: person) }
+    }
+
+    private func card(next: String?) -> some View {
         let isMissed = line.isMissed(isMine: isMine)
         return HStack(spacing: Spacing.s3) {
             Icon(icon(isMissed: isMissed), size: 16, color: isMissed ? Theme.Color.error : Theme.Color.appTextSecondary)
@@ -138,8 +149,8 @@ struct ChatCallLineView: View {
                 Text(line.words(isMine: isMine))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(isMissed ? Theme.Color.error : Theme.Color.appText)
-                if person != nil {
-                    Text(isMine ? "Call again" : "Call back")
+                if let next {
+                    Text(next)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }

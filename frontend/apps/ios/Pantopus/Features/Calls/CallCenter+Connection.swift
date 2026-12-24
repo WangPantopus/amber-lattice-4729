@@ -12,6 +12,7 @@ extension CallCenter {
     /// Never connected in this long: give up. Lost for this long: it is over.
     private static let connectWithin: Duration = .seconds(25)
     private static let lostFor: Duration = .seconds(30)
+    private static let sayLostAfter: Duration = .seconds(1)
     private static let askEvery: Duration = .seconds(4)
 
     func connect() {
@@ -58,8 +59,11 @@ extension CallCenter {
 
     func soundStopped() {
         guard showing?.since != nil, showing?.phase != .reconnecting else { return }
-        showing?.phase = .reconnecting
-        wait(Self.lostFor) { [weak self] in self?.giveUp(neverConnected: false) }
+        // A moment without sound isn't said: it heals, or the other side hung up and the server's word is on its way.
+        wait(Self.sayLostAfter) { [weak self] in
+            self?.showing?.phase = .reconnecting
+            self?.wait(Self.lostFor) { self?.giveUp(neverConnected: false) }
+        }
     }
 
     func giveUp(neverConnected: Bool) {

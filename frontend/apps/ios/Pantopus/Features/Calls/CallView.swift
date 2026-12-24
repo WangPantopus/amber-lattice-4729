@@ -17,7 +17,7 @@ struct CallView: View {
     var body: some View {
         ZStack(alignment: .top) {
             if let showing = center.showing {
-                if center.isSmall, showing.phase != .over {
+                if center.isSmall {
                     CallBar(showing: showing)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onBar($0) }
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -117,7 +117,8 @@ private struct CallScreen: View {
                     }
                     .multilineTextAlignment(.center)
                 }
-                controls.frame(minHeight: 100, alignment: .top)
+                // Its place stays when the buttons go, so the name doesn't jump as the call ends.
+                ZStack { controls }.frame(minHeight: 100, alignment: .top)
             }
             .padding(Spacing.s6)
             .readableWidth()
@@ -236,7 +237,11 @@ private struct CallBar: View {
                     CallAvatar(person: showing.person, size: 32)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(showing.person.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        CallStatus(showing: showing).font(.system(size: 13))
+                        HStack(spacing: Spacing.s1) {
+                            CallStatus(showing: showing)
+                            if showing.isMuted, showing.phase != .over { Text("· Muted") }
+                        }
+                        .font(.system(size: 13))
                     }
                     Spacer(minLength: 0)
                 }
@@ -245,16 +250,18 @@ private struct CallBar: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the call")
             .accessibilityIdentifier("callBar")
-            Button { CallCenter.shared.hangUp() } label: {
-                Icon(.phoneOff, size: 18, color: Theme.Color.appTextInverse)
-                    .frame(width: 44, height: 36)
-                    .background(Theme.Color.errorSolid)
-                    .clipShape(Capsule())
-                    .pointerLift()
+            if showing.phase != .over {
+                Button { CallCenter.shared.hangUp() } label: {
+                    Icon(.phoneOff, size: 18, color: Theme.Color.appTextInverse)
+                        .frame(width: 44, height: 36)
+                        .background(Theme.Color.errorSolid)
+                        .clipShape(Capsule())
+                        .pointerLift()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hang up")
+                .accessibilityIdentifier("callBarEnd")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Hang up")
-            .accessibilityIdentifier("callBarEnd")
         }
         .foregroundStyle(Theme.Color.appTextInverse)
         .padding(.vertical, Spacing.s2)

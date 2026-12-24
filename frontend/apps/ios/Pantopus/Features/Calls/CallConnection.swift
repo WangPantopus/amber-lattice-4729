@@ -110,7 +110,10 @@ final class CallConnection: NSObject {
         let all = report.statistics.values
         let heard = all.first { $0.type == "inbound-rtp" }?.values
         let sent = all.first { $0.type == "outbound-rtp" }?.values
-        return "in=\(heard?["bytesReceived"] ?? 0) energy=\(heard?["totalAudioEnergy"] ?? 0) out=\(sent?["bytesSent"] ?? 0)"
+        func number(_ value: NSObject?) -> String {
+            (value as? NSNumber)?.stringValue ?? "0"
+        }
+        return "in=\(number(heard?["bytesReceived"])) energy=\(number(heard?["totalAudioEnergy"])) out=\(number(sent?["bytesSent"]))"
     }
     #endif
 
