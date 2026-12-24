@@ -39,7 +39,7 @@ export function TakingCareRows({ page, line, path = TAKEN_CARE_OF_PATH, repeats 
 export default function TodayNeeds({ needs, wide }: { needs: NeedsYou; wide: boolean }) {
   const { lead, quiet, problem, elsewhere, takingCare, undoing } = needs;
   return (
-    <NeedsYouPlace reading={needs.waiting} failed={!!problem}>
+    <NeedsYouPlace reading={needs.waiting} failed={!!problem} settling={needs.settling}>
       {undoing ? <UndoLine title={undoing.title} onUndo={needs.undo} /> : null}
       {needs.waiting ? <NeedsYouWaiting />
         : lead ? <NeedsYouCard lead={lead} others={needs.others} rows={wide ? 2 : 0} moreHref={NEEDS_YOU_PATH} moreLine={needs.moreLine} incomplete={needs.incomplete} trying={needs.trying} onRetry={needs.retry} />
