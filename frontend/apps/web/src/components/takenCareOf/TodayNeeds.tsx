@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ai } from '@pantopus/api';
 import { NEEDS_YOU_PATH, TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import { AllSetCard, CouldNotCheckCard, NeedsYouCard, NeedsYouWaiting, TakingCareLine, UndoLine } from './NeedsYouCard';
 import NeedsYouPlace from './NeedsYouPlace';
@@ -15,15 +16,20 @@ const LISTED = 4;
 function TakingCareList({ line }: { line: string }) {
   const page = useTakingCare(true, 60_000).data;
   if (!page || page.coming_up.length === 0) return <TakingCareLine label={line} href={TAKEN_CARE_OF_PATH} />;
+  return <TakingCareRows page={page} line={line} />;
+}
+
+/** `path`: where the list is, with each thing under it. `repeats`: how often a row happens, by its id. */
+export function TakingCareRows({ page, line, path = TAKEN_CARE_OF_PATH, repeats = {} }: { page: ai.TakenCareOf; line: string; path?: string; repeats?: Record<string, string> }) {
   const rows = page.coming_up.slice(0, LISTED);
   return (
     <section aria-labelledby="today-taking-care" className="pt-3" data-testid="today.takingCareList">
       <h2 id="today-taking-care" className="mb-2 px-1 text-[17px] font-bold text-app-text">
-        <Link href={TAKEN_CARE_OF_PATH} className={`rounded hover:underline ${FOCUS}`}>Taken care of</Link>
+        <Link href={path} className={`rounded hover:underline ${FOCUS}`}>Taken care of</Link>
       </h2>
       <RowList>
-        {rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} href={`${TAKEN_CARE_OF_PATH}/${encodeURIComponent(row.id)}`} />)}
-        {page.coming_up.length > LISTED || page.paused ? <Row title={line} href={TAKEN_CARE_OF_PATH} /> : null}
+        {rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} tag={repeats[row.id]} href={`${path}/${encodeURIComponent(row.id)}`} />)}
+        {page.coming_up.length > LISTED || page.paused ? <Row title={line} href={path} /> : null}
       </RowList>
     </section>
   );

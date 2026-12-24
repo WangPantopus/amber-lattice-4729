@@ -23,7 +23,7 @@ export default function AgeLine({ readAt, updating, always = false, offline = fa
   const time = new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const Icon = isOnline ? Loader2 : WifiOff;
   return (
-    <p role="status" className="mb-3 flex items-center justify-center gap-2 text-[14px] text-app-text-secondary" data-testid="ageLine">
+    <p role="status" className={`mb-3 flex items-center gap-2 text-[14px] ${isOnline ? 'justify-center text-app-text-secondary' : 'rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 font-semibold text-app-warning'}`} data-testid="ageLine">
       <Icon aria-hidden className={`h-4 w-4 shrink-0 ${isOnline ? 'animate-spin motion-reduce:animate-none' : ''}`} />
       {isOnline ? `Updating. This is from ${time}.` : `You’re offline. This is from ${time}.`}
     </p>

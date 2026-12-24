@@ -20,9 +20,9 @@ export function ForTheHouse({ jobs, picked, onPick, onAdd, adding, whoSees }: {
         <ul className="divide-y divide-app-border-subtle">
           {jobs.map(({ id: job, day, weather: Weather, weatherLabel, temperature, title, reason }) => (
             <li key={job}>
-              <label className="flex min-h-[76px] cursor-pointer items-center gap-4 px-4 py-3 hover:bg-app-hover has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-primary-500">
+              <label className="flex min-h-[76px] cursor-pointer items-center gap-4 max-[260px]:flex-wrap max-[260px]:justify-between px-4 py-3 hover:bg-app-hover has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-primary-500">
                 <span className="w-10 shrink-0 text-center text-[13px] font-semibold leading-5 text-app-text"><span className="block">{day}</span><Weather role="img" aria-label={weatherLabel} className="mx-auto h-[18px] w-[18px] text-app-text-secondary" /><span className="block tabular-nums">{temperature}</span></span>
-                <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold leading-6 text-app-text">{title}</span><span className="block text-[14px] leading-5 text-app-text-secondary">{reason}</span></span>
+                <span className="min-w-0 flex-1 max-[260px]:order-first max-[260px]:basis-full"><span className="block break-words text-[16px] font-semibold leading-6 text-app-text">{title}</span><span className="block text-[14px] leading-5 text-app-text-secondary">{reason}</span></span>
                 <input type="checkbox" checked={picked.has(job)} onChange={() => onPick(job)} aria-describedby={`${id}-who`} className="h-6 w-6 shrink-0 rounded accent-sky-700 dark:accent-sky-400" />
               </label>
             </li>

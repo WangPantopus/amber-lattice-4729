@@ -78,10 +78,11 @@ export function RowList({ children }: { children: ReactNode }) {
 
 export interface Look { icon: LucideIcon; tile: string }
 
+/** At the largest sizes (a phone at 200%) the icons give way to the words: `max-[260px]` here and below. */
 export function Tile({ look, large = false }: { look: Look; large?: boolean }) {
   const Icon = look.icon;
   return (
-    <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-xl ${large ? 'h-12 w-12' : 'h-10 w-10'} ${look.tile}`}>
+    <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-xl max-[260px]:hidden ${large ? 'h-12 w-12' : 'h-10 w-10'} ${look.tile}`}>
       <Icon size={large ? 22 : 19} strokeWidth={2} />
     </span>
   );
@@ -104,15 +105,15 @@ export function Row({ look, lead, title, line, href, onOpen, trailing, tag, curr
   const inside = (
     <>
       {lead ?? (look ? <Tile look={look} /> : null)}
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 max-[260px]:basis-full">
         <span className="block break-words text-[15px] font-semibold leading-5 text-app-text">{title}</span>
         {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
       </span>
       {tag ? <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-app-text-secondary">{tag}</span> : null}
-      {(href || onOpen) && !hasButton ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /> : null}
+      {(href || onOpen) && !hasButton ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted max-[260px]:hidden" strokeWidth={2.25} /> : null}
     </>
   );
-  const shape = 'flex min-h-[64px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left';
+  const shape = 'flex max-[260px]:basis-full max-[260px]:flex-wrap min-h-[64px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left';
   const press = `${shape} transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500`;
   return (
     <li className={`flex flex-wrap items-center ${current ? 'bg-app-hover' : ''}`}>
@@ -120,7 +121,7 @@ export function Row({ look, lead, title, line, href, onOpen, trailing, tag, curr
         : onOpen ? <button type="button" onClick={onOpen} className={press} data-testid={testId}>{inside}</button>
           : <div className={shape} data-testid={testId}>{inside}</div>}
       {hasButton ? <span className="pr-3">{trailing}</span> : null}
-      {hasUnder ? <div className={`w-full pb-3 pr-4 ${look ? 'pl-[68px]' : 'pl-4'}`}>{under}</div> : null}
+      {hasUnder ? <div className={`w-full pb-3 pr-4 ${look ? 'pl-[68px] max-[260px]:pl-4' : 'pl-4'}`}>{under}</div> : null}
     </li>
   );
 }

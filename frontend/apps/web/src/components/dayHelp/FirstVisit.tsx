@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent, type ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import Link from 'next/link';
 import { Navigation, Sparkles } from 'lucide-react';
 import { ActionButton } from '@/components/decision/Decision';
@@ -24,32 +24,33 @@ export function FirstVisit({ picture, choices, onChoose, askHref }: { picture: R
 }
 
 /** Asked only when the answer needs it, with what happens to it. */
-export function WhereAreYou({ headingId, finding, denied, onUseLocation, onPlace }: {
+export function WhereAreYou({ headingId, finding, denied, typed, onType, onUseLocation, onPlace }: {
   headingId?: string; finding: boolean;
+  /** What they are typing, null until they choose to. The page keeps it, so turning or resizing doesn't lose it. */
+  typed: string | null; onType: (words: string) => void;
   /** The browser said no. */
   denied: boolean;
   onUseLocation: () => void; onPlace: (place: string) => void;
 }) {
-  const [typing, setTyping] = useState(false);
-  const [place, setPlace] = useState('');
+  const place = typed ?? '';
   const submit = (event: FormEvent) => { event.preventDefault(); if (place.trim()) onPlace(place.trim()); };
   return (
     <div className="space-y-4" data-testid="whereAreYou">
       <div>
-        <h2 id={headingId} className="text-[21px] font-bold leading-7 text-app-text">Where are you?</h2>
+        <h2 id={headingId} tabIndex={-1} className="pr-10 outline-none text-[21px] font-bold leading-7 text-app-text">Where are you?</h2>
         <p className="mt-0.5 text-[15px] text-app-text-secondary">So we can find something close.</p>
       </div>
       {denied ? <p role="status" className="text-[15px] text-app-text">Your browser didn’t share your location. You can type a place instead.</p> : null}
       <button type="button" onClick={onUseLocation} disabled={finding} className={`min-h-[52px] w-full gap-2 text-[17px] ${FILLED_BUTTON}`}><Navigation aria-hidden className="h-5 w-5" />{finding ? 'Finding you…' : 'Use my location'}</button>
-      {typing || denied ? (
+      {typed !== null || denied ? (
         <form onSubmit={submit} className="flex flex-wrap gap-2.5">
           <label className="min-w-0 flex-1 basis-48"><span className="sr-only">A street, a place or a town</span>
             {/* It opens because the person asked to type. */}
-            <input autoFocus value={place} onChange={(event) => setPlace(event.target.value)} placeholder="A street, a place or a town" autoComplete="off"
+            <input autoFocus value={place} onChange={(event) => onType(event.target.value)} placeholder="A street, a place or a town" autoComplete="off"
               className={`min-h-[52px] w-full rounded-xl border border-app-border-strong bg-app-surface px-4 text-[16px] text-app-text placeholder:text-app-text-muted ${FOCUS}`} /></label>
           <button type="submit" disabled={!place.trim()} className={`min-h-[52px] ${QUIET_BUTTON}`}>Find something</button>
         </form>
-      ) : <button type="button" onClick={() => setTyping(true)} className={`min-h-[52px] w-full text-[17px] ${QUIET_BUTTON}`}>Type a place</button>}
+      ) : <button type="button" onClick={() => onType('')} className={`min-h-[52px] w-full text-[17px] ${QUIET_BUTTON}`}>Type a place</button>}
       <p className="text-center text-[14px] text-app-text-secondary">Used for this answer, then forgotten.</p>
     </div>
   );

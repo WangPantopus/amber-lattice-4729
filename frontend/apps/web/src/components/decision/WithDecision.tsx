@@ -1,19 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { FOCUS } from '@/components/takenCareOf/parts';
+import { useShortWindow, useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
 import { Decision, Sent } from './Decision';
 import type { DecisionView, SentView } from './types';
-
-function useMedia(query: string): boolean {
-  return useSyncExternalStore(
-    (listener) => { const media = window.matchMedia?.(query); media?.addEventListener('change', listener); return () => media?.removeEventListener('change', listener); },
-    () => !!window.matchMedia?.(query).matches,
-    () => false,
-  );
-}
 
 export type Opened = { kind: 'decision'; view: DecisionView } | { kind: 'sent'; view: SentView }
   /** Something else in the same place; `heading` is the id its title takes. */
@@ -24,8 +17,9 @@ export type Opened = { kind: 'decision'; view: DecisionView } | { kind: 'sent'; 
  * and a whole page where there is little height (200% zoom, a phone on its side). Turning or resizing keeps it open.
  */
 export default function WithDecision({ opened, onClose, children }: { opened: Opened; onClose: () => void; children: ReactNode }) {
-  const wide = useMedia('(min-width: 1024px)');
-  const short = useMedia('(max-height: 560px)');
+  // Beside the page only where the page keeps room of its own next to the app's sidebar.
+  const wide = useTwoColumns();
+  const short = useShortWindow();
   const id = useId();
   const panel = useRef<HTMLElement>(null);
   const key = opened ? `${opened.kind}:${opened.kind === 'other' ? opened.name : opened.view.title}` : null;
@@ -39,6 +33,13 @@ export default function WithDecision({ opened, onClose, children }: { opened: Op
     }
   }, [wide, key]);
   const isOpen = key !== null;
+  // One decision became another in place (the price changed): the keyboard goes to its name, never stays on a button that
+  // now means something else.
+  const lastKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (key && lastKey.current && lastKey.current !== key) document.getElementById(id)?.focus({ preventScroll: true });
+    lastKey.current = key;
+  }, [key, id]);
   useEffect(() => { if (!isOpen && opener.current) { if (document.activeElement === document.body) opener.current.focus(); opener.current = null; } }, [isOpen]);
 
   const body = !opened ? null : opened.kind === 'other' ? opened.body(id) : opened.kind === 'sent' ? <Sent view={opened.view} headingId={id} /> : <Decision view={opened.view} headingId={id} nothingFirst={short} />;
@@ -50,13 +51,13 @@ export default function WithDecision({ opened, onClose, children }: { opened: Op
         <aside ref={panel} tabIndex={-1} role="dialog" aria-labelledby={id} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
           className="sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto border-l border-app-border bg-app-surface px-6 pb-10 pt-3 outline-none" data-testid="decision.beside">
           <div className="flex">{close}</div>
-          {body}
+          <Fragment key={key}>{body}</Fragment>
         </aside>
       ) : null}
       {!wide ? (
         <BottomSheet open={!!opened} onClose={onClose} labelledBy={id} fill={short}>
-          {short ? <div className="flex">{close}</div> : null}
-          {body}
+          <div className={short ? 'flex' : 'pointer-events-none relative z-10 -mb-9 max-[260px]:mb-0 -mr-1 -mt-3 flex [&>*]:pointer-events-auto'}>{close}</div>
+          <Fragment key={key}>{body}</Fragment>
         </BottomSheet>
       ) : null}
     </div>

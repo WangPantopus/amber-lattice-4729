@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';
 import { FILLED_BUTTON, Row, RowList, SOFT_BUTTON, Tile, type Look } from '@/components/takenCareOf/parts';
@@ -43,7 +44,8 @@ export function LocalStories({ title, stories }: { title: string; stories: Local
 export function DayCard({ look, title, line, href, large = false }: { look: Look; title: string; line: string; href?: string; large?: boolean }) {
   const inside = (
     <><Tile look={look} large={large} />
-      <span className="min-w-0"><span className={`block font-bold text-app-text ${large ? 'text-[19px] leading-6' : 'text-[16px] leading-5'}`}>{title}</span><span className="mt-0.5 block text-[15px] leading-5 text-app-text-secondary">{line}</span></span></>
+      <span className="min-w-0"><span className={`block font-bold text-app-text ${large ? 'text-[19px] leading-6' : 'text-[16px] leading-5'}`}>{title}</span><span className="mt-0.5 block text-[15px] leading-5 text-app-text-secondary">{line}</span></span>
+      {href ? <ChevronRight aria-hidden className="ml-auto h-4 w-4 shrink-0 text-app-text-muted" /> : null}</>
   );
   const shape = 'flex items-center gap-3.5 rounded-2xl border border-app-border bg-app-surface p-4';
   return href ? <Link href={href} className={`${shape} transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500`}>{inside}</Link> : <div className={shape}>{inside}</div>;

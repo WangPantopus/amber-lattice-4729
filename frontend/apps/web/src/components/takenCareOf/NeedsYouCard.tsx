@@ -65,7 +65,7 @@ export function RowButton({ button, title }: { button: NeedButton; title: string
 }
 
 /** The task just marked done, while it can be undone. The keyboard moves here, because its own button has gone. */
-export function UndoLine({ title, onUndo }: { title: string; onUndo: () => void }) {
+export function UndoLine({ title, says = 'Done', onUndo }: { title: string; /** What happened ("Skipped. You weren’t charged."). */ says?: string; onUndo: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => { button.current?.focus({ preventScroll: true }); }, [title]);
   // Its time is up while the keyboard is on it: on to what needs them now, instead of the top of the page.
@@ -78,7 +78,7 @@ export function UndoLine({ title, onUndo }: { title: string; onUndo: () => void 
   }, []);
   return (
     <div role="status" className={`flex items-center justify-between gap-3 py-1.5 pl-4 pr-2 ${CARD}`} data-testid="needsYou.undo">
-      <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">Done<span className="sr-only">: {title}</span></span></p>
+      <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">{says}<span className="sr-only">: {title}</span></span></p>
       <button ref={button} type="button" onClick={onUndo} data-testid="needsYou.undo.button" className={`min-h-[44px] shrink-0 rounded-lg px-3 text-[15px] font-semibold text-primary-600 hover:underline ${FOCUS}`}>Undo</button>
     </div>
   );

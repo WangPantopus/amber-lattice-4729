@@ -14,3 +14,10 @@ export const GROUPS: { title: string; screens: [string, string][] }[] = [
   { title: 'Skipping a regular order', screens: [['skip-failed', 'A skip that didn’t go through'], ['still-skip', '7:31: the same card, and you can still skip'], ['too-late', 'Accepted: the only “too late”'], ['no-notices', 'We couldn’t tell you first, so we didn’t order']] },
   { title: 'When the plan falls through', screens: [['table-lost', 'The table fell through'], ['one-missed', 'One person didn’t get it']] },
 ];
+
+/** Drawn too, and built with the real server. */
+export const REAL: [string, string][] = [
+  ['/app/today', 'The menu: one new row, and Today with what exists'],
+  ['/app/taken-care-of', 'Taken care of, with what exists today, and one thing with the controls it has'],
+  ['/app/settings/memory', 'What Pantopus remembers'],
+];

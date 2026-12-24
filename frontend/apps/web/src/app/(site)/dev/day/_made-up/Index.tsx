@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { GROUPS } from './captions';
+import { GROUPS, REAL } from './captions';
 
 export default function Index() {
   return (
@@ -14,6 +14,12 @@ export default function Index() {
           </ul>
         </section>
       ))}
+      <section className="mt-7">
+        <h2 className="mb-2 text-[17px] font-bold text-app-text">On the real site already, with `taken_care_of` on</h2>
+        <ul className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">
+          {REAL.map(([href, caption]) => <li key={href}><Link href={href} className="block px-4 py-3 text-[15px] font-medium text-app-text hover:bg-app-hover">{caption}</Link></li>)}
+        </ul>
+      </section>
     </main>
   );
 }

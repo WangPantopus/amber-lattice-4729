@@ -25,7 +25,7 @@ export function Facts({ facts }: { facts: Fact[] }) {
     <ul className="space-y-3.5">
       {facts.map(({ icon: Icon, title, line }) => (
         <li key={title} className="flex items-start gap-3">
-          <Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-text-secondary" />
+          <Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-text-secondary max-[260px]:hidden" />
           <span className="min-w-0">
             <span className="block break-words text-[16px] font-semibold leading-6 text-app-text">{title}</span>
             {line ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
@@ -56,7 +56,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
       <div className="flex items-start gap-4">
         {view.look ? <Tile look={view.look} large /> : null}
         <div className="min-w-0 flex-1">
-          <h2 id={id} className="break-words text-[21px] font-bold leading-7 text-app-text">{view.title}</h2>
+          <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none max-[260px]:pr-0">{view.title}</h2>
           {view.line ? <p className="mt-0.5 break-words text-[15px] leading-6 text-app-text-secondary">{view.line}</p> : null}
         </div>
       </div>
@@ -73,14 +73,14 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
       ) : null}
       {view.facts?.length ? <Facts facts={view.facts} /> : null}
       {options ? (
-        <fieldset className="space-y-2.5">
+        <fieldset className="min-w-0 space-y-2.5">
           <legend className="sr-only">{view.title}</legend>
           {options.list.map((option) => {
             const on = option.id === options.picked;
             return (
-              <label key={option.id} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-2.5 text-[16px] font-semibold text-app-text has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary-500 ${on ? 'border-primary-600 bg-primary-50' : 'border-app-border-strong bg-app-surface hover:bg-app-hover'}`}>
+              <label key={option.id} className={`flex min-h-[52px] cursor-pointer items-center gap-3 max-[260px]:flex-wrap rounded-xl border px-4 py-2.5 text-[16px] font-semibold text-app-text has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary-500 ${on ? 'border-primary-600 bg-primary-50' : 'border-app-border-strong bg-app-surface hover:bg-app-hover'}`}>
                 <input type="radio" name={`${id}-options`} value={option.id} checked={on} onChange={() => options.onPick(option.id)} className="h-5 w-5 shrink-0 accent-sky-700 dark:accent-sky-400" />
-                <span className="min-w-0 flex-1 break-words">{option.label}</span>
+                <span className="min-w-0 flex-1 break-words max-[260px]:basis-24">{option.label}</span>
                 {option.price ? <span className="shrink-0 tabular-nums text-app-text-secondary">{option.price}</span> : null}
               </label>
             );
@@ -106,6 +106,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
       ) : null}
       {view.good ? <p className="rounded-xl border border-green-200 bg-app-success-bg p-4 text-[16px] font-semibold text-app-text">{view.good}</p> : null}
       {nothingFirst ? nothing : null}
+      <p role="status" className="sr-only">{yes?.working ?? ''}</p>
       {yes || view.others?.length || nothing ? (
         <div className="space-y-2">
           {yes ? (
@@ -132,7 +133,7 @@ export function Sent({ view, headingId }: { view: SentView; headingId?: string }
     <div className="space-y-5 text-center" data-testid="decision.sent">
       <span aria-hidden className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-700 text-white"><Check className="h-7 w-7" strokeWidth={2.75} /></span>
       <div role="status">
-        <h2 id={headingId} className="text-[21px] font-bold leading-7 text-app-text">{view.title}</h2>
+        <h2 id={headingId} tabIndex={-1} className="px-8 outline-none text-[21px] font-bold leading-7 text-app-text">{view.title}</h2>
         <p className="mt-1 text-[15px] leading-6 text-app-text-secondary">{view.line}</p>
       </div>
       {view.offer ? (
