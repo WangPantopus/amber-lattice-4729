@@ -759,7 +759,9 @@ describe('Direct send denied at the persistence boundary', () => {
     });
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // The previous test's message is delivered after its reply: let that finish before this test's socket listens.
+    await new Promise((resolve) => setTimeout(resolve, 25));
     const service = require('../../services/blockService');
     for (const a of [U1, U2, U_BIZ]) for (const b of [U1, U2, U_BIZ]) service.invalidateBlockCache(a, b);
     seedTable('UserBlock', []);

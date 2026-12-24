@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { ChatRoomWithDetails, ChatMessage } from '@pantopus/types';
 import { getInitials } from '@pantopus/ui-utils';
@@ -15,8 +15,8 @@ import ChatSearch from './ChatSearch';
 import ChatNotificationPreference from './ChatNotificationPreference';
 import ErrorState from '@/components/ui/ErrorState';
 import ChatInput from './ChatInput';
-import GigPickerModal from './GigPickerModal';
-import ListingPickerModal from './ListingPickerModal';
+import ChatHeaderActions from './ChatHeaderActions';
+import { useChatAttachments } from './attach/useChatAttachments';
 import ImageLightbox from './ImageLightbox';
 import MessageReactionBar from './MessageReactionBar';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -29,7 +29,6 @@ import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ClipboardList, FileText } from 'lucide-react';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
-import PersonMoney from './PersonMoney';
 import { chatReplyRoomHref } from './chatOutbox';
 
 // The business's quote form; not in the chat page's own scripts.
@@ -65,9 +64,6 @@ export default function ChatRoomView({
   const [historicalMessages, setHistoricalMessages] = useState<ChatMessage[]>([]);
   const [historicalRoomId, setHistoricalRoomId] = useState<string | null>(null);
 
-  // ── Attachment modals ───────────────────────────────────
-  const [showGigPicker, setShowGigPicker] = useState(false);
-  const [showListingPicker, setShowListingPicker] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string; roomId?: string; messageId?: string } | null>(null);
 
   // ── Load current user ─────────────────────────────────
@@ -260,41 +256,7 @@ export default function ChatRoomView({
     [chat, preBidStatus, loadPreBidStatus, lockedNote],
   );
 
-  // ── Attachment action handlers ───────────────────────────
-  const handleAttachAction = useCallback((action: 'gig' | 'listing') => {
-    if (action === 'gig') setShowGigPicker(true);
-    else if (action === 'listing') setShowListingPicker(true);
-  }, []);
-
-  const gigSendMutation = useMutation({
-    mutationFn: async (gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-      return chat.sendSharedMessage({
-        text: gig.title,
-        messageType: 'gig_offer',
-        metadata: { gigId: gig.id, title: gig.title, category: gig.category, price: gig.price, status: gig.status },
-      });
-    },
-  });
-
-  const handleGigSelected = useCallback((gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-    setShowGigPicker(false);
-    gigSendMutation.mutate(gig);
-  }, [gigSendMutation]);
-
-  const listingSendMutation = useMutation({
-    mutationFn: async (listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-      return chat.sendSharedMessage({
-        text: listing.title,
-        messageType: 'listing_offer',
-        metadata: { listingId: listing.id, title: listing.title, category: listing.category, price: listing.price, condition: listing.condition, status: listing.status, imageUrl: listing.imageUrl, isFree: listing.isFree },
-      });
-    },
-  });
-
-  const handleListingSelected = useCallback((listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-    setShowListingPicker(false);
-    listingSendMutation.mutate(listing);
-  }, [listingSendMutation]);
+  const attach = useChatAttachments({ chat });
 
   const handleImageClick = useCallback((url: string, title?: string, roomId?: string, messageId?: string) => {
     setLightboxImage({ url, title, roomId, messageId });
@@ -509,10 +471,10 @@ export default function ChatRoomView({
                 )}
               </div>
             </div>
-            {/* Pay a person (money loop): a one-to-one chat between two people, as yourself; the server decides the rest. */}
+            {/* A one-to-one chat between two people, as yourself. */}
             {!asBusinessUserId && roomInfo?.type === 'direct' && invoicePersonId && currentUserId && invoicePersonId !== currentUserId
               && nonCurrentParticipants.length === 1 && (
-              <PersonMoney otherUserId={invoicePersonId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+              <ChatHeaderActions otherUserId={invoicePersonId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
             )}
             {canQuoteHere && (
               // Phone width: + has it, so the customer's name keeps its room.
@@ -620,7 +582,7 @@ export default function ChatRoomView({
         onTypingChange={chat.onTypingChange}
         disabled={inputDisabled}
         placeholder={inputDisabled ? (launchFeatures.openGigs ? 'Place a bid to continue chatting…' : 'Message limit reached') : 'Type a message…'}
-        onAttachAction={handleAttachAction}
+        attachments={attach.entries}
         attachExtras={[
           ...(canQuoteHere ? [{ key: 'quote', icon: '📝', label: 'Send quote', onSelect: () => setQuoteOpen(true) }] : []),
           ...(canInvoiceHere ? [{ key: 'invoice', icon: '🧾', label: 'Send invoice', onSelect: sendInvoice }] : []),
@@ -640,19 +602,7 @@ export default function ChatRoomView({
           onClose={() => setQuoteOpen(false)} onSent={() => { void chat.refresh(); }} />
       )}
 
-      {/* Gig Picker Modal */}
-      <GigPickerModal
-        open={showGigPicker}
-        onClose={() => setShowGigPicker(false)}
-        onSelectGig={handleGigSelected}
-      />
-
-      {/* Listing Picker Modal */}
-      <ListingPickerModal
-        open={showListingPicker}
-        onClose={() => setShowListingPicker(false)}
-        onSelectListing={handleListingSelected}
-      />
+      {attach.dialogs}
 
       {/* Image Lightbox */}
       <ImageLightbox

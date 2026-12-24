@@ -1,25 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { launchFeatures } from '@/lib/featureFlags';
 
-type AttachAction = 'photos' | 'documents' | 'gig' | 'listing';
-
-/** What else this conversation's + offers (a business's "Send quote"), above what every chat has. */
-export interface ChatAttachExtra {
+/** One thing the + menu offers. */
+export interface ChatAttachEntry {
   key: string;
   icon: string;
   label: string;
+  /** The icon's tile; a business's own entries (violet) by default. */
+  color?: string;
   onSelect: () => void;
 }
 
-interface ChatAttachmentMenuProps {
-  onAction: (action: AttachAction) => void;
-  disabled?: boolean;
-  extras?: ChatAttachExtra[];
-}
-
-export default function ChatAttachmentMenu({ onAction, disabled = false, extras = [] }: ChatAttachmentMenuProps) {
+export default function ChatAttachmentMenu({ entries, disabled = false }: { entries: ChatAttachEntry[]; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -36,21 +29,6 @@ export default function ChatAttachmentMenu({ onAction, disabled = false, extras 
       document.removeEventListener('keydown', keyHandler);
     };
   }, [open]);
-
-  const handleAction = (action: AttachAction) => {
-    setOpen(false);
-    onAction(action);
-  };
-
-  const items: { action: AttachAction; icon: string; label: string; color: string }[] = ([
-    { action: 'photos', icon: '📷', label: 'Photos & Videos', color: 'bg-green-50 text-green-700' },
-    { action: 'documents', icon: '📄', label: 'Documents', color: 'bg-blue-50 text-blue-700' },
-    { action: 'gig', icon: '💼', label: 'Share a Task', color: 'bg-purple-50 text-purple-700' },
-    { action: 'listing', icon: '🏷️', label: 'Share a Listing', color: 'bg-emerald-50 text-emerald-700' },
-  // Launch cut #3 (Marketplace): no "Share a Listing". Launch cut #4 (Open Gigs): no "Share a Task".
-  ] satisfies { action: AttachAction; icon: string; label: string; color: string }[]).filter((item) => (
-    (item.action !== 'listing' || launchFeatures.marketplace) && (item.action !== 'gig' || launchFeatures.openGigs)
-  ));
 
   return (
     <div className="relative" ref={menuRef}>
@@ -70,27 +48,15 @@ export default function ChatAttachmentMenu({ onAction, disabled = false, extras 
 
       {open && (
         <div className="absolute bottom-full left-0 mb-2 w-56 bg-surface rounded-xl shadow-xl border border-app overflow-hidden z-20 animate-in fade-in slide-in-from-bottom-2 duration-150">
-          {extras.map(extra => (
+          {entries.map(entry => (
             <button
-              key={extra.key}
-              data-testid={`chat-attach-${extra.key}`}
-              onClick={() => { setOpen(false); extra.onSelect(); }}
+              key={entry.key}
+              data-testid={`chat-attach-${entry.key}`}
+              onClick={() => { setOpen(false); entry.onSelect(); }}
               className="w-full flex items-center gap-3 px-4 py-3 hover-bg-app transition-colors text-left"
             >
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center text-sm bg-violet-50 text-violet-700">{extra.icon}</span>
-              <span className="text-sm font-medium text-app-text-strong">{extra.label}</span>
-            </button>
-          ))}
-          {items.map(item => (
-            <button
-              key={item.action}
-              onClick={() => handleAction(item.action)}
-              className="w-full flex items-center gap-3 px-4 py-3 hover-bg-app transition-colors text-left"
-            >
-              <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm ${item.color}`}>
-                {item.icon}
-              </span>
-              <span className="text-sm font-medium text-app-text-strong">{item.label}</span>
+              <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm ${entry.color || 'bg-violet-50 text-violet-700'}`}>{entry.icon}</span>
+              <span className="text-sm font-medium text-app-text-strong">{entry.label}</span>
             </button>
           ))}
         </div>

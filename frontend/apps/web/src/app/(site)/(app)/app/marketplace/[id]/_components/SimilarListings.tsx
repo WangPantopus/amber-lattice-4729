@@ -57,7 +57,7 @@ export default function SimilarListings({ listingId }: SimilarListingsProps) {
     const wasSaved = listings.find((l) => l.id === id)?.userHasSaved ?? false;
     flip();
     try {
-      const { saved } = await api.listings.toggleSave(id);
+      const { saved } = await api.listings.toggleSave(id, !wasSaved);
       flip(saved);
     } catch {
       flip(wasSaved);

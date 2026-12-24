@@ -125,8 +125,10 @@ async function chatReadReceipts(roomIds) {
  * Build a reaction summary array for the given message IDs.
  * Returns a Map<messageId, ReactionSummary[]> where each entry is:
  *   { reaction, count, users: [{ id, name, username, identity }], reacted_by_me }
+ * `peopleRead`: people the caller is reading alongside (loadChatPeople). Whoever reacted is nearly always one of the
+ * messages' writers, and then their name costs no round trip of its own.
  */
-async function buildReactionSummary(messageIds, requestingUserId) {
+async function buildReactionSummary(messageIds, requestingUserId, peopleRead = null) {
   if (!messageIds || messageIds.length === 0) return new Map();
 
   const reactions = [];
@@ -149,10 +151,10 @@ async function buildReactionSummary(messageIds, requestingUserId) {
   if (!reactions.length) return new Map();
 
   // The people who reacted, as the chat list names them
-  const people = new Map();
-  const userIds = [...new Set(reactions.map((r) => r.user_id))];
+  const people = new Map(await peopleRead);
+  const userIds = [...new Set(reactions.map((r) => r.user_id))].filter((id) => !people.has(String(id)));
   for (let offset = 0; offset < userIds.length; offset += 100) {
-    for (const [id, person] of await loadChatPeople(userIds.slice(offset, offset + 100))) people.set(id, person);
+    for (const [id, person] of await loadChatPeople(userIds.slice(offset, offset + 100), { required: true })) people.set(id, person);
   }
 
   // Group: messageId -> reaction -> [user_id, ...]

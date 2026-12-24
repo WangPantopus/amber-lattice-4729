@@ -8,9 +8,10 @@ let stopped = true;
 let running = false;
 let again = false;
 // A message to a group is one delivery per member, and each delivery is several database round trips. Four at a time
-// fell behind a busy room for minutes; several lanes, each claiming its own leases, keep up. (claim_chat_push_delivery
-// hands out at most four at once, and never one job to two lanes.)
-const LANES = 4;
+// fell behind a busy room for minutes; a few lanes, each claiming its own leases, keep up. (claim_chat_push_delivery
+// never gives one job to two lanes. A database without its December version hands out at most four per claim.)
+const LANES = 3;
+const PER_CLAIM = 8;
 // Who wrote a message and what its chat is called, for the deliveries of one message that run together.
 const NAMES_MS = 10_000;
 const names = new Map(); // message and identity → { at, value }
@@ -167,9 +168,9 @@ async function deliver(job) {
 // One lane: claims and delivers until nothing is due. A full claim means there is more, so another lane opens.
 async function lane(openAnother) {
   for (let batch = 0; !stopped && batch < 10; batch++) {
-    const jobs = await rpc('claim_chat_push_delivery', { p_limit: 4 });
+    const jobs = await rpc('claim_chat_push_delivery', { p_limit: PER_CLAIM });
     if (!jobs?.length) return;
-    if (jobs.length === 4) openAnother();
+    if (jobs.length >= 4) openAnother();
     await Promise.all(jobs.map(deliver));
   }
   again = true;

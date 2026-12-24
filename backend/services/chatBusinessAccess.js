@@ -13,6 +13,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { hasPermission, canReplyInInbox, inboxRepliers } = require('../utils/businessPermissions');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
+const { isUuid } = require('../utils/pagingValues');
 
 // A draft or closed business isn't public, so no chat names or reaches it (POST /direct). Nor does it start a
 // conversation or write in a direct one as itself: the person would see neither who wrote nor a way to answer. Its
@@ -58,6 +59,7 @@ async function isBusinessAccount(userId) {
 async function canReplyAsBusiness(businessUserId, actorUserId) {
   if (!businessUserId || !actorUserId) return false;
   if (String(businessUserId) === String(actorUserId)) return true;
+  if (!isUuid(businessUserId)) return false;
   if (!(await isBusinessAccount(businessUserId))) return false;
   return canReplyInInbox(businessUserId, actorUserId);
 }

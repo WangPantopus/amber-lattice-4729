@@ -32,7 +32,7 @@ const {
   dropStaffMembership,
 } = require('../services/chatBusinessAccess');
 const s3Service = require('../services/s3Service');
-const { isBlocked, blockedUserIds, blockCheckUnavailable } = require('../services/blockService');
+const { isBlocked, blockedUserIds, recentBlockedUserIds, blockCheckUnavailable } = require('../services/blockService');
 const {
   getGigOwnerMessagingContext,
   closedGigRoomIds,
@@ -44,7 +44,11 @@ const {
   readRoomForWrite,
 } = require('../services/chatGigRoomAccess');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
-const { cardsForChat } = require('../services/chatCards');
+const { cardsForChat, withoutCardMarks } = require('../services/chatCards');
+const { react } = require('../services/chatReactions');
+const { clientMetadata } = require('../services/chatMetadata');
+const { chatAttachmentDetails, PREVIEWED_IMAGES } = require('../services/chatAttachments');
+const chatItems = require('../services/chatItems');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
@@ -75,7 +79,27 @@ const LOCAL_PROFILE_IDENTITY_SELECT = [
   'show_gig_history',
 ].join(', ');
 
-async function loadLocalIdentityMapForUsers(users, { requireProfiles = false } = {}) {
+// `usersRead`: the accounts' own read, when it is under way: the profiles need only their ids, so they don't wait for it.
+async function loadLocalIdentityMapForIds(ids, usersRead) {
+  const wanted = [...new Set((ids || []).filter(Boolean).map(String))];
+  const reads = wanted.length ? readLocalProfiles(wanted) : null;
+  reads?.catch(() => {}); // awaited below, if the accounts could be read
+  const { data, error } = await usersRead;
+  if (error) throw error;
+  return loadLocalIdentityMapForUsers(data || [], { reads });
+}
+
+function readLocalProfiles(ids) {
+  return Promise.all([
+    supabaseAdmin
+      .from('LocalProfile')
+      .select(LOCAL_PROFILE_IDENTITY_SELECT)
+      .in('user_id', ids),
+    verifiedResidentUserIds(ids),
+  ]);
+}
+
+async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null } = {}) {
   const userRows = (users || []).filter(Boolean);
   const usersById = new Map();
   for (const user of userRows) {
@@ -84,13 +108,7 @@ async function loadLocalIdentityMapForUsers(users, { requireProfiles = false } =
   if (usersById.size === 0) return new Map();
 
   // The profiles and the verified-resident check are read together.
-  const [{ data: profiles, error }, residents] = await Promise.all([
-    supabaseAdmin
-      .from('LocalProfile')
-      .select(LOCAL_PROFILE_IDENTITY_SELECT)
-      .in('user_id', [...usersById.keys()]),
-    verifiedResidentUserIds([...usersById.keys()]),
-  ]);
+  const [{ data: profiles, error }, residents] = await (reads || readLocalProfiles([...usersById.keys()]));
 
   if (error) {
     if (requireProfiles) throw error;
@@ -393,6 +411,7 @@ async function retryMessage(clientMessageId, roomId, senderUserId, actorUserId) 
 
 // `roomRead`: the room's own read (readRoomForWrite, settled) when the caller has one under way.
 async function roomMembership(roomId, userId, asBusinessUserId, { activeOnly = false, roomRead = null } = {}) {
+  if (!isUuid(roomId)) return null; // a bad link, not an outage to retry
   const named = asBusinessUserId && String(asBusinessUserId) !== String(userId);
   // The caller's own row and, when no business is named, the task's business don't depend on each other.
   const taskBusinessRead = named ? null : settle(roomRead
@@ -715,8 +734,9 @@ chatRealtime.setHandler(emitCommittedChatChange);
 // `members`: the room's active members as they were when it was written, when the insert brought them back.
 async function deliverNewMessage(io, { room, message, actorUserId, senderUserId = actorUserId, requestId = null, people = null, members = null }) {
   const roomId = room.id;
-  // The durable row was captured in the insert transaction, even if this process exits now.
-  if (message.push_delivery_requested) require('../services/chatPushDelivery').wake();
+  // The durable row was captured in the insert transaction, even if this process exits now. Its commit wakes the
+  // delivery on every API process; without the listener, this one looks for it.
+  if (message.push_delivery_requested && !syncChangedService.isLive()) require('../services/chatPushDelivery').wake();
   if (io) {
     chatRealtime.announce({ t: 'ChatMessage', r: roomId, m: message.id, op: 'INSERT', v: message.sync_version },
       { room, message, people, members });
@@ -936,9 +956,8 @@ function serializeChatMessageForViewer(message, options = {}) {
   const bodyType = safe.message_type ?? safe.type ?? 'text';
   const senderId = sender?.id || safe.user_id;
   const moment = momentField(safe.metadata, options.moments);
-  // A money or quote card (services/chatCards.js) read live for this viewer; only the two parties ever get one.
-  const moneyCard = safe.id ? options.cards?.money.get(safe.id) : null;
-  const quoteCard = safe.id ? options.cards?.quotes.get(safe.id) : null;
+  // The message's live card for this viewer (services/chatCards.js), under its kind's own field.
+  const card = safe.id ? options.cards?.get(safe.id) : null;
   return {
     ...safe,
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
@@ -948,18 +967,20 @@ function serializeChatMessageForViewer(message, options = {}) {
     message_type: bodyType,
     sender: (senderId && options.people?.get(String(senderId))) || serializeUserIdentityForViewer(sender),
     ...(moment ? { moment } : {}),
-    ...(moneyCard ? { money_request: moneyCard } : {}),
-    ...(quoteCard ? { quote: quoteCard } : {}),
+    ...(card || {}),
+    // A copy for a whole room carries no card: each app asks for its own (POST /api/chat/items/cards).
+    ...(!options.cards && chatItems.hasCard(safe) ? { has_item: true } : {}),
   };
 }
 
 // The people who wrote these messages (loadChatPeople).
 function loadMessageSenders(messages) {
-  return loadChatPeople((messages || []).map((message) => message?.sender?.id || message?.user_id));
+  return loadChatPeople((messages || []).map((message) => message?.sender?.id || message?.user_id), { required: true });
 }
 
 // The shared direct and task rooms, each with its sync revisions (chatSyncSnapshot).
 async function personChatRooms(userId, otherUserId, asBusinessUserId) {
+  if (!isUuid(otherUserId)) throw Object.assign(new Error('Conversation not found'), { status: 404 });
   if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, userId)) {
     const error = new Error('Access denied');
     error.status = 403;
@@ -1018,9 +1039,10 @@ async function respondWithChatChanges(req, res, roomIds, identityUserId, snapsho
   const visible = changes.messages.filter((message) => !message.deleted);
   // Read boundaries come with the rooms that changed since the cursor. A read alone moves no room revision:
   // the apps recover reads of their own unconfirmed messages through readMessageIds (messageReadReceipts).
+  const senders = loadMessageSenders(visible);
   const [reactions, people, readReceipts, , moments, cards] = await Promise.all([
-    buildReactionSummary(visible.map((message) => message.id), req.user.id),
-    loadMessageSenders(visible),
+    buildReactionSummary(visible.map((message) => message.id), req.user.id, senders),
+    senders,
     chatReadReceipts(changedRoomIds),
     applyDirectReadReceipts(visible, req.user.id, { identityUserId }),
     momentQuotes(visible, req.user.id),
@@ -1104,7 +1126,7 @@ async function chatSearchRoomContexts(messages, identityUserId) {
       otherByRoom.set(member.room_id, member.user_id);
     }
   }
-  const people = await loadChatPeople([...otherByRoom.values()]);
+  const people = await loadChatPeople([...otherByRoom.values()], { required: true });
   return Object.fromEntries((rooms.data || []).map((room) => {
     const other = ['direct', 'gig'].includes(room.type) ? otherByRoom.get(room.id) : null;
     const identity = other ? people.get(other) : null;
@@ -1565,7 +1587,7 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
       room.is_active = roomIsActive(room, planStates);
     }
     const members = Array.isArray(room.participants) ? room.participants : [];
-    const people = await loadChatPeople(members.map((p) => p.user?.id || p.user_id));
+    const people = await loadChatPeople(members.map((p) => p.user?.id || p.user_id), { required: true });
     res.json({ room: serializeChatRoomForViewer(room, people) });
     
   } catch (err) {
@@ -2135,9 +2157,10 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     // Batch-fetch reactions and senders for all visible messages to avoid N+1 queries
     const visibleMessages = (messages || []).slice(0, lim).reverse();
     const messageIds = visibleMessages.map((m) => m.id).filter(Boolean);
+    const senders = loadMessageSenders(visibleMessages);
     const [reactionMap, people, sendRefusal, , moments, cards] = await Promise.all([
-      buildReactionSummary(messageIds, userId),
-      loadMessageSenders(visibleMessages),
+      buildReactionSummary(messageIds, userId, senders),
+      senders,
       // The thread sends into the pair's direct room, which takes nothing to or from a draft or closed business:
       // the apps lock the composer with this sentence instead of letting a message fail.
       unpublishedDirectRoomRefusal(asBusinessUserId || userId, [otherUserId]).catch((refusalError) => {
@@ -2306,9 +2329,10 @@ router.get('/rooms/:roomId/messages', verifyToken, async (req, res) => {
     // Batch-fetch reactions and senders for all visible messages to avoid N+1 queries
     const visibleMessages = (messages || []).slice(0, lim).reverse();
     const messageIds = visibleMessages.map((m) => m.id).filter(Boolean);
+    const senders = loadMessageSenders(visibleMessages);
     const [reactionMap, people, sendRefusal, , moments, cards] = await Promise.all([
-      buildReactionSummary(messageIds, userId),
-      loadMessageSenders(visibleMessages),
+      buildReactionSummary(messageIds, userId, senders),
+      senders,
       sendRefusalRead,
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: participant.user_id }),
       momentQuotes(visibleMessages, userId),
@@ -2365,10 +2389,9 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // A direct room's people, with what decides whether they may write to each other. A room of more than
     // DIRECT_MEMBER_LIMIT people isn't a direct one, and these rows go unused.
     const directMembersRead = settle(readDirectRoomMembers(roomId));
-    const ownBlocksRead = settle(blockedUserIds(userId));
+    const ownBlocksRead = settle(recentBlockedUserIds(userId));
     // A person writing as themselves is the likely sender; a business or task identity reads its own below.
-    const ownRetryRead = clientMessageId && !asBusinessUserId ? settle(retryMessage(clientMessageId, roomId, userId, userId)) : null;
-    const ownPeopleRead = asBusinessUserId ? null : settle(loadChatPeople([userId]));
+    const ownPeopleRead = asBusinessUserId ? null : settle(loadChatPeople([userId], { required: true }));
     const attachedIds = [...new Set(fileIds.map((id) => String(id)))];
     const filesRead = attachedIds.length ? settle(supabaseAdmin.from('File')
       .select('id, user_id, file_url, original_filename, mime_type, file_size, is_deleted, file_type, metadata')
@@ -2490,7 +2513,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
 
           if ((count || 0) >= PRE_BID_MESSAGE_LIMIT) {
             // The accepted last message can be retried after its response was lost.
-            // Re-read here: a concurrent attempt may have committed after ownRetryRead.
             committedRetryMessage = clientMessageId ? await retryMessage(clientMessageId, roomId, senderUserId, userId) : null;
             if (!committedRetryMessage) {
               return res.status(429).json({
@@ -2543,6 +2565,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
           file_type: f.file_type,
           ...(f.metadata?.live_video_file_id ? { live_video_file_id: f.metadata.live_video_file_id } : {}),
           ...(f.metadata?.live_photo_file_id ? { live_photo_file_id: f.metadata.live_photo_file_id } : {}),
+          ...(f.metadata?.poster_file_id ? { poster_file_id: f.metadata.poster_file_id } : {}),
+          ...chatAttachmentDetails(f.id, f.mime_type, f.metadata),
         };
       });
     }
@@ -2617,12 +2641,13 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     const findRetryMessage = () => retryMessage(clientMessageId, roomId, senderUserId, userId);
     const ownSender = String(senderUserId) === String(userId);
     // Read alongside the write: the reply and the room hear the sender as the chat list names them.
-    const senderPeople = ownSender && ownPeopleRead ? ownPeopleRead.then(settled) : loadChatPeople([senderUserId]);
-    senderPeople.catch(() => {}); // awaited below; a failure surfaces there
-    if (clientMessageId) {
-      const existingMsg = committedRetryMessage || (ownSender && ownRetryRead ? settled(await ownRetryRead) : await findRetryMessage());
-      if (existingMsg) return res.json({ message: serializeChatMessageForViewer(existingMsg, { people: await senderPeople, viewerId: userId }) });
-    }
+    // Without the names the room hears it from the commit's signal instead, which reads them again.
+    const senderPeople = (ownSender && ownPeopleRead ? ownPeopleRead.then(settled) : loadChatPeople([senderUserId], { required: true }))
+      .catch(() => null);
+    const answerRetry = async (existing) => res.json({ message: serializeChatMessageForViewer(existing,
+      { people: await senderPeople || new Map(), viewerId: userId }) });
+    // A retry whose first try was stored finds it when the insert below meets the same client_message_id (23505).
+    if (committedRetryMessage) return answerRetry(committedRetryMessage);
 
     // Insert message
     const messageId = randomUUID();
@@ -2645,14 +2670,13 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (metadata && typeof metadata === 'object') {
       // Only a reply sent through POST /api/moments/:id/reply names a Moment; a client can't attach a Moment's quote
       // (and with it a link to its picture) to a message of its own.
-      const { moment: _quotedMoment, ...clientMetadata } = metadata;
-      // Nor a money or quote card's marks (services/chatCards.js): only the server writes a card.
-      if (['money_request', 'quote'].includes(clientMetadata.kind)) {
-        delete clientMetadata.kind;
-        delete clientMetadata.invoice_id;
-        delete clientMetadata.quote_id;
-      }
-      messageData.metadata = clientMetadata;
+      const { moment: _quotedMoment, ...given } = metadata;
+      // Plain values only (services/chatMetadata.js), and no card's marks (services/chatCards.js): only the server
+      // writes a card.
+      messageData.metadata = withoutCardMarks(clientMetadata(given));
+      // A thing from Pantopus, or a request: checked, and its words and pointer written here (services/chatItems).
+      const thing = await chatItems.admit({ metadata: given, room, senderUserId, actorUserId: userId });
+      if (thing) Object.assign(messageData, { message: thing.text, type: 'text', metadata: thing.metadata });
     }
     if (replyToId) {
       messageData.reply_to_id = replyToId;
@@ -2737,7 +2761,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (error?.code === '23505' && clientMessageId) {
       // A concurrent same-scope insert may have won after the initial lookup.
       const existingMsg = await findRetryMessage();
-      if (existingMsg) return res.json({ message: serializeChatMessageForViewer(existingMsg, { people: await senderPeople, viewerId: userId }) });
+      if (existingMsg) return answerRetry(existingMsg);
       return res.status(409).json({ error: 'Message retry key is already in use' });
     }
 
@@ -2764,11 +2788,14 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     logger.info('message_send_complete', { requestId, roomId, userId, senderUserId, messageId: message.id, durationMs: sendDurationMs,
       checksMs: insertStartMs - sendStartMs, insertMs: insertedMs - insertStartMs });
 
-    res.status(201).json({ message: serializeChatMessageForViewer(message, { people, viewerId: userId }) });
+    res.status(201).json({ message: serializeChatMessageForViewer(message, { people: people || new Map(), viewerId: userId }) });
     
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
+    // Why a thing or a request can't go to this chat (services/chatItems), or a plan's or home's own refusal.
+    const refusal = err.status || err.statusCode;
+    if (refusal >= 400 && refusal < 500) return res.status(refusal).json({ error: err.message, code: err.code });
     logger.error('Message send error', { requestId: req.requestId, roomId: req.body.roomId, userId: req.user?.id, error: err.message });
     res.status(500).json({ error: 'Failed to send message' });
   }
@@ -2791,12 +2818,14 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
       return res.status(400).json({ error: 'Message text is too long' });
     }
     
+    if (!isUuid(messageId)) return res.status(404).json({ error: 'Message not found' });
     // Verify ownership: the person who wrote it, for themselves or for a business they still act for.
-    const { data: message } = await supabaseAdmin
+    const { data: message, error: messageError } = await supabaseAdmin
       .from('ChatMessage')
       .select('user_id, actor_user_id, room_id, type')
       .eq('id', messageId)
-      .single();
+      .maybeSingle();
+    if (messageError) throw chatAccessUnavailable();
 
     const writerIdentities = await messageWriterIdentities(message, userId);
     if (!writerIdentities) {
@@ -2807,21 +2836,24 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     // Someone who left or was removed can no longer rewrite what they said there (a delete still goes through).
     // A business's message already needs the business's active membership (messageWriterIdentities).
     // Read the room and other direct-room members alongside so a block either way stops edits as it stops sends.
-    const [membershipRead, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+    // Its writer's name goes with it, so it is read alongside too.
+    const senderPeople = loadChatPeople([message.user_id], { required: true });
+    senderPeople.catch(() => {});
+    const [membershipRead, room, { data: others, error: othersError }, directMembers] = await Promise.all([
       writerIdentities.length === 0
         ? supabaseAdmin.from('ChatParticipant')
           .select('id').eq('room_id', message.room_id).eq('user_id', userId).eq('is_active', true).maybeSingle()
         : Promise.resolve({ data: { id: true }, error: null }),
-      supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+      readRoomForWrite(message.room_id),
       supabaseAdmin.from('ChatParticipant').select('user_id')
         .eq('room_id', message.room_id).neq('user_id', message.user_id).limit(2),
+      readDirectRoomMembers(message.room_id),
     ]);
     if (membershipRead.error) throw chatAccessUnavailable();
     if (!membershipRead.data) return res.status(403).json({ error: 'Not authorized' });
-    if (await isGigRoomClosedTo(message.room_id, userId, writerIdentities)) {
+    if (!room || (await closedGigRoomIds([room], userId, writerIdentities)).size) {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    if (roomError) throw blockCheckUnavailable();
     if (await isRoomClosedForWrites(message.room_id, room)) {
       return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
     }
@@ -2835,7 +2867,8 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
       }
     }
     // An edit writes too: not in a direct room with a draft or closed business (a delete still goes through).
-    const unpublishedRefusal = await unpublishedRoomRefusal(message.room_id, message.user_id);
+    const unpublishedRefusal = room.type === 'direct'
+      ? await unpublishedDirectRoomRefusal(message.user_id, directMembers.ids, directMembers.unpublished) : null;
     if (unpublishedRefusal) return res.status(403).json(unpublishedRefusal);
 
     const { data: updated, error } = await supabaseAdmin
@@ -2859,12 +2892,12 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
 
     incCounter('chat.message.edited');
     // The edited row names its sender as the room's messages do, so the edit doesn't blank the bubble's name.
-    const [people, moments] = await Promise.all([loadMessageSenders([updated]), momentQuotes([updated])]);
+    const [people, moments] = await Promise.all([senderPeople.catch(() => new Map()), momentQuotes([updated])]);
     // Broadcast via socket
     const io = req.app.get('io');
     if (io && message.room_id) {
       chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: messageId, op: 'UPDATE', v: updated.sync_version },
-        { message: updated, people });
+        { message: updated, room, ...(people.size ? { people } : {}) });
     }
 
     res.json({ message: serializeChatMessageForViewer(updated, { people, viewerId: userId, moments }) });
@@ -2888,13 +2921,15 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
 
     // Prefer explicit soft-delete so message records remain available for audit/disputes.
     // Keep RPC path as fallback for environments that already rely on it.
+    if (!isUuid(messageId)) return res.status(404).json({ error: 'Message not found' });
     const { data: message, error: messageErr } = await supabaseAdmin
       .from('ChatMessage')
-      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type')
+      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type, room:room_id(id, type, gig_id, gig:gig_id(id, user_id, accepted_by))')
       .eq('id', messageId)
-      .single();
+      .maybeSingle();
 
-    if (messageErr || !message) {
+    if (messageErr) throw chatAccessUnavailable();
+    if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
     // A line the server wrote (a plan's note, a money card) stays.
@@ -2904,16 +2939,17 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     if (!writerIdentities) {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    if (await isGigRoomClosedTo(message.room_id, userId, writerIdentities)) {
+    if ((await closedGigRoomIds(message.room ? [message.room] : [], userId, writerIdentities)).size) {
       return res.status(403).json({ error: 'Not authorized' });
     }
     // A deleted message's files go with it: the file route answers 410 for a deleted file, so the
     // other people in the chat can't open them from an old link either. They go first: the message is
     // deleted only once all of them are, so a failure leaves it in place and a repeat delete finishes it.
     const fileIds = [...new Set((Array.isArray(message.attachments) ? message.attachments : [])
-      .map((attachment) => attachment?.id).filter((id) => typeof id === 'string'))];
-    for (const fileId of fileIds) {
-      const { data, error } = await supabaseAdmin.rpc('soft_delete_file', { p_file_id: fileId, p_user_id: userId });
+      .flatMap((attachment) => [attachment?.id, attachment?.poster_file_id]).filter((id) => typeof id === 'string'))];
+    const removals = await Promise.all(fileIds.map((fileId) => supabaseAdmin.rpc('soft_delete_file', { p_file_id: fileId, p_user_id: userId })));
+    for (const [index, { data, error }] of removals.entries()) {
+      const fileId = fileIds[index];
       if (error || (!data?.success && data?.error !== 'File not found or already deleted')) {
         logger.error('Chat attachment delete failed', { requestId: req.requestId, messageId, fileId, error: error?.message || data?.error });
         return res.status(503).json({ error: "Couldn't delete this message's files. Please try again." });
@@ -2948,6 +2984,7 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     res.json({ message: 'Message deleted successfully', sync_version: deletedMessage.sync_version });
     
   } catch (err) {
+    if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Message delete error', { requestId: req.requestId, userId: req.user?.id, messageId: req.params.messageId, error: err.message });
     res.status(500).json({ error: 'Failed to delete message' });
   }
@@ -3382,15 +3419,12 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     const peopleIds = page.entries.map((entry) => entry.other_id).filter(Boolean);
     const visibleRooms = page.entries.map((entry) => entry.room).filter(Boolean);
     const trainIds = visibleRooms.map((room) => room.support_train_id).filter(Boolean);
-    const [users, planStates, trains] = await Promise.all([
-      peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] },
+    // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
+    const [identities, planStates, trains, lastMoments] = await Promise.all([
+      loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
+        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] }),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
-    ]);
-    if (users.error || trains.error) throw users.error || trains.error;
-    const [identities, lastMoments] = await Promise.all([
-      loadLocalIdentityMapForUsers(users.data || []),
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).
       lastMessageMoments(page.entries.map((entry) => ({
         key: entry.entry_key,
@@ -3398,6 +3432,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         lastAt: entry.last_message ? entry.last_message_at : null,
       })), userId, req.user),
     ]);
+    if (trains.error) throw trains.error;
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
     const muted = new Set(preferences.data?.chat_muted_user_ids || []);
     const conversations = page.entries.map((entry) => {
@@ -3544,7 +3579,8 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
 router.get('/conversations/:otherUserId/topics', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
-    const { otherUserId } = req.params;
+    if (!isUuid(req.params.otherUserId)) return res.status(400).json({ error: 'Invalid user' });
+    const otherUserId = req.params.otherUserId.toLowerCase();
 
     const uid1 = userId < otherUserId ? userId : otherUserId;
     const uid2 = userId < otherUserId ? otherUserId : userId;
@@ -3579,98 +3615,13 @@ router.get('/conversations/:otherUserId/topics', verifyToken, async (req, res) =
  */
 router.post('/messages/:messageId/react', verifyToken, reactionLimiter, validate(reactToMessageSchema), async (req, res) => {
   try {
-    const userId = req.user.id;
-    const { messageId } = req.params;
     const { reaction, reacted } = req.body;
-
-    // Verify message exists and is not deleted
-    const { data: message, error: msgErr } = await supabaseAdmin
-      .from('ChatMessage')
-      .select('id, room_id')
-      .eq('id', messageId)
-      .eq('deleted', false)
-      .maybeSingle();
-
-    if (msgErr || !message) {
-      return res.status(404).json({ error: 'Message not found' });
-    }
-
-    // Verify user is an active participant of the room. The room and its other members are read alongside: in a
-    // direct chat, a block either way stops reactions as it stops messages, whether or not the other person is
-    // still active in it.
-    const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
-      supabaseAdmin
-        .from('ChatParticipant')
-        .select('id')
-        .eq('room_id', message.room_id)
-        .eq('user_id', userId)
-        .eq('is_active', true)
-        .maybeSingle(),
-      supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
-      supabaseAdmin.from('ChatParticipant').select('user_id')
-        .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
-    ]);
-
-    if (!participant) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    if (await isGigRoomClosedTo(message.room_id, userId)) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    if (roomError) throw blockCheckUnavailable();
-    if (await isRoomClosedForWrites(message.room_id, room)) {
-      return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
-    }
-    if (room?.type === 'direct') {
-      if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
-      for (const other of others) {
-        if (await isBlocked(userId, other.user_id)) {
-          return res.status(403).json({ error: 'Unable to message this user' });
-        }
-      }
-    }
-
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('MessageReaction')
-      .select('id')
-      .eq('message_id', messageId)
-      .eq('user_id', userId)
-      .eq('reaction', reaction)
-      .maybeSingle();
-    if (existingError) throw existingError;
-
-    // A repeat of the same request (a retry after a lost reply) leaves the asked-for state in place.
-    const wanted = typeof reacted === 'boolean' ? reacted : !existing;
-    if (existing && !wanted) {
-      const { error } = await supabaseAdmin
-        .from('MessageReaction')
-        .delete()
-        .eq('id', existing.id);
-      if (error) throw error;
-    } else if (!existing && wanted) {
-      const { error } = await supabaseAdmin
-        .from('MessageReaction')
-        .insert({ message_id: messageId, user_id: userId, reaction });
-      // A concurrent repeat may have inserted the requested reaction already.
-      if (error && error.code !== '23505') throw error;
-    }
-
+    const { refusal, reactions } = await react({ userId: req.user.id, messageId: req.params.messageId, reaction, reacted });
+    if (refusal) return res.status(refusal.status).json({ error: refusal.error, ...(refusal.code ? { code: refusal.code } : {}) });
     incCounter('chat.reaction.toggled');
-
-    // Build updated reaction summary
-    const summaryMap = await buildReactionSummary([messageId], userId);
-    const reactions = summaryMap.get(messageId) || [];
-
-    // Broadcast via socket
-    const io = req.app.get('io');
-    if (io) {
-      const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', messageId).maybeSingle();
-      if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: messageId, op: 'UPDATE', v: current.sync_version });
-    }
-
     res.json({ reactions });
   } catch (err) {
-    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
+    if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
     logger.error('React to message error', { requestId: req.requestId, userId: req.user?.id, messageId: req.params.messageId, error: err.message });
     res.status(500).json({ error: 'Failed to toggle reaction' });
   }
@@ -3730,7 +3681,7 @@ router.get('/messages/:messageId/reactions', verifyToken, async (req, res) => {
 // Allow auth token via query param for contexts where headers can't be set
 // (e.g. React Native <Image source={{ uri }}> or <a href> downloads).
 // The chat image types an upload accepts (s3Service ALLOWED_IMAGE_TYPES; never SVG): served from this API.
-const STREAMED_CHAT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
+const STREAMED_CHAT_IMAGE_TYPES = PREVIEWED_IMAGES;
 
 function tokenFromQuery(req, _res, next) {
   if (!req.headers.authorization && !req.cookies?.pantopus_access && req.query.token) {
@@ -3764,13 +3715,15 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     if (req.query.variant !== undefined && !thumbnail) {
       return res.status(400).json({ error: 'Unknown file variant' });
     }
+    if (!isUuid(fileId)) return res.status(404).json({ error: 'File not found' });
 
     // Look up the file record
-    const { data: file, error: fileErr } = await supabaseAdmin
+    const readFile = (id) => supabaseAdmin
       .from('File')
       .select('id, file_path, file_url, original_filename, mime_type, file_size, metadata, is_deleted, file_type, access_count')
-      .eq('id', fileId)
+      .eq('id', id)
       .maybeSingle();
+    const { data: file, error: fileErr } = await readFile(fileId);
 
     if (fileErr) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
     if (!file) return res.status(404).json({ error: 'File not found' });
@@ -3787,34 +3740,39 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
 
     // Verify the requesting user is an active participant in the room, or acts for a business that is (its inbox
     // shows the room's photos; owners and staff aren't members of their business's rooms)
-    const { data: participant, error: membershipError } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('id')
-      .eq('room_id', roomId)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .maybeSingle();
+    // Every picture in a conversation waits for these, so they are read together and answered in this order.
+    const poster = thumbnail && !STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type) ? file.metadata?.poster_file_id : null;
+    const [{ data: participant, error: membershipError }, room, { data: deletedWith, error: deletedWithError }, posterRead] = await Promise.all([
+      supabaseAdmin
+        .from('ChatParticipant')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .maybeSingle(),
+      readRoomForWrite(roomId),
+      // A deleted message's files are gone for everyone, from a link saved before the delete too, even where the
+      // file itself wasn't marked deleted (an older delete that failed partway, or a file someone else uploaded).
+      // Matched by the stored id (the path's may differ in case, which a JSON match would miss), as a JSON string:
+      // supabase-js sends an array as a Postgres array literal, which a jsonb column refuses.
+      supabaseAdmin
+        .from('ChatMessage')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('deleted', true)
+        .contains('attachments', JSON.stringify([{ id: file.id }]))
+        .limit(1),
+      poster ? readFile(poster) : null,
+    ]);
     if (membershipError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
     const actingFor = participant ? null : await actingBusinessInRoom(roomId, userId);
 
     if (!participant && !actingFor) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
-    if (await isGigRoomClosedTo(roomId, userId, actingFor ? [actingFor] : [])) {
+    if (!room || (await closedGigRoomIds([room], userId, actingFor ? [actingFor] : [])).size) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
-
-    // A deleted message's files are gone for everyone, from a link saved before the delete too, even where the
-    // file itself wasn't marked deleted (an older delete that failed partway, or a file someone else uploaded).
-    // Matched by the stored id (the path's may differ in case, which a JSON match would miss), as a JSON string:
-    // supabase-js sends an array as a Postgres array literal, which a jsonb column refuses.
-    const { data: deletedWith, error: deletedWithError } = await supabaseAdmin
-      .from('ChatMessage')
-      .select('id')
-      .eq('room_id', roomId)
-      .eq('deleted', true)
-      .contains('attachments', JSON.stringify([{ id: file.id }]))
-      .limit(1);
     if (deletedWithError) {
       logger.error('Chat file message check failed', { requestId: req.requestId, fileId, error: deletedWithError.message });
       return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
@@ -3823,8 +3781,15 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
       return res.status(410).json({ error: 'File has been deleted' });
     }
 
+    // A video's preview is the still its sender's app made: a file of its own, in this same room.
+    let preview = file;
     if (thumbnail && !STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type)) {
-      return res.status(415).json({ error: 'Thumbnails are available only for images' });
+      preview = posterRead?.data;
+      if (posterRead?.error) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
+      if (!preview || preview.is_deleted || preview.metadata?.poster_of_file_id !== file.id
+        || String(preview.metadata?.room_id) !== String(roomId) || !STREAMED_CHAT_IMAGE_TYPES.has(preview.mime_type)) {
+        return res.status(415).json({ error: 'This file has no preview' });
+      }
     }
 
     const trackAccess = () => supabaseAdmin
@@ -3837,11 +3802,11 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     // Received media belongs in each client's explicit encrypted,
     // account-scoped store. Generic HTTP/OS image caches must not retain a
     // plaintext copy that outlives sign-out or a room's access generation.
-    if (STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type)) {
+    if (thumbnail || STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type)) {
       let object;
       try {
         if (thumbnail) {
-          const buffer = await require('../services/chatThumbnails').getThumbnail(file);
+          const buffer = await require('../services/chatThumbnails').getThumbnail(preview);
           if (res.destroyed) return;
           trackAccess();
           return res.type('image/webp').set('Content-Length', String(buffer.length)).end(buffer);

@@ -294,8 +294,11 @@ function itemOf(row, page, parties, filter) {
   };
 }
 
-/** GET /api/me/transactions: one page. `user` is the signed-in person (req.user). Throws { statusCode, code, message }. */
-async function list(user, { filter, kind, limit, cursor } = {}) {
+/**
+ * GET /api/me/transactions: one page. `user` is the signed-in person (req.user). Throws { statusCode, code, message }.
+ * `orThrow`: also when it can't be told whether their email is confirmed, instead of leaving out what was booked by it.
+ */
+async function list(user, { filter, kind, limit, cursor } = {}, { orThrow = false } = {}) {
   const wanted = filter || 'all';
   if (!FILTERS.includes(wanted)) throw fail(400, 'INVALID_FILTER', 'Choose a filter from the list.');
   const kinds = kindsFrom(kind);
@@ -303,7 +306,10 @@ async function list(user, { filter, kind, limit, cursor } = {}) {
   const scope = scopeOf(wanted, kinds);
   const after = decodeCursor(cursor, scope);
   // Bookings made with their email and no account are theirs once that email is confirmed, as in My bookings.
-  const email = await require('./scheduling/bookingService').confirmedEmailOf(user).catch(() => null);
+  const email = await require('./scheduling/bookingService').confirmedEmailOf(user).catch((err) => {
+    if (orThrow) throw Object.assign(unavailable(), { cause: err });
+    return null;
+  });
   const { data, error } = await supabaseAdmin.rpc('customer_transactions_page', {
     p_user_id: user.id, p_email: email, p_filter: wanted, p_kinds: kinds, p_limit: size,
     p_after_key: after?.key || null, p_after_kind: after?.kind || null, p_after_id: after?.id || null,

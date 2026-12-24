@@ -298,7 +298,8 @@ export async function sendMessage(data: {
   topicId?: string;
   clientMessageId?: string;
 }): Promise<{ message: ChatMessage }> {
-  return post<{ message: ChatMessage }>('/api/chat/messages', data);
+  // A lost connection shouldn't hold a message for the usual 30 seconds: with a clientMessageId, asking again is safe.
+  return post<{ message: ChatMessage }>('/api/chat/messages', data, data.clientMessageId ? { timeout: 10_000 } : undefined);
 }
 
 /**

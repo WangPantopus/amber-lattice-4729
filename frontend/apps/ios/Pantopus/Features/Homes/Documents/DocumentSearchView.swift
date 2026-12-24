@@ -18,11 +18,17 @@ struct DocumentSearchView: View {
     }
 
     var body: some View {
+        SensitiveScreenGuard(reason: DocumentsCopy.guardReason, onRejected: viewModel.onCancel) {
+            guardedBody
+        }
+    }
+
+    private var guardedBody: some View {
         // On a big screen the search opens on every document, not on an empty column beside an empty side; the keyboard
         // waits for a tap on the field, so it doesn't cover them.
         let listsAll = WideLayout.isBigScreen
         let failed = listsAll && viewModel.couldNotRead
-        SearchListShell(
+        return SearchListShell(
             placeholder: "Search documents",
             query: Binding(
                 get: { viewModel.query },
@@ -60,6 +66,7 @@ struct DocumentSearchView: View {
         // system bar so there's no double chrome.
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("documentSearch")
+        .sensitiveScreen()
         .task { await viewModel.load() }
         .safeAreaInset(edge: .bottom) {
             if failed, !viewModel.isLoading {

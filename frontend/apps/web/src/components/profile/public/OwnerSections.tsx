@@ -184,7 +184,7 @@ function AccountRow({ icon, label, value, onClick }: { icon: ReactNode; label: s
  * Your account: the places the old profile dashboard opened, as one short list (Connections with a count, Support
  * Trains, My tasks, Wallet, Saved places, My homes, Invite neighbors, Settings & privacy, Help), then Log out.
  */
-export function AccountSection() {
+export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
   const router = useRouter();
   const iconClass = 'w-5 h-5';
   const connections = useQuery({
@@ -253,6 +253,8 @@ export function AccountSection() {
           <AccountRow icon={<Briefcase className={iconClass} />} label="My listings" onClick={() => router.push('/app/my-listings')} />
         )}
         <AccountRow icon={<Wallet className={iconClass} />} label="Wallet" onClick={() => router.push('/app/wallet')} />
+        {/* On the page without a Record tab, where Saved is otherwise (components/saved/SavedRecordCard). */}
+        {saved && <AccountRow icon={<Bookmark className={iconClass} />} label="Saved" onClick={() => router.push('/app/saved')} />}
         <AccountRow icon={<Bookmark className={iconClass} />} label="Saved places" onClick={() => router.push('/app/place?savedPlace=all')} />
         <AccountRow icon={<Home className={iconClass} />} label="My homes" onClick={() => router.push('/app/homes')} />
         <AccountRow

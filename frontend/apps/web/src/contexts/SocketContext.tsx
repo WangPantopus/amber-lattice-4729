@@ -15,6 +15,7 @@ import type { Socket, io as connectSocketIo } from 'socket.io-client';
 import { clearAuthSession, getAuthToken, onTokenChange, refreshAuthSession } from '@pantopus/api';
 import { API_BASE_URL } from '@pantopus/utils';
 import { SESSION_ENDED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
+import { ROOM_EVENTS, noteRoomEvent } from '@/lib/chatEcho';
 
 // ── Context ──────────────────────────────────────────────────
 
@@ -195,9 +196,25 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         if (socketRef.current !== nextSocket) return;
         console.warn('[Socket] Connection retry:', err.message);
         setConnected(false);
+        const wait = nextRetryWait();
         // socket.io schedules the next attempt right after this event.
-        nextSocket.io.reconnectionDelayMax(nextRetryWait());
+        nextSocket.io.reconnectionDelayMax(wait);
+        // Except when the server answered and refused: then it gives up for good. After a sleep longer than the access
+        // cookie's hour, or while the server can't read its sessions, live updates used to stop until a reload.
+        if (nextSocket.active) return;
+        setTimeout(() => {
+          if (retired || socketRef.current !== nextSocket || nextSocket.connected) return;
+          // "Authentication unavailable" says nothing about this session. Anything else is the sign-in: renew it first.
+          if (/unavailable/i.test(err.message)) { nextSocket.connect(); return; }
+          void refreshAuthSession({ trigger: 'session_revoked' }).then((result) => {
+            if (retired || socketRef.current !== nextSocket) return;
+            // A sign-in that really ended is noticed by the page's next request, which leaves for sign-in.
+            if (result.status !== 'invalid') nextSocket.connect();
+          });
+        }, wait);
       });
+
+      for (const event of ROOM_EVENTS) nextSocket.on(event, (payload: unknown) => noteRoomEvent(event, payload));
 
       nextSocket.on('auth:session_revoked', (payload?: { reason?: string }) => {
         // A sign-out in this browser revokes its own session too; the tab that
