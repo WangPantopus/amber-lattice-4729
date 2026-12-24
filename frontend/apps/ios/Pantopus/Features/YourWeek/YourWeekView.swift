@@ -71,7 +71,7 @@ struct YourWeekView: View {
         }
     }
 
-    @ViewBuilder private var house: some View {
+    private var house: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let added {
                 addedCard(added)
