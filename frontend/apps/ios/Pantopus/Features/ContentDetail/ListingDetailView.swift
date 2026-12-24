@@ -69,6 +69,7 @@ public struct ListingDetailView: View {
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
         .sendsInChat($sendingInChat)
+        .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(

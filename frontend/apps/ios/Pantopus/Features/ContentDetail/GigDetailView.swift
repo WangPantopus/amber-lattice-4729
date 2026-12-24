@@ -117,6 +117,7 @@ public struct GigDetailView: View {
             stopLifetime?.retire()
         }
         .sendsInChat($sendingInChat)
+        .hearsSaved { viewModel.heard($0) }
         .sheet(item: $bidSheetTarget) { target in
             EditBidSheetView(
                 target: target,

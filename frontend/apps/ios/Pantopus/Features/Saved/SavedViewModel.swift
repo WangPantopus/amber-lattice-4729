@@ -249,8 +249,9 @@ final class SavedViewModel: ListOfRowsDataSource {
         )
     }
 
+    /// One just taken off too: its page stays open beside the list, where it can be saved again.
     func item(ofRow id: String) -> SavedItemDTO? {
-        taken[id] == nil ? items.first { $0.key == id } : nil
+        items.first { $0.key == id }
     }
 
     private func open(_ item: SavedItemDTO) {
@@ -270,6 +271,7 @@ final class SavedViewModel: ListOfRowsDataSource {
             // Read again meanwhile: the list no longer has it.
             if taken[item.key] != nil { taken[item.key] = Taken(undo: answer.undo) }
             AccessibilityNotification.Announcement(SavedWords.removed(item)).post()
+            SavedChange.tell(item.kind, item.itemId, saved: false)
         } catch {
             if taken.removeValue(forKey: item.key) != nil { count(item, by: 1) }
             problem = ToastMessage(text: "Couldn't take it off Saved. Try again.", kind: .error)
@@ -284,9 +286,19 @@ final class SavedViewModel: ListOfRowsDataSource {
         do {
             _ = try await api.request(SavedEndpoints.undo(token), as: SavedRestoredDTO.self)
             if taken.removeValue(forKey: item.key) != nil { count(item, by: 1) }
+            SavedChange.tell(item.kind, item.itemId, saved: true)
         } catch {
             problem = ToastMessage(text: "Couldn't put it back. Save it again from its own page.", kind: .error)
         }
+        draw()
+    }
+
+    /// Its own page saved it or took it off: the row says so in its place.
+    func heard(_ change: SavedChange) {
+        guard let item = items.first(where: { $0.kind == change.kind && $0.itemId == change.id }),
+              change.saved == (taken[item.key] != nil) else { return }
+        taken[item.key] = change.saved ? nil : Taken()
+        count(item, by: change.saved ? 1 : -1)
         draw()
     }
 

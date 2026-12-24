@@ -126,6 +126,11 @@ public final class ListingDetailViewModel {
         URL(string: "https://pantopus.com/listing/\(listingId)") ?? AppEnvironment.current.apiBaseURL
     }
 
+    /// Saved or taken off in the list beside this page.
+    func heard(_ change: SavedChange) {
+        if change.kind == "item", change.id == listingId, !isSaveInFlight { isSaved = change.saved }
+    }
+
     /// The cover's bookmark chip. `POST /api/listings/:id/save` asks for the
     /// state it wants and answers it: the chip flips at once and settles
     /// on that answer, or flips back and returns `false` so the view can
@@ -140,6 +145,7 @@ public final class ListingDetailViewModel {
         do {
             let response: ListingSaveResponse = try await api.request(ListingsEndpoints.save(id: listingId, saved: target))
             isSaved = response.saved ?? target
+            SavedChange.tell("item", listingId, saved: isSaved)
             return true
         } catch {
             isSaved = !target

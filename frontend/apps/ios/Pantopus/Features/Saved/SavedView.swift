@@ -23,6 +23,7 @@ struct SavedView: View {
             .opensBeside(openBeside, placeholder: "Pick something you saved to see it here.", icon: .bookmark) { row in
                 viewModel.item(ofRow: row.id).flatMap(Self.beside).map { [$0] } ?? []
             }
+            .hearsSaved { viewModel.heard($0) }
             .overlay(alignment: .bottom) { toasts }
             .onReceive(NotificationCenter.default.publisher(for: .savedOpensFieldGuide)) { _ in showsFieldGuide = true }
             .sheet(isPresented: $showsFieldGuide) {

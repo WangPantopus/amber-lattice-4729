@@ -85,6 +85,30 @@ enum SavedWords {
     }
 }
 
+/// A post, task or item was saved or taken off Saved: the list and the thing's own page, which stand side by side on a big
+/// screen, each show what the other did.
+struct SavedChange {
+    let kind: String
+    let id: String
+    let saved: Bool
+
+    static let name = Notification.Name("savedChanged")
+
+    @MainActor
+    static func tell(_ kind: String, _ id: String, saved: Bool) {
+        NotificationCenter.default.post(name: name, object: SavedChange(kind: kind, id: id, saved: saved))
+    }
+}
+
+extension View {
+    /// Hears that something was saved or taken off Saved on another screen.
+    func hearsSaved(_ hear: @escaping @MainActor (SavedChange) -> Void) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: SavedChange.name)) { note in
+            if let change = note.object as? SavedChange { hear(change) }
+        }
+    }
+}
+
 /// Saved, asked for while your profile is in front: the Profile tab's, or the one over the screen (`inCover`).
 struct SavedRequest: Equatable {
     let id = UUID()
