@@ -2,14 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ChatAttachmentMenu, { type ChatAttachExtra } from './ChatAttachmentMenu';
+import ChatAttachmentMenu, { type ChatAttachEntry } from './ChatAttachmentMenu';
 import EmojiPickerPopover, { preloadEmojiPicker } from './EmojiPickerPopover';
 import type { ChatReplyQuote } from './ChatMessageBubble';
 import { chatDraftCommit, chatDraftSignature, loadChatDraft, saveChatDraft,
   type ChatComposerDraft, type ChatDraftConfig, type ChatDraftSnapshot } from './chatDrafts';
 import type { ChatDraftCommit } from './chatStorage';
-
-type AttachAction = 'photos' | 'documents' | 'gig' | 'listing';
 
 interface ChatInputProps {
   onSend: (text: string, files?: File[], draft?: ChatDraftCommit) => Promise<void>;
@@ -17,10 +15,10 @@ interface ChatInputProps {
   sending: boolean;
   disabled?: boolean;
   placeholder?: string;
-  /** Called when the user picks "Share a Task" or "Share a Listing" from the attachment menu */
-  onAttachAction?: (action: 'gig' | 'listing') => void;
-  /** More for the attachment menu: a business's "Send quote" and "Send invoice". */
-  attachExtras?: ChatAttachExtra[];
+  /** The + menu under photos and documents: what every chat can send (`useChatAttachments`). */
+  attachments?: ChatAttachEntry[];
+  /** Above them: a business's "Send quote" and "Send invoice". */
+  attachExtras?: ChatAttachEntry[];
   /** Compact mode for mini chat widget — removes max-width and reduces padding */
   compact?: boolean;
   /** The message the next send replies to, shown above the field ("Replying to …"). */
@@ -37,7 +35,7 @@ interface ChatInputProps {
   initialText?: string;
 }
 
-export default function ChatInput({ onSend, draft, sending, disabled = false, placeholder = 'Type a message…', onAttachAction, compact = false, replyingTo = null, onCancelReply, editingMessage = null, onCancelEdit, onSaveEdit, typingPeerCount = 0, onTypingChange, lockedNote = null, initialText, attachExtras }: ChatInputProps) {
+export default function ChatInput({ onSend, draft, sending, disabled = false, placeholder = 'Type a message…', attachments = [], compact = false, replyingTo = null, onCancelReply, editingMessage = null, onCancelEdit, onSaveEdit, typingPeerCount = 0, onTypingChange, lockedNote = null, initialText, attachExtras = [] }: ChatInputProps) {
   const [text, setText] = useState('');
   const [editText, setEditText] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
@@ -201,23 +199,18 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
     setSelectedFiles(prev => prev.filter((_, i) => i !== idx));
   };
 
-  const handleAttachAction = (action: AttachAction) => {
-    if (action === 'photos') {
-      // Open file picker for images/videos
-      if (fileInputRef.current) {
-        fileInputRef.current.accept = 'image/*,video/*';
-        fileInputRef.current.click();
-      }
-    } else if (action === 'documents') {
-      // Open file picker for any file type
-      if (fileInputRef.current) {
-        fileInputRef.current.accept = '';
-        fileInputRef.current.click();
-      }
-    } else if (action === 'gig' || action === 'listing') {
-      onAttachAction?.(action);
-    }
+  /** Photos and videos only, or any file. */
+  const pickFiles = (accept: string) => {
+    if (!fileInputRef.current) return;
+    fileInputRef.current.accept = accept;
+    fileInputRef.current.click();
   };
+  const attachEntries: ChatAttachEntry[] = [
+    ...attachExtras,
+    { key: 'photos', icon: '📷', label: 'Photos & Videos', color: 'bg-green-50 text-green-700', onSelect: () => pickFiles('image/*,video/*') },
+    { key: 'documents', icon: '📄', label: 'Documents', color: 'bg-blue-50 text-blue-700', onSelect: () => pickFiles('') },
+    ...attachments,
+  ];
 
   if (lockedNote) {
     return (
@@ -272,7 +265,7 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
         )}
         <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handlePickFiles} />
         <div className="flex gap-2 items-end">
-          <ChatAttachmentMenu onAction={handleAttachAction} extras={attachExtras} disabled={sending || inputDisabled || Boolean(editingMessage)} />
+          <ChatAttachmentMenu entries={attachEntries} disabled={sending || inputDisabled || Boolean(editingMessage)} />
           <div className="relative">
             <button
               ref={emojiBtnRef}
