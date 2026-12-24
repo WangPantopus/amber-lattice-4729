@@ -1443,5 +1443,5 @@ extension GigComposeViewModel: WizardStepNaming {
         Self.stepNameList
     }
 
-    private static let stepNameList = ["Describe it", "Details", "Budget", "Review"]
+    private static let stepNameList = ["Describe it", "Details", "Price", "Review"]
 }
