@@ -43,11 +43,7 @@ final class TakenCareOfFlags {
     /// Re-reads the switch for `account` (the signed-in user id); nil turns it off. `force` skips the 30-second reuse.
     func refresh(account newAccount: String?, force: Bool = false) async {
         guard let newAccount else {
-            inFlight?.cancel()
-            inFlight = nil
-            account = nil
-            lastChecked = nil
-            apply(false)
+            signedOut()
             return
         }
         if newAccount != account {
@@ -66,6 +62,15 @@ final class TakenCareOfFlags {
         inFlight = task
         await task.value
         if inFlight == task { inFlight = nil }
+    }
+
+    /// Sign-out: off at once, and nothing of the last account's answer is left for the next.
+    func signedOut() {
+        inFlight?.cancel()
+        inFlight = nil
+        account = nil
+        lastChecked = nil
+        apply(false)
     }
 
     /// A route of the page answered 404 (the switch went off for this account): read it again now.

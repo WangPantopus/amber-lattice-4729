@@ -12,6 +12,8 @@ import SwiftUI
 struct TakingCareList: View {
     /// "Pantopus is taking care of 3 things", said until the things themselves are here, and while they are paused.
     let words: String
+    /// When Today last read its list: the things are read again with it.
+    let readAt: Date?
     let isPaused: Bool
     let viewModel: TakenCareOfViewModel
     /// A thing on it, or nil for the page.
@@ -49,7 +51,7 @@ struct TakingCareList: View {
                 }
             }
         }
-        .task(id: words) { await viewModel.load() }
+        .task(id: "\(words)|\(readAt?.timeIntervalSince1970 ?? 0)") { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.takingCare.list")
     }

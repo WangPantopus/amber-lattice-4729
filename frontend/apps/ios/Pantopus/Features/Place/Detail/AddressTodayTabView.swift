@@ -79,8 +79,8 @@ struct AddressTodayTabView: View {
                 await loadBrief()
                 await refreshAreaIfOld()
             }
-            // Needs you reads again each time Today shows, beside the place.
-            .task(id: resolveKey) {
+            // Needs you reads again each time Today shows, beside the place, and when the simpler Today goes on or off.
+            .task(id: "\(resolveKey)|\(TakenCareOfFlags.shared.isOn)") {
                 if rootTabs.selected == .today { await needsYou.load() }
             }
             .modifier(TodayNowUpdates(model: now, page: $nowPage, account: currentUserID, homeId: shownHomeId, isKnown: resolved))

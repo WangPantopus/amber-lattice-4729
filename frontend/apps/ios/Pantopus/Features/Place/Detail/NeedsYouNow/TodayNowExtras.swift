@@ -25,16 +25,26 @@ struct TodayNowExtras {
     /// The home Today shows, whose pickup days it can show.
     let homeId: String?
     let tabs: RootTabModel
+    /// The pickup days are on Today itself: a page over it makes way.
+    let onShowToday: () -> Void
 
-    init(model: NeedsYouNowModel, page: Binding<TodayNowPage?>, homeId: String?, tabs: RootTabModel) {
+    init(
+        model: NeedsYouNowModel,
+        page: Binding<TodayNowPage?>,
+        homeId: String?,
+        tabs: RootTabModel,
+        onShowToday: @escaping () -> Void = {}
+    ) {
         self.model = model
         _page = page
         self.homeId = homeId
         self.tabs = tabs
+        self.onShowToday = onShowToday
     }
 
     /// A task opens over Today; everything else through its link, and Back comes back here.
     func open(_ thing: NeedsYouThing) {
+        guard !model.hasJustChanged else { return }
         if let task = thing.task {
             page = .task(task)
         } else if let link = thing.link, !link.isEmpty {
@@ -45,7 +55,9 @@ struct TodayNowExtras {
         }
     }
 
+    /// Nothing for half a second after another thing came first: the second of two quick taps was meant for the one before.
     func act(_ thing: NeedsYouThing, _ act: NeedsYouAct) {
+        guard !model.hasJustChanged else { return }
         switch act.kind {
         case let .open(link):
             if let task = thing.task, link == thing.link { page = .task(task) } else { tabs.openLink(link) }
@@ -61,6 +73,7 @@ struct TodayNowExtras {
         case .showPickupDays:
             // "Coming up at home" scrolls into view with the next pickup lit, as after setting the days.
             page = nil
+            onShowToday()
             tabs.todayPickupLitHomeId = homeId
         }
     }
@@ -78,15 +91,17 @@ struct TodayNowSection: View {
             NeedsYouNowCard(model: now.model, onOpen: now.open, onAct: now.act) { now.page = .needsYou }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
-                    TakingCareList(words: words, isPaused: answer.isPaused, viewModel: care) { now.page = .takenCareOf($0) }
-                        .modifier(TakenCareQuestions(viewModel: care, showsToast: false))
-                        .onChange(of: care.toast) { _, toast in
-                            guard let toast else { return }
-                            now.model.toast = toast
-                            care.toast = nil
-                        }
-                        // The line, the menu's number and the rows say the same.
-                        .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
+                    TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
+                        now.page = .takenCareOf(row)
+                    }
+                    .modifier(TakenCareQuestions(viewModel: care, showsToast: false))
+                    .onChange(of: care.toast) { _, toast in
+                        guard let toast else { return }
+                        now.model.toast = toast
+                        care.toast = nil
+                    }
+                    // The line, the menu's number and the rows say the same.
+                    .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
                 } else {
                     TakingCareLine(words: words, isPaused: answer.isPaused) { now.page = .takenCareOf(nil) }
                         .padding(.top, Spacing.s2)
@@ -176,12 +191,8 @@ private struct TodayNowDestination: View {
     var body: some View {
         switch page {
         case .needsYou:
-            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs)
-            NeedsYouPage(model: model, isOnTop: over == nil, onBack: onBack, onOpen: now.open) { thing, act in
-                now.act(thing, act)
-                // The pickup days are on Today itself.
-                if act.kind == .showPickupDays { onBack() }
-            }
+            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, onShowToday: onBack)
+            NeedsYouPage(model: model, isOnTop: over == nil, onBack: onBack, onOpen: now.open, onAct: now.act)
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $over) { page in

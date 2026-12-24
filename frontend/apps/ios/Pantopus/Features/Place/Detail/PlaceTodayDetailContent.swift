@@ -117,7 +117,9 @@ struct PlaceTodayDetailContent: View {
             sections(proxy: proxy)
                 .task(id: vm.calendarHomeId) { await loadRadonState() }
                 .task(id: radonRequestKey) { openRequestedRadon(proxy: proxy) }
-                .task(id: agendaKey) { await agenda.load(homeId: taskHomeId, plans: tab != nil) }
+                .task(id: agendaKey) {
+                    if await agenda.load(homeId: taskHomeId, plans: tab != nil) { tab?.now?.model.agendaWasRead() }
+                }
                 .task(id: rootTabs.pickupEditorHomeId) { openRequestedPickupEditor(proxy: proxy) }
                 .task(id: rootTabs.todayPickupLitHomeId) { showRequestedPickup(proxy: proxy) }
                 .onDisappear { radonState?.suspend() }
@@ -240,9 +242,9 @@ struct PlaceTodayDetailContent: View {
         })
     }
 
-    /// The agenda reloads its tasks and plans whenever the place's copy does.
+    /// The agenda reloads its tasks and plans whenever the place's copy does, and when "Needs you" has saved one as done.
     private var agendaKey: String {
-        "\(taskHomeId ?? "")|\(tab != nil)|\(vm.loadedAt?.timeIntervalSince1970 ?? 0)"
+        "\(taskHomeId ?? "")|\(tab != nil)|\(vm.loadedAt?.timeIntervalSince1970 ?? 0)|\(tab?.now?.model.savedCount ?? 0)"
     }
 
     /// The Home whose tasks this viewer may read: household roles only (older

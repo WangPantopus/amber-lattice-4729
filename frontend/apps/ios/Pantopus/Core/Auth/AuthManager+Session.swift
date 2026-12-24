@@ -654,6 +654,7 @@ extension AuthManager {
         // private photo stayed on the Home Screen. All of it goes with the session.
         PulseReinventedFlags.shared.signedOut()
         TakenCareOfCount.shared.reset()
+        TakenCareOfFlags.shared.signedOut()
         PostcardWidgetStore.clear()
         ReinventedCirclesModel.shared.signedOut()
         ReinventedPlacesYouFollow.shared.signedOut()

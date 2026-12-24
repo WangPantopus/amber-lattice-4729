@@ -34,9 +34,17 @@ struct NeedsYouPage: View {
                 }
             },
             detail: { id in pane(id) },
-            placeholder: { Color.clear }
+            placeholder: {
+                BesideListNote(
+                    icon: .listChecks, title: NeedsYouSentences.title, line: NeedsYouSentences.pickOne,
+                    identifier: "needsYou.besidePlaceholder"
+                )
+            }
         )
         .background(Theme.Color.appBg)
+        // It covers Today, whose own updates rest meanwhile.
+        .task { if !model.isRecent { await model.load(.shown) } }
+        .refreshesOnStoreChange { await model.load(.changed) }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .needsYouToasts(model, isOnTop: isOnTop)
         .accessibilityElement(children: .contain)
@@ -98,14 +106,23 @@ struct NeedsYouPage: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await model.load(.shown) }
-        .onChange(of: beside, initial: true) { _, beside in
-            if beside, openedId == nil {
+        .onChange(of: SideState(isBeside: beside, opened: openedId, waits: model.finishing != nil), initial: true) { _, side in
+            if side.isBeside, side.opened == nil, !side.waits {
+                // The first to begin with; the next once one is done and its Undo time is over.
                 picked = model.lead?.id
                 pickedItself = true
-            } else if !beside, pickedItself {
+            } else if !side.isBeside, pickedItself {
                 picked = nil
             }
         }
+    }
+
+    /// What decides whether the side beside the list opens something by itself.
+    private struct SideState: Equatable {
+        let isBeside: Bool
+        let opened: String?
+        /// One was just marked done, and Undo can still bring it back.
+        let waits: Bool
     }
 
     private func pick(_ id: String?) {
@@ -121,7 +138,10 @@ struct NeedsYouPage: View {
         } else if let problem = model.problem {
             NeedsYouUnreadCard(words: problem, isTrying: model.isReading) { Task { await model.load(.shown) } }
                 .padding(.top, Spacing.s4)
-        } else if model.finishing == nil {
+        } else if let elsewhere = model.elsewhere {
+            NeedsYouElsewhereCard(words: elsewhere)
+                .padding(.top, Spacing.s4)
+        } else if model.isWaitingForAnswer {
             NeedsYouSkeleton()
                 .padding(.top, Spacing.s4)
         }

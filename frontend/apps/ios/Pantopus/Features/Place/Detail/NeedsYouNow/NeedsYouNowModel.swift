@@ -70,6 +70,15 @@ final class NeedsYouNowModel {
     @ObservationIgnored private var hideWait: Task<Void, Never>?
     /// Things done here, left out until an answer asked for afterwards no longer has them.
     private var done: Set<String> = []
+    /// The household tasks among them, left out of "Coming up at home" until its own list is read again.
+    private var finishedTasks: Set<String> = []
+    /// Those of them the server has saved.
+    @ObservationIgnored private var savedTasks: Set<String> = []
+    /// Goes up when something done here is saved: "Coming up at home" reads its list again.
+    private(set) var savedCount = 0
+    /// When another thing came first: a second tap meant for the one before does nothing to it.
+    @ObservationIgnored private var leadChangedAt: Date?
+    @ObservationIgnored private var lastLead: String?
     /// A newer list with another thing first, kept until Today next shows.
     @ObservationIgnored private var waiting: NeedsYouAnswer?
     @ObservationIgnored private var readNumber = 0
@@ -127,7 +136,9 @@ extension NeedsYouNowModel {
     var problem: NeedsYouAnswer.Words? {
         guard lead == nil else { return nil }
         if couldNotRead { return NeedsYouSentences.unread }
-        return answer?.standing == .partial ? answer?.problem ?? NeedsYouSentences.unread : nil
+        if answer?.standing == .partial { return answer?.problem ?? NeedsYouSentences.unread }
+        // An answer with nothing in it that doesn't say why: never a loading shape without an end, nor "You're all set".
+        return isWaitingForAnswer || finishing != nil || quiet != nil || elsewhere != nil ? nil : NeedsYouSentences.unread
     }
 
     /// Something shows, but a source couldn't be read.
@@ -144,7 +155,37 @@ extension NeedsYouNowModel {
 
     /// A household task that "Needs you" has (or that was just marked done there): "Coming up at home" leaves it out.
     func hasTask(_ id: String) -> Bool {
-        (answer?.things ?? []).contains { $0.task?.taskId.lowercased() == id.lowercased() }
+        finishedTasks.contains(id.lowercased())
+            || (answer?.things ?? []).contains { $0.task?.taskId.lowercased() == id.lowercased() }
+    }
+
+    /// "Coming up at home" has just read its tasks: what was saved before that is no longer in them.
+    func agendaWasRead() {
+        guard !savedTasks.isEmpty else { return }
+        finishedTasks.subtract(savedTasks)
+        savedTasks = []
+    }
+
+    /// Something that waits where this app can't open it, and nothing else does.
+    var elsewhere: String? {
+        guard isLive, lead == nil else { return nil }
+        return answer?.elsewhere
+    }
+
+    /// Nothing to say yet: the only time the card shows its loading shape.
+    var isWaitingForAnswer: Bool {
+        finishing == nil && (answer == nil || isReading)
+    }
+
+    /// Another thing came first less than half a second ago.
+    var hasJustChanged: Bool {
+        leadChangedAt.map { Date().timeIntervalSince($0) < 0.5 } ?? false
+    }
+
+    private func noteLead() {
+        let now = lead?.id
+        if let lastLead, now != lastLead { leadChangedAt = Date() }
+        lastLead = now
     }
 
     func busyAct(of thing: NeedsYouThing) -> String? {
@@ -176,6 +217,10 @@ extension NeedsYouNowModel {
         finishing = nil
         busy = nil
         done = []
+        finishedTasks = []
+        savedTasks = []
+        lastLead = nil
+        leadChangedAt = nil
         readNumber += 1
     }
 
@@ -251,6 +296,7 @@ extension NeedsYouNowModel {
         // Forgotten only with the list that still had them, or a thing done here would come back for a moment.
         done.formIntersection(next.things.map(\.id))
         answer = next
+        noteLead()
         hideInTime()
     }
 
@@ -262,7 +308,10 @@ extension NeedsYouNowModel {
             try? await Task.sleep(for: .seconds(next.timeIntervalSinceNow + 0.5))
             guard let self, !Task.isCancelled else { return }
             clock = Date()
+            noteLead()
             hideInTime()
+            // What follows it, or that nothing does, is the server's to say. In a task of its own: a new list ends this one.
+            if TakenCareOfFlags.shared.isOn { Task { [weak self] in await self?.load(.changed) } }
         }
     }
 
@@ -300,6 +349,7 @@ extension NeedsYouNowModel {
         settle()
         toast = nil
         finishing = Finishing(thing: thing, task: task)
+        noteLead()
         UIAccessibility.post(notification: .announcement, argument: "\(NeedsYouSentences.done). \(NeedsYouSentences.undo)?")
         undoWait = Task { [weak self] in
             try? await Task.sleep(for: Self.undoTime)
@@ -312,6 +362,7 @@ extension NeedsYouNowModel {
         undoWait?.cancel()
         undoWait = nil
         finishing = nil
+        noteLead()
     }
 
     /// The Undo time ended, or the person left: the server is told now, also as the app goes to the background.
@@ -321,14 +372,24 @@ extension NeedsYouNowModel {
         guard let finishing else { return }
         done.insert(finishing.thing.id)
         self.finishing = nil
+        let taskId = finishing.task.taskId.lowercased()
+        finishedTasks.insert(taskId)
         let access = HomeTaskAccess(homeId: finishing.task.homeId, api: api)
-        let background = UIApplication.shared.beginBackgroundTask(withName: "needsYou.done")
+        let owner = account
+        let background = MomentsBackgroundHold()
+        background.id = UIApplication.shared.beginBackgroundTask(withName: "needsYou.done") { background.end() }
         Task {
-            defer { UIApplication.shared.endBackgroundTask(background) }
-            do {
-                _ = try await access.complete(taskId: finishing.task.taskId, status: "done")
-            } catch {
+            let saved = (try? await access.complete(taskId: finishing.task.taskId, status: "done")) != nil
+            // Only the telling needs the time iOS gives; reading the list again can wait for the app to come back.
+            background.end()
+            guard owner == account else { return }
+            if saved {
+                savedTasks.insert(taskId)
+                savedCount += 1
+            } else {
+                finishedTasks.remove(taskId)
                 done.remove(finishing.thing.id)
+                noteLead()
                 toast = ToastMessage(text: NeedsYouSentences.notSaved, kind: .error)
             }
             await load(.changed)
@@ -343,7 +404,9 @@ extension NeedsYouNowModel {
         do {
             _ = try await api.request(PlansEndpoints.stillComing(planId: planId, coming: coming), as: EmptyResponse.self)
             done.insert(thing.id)
+            noteLead()
             PlansStoreReads.changed()
+            savedCount += 1
             await load(.changed)
         } catch {
             toast = ToastMessage(text: NeedsYouSentences.notSaved, kind: .error)

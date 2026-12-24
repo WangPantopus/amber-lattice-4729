@@ -33,16 +33,10 @@ struct NeedsYouNowCard: View {
             } else if let problem = model.problem {
                 heading
                 NeedsYouUnreadCard(words: problem, isTrying: model.isReading) { Task { await model.load(.shown) } }
-            } else if model.isLive, let elsewhere = model.answer?.elsewhere {
+            } else if let elsewhere = model.elsewhere {
                 heading
-                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                    Text(elsewhere)
-                        .scaledFont(16)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, Spacing.s4)
-                }
-            } else if model.finishing == nil {
+                NeedsYouElsewhereCard(words: elsewhere)
+            } else if model.isWaitingForAnswer {
                 NeedsYouSkeleton()
             }
         }
@@ -133,6 +127,22 @@ struct NeedsYouNowCard: View {
         .buttonStyle(.plain)
         .accessibilityHint("Shows everything that needs you.")
         .accessibilityIdentifier("needsYou.more")
+    }
+}
+
+/// What waits can't be opened in this app: one line says where it can.
+struct NeedsYouElsewhereCard: View {
+    let words: String
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            Text(words)
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, Spacing.s4)
+        }
+        .accessibilityIdentifier("needsYou.elsewhere")
     }
 }
 

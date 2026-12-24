@@ -46,6 +46,7 @@ enum TakenCareResume {
         do {
             let answer: AITakenCareOfResponse = try await APIClient.shared.request(AIEndpoints.takenCareOf(paused: false))
             TakenCareOfCount.shared.keep(answer.count, isPaused: answer.paused != nil)
+            TakenCareOfViewModel.forgetKept(.shared)
             say(TakenCareSentences.resumed)
         } catch {
             say(TakenCareSentences.notSaved)

@@ -318,14 +318,13 @@ struct TakenCareEarlierView: View {
 
     @ViewBuilder private var end: some View {
         switch viewModel.earlierState {
-        case .more:
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 60)
-                .task { await viewModel.loadEarlier() }
         case .reading where viewModel.earlier.isEmpty, .unread:
             TakenCareEarlierSkeleton()
-        case .reading:
-            ProgressView().frame(maxWidth: .infinity, minHeight: 60)
+        // One view for both: it asks for the next stretch, and must not go away while that is being read.
+        case .more, .reading:
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .task(id: viewModel.earlierStretches) { await viewModel.loadEarlier() }
         case .failed:
             VStack(spacing: Spacing.s3) {
                 Text(TakenCareSentences.unreadTitle)

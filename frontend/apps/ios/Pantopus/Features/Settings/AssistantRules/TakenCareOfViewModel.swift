@@ -36,6 +36,8 @@ final class TakenCareOfViewModel {
 
     private(set) var earlier: [AITakenCareReceiptDTO] = []
     private(set) var earlierState = Earlier.unread
+    /// Goes up with each stretch read: the end of the list asks for the next one.
+    private(set) var earlierStretches = 0
     private var earlierNext: String?
 
     enum Earlier: Equatable {
@@ -44,6 +46,8 @@ final class TakenCareOfViewModel {
 
     private let api: APIClient
     @ObservationIgnored private var readNumber = 0
+    /// Goes up with Pause all and Resume: a read that began before one is out of date, and so is its kept copy.
+    @ObservationIgnored private var turns = 0
 
     init(api: APIClient = .shared) {
         self.api = api
@@ -84,10 +88,12 @@ final class TakenCareOfViewModel {
         if page == nil, let saved = store.peek(endpoint, as: AITakenCareOfResponse.self) { page = saved.value }
         readNumber += 1
         let read = readNumber
+        let turnsBefore = turns
         isReading = true
         defer { if read == readNumber { isReading = false } }
         do {
             let fresh = try await store.load(endpoint, as: AITakenCareOfResponse.self, kind: .notifications, force: true)
+            if turnsBefore != turns { Self.forgetKept(api) }
             guard read == readNumber else { return }
             take(fresh.value)
         } catch is CancellationError {
@@ -107,10 +113,16 @@ final class TakenCareOfViewModel {
         TakenCareOfCount.shared.keep(fresh.count, isPaused: fresh.paused != nil)
     }
 
+    /// Drops the copy the page opens with: what was running before Pause all or Resume must never show as if it still were.
+    static func forgetKept(_ api: APIClient) {
+        ScreenStore.store(for: api).remove(AIEndpoints.takenCareOf())
+    }
+
     /// The next stretch of what was done before today.
     func loadEarlier(fromStart: Bool = false) async {
         guard !isShown, earlierState != .reading else { return }
         if fromStart { earlierNext = nil } else if earlierState == .all { return }
+        let before = earlierState
         earlierState = .reading
         do {
             let answer: AITakenCareEarlierResponse = try await api.request(AIEndpoints.takenCareOfEarlier(before: earlierNext))
@@ -118,13 +130,15 @@ final class TakenCareOfViewModel {
             earlier = (known.isEmpty ? [] : earlier) + answer.items.filter { !known.contains($0.id) }
             earlierNext = answer.nextBefore
             earlierState = answer.nextBefore == nil ? .all : .more
+            earlierStretches += 1
         } catch let APIError.clientError(400, _) where earlierNext != nil {
             // The place it read from is no longer one the server knows: from the start.
             earlierNext = nil
             earlierState = .unread
             await loadEarlier(fromStart: true)
         } catch {
-            earlierState = .failed
+            // The page was left while it read: nothing failed, and it is read again when it is next asked for.
+            earlierState = Task.isCancelled || error is CancellationError ? before : .failed
         }
     }
 
@@ -138,7 +152,9 @@ final class TakenCareOfViewModel {
         do {
             let answer: AITakenCareOfResponse = try await api.request(AIEndpoints.takenCareOf(paused: paused))
             readNumber += 1
+            turns += 1
             isReading = false
+            Self.forgetKept(api)
             take(answer)
             if !paused { toast = ToastMessage(text: TakenCareSentences.resumed, kind: .success) }
             UIAccessibility.post(notification: .announcement, argument: answer.paused?.line ?? TakenCareSentences.resumed)

@@ -11,6 +11,8 @@ import Foundation
 
 enum NeedsYouSentences {
     static let title = "Needs you"
+    /// Beside the list on a big screen, while none of them is open.
+    static let pickOne = "Pick one to see it here."
     static let notEverything = "We couldn\u{2019}t check everything."
     static let unread = NeedsYouAnswer.Words(
         title: "We couldn\u{2019}t check what needs you",
