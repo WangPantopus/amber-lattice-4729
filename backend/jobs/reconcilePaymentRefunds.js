@@ -9,4 +9,9 @@ module.exports = async function reconcilePaymentRefunds() {
     try { await refunds.recoverRequest(request); }
     catch (err) { logger.warn('Refund still awaiting confirmation', { requestId: request.id, errorCode: err.code || 'refund_pending' }); }
   }
+  // A refund the customer's bank sent back, while the email that says so couldn't be sent.
+  for (const paymentId of await refunds.returnedUntold()) {
+    try { await refunds.reconcile(paymentId); }
+    catch (err) { logger.warn('Returned refund not looked at again', { paymentId, error: err.message }); }
+  }
 };
