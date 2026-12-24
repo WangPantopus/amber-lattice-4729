@@ -128,6 +128,24 @@ data class ProfilePageHeader(
     val seenAs: String?,
     val place: ProfilePlace?,
     val rings: ProfileRings,
+    /** Their own picture for the top of the page, in the place of the sky; null draws the sky. */
+    val cover: ProfileCover? = null,
+)
+
+/** The picture at the top of a profile: the whole of it ([url], its size) and the part chosen to show there. */
+data class ProfileCover(
+    val url: String,
+    val width: Float,
+    val height: Float,
+    val frame: ProfileCoverPart,
+)
+
+/** A part of a picture, in shares of its width and height. */
+data class ProfileCoverPart(
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
 )
 
 /** An action under the name (contract §2.4), in the server's order. */

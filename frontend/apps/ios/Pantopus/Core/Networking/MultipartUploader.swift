@@ -539,6 +539,36 @@ public final class MultipartUploader: @unchecked Sendable {
         }
     }
 
+    /// Set the picture at the top of the signed-in person's profile via `POST /api/upload/profile-cover`
+    /// (`backend/routes/upload.js`): the whole picture as a JPEG (field `file`) and the part of it that shows there
+    /// (field `frame`, JSON).
+    public func uploadProfileCover(_ jpeg: Data, frame: ProfileCoverFrameDTO) async throws -> ProfileCoverAnswerDTO {
+        let boundary = "PantopusBoundary-\(UUID().uuidString)"
+        let url = environment.apiBaseURL.appendingPathComponent("/api/upload/profile-cover")
+        let part = try String(bytes: JSONEncoder().encode(frame), encoding: .utf8) ?? ""
+        let body = Self.buildBody(
+            boundary: boundary,
+            file: MultipartFile(fieldName: "file", filename: "cover.jpg", mimeType: "image/jpeg", data: jpeg),
+            fields: ["frame": part]
+        )
+        let (data, http) = try await performUpload(to: url, boundary: boundary, body: body)
+        switch http.statusCode {
+        case 200..<300:
+            do {
+                return try JSONDecoder().decode(ProfileCoverAnswerDTO.self, from: data)
+            } catch {
+                logger.error("Profile cover upload decode failed: \(error)")
+                throw APIError.decoding(underlying: error)
+            }
+        case 401:
+            throw APIError.unauthorized
+        case 400..<500:
+            throw APIError.clientError(status: http.statusCode, message: String(data: data, encoding: .utf8))
+        default:
+            throw APIError.server(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
+        }
+    }
+
     /// Set the photo neighbors see (How neighbors see you) via
     /// `POST /api/upload/local-profile-picture` (`backend/routes/upload.js:343`).
     /// Single file, field name `file`; it goes on the Local Profile only,

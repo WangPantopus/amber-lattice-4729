@@ -50,6 +50,11 @@ extension PublicProfileView {
         if ProfileOfferedActions(content.page.actions).handshake != nil, preview == nil, viewModel.connection != .blocked {
             shakeHands = { page.openHandshake() }
         }
+        // The top: the picture there for anyone; setting one up on your own page.
+        var openCover: ((ProfileCoverTop) -> Void)?
+        if isOwner || content.header.cover != nil {
+            openCover = { page.cover.open(content.header.cover, canSet: isOwner, top: $0) }
+        }
         let context = blockContext(payload, page: page, content: content, isOwner: isOwner)
         return ProfileSourcesPage(
             content: content,
@@ -64,6 +69,7 @@ extension PublicProfileView {
             // Their Share button has the sheet itself, so here the ⋯ leaves it to that one.
             shareSheet: isOwner || preview != nil ? nil : AnyView(linkShareSheet),
             moreDialog: more == nil || !WideLayout.mayBeBigScreen ? nil : AnyView(moreDialog(Color.clear, at: .itsButton)),
+            onOpenCover: openCover,
             onShakeHands: shakeHands,
             shakeHandsLabel: isOwner ? "Shake hands" : "Shake hands with \(content.header.firstName)",
             onRefresh: refresh,

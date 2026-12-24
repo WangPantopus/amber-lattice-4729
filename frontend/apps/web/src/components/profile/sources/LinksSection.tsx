@@ -312,7 +312,7 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
           <h3 className={`${overline} px-4 pt-3.5 pb-0.5`}>What this link shows</h3>
           <div className="divide-y divide-app">
             <div className="flex items-center gap-3 px-4 py-3 min-h-[3.25rem]">
-              <div className="min-w-0 flex-1"><p className="text-sm leading-5 font-semibold text-app">Portrait, name and rings</p><p className="text-xs leading-4 text-app-muted">Always shown</p></div>
+              <div className="min-w-0 flex-1"><p className="text-sm leading-5 font-semibold text-app">Portrait, name, rings and picture at the top</p><p className="text-xs leading-4 text-app-muted">Always shown</p></div>
             </div>
             {shown.map((p) => {
               // City switched on here is the person's yes for this one link, whatever "Who sees your city" says (the server
