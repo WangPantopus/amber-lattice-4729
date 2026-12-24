@@ -703,7 +703,7 @@ public struct ChatCallRow: Sendable, Hashable, Identifiable {
     /// The message's id, and the call's.
     public let id: String
     public let side: ChatMessageSide
-    public let line: ChatCallLine
+    let line: ChatCallLine
     public let stamp: String?
 }
 
