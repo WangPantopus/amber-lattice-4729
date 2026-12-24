@@ -53,7 +53,8 @@ export interface Ideas {
   another: () => void;
   again: () => void;
   /** Asks the browser for the location, once, rounded here to about 100 meters. */
-  locate: () => void;
+  /** They began to type a place instead. */
+  typing: () => void; locate: () => void;
   lookIn: (place: IdeaPlace) => void;
   /** "Use another place". */
   askWhere: () => void;
@@ -185,6 +186,8 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
       () => { if (running.current === mine) { running.current = null; setLocating(false); setDenied(true); } },
     );
   }, [lookIn]);
+  // They are typing a place: the location, if it comes after all, isn't wanted any more.
+  const typing = useCallback(() => { if (locating) stop(); }, [locating, stop]);
   const askWhere = useCallback(() => {
     // A slow "Another idea" would otherwise answer over the question.
     stop();
@@ -210,6 +213,6 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
   return {
     answer, readAt, question, trouble, over, busy, slow, locating, denied,
     canAnother: !!answer?.another && (asked.current?.shown.length ?? 0) < MOST_SHOWN,
-    ask, another, again, locate, lookIn, askWhere, closeQuestion, stop, close,
+    ask, another, again, locate, typing, lookIn, askWhere, closeQuestion, stop, close,
   };
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/components/takenCareOf/OnlineLink';
 import { Check, type LucideIcon } from 'lucide-react';
 import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';
@@ -90,12 +90,14 @@ export function ThenOneAtATime({ rows, note }: { rows: { id: string; look?: Look
 }
 
 /** The one being asked now. `line` is the person's own reason: the other one never sees it. */
-export function OneAtATime({ people, title, headingId, line, wordsLabel, words, choose, yes, no, after, problem, section = 'Now, one at a time' }: {
+export function OneAtATime({ people, title, headingId, line, wordsLabel, words, choose, yes, no, after, problem, onSkip = null, section = 'Now, one at a time' }: {
   people: string[]; title: string; headingId?: string; line: string | null;
   /** "Sam gets:" */
   wordsLabel?: string; words?: string;
   /** Who to ask, when more than one person could. */
-  choose?: ReactNode; yes: DecisionButton | null; no: DecisionButton | null; after: string | null; problem?: ReactNode; section?: string;
+  choose?: ReactNode;
+  /** Goes on to the next question without answering this one. */
+  onSkip?: (() => void) | null; yes: DecisionButton | null; no: DecisionButton | null; after: string | null; problem?: ReactNode; section?: string;
 }) {
   return (
     <Section title={section}>
@@ -112,7 +114,7 @@ export function OneAtATime({ people, title, headingId, line, wordsLabel, words, 
         {problem}
         <div className="mt-4 flex flex-wrap gap-2.5">{yes ? <ActionButton button={yes} look={FILLED_BUTTON} className="flex-1 basis-32" /> : null}{no ? <ActionButton button={no} look={SOFT_BUTTON} className="flex-1 basis-32" /> : null}</div>
       </div>
-      {after ? <p className="mt-3 text-center text-[14px] text-app-text-secondary">{after}</p> : null}
+      {after || onSkip ? <p className="mt-1 flex flex-wrap items-center justify-center gap-x-1 text-center text-[14px] text-app-text-secondary"><span className="py-2">{after}</span>{onSkip ? <button type="button" onClick={onSkip} className={`inline-flex min-h-[44px] items-center rounded-lg px-2 font-semibold text-primary-600 hover:underline ${FOCUS}`}>Skip for now</button> : null}</p> : null}
     </Section>
   );
 }

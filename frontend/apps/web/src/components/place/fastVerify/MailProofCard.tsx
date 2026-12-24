@@ -9,6 +9,8 @@ import { useMailAvailable } from './useVerifyOptions';
 import { FAST_VERIFY_WORDS } from './fastVerifyWords';
 
 export const MAIL_PROOF_WORDS = 'This needs a mailed code. Ask for the postcard in Place.';
+/** While no postcard can be sent, a document a person has checked is the proof to give. */
+export const DOCUMENT_PROOF_WORDS = 'This opens once a person at Pantopus has checked a document with your name and this address.';
 
 /** True when the server refused because the thing needs a mailed code (403 MAIL_PROOF_REQUIRED). */
 export function isMailProofRequired(error: unknown): boolean {
@@ -26,14 +28,14 @@ export default function MailProofCard({ title, homeId }: { title: string; homeId
       </span>
       <div className="flex-1 min-w-0">
         <div className="text-[14.5px] font-semibold text-app-text">{title}</div>
-        <div className="text-[12.5px] text-app-text-muted mt-0.5">{mailAvailable ? MAIL_PROOF_WORDS : 'This needs a mailed code. Mail verification is currently unavailable.'}</div>
-        {mailAvailable && <button
+        <div className="text-[12.5px] text-app-text-muted mt-0.5">{mailAvailable ? MAIL_PROOF_WORDS : DOCUMENT_PROOF_WORDS}</div>
+        <button
           type="button"
-          onClick={() => router.push(`/app/homes/${homeId}/verify-postcard?return=place`)}
+          onClick={() => router.push(`/app/homes/${homeId}/${mailAvailable ? 'verify-postcard' : 'verify-residency'}?return=place`)}
           className="mt-2 text-[13.5px] font-semibold text-primary-600 dark:text-primary-300 hover:underline underline-offset-2"
         >
-          {FAST_VERIFY_WORDS.mailMeACode}
-        </button>}
+          {mailAvailable ? FAST_VERIFY_WORDS.mailMeACode : 'Add a document'}
+        </button>
       </div>
     </div>
   );

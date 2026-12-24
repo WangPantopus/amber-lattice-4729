@@ -216,7 +216,7 @@ The app follows a pragmatic 3-layer MVVM split:
 
 - **`ui/`** — Composable screens and Hilt-injected ViewModels. Each screen owns a `UiState` data class exposed via `StateFlow`. ViewModels never import Retrofit or DataStore directly — they go through the data layer.
 - **`data/`** — `ApiService` (Retrofit interface), `AuthRepository` (session orchestration), `TokenStorage` (DataStore-backed token persistence), `AuthInterceptor` (OkHttp interceptor that attaches the bearer token and handles 401s), `SocketManager` (Socket.IO wrapper).
-- **`di/`** — Hilt modules. In `:data`, `NetworkModule` wires Moshi / OkHttp / Retrofit and every API. In `:app`, `DataLayerModule` binds what the data layer asks the app to do.
+- **`di/`** — Hilt modules. In `:data`, `NetworkModule` wires Moshi / OkHttp / Retrofit and the APIs, and `ChatNetworkModule` the APIs that carry messages and calls. In `:app`, `DataLayerModule` binds what the data layer asks the app to do.
 
 ### BuildConfig fields
 

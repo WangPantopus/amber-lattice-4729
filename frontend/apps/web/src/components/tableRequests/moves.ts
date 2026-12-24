@@ -3,7 +3,7 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { tableRequests } from '@pantopus/api';
-import { confirmStore } from '@/components/ui/confirm-store';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 
 /** The words the app holds (contract 15, section 10). */
@@ -40,8 +40,8 @@ export interface Moved { request: tableRequests.TableRequest | null; problem: st
 
 /** Letting a table go can't be taken back, so it asks once. `offered`: the café has only offered another time. */
 export async function mayMove(kind: string, offered = false): Promise<boolean> {
-  if (kind === 'table_let_go' && offered) return confirmStore.open({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet' });
-  return kind !== 'table_let_go' || confirmStore.open({ title: 'Let the table go?', confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' });
+  if (kind === 'table_let_go' && offered) return askFirst({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet' });
+  return kind !== 'table_let_go' || askFirst({ title: 'Let the table go?', confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' });
 }
 
 export async function moveTable(client: QueryClient, kind: string, id: string): Promise<Moved> {

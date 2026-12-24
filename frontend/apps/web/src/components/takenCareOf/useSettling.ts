@@ -1,9 +1,20 @@
 'use client';
 
+import { confirmStore, type ConfirmOptions } from '@/components/ui/confirm-store';
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 
 /** After the person acts, the next thing takes the same place, under the same finger. For this long a press was meant for the one before. */
 const SETTLE_MS = 500;
+
+/** Asks in a dialog first. The second click of a double click on its button doesn't reach the page that was behind it. */
+export async function askFirst(options: ConfirmOptions): Promise<boolean> {
+  const yes = await confirmStore.open(options);
+  const until = performance.now() + SETTLE_MS;
+  const hold = (event: Event) => { if (event.timeStamp < until) { event.preventDefault(); event.stopPropagation(); } };
+  document.addEventListener('click', hold, true);
+  setTimeout(() => document.removeEventListener('click', hold, true), SETTLE_MS);
+  return yes;
+}
 
 /** Spread on what holds the buttons. */
 export interface Settling { onClickCapture: (event: MouseEvent) => void; onKeyDownCapture: (event: KeyboardEvent) => void }

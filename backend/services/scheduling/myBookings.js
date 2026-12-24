@@ -6,6 +6,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const { describeBookings, withoutAddress } = require('./bookingPlace');
 const { moneyShown } = require('./bookingMoney');
 const bookingService = require('./bookingService');
@@ -74,7 +75,16 @@ async function blocksOf(userId, bookings) {
 
 /** My bookings, as the screen lists them. */
 async function listMine(user) {
-  const merged = await bookingsOf(user);
+  return shown(user, await bookingsOf(user));
+}
+
+/** One of them, by its id, as the list shows it; null when it isn't there. */
+async function oneOfMine(user, bookingId) {
+  const mine = (await bookingsOf(user)).filter((b) => b.id === bookingId);
+  return (await shown(user, mine))[0] || null;
+}
+
+async function shown(user, merged) {
   // "Book again" opens the booking page, so each row carries the page's slug while
   // the page is live (null otherwise, and the clients hide the button).
   const pageIds = [...new Set(merged.map((b) => b.page_id).filter(Boolean))];
@@ -85,11 +95,17 @@ async function listMine(user) {
   }
   const [money, described, blocked] = schedulingOn()
     ? await Promise.all([moneyShown(merged, 'customer', user.id), describeBookings(merged, { viewer: 'customer', viewerId: user.id }), blocksOf(user.id, merged)]) : [];
+  // The new time a business suggested, and the two answers to it (14-ordering-contract.md, section 9).
+  const newTimes = await require('./newTime').forBookings(user, merged).catch((err) => {
+    logger.warn('booking_new_time.unread', { userId: user.id, error: err.message });
+    return null;
+  });
   return merged.map((b) => ({
     ...customerBookingView(b, user.id),
+    ...(newTimes ? { new_time: newTimes.get(b.id) || null } : {}),
     page_slug: blocked?.(b) ? null : liveSlugs.get(b.page_id) || null,
     ...(money && b.owner_type === 'business' ? { money: payable(money.get(b.id), blocked(b)), ...described.get(b.id) } : {}),
   }));
 }
 
-module.exports = { listMine, bookingsOf };
+module.exports = { listMine, oneOfMine, bookingsOf };

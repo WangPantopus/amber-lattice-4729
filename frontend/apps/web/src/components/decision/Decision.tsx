@@ -4,7 +4,7 @@
 // booking, sending, asking, and what went wrong. The same parts in the same order, with different content.
 
 import { useId, type ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/components/takenCareOf/OnlineLink';
 import { Check, ChevronRight, Loader2, Sparkles, TriangleAlert } from 'lucide-react';
 import { BUSINESS_BUTTON, FILLED_BUTTON, FOCUS, QUIET_BUTTON, Tile } from '@/components/takenCareOf/parts';
 import type { DecisionButton, DecisionView, Fact, SentView } from './types';
