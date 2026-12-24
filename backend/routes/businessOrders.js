@@ -14,6 +14,7 @@
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id } (finance.manage)
+ *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
@@ -24,6 +25,8 @@
  *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
+ *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
+ *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
  * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
  * and never read from a query string. Every answer is private (no-store, noindex) but the pickup times, which are
@@ -46,6 +49,7 @@ const settingsOf = require('../services/businessCommerce/settings');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
+const orderHelp = require('../services/businessCommerce/orderHelp');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -69,6 +73,15 @@ function sendError(res, err, logLine) {
   }
   logger.error(logLine, { error: err?.message });
   return res.status(500).json({ error: 'Something went wrong. Please try again.', code: 'INTERNAL_ERROR' });
+}
+
+/** A refusal of a request for help carries the order as it stands (14-ordering-contract.md, 7.3); anything unexpected is "try again". */
+async function refusedHelp(res, err, view) {
+  const known = err?.statusCode && err.code;
+  if (!known) logger.error('Order help error', { error: err?.message });
+  const order = await view().catch(() => null);
+  return res.status(known ? err.statusCode : 503).json({ error: known ? err.message : "That didn't send. Try again.",
+    code: known ? err.code : 'HELP_UNAVAILABLE', ...(order ? { order } : {}) });
 }
 
 /** A sign-in that couldn't be checked is never taken for "signed out": the buyer would be treated as a guest. */
@@ -95,6 +108,8 @@ const previewLimiter = rateLimit({
 
 /** Whether this reader may see what a gift card paid of an order (Phase C1; the key is absent otherwise). Never throws. */
 const giftView = async (req) => ({ giftCards: await giftCards.enabledFor(req.user || null) });
+/** The same for the buyer's own views, which also say who is looking (orderHelp.js). */
+const buyerSees = async (req) => ({ ...await giftView(req), viewerId: req.user?.id || null });
 // A gift-card code is typed by hand: thirty a minute for one person (or network), over preview and create, as for a
 // coupon code; a person's wrong codes are counted on top of that (giftCards.tooManyWrong).
 const giftCodeLimiter = rateLimit({
@@ -270,6 +285,25 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
   }
 });
 
+// "We can't refund this", to a customer who asked for their money back (services/businessCommerce/orderHelp.js). Every
+// answer carries the order as it stands, a refusal too.
+businessRouter.post('/:businessId/orders/:orderId/refund-ask/decline', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const view = async () => orders.viewForBusiness(order, await permsOf(req), await giftView(req));
+    try {
+      await orderHelp.decline(order, { note: req.body?.note, actorId: req.user.id });
+    } catch (err) {
+      return await refusedHelp(res, err, view);
+    }
+    res.json({ order: await view() });
+  } catch (err) {
+    sendError(res, err, 'Refund answer error');
+  }
+});
+
 businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
@@ -340,7 +374,7 @@ buyerRouter.get('/:orderId', knownViewer, tokenLimiter, async (req, res) => {
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(order, await giftView(req)) });
+    res.json({ order: await orders.viewForBuyer(order, await buyerSees(req)) });
   } catch (err) {
     sendError(res, err, 'Order read error');
   }
@@ -350,7 +384,7 @@ buyerRouter.post('/:orderId/confirm-auth', knownViewer, tokenLimiter, async (req
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await giftView(req)) });
+    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await buyerSees(req)) });
   } catch (err) {
     sendError(res, err, 'Order confirm error');
   }
@@ -360,10 +394,57 @@ buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res)
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await giftView(req)) });
+    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await buyerSees(req)) });
   } catch (err) {
     sendError(res, err, 'Order cancel error');
   }
 });
+
+// ── "Something was wrong" (services/businessCommerce/orderHelp.js) ──
+
+const helpLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  // A try that was refused didn't reach the shop.
+  skipFailedRequests: true,
+  keyGenerator: (req) => `order-help:${req.user.id}`,
+  message: { error: "You've sent a lot of these today. Please try again tomorrow.", code: 'RATE_LIMITED' },
+});
+
+/** Their own order, once it can be helped: with the switch off only one that is open can be answered. */
+async function helpedOrder(req, res) {
+  const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user.id });
+  if (!order || !(await orderHelp.mayUse(order, { fresh: req.method === 'POST' }))) {
+    res.status(404).json(NOT_FOUND);
+    return null;
+  }
+  return order;
+}
+
+const helpRoute = (act) => async (req, res) => {
+  try {
+    let order;
+    try {
+      order = await helpedOrder(req, res);
+    } catch (err) {
+      return await refusedHelp(res, err, async () => null);
+    }
+    if (!order) return;
+    const view = async () => orders.viewForBuyer(order, await buyerSees(req));
+    try {
+      await act(order, req.body);
+    } catch (err) {
+      return await refusedHelp(res, err, view);
+    }
+    res.json({ order: await view() });
+  } catch (err) {
+    sendError(res, err, 'Order help error');
+  }
+};
+
+buyerRouter.post('/:orderId/help', verifyToken, helpLimiter, helpRoute((order, body) => orderHelp.ask(order, body)));
+buyerRouter.delete('/:orderId/help', verifyToken, helpRoute((order) => orderHelp.takeBack(order)));
 
 module.exports = { businessRouter, buyerRouter };
