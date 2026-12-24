@@ -3,6 +3,7 @@
 import type { FormEvent, ReactNode } from 'react';
 import Link from 'next/link';
 import { Navigation, Sparkles } from 'lucide-react';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';
 import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, type Look } from '@/components/takenCareOf/parts';
@@ -23,49 +24,113 @@ export function FirstVisit({ picture, choices, onChoose, askHref }: { picture: R
   );
 }
 
-/** Asked only when the answer needs it, with what happens to it. */
-export function WhereAreYou({ headingId, finding, denied, typed, onType, onUseLocation, onPlace }: {
-  headingId?: string; finding: boolean;
+/** Asked only when the answer needs it, with what happens to it. The words can be the server's; the drawn ones otherwise. */
+export function WhereAreYou({ headingId, title = 'Where are you?', line = 'So we can find something close.', note = 'Used for this answer, then forgotten.', use = 'Use my location', type = 'Type a place',
+  field = 'A street, a place or a town', deniedWords = 'Your browser didn’t share your location. You can type a place instead.', finding, denied, busy = false, typed, onType, onUseLocation, onPlace, trouble }: {
+  headingId?: string; title?: string; line?: string | null; note?: string | null;
+  use?: string;
+  /** null: this answer needs a real location, so there is nothing to type. */
+  type?: string | null;
+  field?: string; deniedWords?: string;
+  /** Reading the location. */
+  finding: boolean;
+  /** Looking, with the place already given. */
+  busy?: boolean;
   /** What they are typing, null until they choose to. The page keeps it, so turning or resizing doesn't lose it. */
   typed: string | null; onType: (words: string) => void;
   /** The browser said no. */
   denied: boolean;
   onUseLocation: () => void; onPlace: (place: string) => void;
+  /** Why the last try got no answer. */
+  trouble?: ReactNode;
 }) {
   const place = typed ?? '';
-  const submit = (event: FormEvent) => { event.preventDefault(); if (place.trim()) onPlace(place.trim()); };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (place.trim() && !busy) onPlace(place.trim()); };
   return (
     <div className="space-y-4" data-testid="whereAreYou">
       <div>
-        <h2 id={headingId} tabIndex={-1} className="pr-10 outline-none text-[21px] font-bold leading-7 text-app-text">Where are you?</h2>
-        <p className="mt-0.5 text-[15px] text-app-text-secondary">So we can find something close.</p>
+        <h2 id={headingId} tabIndex={-1} className="pr-10 outline-none text-[21px] font-bold leading-7 text-app-text">{title}</h2>
+        {line ? <p className="mt-0.5 text-[15px] text-app-text-secondary">{line}</p> : null}
       </div>
-      {denied ? <p role="status" className="text-[15px] text-app-text">Your browser didn’t share your location. You can type a place instead.</p> : null}
-      <button type="button" onClick={onUseLocation} disabled={finding} className={`min-h-[52px] w-full gap-2 text-[17px] ${FILLED_BUTTON}`}><Navigation aria-hidden className="h-5 w-5" />{finding ? 'Finding you…' : 'Use my location'}</button>
-      {typed !== null || denied ? (
+      {denied ? <p role="status" className="text-[15px] text-app-text">{deniedWords}</p> : null}
+      {trouble}
+      <button type="button" onClick={onUseLocation} disabled={finding || busy} className={`min-h-[52px] w-full gap-2 text-[17px] ${FILLED_BUTTON}`}><Navigation aria-hidden className="h-5 w-5" />{finding ? 'Finding you…' : use}</button>
+      {type === null ? null : typed !== null || denied ? (
         <form onSubmit={submit} className="flex flex-wrap gap-2.5">
-          <label className="min-w-0 flex-1 basis-48"><span className="sr-only">A street, a place or a town</span>
+          <label className="min-w-0 flex-1 basis-48"><span className="sr-only">{field}</span>
             {/* It opens because the person asked to type. */}
-            <input autoFocus value={place} onChange={(event) => onType(event.target.value)} placeholder="A street, a place or a town" autoComplete="off"
+            <input autoFocus value={place} onChange={(event) => onType(event.target.value)} placeholder={field} autoComplete="off" maxLength={80}
               className={`min-h-[52px] w-full rounded-xl border border-app-border-strong bg-app-surface px-4 text-[16px] text-app-text placeholder:text-app-text-muted ${FOCUS}`} /></label>
-          <button type="submit" disabled={!place.trim()} className={`min-h-[52px] ${QUIET_BUTTON}`}>Find something</button>
+          <button type="submit" disabled={!place.trim() || busy} className={`min-h-[52px] ${QUIET_BUTTON}`}>Find something</button>
         </form>
-      ) : <button type="button" onClick={() => onType('')} className={`min-h-[52px] w-full text-[17px] ${QUIET_BUTTON}`}>Type a place</button>}
-      <p className="text-center text-[14px] text-app-text-secondary">Used for this answer, then forgotten.</p>
+      ) : <button type="button" onClick={() => onType('')} disabled={busy} className={`min-h-[52px] w-full text-[17px] ${QUIET_BUTTON}`}>{type}</button>}
+      {note ? <p className="text-center text-[14px] text-app-text-secondary">{note}</p> : null}
     </div>
   );
 }
 
-/** One answer, not a list. */
-export function OneAnswer({ map, name, line, go, another }: { map: ReactNode; name: string; line: string; go: DecisionButton; another: DecisionButton }) {
+/** Several towns have that name. */
+export function WhichPlace({ headingId, title, line, note, places, busy, onPick, trouble }: { headingId?: string; title: string; line?: string | null; note?: string | null; places: { id: string; label: string }[]; busy: boolean; onPick: (id: string) => void; trouble?: ReactNode }) {
+  return (
+    <div className="space-y-4" data-testid="whichPlace">
+      <div>
+        <h2 id={headingId} tabIndex={-1} className="pr-10 outline-none text-[21px] font-bold leading-7 text-app-text">{title}</h2>
+        {line ? <p className="mt-0.5 text-[15px] text-app-text-secondary">{line}</p> : null}
+      </div>
+      {trouble}
+      <RowList>{places.map((place) => <Row key={place.id} title={place.label} onOpen={busy ? () => undefined : () => onPick(place.id)} testId="whichPlace.place" />)}</RowList>
+      {note ? <p className="text-center text-[14px] text-app-text-secondary">{note}</p> : null}
+    </div>
+  );
+}
+
+/** "Open until 3 PM" and where that comes from: never the one without the other. */
+export function FactsAndSource({ facts, source, center = false }: { facts: string[]; source: SourceLine | null; center?: boolean }) {
+  return (
+    <>
+      {facts.length ? <ul className="mt-1.5 text-[15px] font-semibold leading-6 text-app-text">{facts.map((fact) => <li key={fact}>{fact}</li>)}</ul> : null}
+      {source ? <SourceWords source={source} center={center} /> : null}
+    </>
+  );
+}
+
+export interface SourceLine { line: string; credit: string | null; url: string | null }
+
+export function SourceWords({ source, center = false }: { source: SourceLine; center?: boolean }) {
+  const href = safeHttpUrl(source.url);
+  const linked = (words: string) => (href ? <a href={href} target="_blank" rel="noopener noreferrer" className={`inline-block rounded underline underline-offset-2 hover:text-app-text ${FOCUS}`}>{words}</a> : words);
+  return (
+    <p className={`mt-1.5 break-words text-[13px] leading-5 text-app-text-secondary ${center ? 'text-center' : ''}`} data-testid="idea.source">
+      {source.credit ? <>{source.line} {linked(source.credit)}</> : linked(source.line)}
+    </p>
+  );
+}
+
+/** One answer, not a list. `picture`: one for its kind; no map is opened for it. */
+export function OneAnswer({ picture, headingId, name, line, facts = [], source = null, href, go, another, elsewhere, status, busy = false }: {
+  picture: ReactNode; headingId?: string; name: string; line: string; facts?: string[]; source?: SourceLine | null;
+  /** What the name itself opens. */
+  href?: string | null;
+  go: DecisionButton[]; another?: DecisionButton | null;
+  /** "Use another place". */
+  elsewhere?: DecisionButton | null;
+  /** Looking for the next one, or why that didn't work. */
+  status?: ReactNode; busy?: boolean;
+}) {
+  const quiet = [another, elsewhere].filter((button): button is DecisionButton => !!button);
   return (
     <article className="overflow-hidden rounded-2xl border border-app-border bg-app-surface sm:grid sm:grid-cols-2" data-testid="oneAnswer">
-      <div className="min-h-[220px] [&>*]:h-full [&>*]:w-full">{map}</div>
-      <div className="flex flex-col justify-center gap-4 p-5" aria-live="polite">
-        <div><h2 className="text-[21px] font-bold leading-7 text-app-text">{name}</h2><p className="mt-1 text-[16px] leading-6 text-app-text-secondary">{line}</p></div>
+      <div className="sm:min-h-[220px] [&>*]:h-full [&>*]:w-full max-[260px]:hidden">{picture}</div>
+      <div className="flex flex-col justify-center gap-4 p-5">
+        <div aria-live="polite" aria-busy={busy}>
+          <h2 id={headingId} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none">{href ? <Link href={href} className={`rounded hover:underline ${FOCUS}`}>{name}</Link> : name}</h2>
+          <p className="mt-1 break-words text-[16px] leading-6 text-app-text-secondary">{line}</p>
+          <FactsAndSource facts={facts} source={source} />
+        </div>
+        {status}
         <div className="space-y-1">
-          <ActionButton button={go} look={FILLED_BUTTON} className="min-h-[52px] w-full text-[17px]" />
-          <ActionButton button={another} look={`${QUIET_BUTTON} border-transparent`} className="w-full" />
+          <div className="flex flex-wrap gap-2.5">{go.map((button, i) => <ActionButton key={button.label} button={button} look={i === 0 ? FILLED_BUTTON : QUIET_BUTTON} className="min-h-[52px] flex-1 basis-40 text-[17px]" />)}</div>
+          {quiet.length ? <div className="flex flex-wrap gap-2">{quiet.map((button) => <ActionButton key={button.label} button={button} look={`${QUIET_BUTTON} border-transparent`} className="flex-1 basis-40" />)}</div> : null}
         </div>
       </div>
     </article>

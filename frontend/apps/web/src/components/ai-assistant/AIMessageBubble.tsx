@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { ArrowRight, Sparkles, User } from 'lucide-react';
-import type { AIChatLink, AIChatMessage } from '@pantopus/types';
+import type { AIChatDraft, AIChatLink, AIChatMessage, IdeaAnswer } from '@pantopus/types';
+import { isOver } from '@/components/findingThings/useIdeas';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { AIDraftCard } from './AIDraftCard';
 
@@ -11,6 +12,8 @@ interface AIMessageBubbleProps {
   isStreaming?: boolean;
   /** What the assistant is doing while a tool runs ("Drafting your post…"). */
   statusText?: string | null;
+  /** Puts the question this answers back in the box (an idea's "Change my ask"). */
+  onChangeAsk?: (words?: string) => void;
 }
 
 /**
@@ -30,9 +33,15 @@ function linkButtons(links: AIChatLink[] | undefined): { label: string; href: st
   return out;
 }
 
-export function AIMessageBubble({ message, isStreaming, statusText }: AIMessageBubbleProps) {
+/** An idea that isn't true any more (the café has closed) isn't shown, also from the kept conversation. */
+const stillTrue = (draft: AIChatDraft): boolean => draft.type !== 'idea' || !isOver((draft.draft as IdeaAnswer).idea ?? (draft.draft as IdeaAnswer).nearest);
+
+export function AIMessageBubble({ message, isStreaming, statusText, onChangeAsk }: AIMessageBubbleProps) {
   const isUser = message.role === 'user';
+  const drafts = message.drafts?.filter(stillTrue);
   const buttons = isUser ? [] : linkButtons(message.links);
+  // Its one idea has passed and nothing else was said.
+  if (message.drafts?.length && !drafts?.length && !message.content && !buttons.length && !isStreaming) return null;
 
   return (
     <div className={`flex gap-2.5 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
@@ -96,9 +105,9 @@ export function AIMessageBubble({ message, isStreaming, statusText }: AIMessageB
 
         {/* Draft cards */}
         {/* A card keeps a readable width: on a wide window it would otherwise run the width of the thread. */}
-        {message.drafts?.map((draft, idx) => (
+        {drafts?.map((draft, idx) => (
           <div key={`${message.id}-draft-${idx}`} className="w-full max-w-xl empty:hidden">
-            <AIDraftCard draft={draft} />
+            <AIDraftCard draft={draft} onChangeAsk={onChangeAsk} />
           </div>
         ))}
 

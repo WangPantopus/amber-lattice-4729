@@ -453,7 +453,7 @@ export interface MagazineOpen {
 }
 
 export default function AroundYouMagazine({
-  data, queryKey, now, selectedId, onOpen, onOpenStoryId, layout, top,
+  data, queryKey, now, selectedId, onOpen, onOpenStoryId, layout, top, rightNow,
 }: {
   data: AroundYou & { magazine: Magazine };
   /** The first page's kept key (the lists sit under it). */
@@ -469,6 +469,8 @@ export default function AroundYouMagazine({
   layout: 'rail' | 'stack';
   /** Over the chips in the rail: Today's title, the switch. */
   top?: ReactNode;
+  /** One good idea for this moment, over the news (`finding_things`). */
+  rightNow?: ReactNode;
 }) {
   const magazine = data.magazine;
   const town = townOf(magazine.place_label);
@@ -516,6 +518,7 @@ export default function AroundYouMagazine({
   const sections = list === AROUND_ALL ? (
     <>
       {magazine.alert ? <AlertStrip alert={magazine.alert} onOpenStory={onOpenStoryId} /> : null}
+      {rightNow}
       {empty ? (
         <div className="rounded-2xl border border-app bg-surface p-6 text-center" data-testid="aroundYouEmpty">
           <p className="m-0 text-sm font-bold text-app-text">Nothing new around {town} yet</p>

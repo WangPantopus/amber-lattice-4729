@@ -9,6 +9,8 @@ export interface DecisionButton {
   label: string;
   onPress?: () => void;
   href?: string;
+  /** `href` is another website: it opens in a tab of its own, and isn't told where it was opened from. */
+  outside?: boolean;
   disabled?: boolean;
   /** What it is doing, in place of its label ("Sending to Pier Kitchen…"). */
   working?: string;

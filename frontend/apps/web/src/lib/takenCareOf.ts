@@ -17,24 +17,28 @@ export const MEMORY_PATH = '/app/settings/memory';
 /** The account the switch was last on for, on this device: its Today starts on the new screen instead of changing to it. */
 export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
 
-function keptFor(): string | null {
+/** The same for `finding_things`. */
+const FINDING_THINGS_KEPT = 'pantopus.findingThings';
+
+function keptFor(key: string): string | null {
   try {
-    return localStorage.getItem(TAKEN_CARE_OF_KEPT);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
 /** Whether the switch is on, for code outside rendering (which notices to show): the last answer on this device. */
-export const takenCareOfOn = (): boolean => typeof window !== 'undefined' && !!keptFor();
+export const takenCareOfOn = (): boolean => typeof window !== 'undefined' && !!keptFor(TAKEN_CARE_OF_KEPT);
+/** Both switches (contract 11, section 3): finding things shows only inside the simpler Today. */
+export const findingThingsOn = (): boolean => takenCareOfOn() && !!keptFor(FINDING_THINGS_KEPT);
 
-/** `on`: whether to draw the new screens. `known`: the server has answered (or can't), so `on` is final. */
-export function useTakenCareOf(enabled = true): { on: boolean; known: boolean } {
+function useKeptSwitch(name: string, key: string, enabled: boolean): { on: boolean; known: boolean } {
   const hydrated = useHydrated();
   const account = useMe({ enabled: enabled && hydrated && !!getAuthToken() }).data?.id ?? null;
   const flag = useQuery({
-    queryKey: ['featureFlag', 'taken_care_of'],
-    queryFn: () => featureFlags.getFeatureFlag('taken_care_of'),
+    queryKey: ['featureFlag', name],
+    queryFn: () => featureFlags.getFeatureFlag(name),
     enabled: enabled && hydrated && !!getAuthToken(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
@@ -43,16 +47,26 @@ export function useTakenCareOf(enabled = true): { on: boolean; known: boolean } 
   });
   const answer = flag.data ? flag.data.enabled === true : undefined;
   useEffect(() => {
-    if (!account || answer === undefined) return;
+    if (!enabled || !account || answer === undefined) return;
     try {
-      if (answer) localStorage.setItem(TAKEN_CARE_OF_KEPT, account);
-      else localStorage.removeItem(TAKEN_CARE_OF_KEPT);
+      if (answer) localStorage.setItem(key, account);
+      else localStorage.removeItem(key);
     } catch {
       // Storage refused (a private window): the server's answer still decides each time.
     }
-  }, [account, answer]);
+  }, [enabled, account, answer, key]);
   if (!enabled || !hydrated) return { on: false, known: false };
   if (answer !== undefined) return { on: answer, known: true };
-  const kept = keptFor();
+  const kept = keptFor(key);
   return { on: !!kept && (!account || kept === account), known: flag.isError };
+}
+
+/** `on`: whether to draw the new screens. `known`: the server has answered (or can't), so `on` is final. */
+export const useTakenCareOf = (enabled = true): { on: boolean; known: boolean } => useKeptSwitch('taken_care_of', TAKEN_CARE_OF_KEPT, enabled);
+
+/** Finding things (`finding_things`), read only while the simpler Today is on: with that off, nothing more is asked. */
+export function useFindingThings(enabled = true): { on: boolean; known: boolean } {
+  const simpler = useTakenCareOf(enabled);
+  const finding = useKeptSwitch('finding_things', FINDING_THINGS_KEPT, enabled && simpler.on);
+  return simpler.on ? finding : { on: false, known: simpler.known };
 }

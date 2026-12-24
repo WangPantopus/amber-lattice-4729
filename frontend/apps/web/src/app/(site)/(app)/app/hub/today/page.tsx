@@ -30,7 +30,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { withoutLaunchCutTodayRows } from '@/lib/featureFlags';
 import { resolveWebNotificationPath } from '@/lib/notificationRoutes';
-import type { HubToday } from '@pantopus/types';
+import type { HubToday, IdeaWant } from '@pantopus/types';
 import BallotTodaySection, { useBallotToday } from '@/components/ballot/BallotTodaySection';
 import { claimInReviewNote, claimsInReview, myClaimsQuery, myHomesQuery } from '@/lib/myHomes';
 import { VerifyBanner } from '@/components/archetypes/place';
@@ -45,12 +45,15 @@ import { NeedsYouPlace, TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDa
 import TodayAsk from '@/components/hub/TodayAskBar';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { NeedsYouHeld } from '@/components/takenCareOf/NeedsYouPlace';
-import { CouldNotLoad } from '@/components/takenCareOf/parts';
+import { CouldNotLoad, Row, RowList } from '@/components/takenCareOf/parts';
 import TodayNeeds from '@/components/takenCareOf/TodayNeeds';
 import { useNeedsYou } from '@/components/takenCareOf/useNeedsYou';
 import { useShortWindow, useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
 import { useCommerceNeedsRows } from '@/components/hub/commerceNeeds';
-import { useTakenCareOf } from '@/lib/takenCareOf';
+import FirstVisitToday, { ChoiceRows, openChoice, useOpenChoice } from '@/components/findingThings/FirstVisitToday';
+import RightNowIdea, { useRightNow } from '@/components/findingThings/RightNowIdea';
+import { LOOKS } from '@/components/dayHelp/looks';
+import { useFindingThings, useTakenCareOf } from '@/lib/takenCareOf';
 import { useTodayHouse } from '@/lib/todayHouse';
 import { useBadges } from '@/contexts/BadgeContext';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -343,6 +346,13 @@ export default function HubTodayPage() {
   // The simpler Today (founder, 2026-12-24; `taken_care_of`): one Ask bar in place of the four buttons, one thing at a
   // time in Needs you, read whole from the server, and what Pantopus is taking care of. Off, the page is as it was.
   const simpler = useTakenCareOf(hasToken).on;
+  // Finding things (`finding_things`, only with the one above): the first visit's four choices for someone with no
+  // address, and one card "Right now" over Around you. Off, nothing is asked and the page is as it was.
+  const finding = useFindingThings(hasToken);
+  const [openWant, setOpenWant] = useOpenChoice();
+  const chooseWant = (want: IdeaWant) => { openChoice(todayBase, want); setOpenWant(want); };
+  const rightNow = useRightNow(showAround && finding.on);
+  const rightNowCard = finding.on ? <RightNowIdea ideas={rightNow} /> : null;
   const primaryRead = usePrimaryHome({ enabled: hasToken && (simpler || (!!today && today.display_mode !== 'hidden')) });
   const primaryHome = primaryRead.data?.home;
   const weather = briefing?.weather ?? null;
@@ -444,6 +454,7 @@ export default function HubTodayPage() {
     enabled: hasToken && simpler && !primaryRead.isPending,
     homeId: primaryHome?.id ?? null,
     onPickupDays: showPickups,
+    account: viewerId,
   });
   // The note on the door opens the first thing that needs them: its page, or its first button when it has none.
   const lead = oneNeed.lead;
@@ -569,6 +580,9 @@ export default function HubTodayPage() {
   const summary = saidTasks ? (briefing?.summary ?? '').replace(/(?:^|\s)(?:You have \d+|Plus \d+ more)[^.]*\./g, '').trim() : briefing?.summary;
   const signals = (briefing?.signals ?? []).filter((signal) => !saidAbove(signal.kind));
 
+  // The first visit: no address, and no city read yet. From a city's Today, one of the four opens over it.
+  const firstVisit = finding.on && noPlace && !routeStory && !loading && !error && (!areaView || !!openWant);
+
   // Today's title (with Around you's edition and Topics while it shows) and the At home | Around you switch: over the
   // page, or over the magazine's rail in two panes. A story read on a phone is a page of its own, without them.
   const edition = showAround && magazine ? `${townOf(magazine.place_label)} · ${magazine.date_label}` : null;
@@ -589,6 +603,7 @@ export default function HubTodayPage() {
           <div className="min-w-0">
             <h1 className={`${rail ? 'text-lg' : 'text-xl'} font-bold leading-tight text-app-text`}>Today</h1>
             {edition ? <p className="truncate text-xs font-medium text-app-text-secondary" data-testid="aroundYouEdition">{edition}</p> : null}
+            {firstVisit ? <p className="text-[14px] font-medium text-app-text-secondary">No address yet</p> : null}
             {/* The edition's line is held while Around you is on its way, so the switch under it doesn't move. */}
             {!edition && aroundPending ? <p className="text-xs" aria-hidden="true">&nbsp;</p> : null}
           </div>
@@ -613,6 +628,32 @@ export default function HubTodayPage() {
     </>
   );
   const todayTop = reading ? null : topFor(split);
+
+  if (firstVisit) {
+    const doorCards = doorFirst ? (
+      <TodayDoorCards mailWaiting={launchFeatures.mailbox ? unreadMail : 0} businessMap={businessMapOn}
+        onOpenMail={() => router.push('/app/mailbox/personal')} onOpenBusinesses={() => router.push('/app/discover')} />
+    ) : null;
+    // Only what needs them: "You're all set" would answer a question nobody asked yet.
+    const waits = oneNeed.lead || oneNeed.undoing || oneNeed.problem || oneNeed.elsewhere || oneNeed.takingCare?.line;
+    return (
+      <div className="min-h-screen bg-app">
+        <FirstVisitToday base={todayBase} want={openWant} onWant={setOpenWant} top={topFor(false)}
+          before={<><TodayPlans />{doorCards}{waits ? oneNeedCard : null}</>}
+          after={areaView ? null : (
+            <>
+              {/* What the start card offered before: this city's Today, and an address. */}
+              <RowList>
+                <Row look={LOOKS.sun} title="Today starts where you are" line={locationOff ? 'Location is off for Pantopus. You can type your address instead.' : 'See the sun, weather and air for your city now.'}
+                  onOpen={readingLocation ? () => undefined : () => { void readLocation(); }} testId="today.areaStart.useLocation" />
+                <Row look={LOOKS.home} title="Add your address" line="Pickup day, tax deadlines, council meetings and alerts for your street." href={ADDRESS_FIRST_PATH} testId="today.areaStart.typeAddress" />
+              </RowList>
+              <BallotTodaySection data={ballot} />
+            </>
+          )} />
+      </div>
+    );
+  }
 
   return (
     // Two panes fill the window under the app's header exactly (the shell's main already sits below it), so the page
@@ -650,9 +691,11 @@ export default function HubTodayPage() {
             storyId={routeStory}
             basePath={`${todayBase}?half=around`}
             top={split ? todayTop : null}
+            rightNow={rightNowCard}
             currentUserId={viewerId ?? undefined}
           />
         ) : null}
+        {showAround && !magazine && rightNowCard ? <div className="mb-5">{rightNowCard}</div> : null}
         {showAround && aroundData && !magazine ? <AroundYouPanel data={aroundData} now={hydrated ? aroundNow : null} queryKey={aroundRead.queryKey} /> : null}
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
@@ -741,7 +784,7 @@ export default function HubTodayPage() {
         {/* Empty; with no place at all, Today starts where you are (TABCARD 4a) */}
         {!loading && !error && (!today || today.display_mode === 'hidden') && !(claim && claimToday) && !areaView && (
           <div className="space-y-4">
-            {noPlace ? (
+            {noPlace && !(simpler && !finding.known) ? (
               <TodayAreaStart
                 reading={readingLocation}
                 denied={locationOff}
@@ -751,7 +794,7 @@ export default function HubTodayPage() {
             ) : (
               <div className="rounded-xl border border-app bg-surface dark:bg-surface-dark p-8 text-center">
                 {/* Wait for the claims and your places, so "No briefing" doesn't flash before a claim in review or the start card. */}
-                {claims.isPending || claimTodayPending || checkingPlaces ? (
+                {claims.isPending || claimTodayPending || checkingPlaces || (noPlace && simpler) ? (
                   <p className="text-sm text-app-text-secondary" aria-hidden="true">&nbsp;</p>
                 ) : claimNote ? (
                   <>
@@ -818,6 +861,7 @@ export default function HubTodayPage() {
 
             {hydrated ? null : <NeedsYouHeld id="today-one-need" className={dayFrame ? 'xl:hidden' : ''} />}
             {needsFirst ? null : needsYou}
+            {finding.on && areaView ? <ChoiceRows onChoose={chooseWant} /> : null}
 
             {/* The day in words; left out while there is none of it */}
             <div className="overflow-hidden rounded-2xl border border-app bg-surface pt-4 empty:hidden dark:bg-surface-dark [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0">

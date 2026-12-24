@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
-import { takenCareOfOn } from '@/lib/takenCareOf';
+import { findingThingsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // What this app shows beyond the original draft cards (AIDraftCard, AIMessageBubble); the server offers the matching
 // tools only to apps that list them.
@@ -20,6 +20,7 @@ import { takenCareOfOn } from '@/lib/takenCareOf';
 // pages open with the sign-in alone, so the sign-in is the check.
 // "ask_bar" (with `taken_care_of` on): Today has the one Ask bar in place of the four quick buttons, so directions name
 // the right place. "memory", "follow_up", "rules" come with it: the web then has the pages those cards' things live on.
+// "idea" (with `finding_things` on as well): one idea nearby, or the question of where they are (findingThings/IdeaCard).
 const BASE_CARDS = [
   'pickup_schedule',
   'action',
@@ -33,7 +34,7 @@ const BASE_CARDS = [
   'identity',
   'dispatch',
 ];
-const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules'] : BASE_CARDS);
+const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea'] : [])] : BASE_CARDS);
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {
