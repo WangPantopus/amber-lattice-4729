@@ -138,7 +138,7 @@ there is one room.
 
 ## Question 10: Are The Limits Enough To Protect Realtime?
 
-For one process, yes. Per person: 120 messages a minute and 12 in 5 seconds, 60 reactions, 20 edits, 20 deletes, 5 new groups.
+For one process, yes. Per person: 120 messages a minute and 12 in 5 seconds, 60 reactions, 20 edits, 20 deletes, 10 new groups.
 Per socket: 30 typing signals and 60 reactions a minute, 4 joins at a time.
 
 Still missing: limits shared between processes, a cap on connections per person, and an upper bound on how many database calls the
