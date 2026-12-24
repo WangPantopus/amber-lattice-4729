@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { BuyerOrder, OrderPreview } from '@pantopus/api/endpoints/storefrontOrders';
 
 type Priced = Pick<OrderPreview | BuyerOrder,
@@ -7,7 +8,7 @@ type Priced = Pick<OrderPreview | BuyerOrder,
 export interface GiftCardPart { last4: string | null; appliedText: string; dueLabel: string; dueText: string }
 
 /** The order's money, line by line, in the server's words. Nothing is added up here. */
-export default function PriceLines({ priced, couponLabel, reward = false, giftCard, feeLine = false, refundedText, className = '' }: {
+export default function PriceLines({ priced, couponLabel, reward = false, giftCard, feeLine = false, refundedText, returned, className = '' }: {
   priced: Priced;
   couponLabel?: string | null;
   /** The discount is a loyalty reward, not a coupon. */
@@ -16,6 +17,8 @@ export default function PriceLines({ priced, couponLabel, reward = false, giftCa
   /** "Pantopus fee $0.00", while the order is being made. */
   feeLine?: boolean;
   refundedText?: string | null;
+  /** Once a bank sent a refund back: what became of it, in place of the one line. */
+  returned?: BuyerOrder['refund'];
   className?: string;
 }) {
   const row = (label: string, text: string, tone = 'text-app-text') => (
@@ -37,7 +40,7 @@ export default function PriceLines({ priced, couponLabel, reward = false, giftCa
       </div>
       {giftCard && row(`Gift card${giftCard.last4 ? ` ending ${giftCard.last4}` : ''}`, `−${giftCard.appliedText.replace(/^-/, '')}`, 'text-green-700')}
       {giftCard && row(giftCard.dueLabel, giftCard.dueText, 'font-semibold text-app-text')}
-      {refundedText && row('Refunded', refundedText, 'text-app-text')}
+      {returned ? returned.lines.map((line) => <Fragment key={line.key}>{row(line.label, line.text)}</Fragment>) : refundedText ? row('Refunded', refundedText, 'text-app-text') : null}
     </dl>
   );
 }

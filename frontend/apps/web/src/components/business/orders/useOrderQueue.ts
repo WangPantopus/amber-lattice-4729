@@ -47,6 +47,19 @@ export function useClosedQueue(businessId: string, enabled: boolean) {
   });
 }
 
+/** The orders whose customer asks for the money back, the first to run out first (contract 14, section 8). */
+export function useRefundAsksQueue(businessId: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...queueKey(businessId), 'refund_asks'],
+    queryFn: ({ pageParam }) => storefrontOrders.listQueue(businessId, { status: 'refund_asks', cursor: pageParam, limit: 50 }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    enabled,
+    staleTime: 0,
+    refetchInterval: 60_000,
+  });
+}
+
 /** The orders for later, the next pickup first (Phase C1). */
 export function useScheduledQueue(businessId: string, enabled: boolean) {
   return useInfiniteQuery({
