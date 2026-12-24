@@ -203,7 +203,9 @@ export interface NeighborhoodPulse {
 
 export type AIDraftType =
   | 'gig' | 'listing' | 'post' | 'mail_summary' | 'support_train' | 'pickup_schedule'
-  | 'moment' | 'letter' | 'christmas_card' | 'action';
+  | 'moment' | 'letter' | 'christmas_card' | 'action'
+  // One idea nearby (`finding_things`), for an app that lists "idea" in `cards`.
+  | 'idea';
 
 /** A Support Train the assistant has the story for; the start flow drafts the rest. */
 export interface SupportTrainChatDraft {
@@ -330,11 +332,70 @@ export interface AIActionCardState {
   done?: { item_id?: string | null; action_id: string; at?: string; link?: string | null }[];
 }
 
+// ─── Finding things (docs/product/autopilot-v2/11-finding-things-contract.md) ───
+
+export type IdeaWant = 'eat' | 'do' | 'done' | 'friends' | 'around';
+
+/** Where to look, for this one answer. Never kept, and never put in an address. */
+export type IdeaPlace =
+  /** Rounded to three decimals on the device. */
+  | { kind: 'point'; latitude: number; longitude: number }
+  | { kind: 'typed'; text: string }
+  | { kind: 'picked'; id: string };
+
+/** A button. A client leaves out one whose `kind` it doesn't know. */
+export interface IdeaAction {
+  kind: string;
+  label: string;
+  style: string;
+  link?: string | null;
+  url?: string | null;
+  text?: string | null;
+  name?: string | null;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface Idea {
+  id: string;
+  kind: string;
+  look: string;
+  title: string;
+  line: string;
+  facts: string[];
+  /** Always shown: where it comes from, and the credit its licence asks for. */
+  source: { line: string; credit: string | null; url: string | null } | null;
+  starts_at: string | null;
+  /** From then on it isn't true any more. */
+  hide_after: string | null;
+  link: string | null;
+  actions: IdeaAction[];
+}
+
+export interface IdeaAnswer {
+  as_of: string;
+  time_zone: string;
+  want: string;
+  /** "idea", "where", "which", "nothing", "ask", "sign_in" or "unavailable". */
+  state: string;
+  heading: string;
+  near: { label: string; basis: string } | null;
+  idea: Idea | null;
+  another: boolean;
+  message: { title: string; line: string | null; note: string | null } | null;
+  /** With "nothing": the nearest fit. */
+  nearest: Idea | null;
+  /** With "which". */
+  places: { id: string; label: string }[];
+  actions: IdeaAction[];
+}
+
 export interface AIChatDraft {
   type: AIDraftType;
   draft:
     | GigDraft | ListingDraft | PostDraft | MailSummary | SupportTrainChatDraft | PickupScheduleChatDraft
-    | MomentChatDraft | LetterChatDraft | ChristmasCardChatDraft | AIActionCardDraft;
+    | MomentChatDraft | LetterChatDraft | ChristmasCardChatDraft | AIActionCardDraft | IdeaAnswer;
   valid: boolean;
   /** An action card restored from history: what was done on it (only when the history request lists "state"). */
   state?: AIActionCardState | null;

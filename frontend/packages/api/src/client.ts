@@ -301,7 +301,8 @@ const isDev = process.env.NODE_ENV !== 'production';
 // including JSON strings retained for exact retries. Keep the entire exchange
 // out of development diagnostics; recursive field redaction cannot cover it.
 function isPrivateHomeRequest(url?: string): boolean {
-  try { return /^\/api\/homes(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  try { return /^\/api\/(?:homes|ideas)(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -827,6 +828,13 @@ function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
   return response;
 }
 
+/** `Retry-After` in seconds, when the server gave one as a number. */
+function retryAfterSeconds(response?: HttpResponse): number | undefined {
+  const value = Object.entries(response?.headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
+  const seconds = Number(value);
+  return value != null && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
+
 type RequestFailure = { code?: string; message?: string; config?: SessionBoundRequest; response?: HttpResponse };
 
 async function handleRequestError(failure: unknown): Promise<HttpResponse> {
@@ -1027,6 +1035,7 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
     message: errorMessage,
     code: errorCode,
     statusCode: status,
+    retryAfter: retryAfterSeconds(error.response),
     data: error.response?.data,
     validationErrors,
     validationDetails,
