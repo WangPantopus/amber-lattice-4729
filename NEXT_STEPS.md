@@ -174,7 +174,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 - [ ] Yours: a Twilio account with Verify and Lookup, and its keys on staging and production.
 - [ ] Yours: Apple's App Attest turned on for `com.pantopus.app` and Google's Play Integrity linked for the Play app, before the location check goes live.
-- [ ] Yours: switching each part on in production after you have tried it on staging. The Google address-check and Lob keys in production (above, open since October 9) come first: without them no new home can be added there.
+- [ ] Yours: switching each part on in production after you have tried it on staging. Homes can be verified without postcards, so no Lob key is needed (founder, December 24): while no printer is set up, the apps offer nothing by mail, and a document a person at Pantopus has checked gives the same full proof.
 
 **Made by the founder on November 21 (two journeys and the house on Today).** You asked how to make Pantopus "the easiest to use app ever for how sophisticated it is". The design went in three rounds on [the design page](https://claude.ai/artifact/BDi4Xkh7aweWqpn2TxdtXJ): three doors in place of the tabs, then two first-visit journeys, then the house on Today. You said "Yes, two journeys", accepted the six choices on the build board, said "yes, with the house", and later "Yes, open the plan" and "Yes, show Yours".
 

@@ -414,7 +414,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const giftCardsOn = await require('./giftCards').enabledFor(viewer.id ? viewer : null);
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
-    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn });
+    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
     return { status, body: { order: view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
 
@@ -1271,7 +1271,7 @@ async function listMine(userId, { status = 'all', cursor = null, limit = null } 
     supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true }).eq('customer_user_id', userId).in('status', views.OPEN),
   ]);
   if (active.error) throw unavailable();
-  return { orders: await views.buyerViews(found.rows, { withReview: true, giftCards }), next_cursor: found.next_cursor, active_count: active.count || 0 };
+  return { orders: await views.buyerViews(found.rows, { withReview: true, giftCards, viewerId: userId }), next_cursor: found.next_cursor, active_count: active.count || 0 };
 }
 
 /** The order a buyer may open: their account's, or the one their guest receipt token opens. Null otherwise. */
@@ -1289,8 +1289,8 @@ async function orderOfReceipt(guestToken) {
   return found?.row || null;
 }
 
-async function viewForBuyer(order, { giftCards = false } = {}) {
-  const [view] = await views.buyerViews([order], { withReview: true, giftCards });
+async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
+  const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId });
   return view;
 }
 
@@ -1315,6 +1315,13 @@ async function dashboardKeys(businessUserId, perms = {}) {
   const read = await settingsOf.read(businessUserId);
   const out = { commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }) };
   if (perms.orders) out.pending_orders_count = await events.pendingCount(businessUserId);
+  // "1 refund asked for", for staff who may refund (orderHelp.js); nothing while none is.
+  if (perms.orders && perms.settings?.money) {
+    const help = require('./orderHelp');
+    const asked = await help.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
+      .catch((err) => { logger.warn('order_help.count_unread', { businessUserId, error: err.message }); return []; });
+    if (asked.length) out.refund_asks = { count: asked.length, line: help.countWords(asked.length), order_id: asked[0].order.id };
+  }
   return out;
 }
 
