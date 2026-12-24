@@ -2210,7 +2210,7 @@ public final class ChatConversationViewModel {
         }
         if !documents.isEmpty, !references.isEmpty {
             aiSentFiles[userMessage.id] = documents.map {
-                ChatSentFile(name: $0.filename, sizeLabel: Self.fileSizeLabel($0.data?.count))
+                ChatSentFile(name: $0.filename, sizeLabel: ChatMessageKinds.sizeLabel($0.data?.count))
             }
         }
         return AIOutgoing(
@@ -5019,7 +5019,7 @@ public final class ChatConversationViewModel {
             return .textWithImages(text: message.messageText ?? "", imageURLs: photos, files: files)
         }
         if let sending = pendingPhotoBody(for: message) { return sending }
-        guard message.messageType == "ai_reply" else { return Self.bodyForMessage(message) }
+        guard message.messageType == "ai_reply" else { return ChatMessageKinds.body(for: message) }
         return .aiReply(text: message.messageText ?? "", estimate: nil, drafts: aiDraftsByMessageId[message.id] ?? [])
     }
 
@@ -5042,7 +5042,7 @@ public final class ChatConversationViewModel {
     /// The sent copy shows the same pictures while its photos first load.
     private func carryPhotoPreviews(to message: ChatMessageDTO) {
         guard let clientId = message.clientMessageId, let photoIds = pendingPhotoIds[clientId],
-              case let .image(first?, _, more) = Self.bodyForMessage(message) else { return }
+              case let .image(first?, _, more) = ChatMessageKinds.body(for: message) else { return }
         ChatPhotoPreviews.shared.alias([first] + more, to: photoIds)
     }
 
@@ -5156,158 +5156,7 @@ public final class ChatConversationViewModel {
         rebuild()
     }
 
-    // MARK: - Body / stamp helpers
-
-    private static func bodyForMessage(_ message: ChatMessageDTO) -> ChatBubbleContent.Body {
-        if let urls = message.metadata?.dictValue?["image_urls"]?.arrayValue?
-            .compactMap(\.stringValue)
-            .compactMap({ Self.resolvedMediaURL($0) }),
-            !urls.isEmpty {
-            return .textWithImages(text: message.messageText ?? "", imageURLs: urls)
-        }
-        if let attachmentBody = attachmentBody(for: message) {
-            return attachmentBody
-        }
-        switch message.messageType {
-        case "ai_reply":
-            return .aiReply(text: message.messageText ?? "", estimate: nil, drafts: [])
-        case "image":
-            let url = (message.metadata?.dictValue?["image_url"]?.stringValue).flatMap(Self.resolvedMediaURL)
-            return .image(url: url)
-        case "file", "audio":
-            let name = message.metadata?.dictValue?["filename"]?.stringValue ?? "Attachment"
-            return .attachment(filename: name, sizeLabel: nil)
-        case "gig_offer":
-            let meta = message.metadata?.dictValue
-            let gigId = Self.metaString(meta, keys: "gigId", "gig_id")
-                ?? Self.extractEntityId(from: message.messageText, collection: "gigs")
-            let title = Self.metaString(meta, keys: "title") ?? message.messageText ?? "Shared gig"
-            return .gigOfferCard(ChatGigOfferCard(
-                gigId: gigId ?? "",
-                title: title,
-                category: Self.metaString(meta, keys: "category"),
-                priceLabel: Self.metaPriceLabel(meta),
-                status: Self.metaString(meta, keys: "status")
-            ))
-        case "listing_offer":
-            let meta = message.metadata?.dictValue
-            let listingId = Self.metaString(meta, keys: "listingId", "listing_id")
-                ?? Self.extractEntityId(from: message.messageText, collection: "listings")
-            let title = Self.metaString(meta, keys: "title") ?? message.messageText ?? "Shared listing"
-            let isFree = Self.metaBool(meta, keys: "isFree", "is_free") ?? false
-            let imageRaw = Self.metaString(meta, keys: "imageUrl", "image_url")
-            return .listingOfferCard(ChatListingOfferCard(
-                listingId: listingId ?? "",
-                title: title,
-                category: Self.metaString(meta, keys: "category"),
-                priceLabel: Self.metaListingPriceLabel(meta, isFree: isFree),
-                condition: Self.metaString(meta, keys: "condition"),
-                imageURL: imageRaw.flatMap(URL.init(string:))
-            ))
-        case "location":
-            let meta = message.metadata?.dictValue
-            let address = Self.metaString(meta, keys: "address") ?? message.messageText ?? "Pinned location"
-            let latitude = Self.metaDouble(meta, keys: "latitude", "lat") ?? 0
-            let longitude = Self.metaDouble(meta, keys: "longitude", "lng", "lon") ?? 0
-            return .locationCard(ChatLocationCard(
-                latitude: latitude,
-                longitude: longitude,
-                address: address
-            ))
-        default:
-            return .text(message.messageText ?? "")
-        }
-    }
-
-    /// Photos and files keep the text sent with them as a caption, and
-    /// every photo in the message shows, not just the first attachment.
-    private static func attachmentBody(for message: ChatMessageDTO) -> ChatBubbleContent.Body? {
-        guard let file = message.attachments.first else { return nil }
-        let text = (message.messageText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let caption = text.isEmpty || isAttachmentPlaceholder(text) ? nil : text
-        let photoURLs = message.attachments
-            .filter { ($0.mimeType ?? "").hasPrefix("image/") }
-            .compactMap { resolvedMediaURL($0.fileURL) }
-        if let first = photoURLs.first {
-            return .image(url: first, caption: caption, moreURLs: Array(photoURLs.dropFirst()))
-        }
-        return .attachment(
-            filename: file.originalFilename ?? "Attachment",
-            sizeLabel: fileSizeLabel(file.fileSize),
-            fileURL: file.fileURL,
-            mimeType: file.mimeType,
-            caption: caption
-        )
-    }
-
-    /// Text the server fills in for a message that is only attachments
-    /// ("Photo", "Document"), or an older client's "[1 attachment]"; not
-    /// a caption.
-    private static func isAttachmentPlaceholder(_ text: String) -> Bool {
-        ["photo", "video", "document", "media"].contains(text.lowercased())
-            || text.range(of: #"^\[.+ attachments?\]$"#, options: [.regularExpression, .caseInsensitive]) != nil
-    }
-
-    private static func resolvedMediaURL(_ raw: String?) -> URL? {
-        ChatMediaURL.resolve(raw: raw)
-    }
-
-    private static func metaString(_ meta: [String: JSONValue]?, keys: String...) -> String? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.stringValue, !value.isEmpty { return value }
-        }
-        return nil
-    }
-
-    private static func metaDouble(_ meta: [String: JSONValue]?, keys: String...) -> Double? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.numberValue { return value }
-            if let value = meta[key]?.stringValue, let parsed = Double(value) { return parsed }
-        }
-        return nil
-    }
-
-    private static func metaBool(_ meta: [String: JSONValue]?, keys: String...) -> Bool? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.boolValue { return value }
-        }
-        return nil
-    }
-
-    private static func metaPriceLabel(_ meta: [String: JSONValue]?) -> String? {
-        guard let raw = metaDouble(meta, keys: "price") else { return nil }
-        return "$\(Int(raw.rounded()))"
-    }
-
-    private static func metaListingPriceLabel(_ meta: [String: JSONValue]?, isFree: Bool) -> String {
-        if isFree { return "FREE" }
-        guard let raw = metaDouble(meta, keys: "price") else { return "Make Offer" }
-        return "$\(Int(raw.rounded()))"
-    }
-
-    private static func extractEntityId(from text: String?, collection: String) -> String? {
-        guard let text, !text.isEmpty else { return nil }
-        let pattern = #"/\#(collection)/([A-Za-z0-9-]+)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = regex.firstMatch(in: text, range: range),
-              let idRange = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[idRange])
-    }
-
-    private static func fileSizeLabel(_ bytes: Int?) -> String? {
-        guard let bytes else { return nil }
-        if bytes >= 1_000_000 {
-            return String(format: "%.1f MB", Double(bytes) / 1_000_000)
-        }
-        if bytes >= 1000 {
-            return "\(bytes / 1000) KB"
-        }
-        return "\(bytes) B"
-    }
+    // MARK: - Stamp helpers
 
     private static func replyPreview(
         for message: ChatMessageDTO,
