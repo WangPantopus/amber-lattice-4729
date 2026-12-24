@@ -1,39 +1,34 @@
 // ============================================================
 // PlaceDashboard — the authed container for /app/place.
 //
-// Resolves the resident's primary home, then fetches its
-// PlaceIntelligence and hands it to the presentational view. Owns the
-// page states: auth gate, shimmer skeleton (loading), error (retry),
-// and the no-place empty state. Responsive single column, mobile-web
-// first with a comfortable desktop max-width.
+// Reads the home to show and its PlaceIntelligence (usePlace) and hands
+// them to the presentational view. Owns the page states: shimmer
+// skeleton (loading), error (retry), a claim in review, saved addresses,
+// and no place yet. Responsive single column, mobile-web first with a
+// comfortable desktop max-width.
 // ============================================================
 
 'use client';
 
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import { getAuthToken } from '@pantopus/api';
-import { queryKeys } from '@/lib/query-keys';
 import type { PlaceSwitcherHome } from '@/components/archetypes/place';
-import { PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
+import { HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import ErrorState from '@/components/ui/ErrorState';
 import ClaimsInReview from './ClaimsInReview';
-import { placeSlugsNotForViewer } from './detail/sections';
 import PlaceDashboardView from './PlaceDashboardView';
 import VerifiedNeighborsGroup from './VerifiedNeighborsGroup';
 import PlaceDashboardSkeleton from './PlaceDashboardSkeleton';
 import PlaceShell from './PlaceShell';
 import SetupBanner from '@/components/hub/SetupBanner';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
-import { usePrimaryHome } from '@/lib/primaryHome';
-import { claimsInReview, myClaimsQuery, myHomesQuery as sharedMyHomesQuery } from '@/lib/myHomes';
-import { PLACE_FRESH_MS, gatedStaleTime, placeCopyGate, useAfterRecheck } from '@/lib/householdCopy';
 import { useVerifyOptions } from './fastVerify/useVerifyOptions';
 import AskPlaceRow from './AskPlaceRow';
-
+import { usePlace } from './usePlace';
+import { warmPlacePages } from './detail/sectionViews';
 
 // Only an account without a home shows its saved addresses here, and they bring the address
 // preview from the start funnel with them: loaded on demand, so a home's dashboard leaves both
@@ -43,24 +38,21 @@ const SavedPlaceContext = dynamic(() => import('./SavedPlaceContext'), {
   loading: () => <p role="status">Loading your saved places…</p>,
 });
 
-const REDIRECT_TO = encodeURIComponent('/app/place');
-
 // Comfortable reading column on mobile; at lg+ the shared PlaceShell
 // adds the persistent section rail beside a wider content column.
-function Shell({ hidden, children }: { hidden?: string[]; children: React.ReactNode }) {
+function Shell({ hidden, unsure, children }: { hidden?: string[]; unsure?: string[]; children: React.ReactNode }) {
   return (
-    <PlaceShell active="overview" hidden={hidden}>
+    <PlaceShell active="overview" hidden={hidden} unsure={unsure}>
       <div className="px-4 sm:px-5 py-5 sm:py-6">{children}</div>
     </PlaceShell>
   );
 }
 
 export default function PlaceDashboard({ openVerify = false }: {
-  /** `?verify=1` (Add Home in two steps): open the verify sheet once the place is shown. */
+  /** `?verify=1` (Add Home in two steps, the setup checklist): open the verify sheet once the place is shown. */
   openVerify?: boolean;
 } = {}) {
   const router = useRouter();
-  const [mounted, setMounted] = useState(false);
   // The place the dashboard is showing — null until the resident picks
   // one in the switcher, then it overrides the primary home. The pick is
   // kept in the URL as ?home= so the section pages, Pulse and the rail
@@ -68,20 +60,10 @@ export default function PlaceDashboard({ openVerify = false }: {
   const switchedHome = useContext(PlaceHomeContext);
   const [pickedHomeId, setPickedHomeId] = useState<string | null>(null);
   useEffect(() => { setPickedHomeId(null); }, [switchedHome]);
-  const selectedHomeId = pickedHomeId ?? switchedHome;
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // getAuthToken gate (middleware also guards /app/*; this is the client guard).
-  useEffect(() => {
-    if (mounted && !getAuthToken()) {
-      router.replace(`/login?redirectTo=${REDIRECT_TO}`);
-    }
-  }, [mounted, router]);
-
-  const authed = mounted && !!getAuthToken();
+  const place = usePlace({ picked: pickedHomeId });
+  const { authed, mounted, homeQuery, homesQuery, homes, noHome, claims, claim, claimsQuery, homeId, shownHomeId, shownHome,
+    linkHomeId, primaryId, privateSetup, intelligence, kept, reading, hidden } = place;
 
   // The setup checklist (Hub absorption): read from the hub payload, shown
   // above the dashboard until every step is done. Best effort — a hub
@@ -94,47 +76,16 @@ export default function PlaceDashboard({ openVerify = false }: {
     retry: false,
   });
   const setupSteps = hubQuery.data?.setup?.steps ?? [];
+  // It leads the page when it is known by the time the place is first drawn. One that comes later ends the page on this
+  // visit: at the top it would push down what the person is already reading.
+  const checklistInTime = useRef<boolean | null>(null);
+  if (kept && checklistInTime.current === null) checklistInTime.current = hubQuery.data !== undefined;
 
-  // 1) Resolve the resident's primary home (the default place).
-  const homeQuery = usePrimaryHome({ enabled: authed });
-
-  // 1b) The resident's full list of places powers the multi-home switcher.
-  // The primary-home query shares this read on current servers.
-  const myHomesQuery = useQuery({ ...sharedMyHomesQuery(), enabled: authed });
-
-  // The resident's own private setup is their place too until they share a
-  // household: the server answers it with public readings only (tier T1).
-  const privateSetupId = useMemo(
-    () => (myHomesQuery.data?.homes ?? []).find((h) => h.access_kind === 'private_setup')?.id ?? null,
-    [myHomesQuery.data],
-  );
-
-  // The active home: an explicit switch wins, then the primary home, then
-  // the private setup.
-  const homeId = selectedHomeId ?? homeQuery.data?.home?.id ?? privateSetupId;
-
-  // With no Home to open, your claims in review (a claim makes a Home yours only once it's approved).
-  // The first one's address shows its public view (the server's for an open claim), its status on top.
-  const noHome = homeQuery.isSuccess && !homeId;
-  const claimsQuery = useQuery({ ...myClaimsQuery(), enabled: authed && noHome && myHomesQuery.isFetched });
   // Fetched alongside the claims, so the no-home view does not wait for its script afterwards.
   useEffect(() => { if (noHome) void import('./SavedPlaceContext'); }, [noHome]);
-  const claim = noHome ? claimsInReview(claimsQuery.data)[0] ?? null : null;
-  const shownHomeId = homeId ?? claim?.home_id ?? null;
-  // Links carry the place only when it isn't the primary home.
-  const linkHomeId = homeId !== homeQuery.data?.home?.id ? homeId : null;
+  // The pages a card opens, once this one is drawn.
+  useEffect(() => (kept ? warmPlacePages(router) : undefined), [kept, router]);
 
-  // 2) Fetch its PlaceIntelligence (dependent on the active home id).
-  // Switching homes changes the key, which re-queries the contract.
-  const showsCopy = placeCopyGate(myHomesQuery.data?.homes.find((home) => home.id === shownHomeId));
-  const intelQuery = useQuery({
-    queryKey: shownHomeId ? queryKeys.placeIntelligence(shownHomeId) : ['place', 'intelligence', 'none'],
-    queryFn: async () => api.place.getPlaceIntelligence(shownHomeId as string),
-    enabled: authed && !!shownHomeId,
-    staleTime: gatedStaleTime(PLACE_FRESH_MS, showsCopy),
-  });
-  // A guest's or service provider's copy shows only once the re-check answers (decision 3).
-  const { data: intelligence, waiting: intelWaiting } = useAfterRecheck(intelQuery, showsCopy);
   // FASTVERIFY: the verify sheet's choices and the fast-check mark, for a claimed or verified place
   // of your own (null while the faster verification is off, which keeps today's sheet and group).
   // Asked beside the Place answer, not after it, so a verified place doesn't wait a round trip to know how.
@@ -147,7 +98,7 @@ export default function PlaceDashboard({ openVerify = false }: {
   const fastVerifiedHomeId = verifyOptions?.level === 'fast' ? shownHomeId : null;
   const switchHomes = useMemo<PlaceSwitcherHome[]>(
     () =>
-      (myHomesQuery.data?.homes ?? []).filter(h => h.has_home_access === true).map((h) => {
+      (homesQuery.data?.homes ?? []).filter(h => h.has_home_access === true).map((h) => {
         const unit = h.unit_number?.replace(/^#/, '').trim();
         const verified = (h.occupancy?.verification_status === 'verified'
           && !['household', 'claim'].includes(h.occupancy?.verification_source ?? '')) || h.ownership_status === 'verified'
@@ -160,16 +111,14 @@ export default function PlaceDashboard({ openVerify = false }: {
           status: verified ? 'verified' : 'claimed',
         };
       }),
-    [myHomesQuery.data, fastVerifiedHomeId],
+    [homesQuery.data, fastVerifiedHomeId],
   );
 
   // ── States ───────────────────────────────────────────────
   // Coming back to Place shows what this tab already loaded in the first frame; the skeleton is
   // only for nothing at all (a fresh page load starts with an empty cache, like the server).
-  const kept = intelligence !== undefined;
-  if (!kept && (!mounted || !authed)) {
-    return <Shell><PlaceDashboardSkeleton /></Shell>;
-  }
+  const loading = <Shell hidden={hidden} unsure={place.unsure}><PlaceDashboardSkeleton /></Shell>;
+  if (!kept && (!mounted || !authed)) return loading;
 
   // A failed refresh keeps the place on screen (contract §3); errors show only with nothing to show.
   if (homeQuery.isError && !kept) {
@@ -185,35 +134,27 @@ export default function PlaceDashboard({ openVerify = false }: {
   // so a private setup or a claim doesn't flash the no-home view; if the claims can't be read, the page
   // goes on without them. A claim whose address can't be read (an older server, a closed Home) keeps
   // the claim card.
-  const claimWaiting = !!claim && !kept && (intelQuery.isPending || intelWaiting);
   if (noHome && (!claim || !kept)) {
-    const claims = claimsInReview(claimsQuery.data);
+    if (homesQuery.isPending || claimsQuery.isPending || (claim && reading)) return loading;
     return (
       <Shell>
-        {myHomesQuery.isPending || claimsQuery.isPending || claimWaiting ? <PlaceDashboardSkeleton /> : (
-          <div className="space-y-4">
-            {claims.length > 0 ? <ClaimsInReview claims={claims} /> : null}
-            <SavedPlaceContext claimInReview={claims.length > 0} />
-          </div>
-        )}
+        <div className="space-y-4">
+          {claims.length > 0 ? <ClaimsInReview claims={claims} /> : null}
+          <SavedPlaceContext claimInReview={claims.length > 0} />
+        </div>
       </Shell>
     );
   }
 
-  if (!kept && (homeQuery.isPending || intelQuery.isPending || intelWaiting)) {
-    return <Shell><PlaceDashboardSkeleton /></Shell>;
-  }
+  if (!kept && (homeQuery.isPending || reading)) return loading;
 
   if (!intelligence) {
-    // A 403 means this account can't see the place (e.g. ?home= from another
-    // account): not a connection problem, and a retry can't change it.
-    const denied = (intelQuery.error as { statusCode?: number } | null)?.statusCode === 403;
     return (
       <Shell>
-        {denied ? (
+        {place.denied ? (
           <ErrorState title="This place isn't available" message="You don't have permission to view this place." />
         ) : (
-          <ErrorState message="We couldn't load your place. Check your connection and try again." onRetry={() => intelQuery.refetch()} />
+          <ErrorState message="We couldn't load your place. Check your connection and try again." onRetry={place.refresh} />
         )}
       </Shell>
     );
@@ -221,10 +162,8 @@ export default function PlaceDashboard({ openVerify = false }: {
 
   // Guidance cards: a home set up and not verified shows “Verify address”; someone whose every home came by a
   // household invitation never typed an address.
-  const homes = myHomesQuery.data?.homes ?? [];
   const invited = homes.length > 0 && homes.every((h) => h.occupancy?.verification_source === 'household');
   const verifiable = !claim && intelligence.tier === 'T3' && intelligence.verify_available !== false;
-  const shownHome = homes.find((h) => h.id === shownHomeId);
   // “Your home is set up” offers “Set pickup day” while the calendar still runs on a general schedule.
   const calendarSection = intelligence.groups.flatMap((g) => g.sections).find((s) => s.id === 'address_calendar');
   const needsPickupDay = calendarSection?.status === 'ready' && !!(calendarSection.data as { needs_pickup_day?: boolean } | null)?.needs_pickup_day;
@@ -233,39 +172,49 @@ export default function PlaceDashboard({ openVerify = false }: {
     tier: intelligence.tier,
     verified: intelligence.tier === 'T4',
     setUpAt: shownHome?.occupancy?.start_at ?? shownHome?.created_at ?? null,
-    privateSetup: shownHome?.access_kind === 'private_setup',
+    privateSetup,
     needsPickupDay,
   } : undefined;
 
+  const verifyByMail = () => router.push(`/app/homes/${homeId}/verify-postcard?return=place`);
+  // The checklist's verify step does what this home's own verify button does: the sheet for a claimed home, the
+  // postcard for one that is only set up. Someone who can't verify it (a guest) has no such step.
+  const checklist = setupSteps.filter((step) => step.key !== 'verify' || step.done || verifiable || intelligence.tier === 'T1');
+  const onVerifyStep = intelligence.tier === 'T1' ? verifyByMail
+    : () => router.replace(`/app/place?${linkHomeId ? `home=${encodeURIComponent(linkHomeId)}&` : ''}verify=1`);
+  const checklistCard = !claim && checklist.length > 0 && !checklist.every((s) => s.done)
+    ? <div className="mb-4"><SetupBanner steps={checklist} onVerify={onVerifyStep} /></div> : null;
+  // Your main home's Today is the Today tab (one Today, 2026-12-03); another home's stays on Place.
+  const openSection = (slug: string) => router.push(slug === 'today' && !linkHomeId ? '/app/today' : `/app/place/${slug}${placeHomeQuery(linkHomeId)}`);
+
   return (
-    <Shell hidden={placeSlugsNotForViewer(intelligence)}>
+    <Shell hidden={hidden}>
       <GuidanceScreen name="place" facts={{ verifiable, invited, home }} />
       {/* Hub absorption (Phase 1 follow-up): the setup checklist lives on the
           place page now, in wedge order (claim → verify → profile). A claim in
           review has its own status instead. */}
-      {!claim && setupSteps.length > 0 && !setupSteps.every((s) => s.done) ? (
-        <div className="px-4 pt-4"><SetupBanner steps={setupSteps} /></div>
-      ) : null}
-      <div className="mb-4"><button className="text-sm text-primary-700 dark:text-primary-300" onClick={() => router.push('/app/place?savedPlace=all')}>Saved address previews</button></div>
+      {checklistInTime.current ? checklistCard : null}
+      <div className="mb-4"><button className={`text-sm text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/app/place?savedPlace=all')}>Saved address previews</button></div>
       <PlaceDashboardView
         intelligence={intelligence}
         homeId={shownHomeId as string}
+        linkHomeId={linkHomeId}
         claim={claim}
         onOpenClaimStatus={() => router.push('/app/homes')}
-        // Your main home's Today is the Today tab (one Today, 2026-12-03); another home's stays on Place.
-        onOpenSection={(slug) => router.push(slug === 'today' && !linkHomeId ? '/app/today' : `/app/place/${slug}${placeHomeQuery(linkHomeId)}`)}
-        onOpenPulse={() => router.push(`/app/place/pulse${placeHomeQuery(linkHomeId)}`)}
-        onRetry={() => { void intelQuery.refetch(); }}
-        retrying={intelQuery.isFetching}
+        onOpenSection={openSection}
+        // Pulse is a household's: a private setup's hero opens its Today, as a claimed address's does.
+        onOpenPulse={claim || privateSetup ? () => openSection('today') : () => router.push(`/app/place/pulse${placeHomeQuery(linkHomeId)}`)}
+        onRetry={place.refresh}
+        retrying={place.refreshing}
         switchHomes={switchHomes}
         activeHomeId={shownHomeId}
         moveInDate={intelligence.move_in_date ?? null}
         onSwitchHome={(id) => {
           setPickedHomeId(id);
-          router.replace(`/app/place${placeHomeQuery(id === homeQuery.data?.home?.id ? null : id)}`);
+          router.replace(`/app/place${placeHomeQuery(id === primaryId ? null : id)}`);
         }}
         onAddPlace={() => router.push('/app/homes/new')}
-        onVerifyByMail={() => router.push(`/app/homes/${homeId}/verify-postcard?return=place`)}
+        onVerifyByMail={verifyByMail}
         neighbors={<VerifiedNeighborsGroup />}
         verifyOptions={verifyOptions}
         verifyLoading={verify.loading}
@@ -281,6 +230,7 @@ export default function PlaceDashboard({ openVerify = false }: {
           />
         </div>
       ) : null}
+      {checklistInTime.current ? null : checklistCard}
     </Shell>
   );
 }

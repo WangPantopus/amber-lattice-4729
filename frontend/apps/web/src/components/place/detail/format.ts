@@ -1,10 +1,16 @@
 // ============================================================
-// Place detail — small shared formatters + the envelope→card-state
-// mapping the detail pages reuse to degrade a section that isn't ready.
+// Place — small shared formatters + the envelope→card-state mapping the
+// dashboard and the detail pages use to degrade a section that isn't ready.
 // ============================================================
 
-import type { PlaceSectionStatus } from '@pantopus/types';
+import type { FloodRiskLevel, PlaceSectionStatus } from '@pantopus/types';
 import type { PlaceSectionState } from '@/components/archetypes/place';
+
+export const FLOOD_CHIP: Record<FloodRiskLevel, { label: string; variant: 'success' | 'warning' | 'error' }> = {
+  minimal: { label: 'Minimal risk', variant: 'success' },
+  moderate: { label: 'Moderate risk', variant: 'warning' },
+  high: { label: 'High risk', variant: 'error' },
+};
 
 export function usd(n: number | null | undefined): string | null {
   if (n == null || !Number.isFinite(n)) return null;
@@ -59,28 +65,8 @@ export function statusToState(status: PlaceSectionStatus): PlaceSectionState {
   return 'unavailable';
 }
 
-/** True when a section is gated for this tier (render a LockedCard). */
-export function isLocked(access: 'available' | 'preview' | 'locked'): boolean {
-  return access === 'locked';
-}
-
-/**
- * The server's own message off whatever a failed request threw.
- *
- * The API client's interceptor rejects with a PLAIN OBJECT
- * (`{ message, code, statusCode, ... }`), never an `Error` — so the
- * common `err instanceof Error ? err.message : fallback` reads false on
- * every server failure and silently swallows the message. That matters
- * wherever the route has coded, actionable failures: the rent
- * contribution's 403 `VERIFICATION_REQUIRED` and 400 `BAD_AMOUNT` both
- * carry copy the resident needs, and both would otherwise be replaced
- * by a generic "could not save".
- */
+/** The server's own message off whatever a failed request threw. */
 export function apiErrorText(err: unknown, fallback: string): string {
-  if (typeof err === 'string' && err.trim()) return err.trim();
-  if (err && typeof err === 'object') {
-    const message = (err as { message?: unknown }).message;
-    if (typeof message === 'string' && message.trim()) return message.trim();
-  }
-  return fallback;
+  const message = typeof err === 'string' ? err : (err as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message.trim() ? message.trim() : fallback;
 }

@@ -144,11 +144,11 @@ export default function BottomSheet({
         aria-modal="true"
         aria-labelledby={title ? titleId : labelledBy}
         tabIndex={-1}
-        className={`relative w-full ${fill ? 'h-dvh max-w-none' : 'max-w-md rounded-t-2xl border border-app sm:max-w-lg sm:rounded-2xl'} bg-surface shadow-2xl overflow-hidden outline-none animate-[slideUp_0.25s_ease-out] ${className}`}
+        className={`relative w-full ${fill ? 'h-dvh max-w-none' : 'flex max-h-[calc(100dvh-1rem)] max-w-md flex-col rounded-t-2xl border border-app sm:max-w-lg sm:rounded-2xl'} bg-surface shadow-2xl overflow-hidden outline-none animate-[slideUp_0.25s_ease-out] ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drag handle (mobile feel) */}
-        <div className="flex justify-center pt-2 pb-1 sm:hidden">
+        <div className="flex shrink-0 justify-center pt-2 pb-1 sm:hidden">
           <div className="w-8 h-1 rounded-full bg-app-border-strong" />
         </div>
 
@@ -171,10 +171,11 @@ export default function BottomSheet({
           </div>
         )}
 
-        <div className={`p-4 overflow-y-auto ${fill ? 'h-full' : tall ? 'max-h-[84dvh]' : 'max-h-[70vh]'}`}>{children}</div>
+        {/* The words scroll; the handle, the title and the footer stay, also in a window with little height. */}
+        <div className={`p-4 overflow-y-auto ${fill ? 'h-full' : `min-h-0 ${tall ? 'max-h-[84dvh]' : 'max-h-[70dvh]'}`}`}>{children}</div>
 
         {footer && (
-          <div className="px-5 py-3 border-t border-app">{footer}</div>
+          <div className="shrink-0 px-5 py-3 border-t border-app">{footer}</div>
         )}
       </div>
     </div>,
