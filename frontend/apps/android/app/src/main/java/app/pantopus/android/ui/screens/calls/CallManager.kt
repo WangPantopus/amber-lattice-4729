@@ -423,7 +423,13 @@ class CallManager
                     send = { data ->
                         socket.emit("call:signal", JSONObject().put("callId", now.id).put("endpointId", endpoint).put("data", data))
                     },
-                    onState = { isConnected -> if (mine == turn) if (isConnected) soundCameThrough() else soundStopped() },
+                    onState = { isConnected ->
+                        when {
+                            mine != turn -> Unit
+                            isConnected -> soundCameThrough()
+                            else -> soundStopped()
+                        }
+                    },
                 )
             connection = held
             if (!held.isUsable) return giveUp(neverConnected = true)

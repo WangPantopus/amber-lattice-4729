@@ -246,6 +246,8 @@ fun ChatCallLineRow(
                 }
             }
         }
-        if (time != null) Text(time, fontSize = 11.sp, color = PantopusColors.appTextMuted, modifier = Modifier.padding(horizontal = Spacing.s1))
+        if (time != null) {
+            Text(time, fontSize = 11.sp, color = PantopusColors.appTextMuted, modifier = Modifier.padding(horizontal = Spacing.s1))
+        }
     }
 }

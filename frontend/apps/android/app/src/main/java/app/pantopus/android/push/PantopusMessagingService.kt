@@ -130,8 +130,10 @@ class PantopusMessagingService : FirebaseMessagingService() {
             return
         }
         // A voice call rings, or no longer does (`backend/services/calls/callPush.js`).
-        if (type == TYPE_CALL) return callManager.get().heardPush(message.data)
-        if (type == TYPE_CALL_OVER) return callManager.get().heardOver(message.data)
+        if (type == TYPE_CALL || type == TYPE_CALL_OVER) {
+            if (type == TYPE_CALL) callManager.get().heardPush(message.data) else callManager.get().heardOver(message.data)
+            return
+        }
         // A connection request or acceptance: Connections reads its lists again, even when its socket was down.
         if (isConnectionNotice(type)) screenStore.get().markStale(StoreTopics.CONNECTIONS)
         // Mail came ("Your mail is here", a special delivery): the Mail tab's badge counts it.

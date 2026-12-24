@@ -38,6 +38,7 @@ import kotlin.coroutines.resume
  *
  * All of it goes out through [send]; nothing is kept or logged. Everything here runs on the main thread.
  */
+@Suppress("TooManyFunctions")
 class CallConnection(
     context: Context,
     iceServers: List<IceServerDto>,
@@ -172,17 +173,13 @@ class CallConnection(
         heard: Int,
         sdp: String,
     ) {
-        if (heard < round) return
-        if (heard == round) {
-            // Our answer was lost on the way.
-            if (hasAnswered) peer?.localDescription?.description?.let(::sayAnswer)
-            return
-        }
+        // Our answer was lost on the way.
+        if (heard == round && hasAnswered) peer?.localDescription?.description?.let(::sayAnswer)
+        if (heard <= round) return
         round = heard
         hasAnswered = false
         outgoing = JSONArray()
-        if (!setRemote(SessionDescription.Type.OFFER, sdp)) return
-        val answer = describe(iceRestart = false) ?: return
+        val answer = (if (setRemote(SessionDescription.Type.OFFER, sdp)) describe(iceRestart = false) else null) ?: return
         if (!setLocal(SessionDescription.Type.ANSWER, answer)) return
         hasAnswered = true
         sayAnswer(answer)
@@ -288,7 +285,9 @@ class CallConnection(
             if (iceRestart) constraints.mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
             val made =
                 object : SimpleSdpObserver() {
-                    override fun onCreateSuccess(description: SessionDescription) = answer(done.isActive) { done.resume(description.description) }
+                    override fun onCreateSuccess(description: SessionDescription) {
+                        answer(done.isActive) { done.resume(description.description) }
+                    }
 
                     override fun onCreateFailure(error: String?) = answer(done.isActive) { done.resume(null) }
                 }

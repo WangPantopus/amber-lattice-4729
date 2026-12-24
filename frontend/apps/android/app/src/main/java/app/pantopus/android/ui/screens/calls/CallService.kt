@@ -2,7 +2,6 @@
 
 package app.pantopus.android.ui.screens.calls
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
 import android.content.Context
@@ -110,8 +109,7 @@ class CallService : Service() {
                 ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
             } catch (error: IllegalStateException) {
                 // A push that Google delivered at low priority may not start it: the notification alone still rings.
-                val isExpected = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && error is ForegroundServiceStartNotAllowedException
-                Timber.w(error, "The call rings without its service (expected=%s)", isExpected)
+                Timber.w(error, "The call rings without its service")
                 CallNotifications.post(context)
             }
         }

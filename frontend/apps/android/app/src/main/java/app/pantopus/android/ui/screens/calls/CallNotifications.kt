@@ -120,8 +120,9 @@ object CallNotifications {
 
     private fun makeChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        val ringingName = context.getString(R.string.notif_channel_call_ringing)
         val ringing =
-            NotificationChannel(RINGING, context.getString(R.string.notif_channel_call_ringing), NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(RINGING, ringingName, NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(
                     RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                     AudioAttributes

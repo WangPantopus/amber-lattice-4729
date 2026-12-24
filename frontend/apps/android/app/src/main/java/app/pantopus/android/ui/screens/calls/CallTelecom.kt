@@ -55,6 +55,7 @@ class CallTelecom(
         isIncoming: Boolean,
     ) {
         if (job != null) return
+        val direction = if (isIncoming) CallAttributesCompat.DIRECTION_INCOMING else CallAttributesCompat.DIRECTION_OUTGOING
         control = CompletableDeferred()
         val held = control
         job =
@@ -65,7 +66,7 @@ class CallTelecom(
                         CallAttributesCompat(
                             displayName = name,
                             address = Uri.fromParts("pantopus", "call", null),
-                            direction = if (isIncoming) CallAttributesCompat.DIRECTION_INCOMING else CallAttributesCompat.DIRECTION_OUTGOING,
+                            direction = direction,
                             callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
                             // One call at a time: a phone call taken meanwhile ends this one rather than holding it in silence.
                             callCapabilities = 0,
