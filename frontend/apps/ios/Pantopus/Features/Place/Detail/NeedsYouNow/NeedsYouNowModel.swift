@@ -76,8 +76,9 @@ final class NeedsYouNowModel {
     @ObservationIgnored private var savedTasks: Set<String> = []
     /// Goes up when something done here is saved: "Coming up at home" reads its list again.
     private(set) var savedCount = 0
-    /// When another thing came first: a second tap meant for the one before does nothing to it.
-    @ObservationIgnored private var leadChangedAt: Date?
+    /// When what shows last moved: the person did something, or another thing came first. A second tap meant for what
+    /// was there before does nothing.
+    @ObservationIgnored private var movedAt: Date?
     @ObservationIgnored private var lastLead: String?
     /// A newer list with another thing first, kept until Today next shows.
     @ObservationIgnored private var waiting: NeedsYouAnswer?
@@ -177,14 +178,15 @@ extension NeedsYouNowModel {
         finishing == nil && (answer == nil || isReading)
     }
 
-    /// Another thing came first less than half a second ago.
+    /// What shows moved less than half a second ago: every row and button of the list, "Undo" included, lets a tap go by.
     var hasJustChanged: Bool {
-        leadChangedAt.map { Date().timeIntervalSince($0) < 0.5 } ?? false
+        movedAt.map { Date().timeIntervalSince($0) < 0.5 } ?? false
     }
 
-    private func noteLead() {
+    /// `byPerson`: they did something, so the rows moved even where the first one stayed.
+    private func noteMove(byPerson: Bool = false) {
         let now = lead?.id
-        if let lastLead, now != lastLead { leadChangedAt = Date() }
+        if byPerson || (lastLead != nil && now != lastLead) { movedAt = Date() }
         lastLead = now
     }
 
@@ -220,7 +222,7 @@ extension NeedsYouNowModel {
         finishedTasks = []
         savedTasks = []
         lastLead = nil
-        leadChangedAt = nil
+        movedAt = nil
         readNumber += 1
     }
 
@@ -296,7 +298,7 @@ extension NeedsYouNowModel {
         // Forgotten only with the list that still had them, or a thing done here would come back for a moment.
         done.formIntersection(next.things.map(\.id))
         answer = next
-        noteLead()
+        noteMove()
         hideInTime()
     }
 
@@ -308,7 +310,7 @@ extension NeedsYouNowModel {
             try? await Task.sleep(for: .seconds(next.timeIntervalSinceNow + 0.5))
             guard let self, !Task.isCancelled else { return }
             clock = Date()
-            noteLead()
+            noteMove()
             hideInTime()
             // What follows it, or that nothing does, is the server's to say. In a task of its own: a new list ends this one.
             if TakenCareOfFlags.shared.isOn { Task { [weak self] in await self?.load(.changed) } }
@@ -349,7 +351,7 @@ extension NeedsYouNowModel {
         settle()
         toast = nil
         finishing = Finishing(thing: thing, task: task)
-        noteLead()
+        noteMove(byPerson: true)
         UIAccessibility.post(notification: .announcement, argument: "\(NeedsYouSentences.done). \(NeedsYouSentences.undo)?")
         undoWait = Task { [weak self] in
             try? await Task.sleep(for: Self.undoTime)
@@ -359,10 +361,11 @@ extension NeedsYouNowModel {
     }
 
     func undo() {
+        guard !hasJustChanged else { return }
         undoWait?.cancel()
         undoWait = nil
         finishing = nil
-        noteLead()
+        noteMove(byPerson: true)
     }
 
     /// The Undo time ended, or the person left: the server is told now, also as the app goes to the background.
@@ -389,7 +392,7 @@ extension NeedsYouNowModel {
             } else {
                 finishedTasks.remove(taskId)
                 done.remove(finishing.thing.id)
-                noteLead()
+                noteMove(byPerson: true)
                 toast = ToastMessage(text: NeedsYouSentences.notSaved, kind: .error)
             }
             await load(.changed)
@@ -404,7 +407,7 @@ extension NeedsYouNowModel {
         do {
             _ = try await api.request(PlansEndpoints.stillComing(planId: planId, coming: coming), as: EmptyResponse.self)
             done.insert(thing.id)
-            noteLead()
+            noteMove(byPerson: true)
             PlansStoreReads.changed()
             savedCount += 1
             await load(.changed)

@@ -95,6 +95,7 @@ struct NeedsYouPage: View {
                         ForEach(group.things) { thing in
                             if thing.id != group.things.first?.id { TakenCareDivider() }
                             NeedsYouRow(thing: thing, isOpen: beside && openedId == thing.id) {
+                                guard !model.hasJustChanged else { return }
                                 if beside { pick(thing.id) } else { onOpen(thing) }
                             }
                         }

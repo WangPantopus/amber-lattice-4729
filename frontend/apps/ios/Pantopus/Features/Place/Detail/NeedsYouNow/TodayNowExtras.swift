@@ -55,7 +55,13 @@ struct TodayNowExtras {
         }
     }
 
-    /// Nothing for half a second after another thing came first: the second of two quick taps was meant for the one before.
+    /// A page over Today, from a line or a row under what needs the person.
+    func show(_ next: TodayNowPage) {
+        guard !model.hasJustChanged else { return }
+        page = next
+    }
+
+    /// Nothing for half a second after the list moved: the second of two quick taps was meant for what was there before.
     func act(_ thing: NeedsYouThing, _ act: NeedsYouAct) {
         guard !model.hasJustChanged else { return }
         switch act.kind {
@@ -88,11 +94,11 @@ struct TodayNowSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            NeedsYouNowCard(model: now.model, onOpen: now.open, onAct: now.act) { now.page = .needsYou }
+            NeedsYouNowCard(model: now.model, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
-                        now.page = .takenCareOf(row)
+                        now.show(.takenCareOf(row))
                     }
                     .modifier(TakenCareQuestions(viewModel: care, showsToast: false))
                     .onChange(of: care.toast) { _, toast in
@@ -103,7 +109,7 @@ struct TodayNowSection: View {
                     // The line, the menu's number and the rows say the same.
                     .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
                 } else {
-                    TakingCareLine(words: words, isPaused: answer.isPaused) { now.page = .takenCareOf(nil) }
+                    TakingCareLine(words: words, isPaused: answer.isPaused) { now.show(.takenCareOf(nil)) }
                         .padding(.top, Spacing.s2)
                 }
             }
