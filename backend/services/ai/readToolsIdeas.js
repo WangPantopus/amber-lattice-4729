@@ -14,6 +14,7 @@ const logger = require('../../utils/logger');
 const { oneIdea } = require('../ideas');
 
 const NAME = 'find_idea';
+const ORDER_NAME = 'find_order';
 const OPENS = ['plan', 'post', 'task', 'business', 'assistant', 'start_plan'];
 
 const ideaReadToolDefinitions = [
@@ -30,8 +31,24 @@ const ideaReadToolDefinitions = [
       additionalProperties: false,
     },
   },
+  {
+    name: ORDER_NAME,
+    description: "One thing they could order for pickup right now from a shop near them, chosen and priced by Pantopus from what shops there really sell and have in stock. Use it when they want to order, buy or pick something up: \"order me lunch\", \"a bowl under $15, no shellfish\", \"soup I can pick up by 12:30\". It only looks: nothing is ordered until they pay, or send it, in the checkout themselves. For a place to go and eat, use find_idea. For another one, call it again with the ids already shown and the same words.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        words: { type: ['string', 'null'], maxLength: 80, description: 'What to look for, in one to three words from what they said: "soup". Null for anything to eat.' },
+        by: { type: ['string', 'null'], description: 'The time today by which they want to have it, as HH:MM in 24 hours where they are ("12:30"). Null when they gave none.' },
+        most_cents: { type: ['integer', 'null'], description: 'The most it may cost with tax, in cents. Null when they gave none.' },
+        avoid: { type: ['array', 'null'], items: { type: 'string', maxLength: 40 }, description: 'What they said they avoid or are allergic to, a word each: "shellfish". Up to five. Null when they named nothing.' },
+        shown: { type: ['array', 'null'], items: { type: 'string', maxLength: 120 }, description: 'The order_id of every order already shown in this conversation. Null for the first.' },
+      },
+      required: ['words', 'by', 'most_cents', 'avoid', 'shown'],
+      additionalProperties: false,
+    },
+  },
 ];
-const IDEA_TOOL_NAMES = new Set([NAME]);
+const IDEA_TOOL_NAMES = new Set([NAME, ORDER_NAME]);
 
 const RULES = 'Say only what is here. Pantopus knows no travel times, prices, ratings or how busy a place is, and no free time in their calendar: never state or guess one, and never say they will be back by a time. Hours are listed hours, not a promise: pass on what the source line says.';
 
@@ -39,7 +56,46 @@ const forModel = (idea) => idea && {
   idea_id: idea.id, kind: idea.kind, title_text: idea.title, line_text: idea.line, facts_text: idea.facts, source_text: idea.source?.line || null,
 };
 
+const ORDER_RULES = "Say only what is here. Pantopus knows no travel times: never say when they will be back, or that they will make it by a time. Never say a thing is free of something, or safe for an allergy: Pantopus can't check ingredients, so pass on the line that says so. Nothing is ordered, held or paid for yet: never say it is.";
+
+const orderForModel = ({ order, ...idea }) => ({
+  order_id: idea.id, title_text: idea.title, line_text: idea.line, price_text: order.total_text, price_note_text: order.total_note, ready_text: order.ready_line,
+  answer_text: order.answer_line, cancel_text: order.cancel_line, pay_text: order.pay_line, allergy_text: order.care_line, time_text: order.by_line, nothing_text: order.nothing_line,
+});
+
+/** What the model asked for, held to what the route accepts; the rest is left out. */
+function wantedOrder({ words, by, most_cents: most, avoid }) {
+  const text = (value, least, longest) => { const said = typeof value === 'string' ? value.trim() : ''; return said.length >= least ? said.slice(0, longest) : null; };
+  return {
+    words: text(words, 2, 80), by: /^([01]\d|2[0-3]):[0-5]\d$/.test(by || '') ? by : null, most_cents: Number.isSafeInteger(most) && most > 0 ? most : null,
+    avoid: (Array.isArray(avoid) ? avoid : []).map((one) => text(one, 2, 40)).filter(Boolean).slice(0, 5),
+  };
+}
+
+async function runOrder(args, ctx) {
+  if (!ctx.ordersEnabled) return { error: "This isn't available to them yet." };
+  const leftOut = Array.isArray(args.avoid) && args.avoid.length > 5 ? { avoid_note: `Only these were left out: ${wantedOrder(args).avoid.join(', ')}. Say so, and that they should ask the shop about the rest.` } : {};
+  const answer = await oneIdea({ user: ctx.user, want: 'order', shown: (args.shown || []).slice(0, 20), deviceZone: ctx.timeZone || null, order: wantedOrder(args) });
+  const told = {
+    state: answer.state, near: answer.near?.label || null, order: answer.idea ? orderForModel(answer.idea) : null, place_to_eat: forModel(answer.nearest),
+    says: answer.message ? [answer.message.title, answer.message.line].filter(Boolean).map((text) => (/[.?!]$/.test(text) ? text : `${text}.`)).join(' ') : null, rules: ORDER_RULES, ...leftOut,
+  };
+  if (answer.state === 'unavailable') return { ...told, next: "It couldn't be checked just now. Say so; never say there is nothing." };
+  if (ctx.orderCard) return { ...told, next: 'They see it as a card. Write one short sentence, without repeating the card.', draftType: 'order', draft: answer, valid: true };
+  if (answer.state === 'where') return { ...told, next: "They have no home or saved place in Pantopus, so there is nowhere to look near. Say so, and that adding their home on Place, or saving a place, fixes it. Don't ask for their address." };
+  if (!answer.idea) return { ...told, next: 'Say what `says` says, plainly, and the place to eat if there is one. Offer nothing that is not here.' };
+  return { ...told, next: `Say it in two or three short sentences: what, where, the price, when it is ready, and the allergy line. Then say they can order it on the shop's page: ${webPage(answer.idea.order.business.username)}` };
+}
+
+const webPage = (username) => `${(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '')}/b/${username}`;
+
 async function runIdeaReadTool(name, args, ctx) {
+  if (name === ORDER_NAME) {
+    return runOrder(args, ctx).catch((err) => {
+      logger.warn('assistant read tool failed', { tool: name, userId: ctx.userId, error: err?.message });
+      return { error: `That couldn't be read just now (${name}).` };
+    });
+  }
   if (name !== NAME) return null;
   // The switch decides whether the tool exists (agentService.js); a call from an older conversation is told the same.
   if (!ctx.ideasEnabled) return { error: "This isn't available to them yet." };
@@ -68,4 +124,4 @@ async function runIdeaReadTool(name, args, ctx) {
   }
 }
 
-module.exports = { ideaReadToolDefinitions, runIdeaReadTool, IDEA_TOOL_NAMES };
+module.exports = { ideaReadToolDefinitions, runIdeaReadTool, IDEA_TOOL_NAMES, ORDER_TOOL_NAME: ORDER_NAME };

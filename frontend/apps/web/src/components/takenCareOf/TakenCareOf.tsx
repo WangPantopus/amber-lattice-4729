@@ -7,11 +7,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
-import { ai, chatItems } from '@pantopus/api';
+import { ai, chatItems, storefrontOrders } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { isOnline } from '@/lib/connectivity';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import Link from './OnlineLink';
 import { NEEDS_YOU_KEY, TAKEN_CARE_OF_KEY } from './keys';
@@ -35,11 +36,12 @@ function reasonOf(error: unknown): string {
 
 // ─── Pause all, resume, and each thing's own buttons ──────────
 
-function useControls(onGone: () => void) {
+function useControls(onGone: () => void, forecasts = false) {
   const client = useQueryClient();
   const setPage = useSetTakingCare();
   /** What is being done now: "pause", "resume", or a control's kind and id. */
   const [busy, setBusy] = useState<string | null>(null);
+  const [telling, setTelling] = useState<Tell | null>(null);
   const readAgain = () => Promise.all([
     client.invalidateQueries({ queryKey: ['assistant'] }),
     client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
@@ -49,7 +51,7 @@ function useControls(onGone: () => void) {
     if (busy) return;
     if (paused && !(await askFirst({
       title: 'Pause everything?',
-      description: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop. Your briefings stay on. What is already posted stays up.',
+      description: `Weekly and repeating plans, pickup reminders, check-backs${forecasts ? ', plan alerts and forecast checks for your plans' : ' and plan alerts'} stop. Your briefings stay on. What is already posted stays up.`,
       confirmLabel: 'Pause all', cancelLabel: 'Not now',
     }))) return;
     setBusy(paused ? 'pause' : 'resume');
@@ -81,6 +83,8 @@ function useControls(onGone: () => void) {
         else if (kind === 'cancel_check_back') { await ai.cancelFollowUp(id).catch(gone); said = 'Cancelled'; }
         else if (kind === 'delete_alert') await ai.forgetMemory(id).catch(gone);
         // The request is a card in their chat: taken back there, for both of them.
+        // Until the shop has answered; the order says what is so after that.
+        else if (kind === 'take_back_refund') { await storefrontOrders.takeBackOrderHelp(id); said = 'Taken back'; }
         else if (kind === 'take_back_ask') { await chatItems.act(id, 'cancel').catch(gone); said = 'Yours again'; }
         onGone();
       }
@@ -100,11 +104,12 @@ function useControls(onGone: () => void) {
     }
     if (waits && await askFirst({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
   };
-  return { busy, pauseAll, run };
+  return { busy, pauseAll, run, telling, setTelling };
 }
-export type Controls = ReturnType<typeof useControls>;
+type Held = ReturnType<typeof useControls>;
+export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
 
-const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask']);
+const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask', 'take_back_refund']);
 
 /** `row`: on a row of the list, where the row's own name says what the button is about. */
 function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {
@@ -113,6 +118,10 @@ function ControlButton({ control, about, controls, onRow = false }: { control: a
   if (control.kind === 'open') {
     const href = webPathForAppLink(control.link);
     return href ? <Link href={href} className={look} data-testid="takenCareOf.control.open">{inside}</Link> : null;
+  }
+  const { plan_id: planId } = control;
+  if (control.kind === 'plan_tell_open') {
+    return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about) })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
   }
   if (!KNOWN.has(control.kind)) return null;
   return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
@@ -264,7 +273,7 @@ export default function TakenCareOf() {
     before.current = named;
   }, [named]);
   const toList = () => (fromList ? router.back() : isOnline() ? router.replace(TAKEN_CARE_OF_PATH) : window.history.replaceState(null, '', TAKEN_CARE_OF_PATH));
-  const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); });
+  const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on);
   const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
   // The switch went off while the page was open.
   const refused = statusOf(read.error) === 404;
@@ -312,6 +321,7 @@ export default function TakenCareOf() {
           </PageFrame>
         </div>
       ) : null}
+      <TellGroup tell={controls.telling} onClose={() => controls.setTelling(null)} />
     </div>
   );
 }

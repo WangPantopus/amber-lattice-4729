@@ -12,6 +12,7 @@ import { FOCUS } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { WORDS } from '@/lib/findingThings';
 import { ideaLook, Looking, MessageCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton } from './parts';
+import OrderAnswer from './OrderAnswer';
 import PlaceQuestion from './PlaceQuestion';
 import { useIdeas } from './useIdeas';
 
@@ -36,6 +37,9 @@ export default function IdeaCard({ answer: first, onChangeAsk }: { answer: IdeaA
   const status = busy && slow ? <Looking className="mt-3" onStop={ideas.stop} /> : trouble && !busy ? <div className="mt-3"><TroubleLine trouble={trouble} /></div> : null;
   const elsewhere: IdeaButton | null = answer?.near && answer.want !== 'done' ? { label: WORDS.elsewhere, filled: false, disabled: !isOnline, onPress: ideas.askWhere } : null;
   const card = () => {
+    if ((question ?? answer)?.want === 'order' || first.want === 'order') {
+      return <OrderAnswer ideas={ideas} headingId={heading} bare onChange={onChangeAsk ? () => onChangeAsk() : undefined} onAsk={onChangeAsk ? (text) => onChangeAsk(text ?? undefined) : undefined} />;
+    }
     if (question) {
       return (
         <div className="relative rounded-2xl border border-app-border bg-app-surface p-5" data-testid="ideaCard.where">

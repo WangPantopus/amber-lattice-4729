@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { FOCUS } from '@/components/takenCareOf/parts';
@@ -11,6 +11,8 @@ import type { DecisionView, SentView } from './types';
 export type Opened = { kind: 'decision'; view: DecisionView } | { kind: 'sent'; view: SentView }
   /** Something else in the same place; `heading` is the id its title takes. */
   | { kind: 'other'; name: string; body: (heading: string) => ReactNode } | null;
+
+const JUST_OPENED_MS = 500;
 
 /**
  * A page and the decision opened from it: a sheet from the bottom on a phone, a column beside the page on a wide window,
@@ -33,6 +35,10 @@ export default function WithDecision({ opened, onClose, children }: { opened: Op
     }
   }, [wide, key]);
   const isOpen = key !== null;
+  // The second click of the double click that opened it lands on the shade behind the sheet: that isn't "close".
+  const openedAt = useRef(0);
+  useLayoutEffect(() => { if (isOpen) openedAt.current = performance.now(); }, [isOpen]);
+  const closeSheet = () => { if (performance.now() > openedAt.current + JUST_OPENED_MS) onClose(); };
   // One decision became another in place (the price changed): the keyboard goes to its name, never stays on a button that
   // now means something else.
   const lastKey = useRef<string | null>(null);
@@ -55,7 +61,7 @@ export default function WithDecision({ opened, onClose, children }: { opened: Op
         </aside>
       ) : null}
       {!wide ? (
-        <BottomSheet open={!!opened} onClose={onClose} labelledBy={id} fill={short}>
+        <BottomSheet open={!!opened} onClose={closeSheet} labelledBy={id} fill={short}>
           <div className={short ? 'flex' : 'pointer-events-none relative z-10 -mb-9 max-[260px]:mb-0 -mr-1 -mt-3 flex [&>*]:pointer-events-auto'}>{close}</div>
           <Fragment key={key}>{body}</Fragment>
         </BottomSheet>

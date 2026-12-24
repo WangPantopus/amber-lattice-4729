@@ -14,6 +14,7 @@ export default function Index() {
           </ul>
         </section>
       ))}
+      <p className="mt-7 text-[15px]"><Link href="/dev/day/connected/all" className="font-semibold text-primary-600 hover:underline">The real components, answered by a made-up server</Link></p>
       <section className="mt-7">
         <h2 className="mb-2 text-[17px] font-bold text-app-text">On the real site already, with `taken_care_of` on</h2>
         <ul className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">

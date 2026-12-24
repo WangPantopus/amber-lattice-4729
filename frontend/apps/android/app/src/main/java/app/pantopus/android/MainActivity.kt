@@ -52,6 +52,7 @@ import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
 import app.pantopus.android.data.takencare.FindingThingsFeature
 import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.data.takencare.YourWeekFeature
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
 import app.pantopus.android.push.PushTokenSyncer
 import app.pantopus.android.push.ReminderActionReceiver
@@ -146,6 +147,9 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var takenCare: TakenCareFeature
 
     @Inject lateinit var findingThings: FindingThingsFeature
+
+    /** Your week (`your_week`), only while the simpler Today is on. */
+    @Inject lateinit var yourWeek: YourWeekFeature
 
     /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
     @Inject lateinit var businessMap: BusinessMapFeature
@@ -287,6 +291,7 @@ class MainActivity : FragmentActivity() {
         pulseReinvented.foregrounded()
         takenCare.foregrounded()
         findingThings.refresh()
+        yourWeek.refresh()
         businessMap.foregrounded()
         publicScheduling.foregrounded()
         postcardWidget.foregrounded()
