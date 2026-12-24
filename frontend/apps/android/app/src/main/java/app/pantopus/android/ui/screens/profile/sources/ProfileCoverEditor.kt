@@ -77,6 +77,7 @@ import app.pantopus.android.data.profile.ProfileCoverRepository
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.screens.mailbox.cards.readUpright
+import app.pantopus.android.ui.screens.profile.ProfileAvatar
 import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -292,7 +293,6 @@ internal fun ProfileCoverEditor(
     val vm: ProfileCoverEditorViewModel = hiltViewModel(key = "coverEditor-$session")
     val s by vm.state.collectAsStateWithLifecycle()
     val shape = top.shape.coerceIn(ProfileCoverFit.SHAPES)
-    val context = LocalContext.current
     LaunchedEffect(s.saved) { s.saved?.let(onClose) }
     var confirmLeave by remember { mutableStateOf(false) }
     val leave: () -> Unit = {
@@ -342,19 +342,7 @@ internal fun ProfileCoverEditor(
                     modifier = Modifier.testTag("profileCoverProblem"),
                 )
             }
-            val ready = !s.saving && !s.reading
-            // One under the other: "Choose another photo" doesn't fit half a phone's width.
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val wide = Modifier.fillMaxWidth()
-                if (s.picture == null) {
-                    PrimaryButton("Choose a photo", choose, wide.testTag("profileCoverChoose"), isEnabled = ready)
-                } else {
-                    GhostButton("Choose another photo", choose, wide.testTag("profileCoverChoose"), isEnabled = ready)
-                }
-                if (remember { context.hasCamera() }) {
-                    GhostButton("Take a photo", take, wide.testTag("profileCoverTake"), isEnabled = ready)
-                }
-            }
+            Choices(s, onChoose = choose, onTake = take)
             if (s.picture == null) {
                 Text(
                     "Anyone who opens your profile sees it at the top, and a tap shows them the whole picture.",
@@ -375,18 +363,48 @@ internal fun ProfileCoverEditor(
         }
     }
     if (confirmLeave) {
-        AlertDialog(
-            onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave without saving your picture?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmLeave = false
-                    onClose(null)
-                }) { Text("Leave without saving", color = PantopusColors.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep changing") } },
-        )
+        LeaveDialog(onLeave = { onClose(null) }, onDismiss = { confirmLeave = false })
     }
+}
+
+/** "Choose a photo" and "Take a photo", one under the other: "Choose another photo" doesn't fit half a phone's width. */
+@Composable
+private fun Choices(
+    s: ProfileCoverEditorState,
+    onChoose: () -> Unit,
+    onTake: () -> Unit,
+) {
+    val context = LocalContext.current
+    val ready = !s.saving && !s.reading
+    val wide = Modifier.fillMaxWidth()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (s.picture == null) {
+            PrimaryButton("Choose a photo", onChoose, wide.testTag("profileCoverChoose"), isEnabled = ready)
+        } else {
+            GhostButton("Choose another photo", onChoose, wide.testTag("profileCoverChoose"), isEnabled = ready)
+        }
+        if (remember { context.hasCamera() }) {
+            GhostButton("Take a photo", onTake, wide.testTag("profileCoverTake"), isEnabled = ready)
+        }
+    }
+}
+
+@Composable
+private fun LeaveDialog(
+    onLeave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Leave without saving your picture?") },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onLeave()
+            }) { Text("Leave without saving", color = PantopusColors.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep changing") } },
+    )
 }
 
 /** Opens the phone's camera app, asking for the camera first when it has to; the photo's file goes once it is read. */
