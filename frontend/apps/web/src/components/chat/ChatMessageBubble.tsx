@@ -17,12 +17,11 @@ interface ChatMessageBubbleProps extends MessageActions {
   showSender?: boolean;
   /** Set when this message replies to one that is loaded. */
   reply?: ChatReplyQuote;
-  onImageClick?: ChatMessageView['onImageClick'];
 }
 
-type MessageInputs = Pick<ChatMessageBubbleProps, 'msg' | 'isMine' | 'reply' | 'currentUserId' | 'onImageClick'>;
+type MessageInputs = Pick<ChatMessageBubbleProps, 'msg' | 'isMine' | 'reply' | 'currentUserId'>;
 
-function messageView({ msg, isMine, reply, currentUserId, onImageClick }: MessageInputs): ChatMessageView {
+function messageView({ msg, isMine, reply, currentUserId }: MessageInputs): ChatMessageView {
   const text = msg.message_text || msg.message || msg.content || '';
   const allAttachments: Record<string, any>[] = extractAttachments(msg);
   const attachments = allAttachments.filter(a => !(a.id && a.live_photo_file_id && allAttachments.some(still => still.id && still.live_video_file_id === a.id && a.live_photo_file_id === still.id)));
@@ -30,7 +29,7 @@ function messageView({ msg, isMine, reply, currentUserId, onImageClick }: Messag
   // "Document"), or an older client's "[1 attachment]"; not a caption.
   const isAutoPlaceholder = /^(\[.+ attachments?\]|Photo|Video|Document|Media)$/i.test(text.trim());
   return {
-    msg, isMine, reply, currentUserId, onImageClick, text, allAttachments, attachments,
+    msg, isMine, reply, currentUserId, text, allAttachments, attachments,
     type: resolveMessageType(msg),
     metadata: msg.metadata || {},
     showText: Boolean(text) && !(isAutoPlaceholder && attachments.length > 0),
@@ -40,8 +39,8 @@ function messageView({ msg, isMine, reply, currentUserId, onImageClick }: Messag
 }
 
 /** One message in a conversation. What it looks like is its kind's (`messages/registry.ts`). */
-function ChatMessageBubble({ msg, currentUserId, isMine, showSender = false, reply, onImageClick, ...actions }: ChatMessageBubbleProps) {
-  const view = messageView({ msg, isMine, reply, currentUserId, onImageClick });
+function ChatMessageBubble({ msg, currentUserId, isMine, showSender = false, reply, ...actions }: ChatMessageBubbleProps) {
+  const view = messageView({ msg, isMine, reply, currentUserId });
   const kind = kindOf(view);
   if (kind.hidden?.()) return null;
   const content = <kind.Component view={view} />;
@@ -73,7 +72,6 @@ export default React.memo(ChatMessageBubble, (prev, next) => {
     && prev.reply?.text === next.reply?.text
     && prev.reply?.href === next.reply?.href
     && prev.onReact === next.onReact
-    && prev.onImageClick === next.onImageClick
     && prev.onRetry === next.onRetry
     && prev.onRemovePending === next.onRemovePending
     && prev.onReply === next.onReply

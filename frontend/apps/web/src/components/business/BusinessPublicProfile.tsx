@@ -48,6 +48,7 @@ import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
 import StoreGiftCards from '@/components/giftCards/StoreGiftCards';
 import type { LoyaltySummary } from '@pantopus/api/endpoints/loyalty';
 import type { GiftCardOffer } from '@pantopus/api/endpoints/giftCards';
+import ShareButton from '@/components/chat/send/ShareButton';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -551,6 +552,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   {followLoading ? '...' : following ? 'Following' : 'Follow'}
                 </button>
               )}
+              <ShareButton kind="business" id={String(business.id)} title={business.name} url={`https://www.pantopus.com/b/${encodeURIComponent(username)}`} className="!rounded-lg !border-app-border" />
               {profile.public_phone && (
                 <a
                   href={`tel:${profile.public_phone}`}

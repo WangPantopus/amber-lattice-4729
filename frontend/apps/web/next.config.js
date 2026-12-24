@@ -140,6 +140,9 @@ const createNextConfig = (phase) => ({
   distDir:
     process.env.NEXT_DIST_DIR ||
     (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
+  // Pages named page.dev.tsx exist only while developing: a production build doesn't compile them, so the made-up
+  // people, orders and prices they show (src/app/(site)/dev/day) are never in what is deployed.
+  ...(phase === PHASE_DEVELOPMENT_SERVER ? { pageExtensions: ['dev.tsx', 'tsx', 'ts', 'jsx', 'js'] } : {}),
   output: 'standalone',
   reactStrictMode: true,
   // Search engines and link-preview fetchers get a page's title, description, canonical and robots tags in <head>.

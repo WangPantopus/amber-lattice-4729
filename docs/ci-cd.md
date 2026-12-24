@@ -154,13 +154,17 @@ this scrape endpoint.
      green.
    - A release never goes backwards. A rerun of an old run, or of old CI, whose
      commit is no longer the head skips when that commit is the one released or older.
-   - The rule stays off while the last release is unknown: after a rollback or a
-     failed or cancelled rollout, or when about the last 10 release jobs have no
-     rollout. A superseded commit then skips as it did before the rule, and only a
-     green head releases. On a busy night that takes a merge gap longer than a CI
-     run. So rerunning a failed rollout releases only if its commit is still the
-     head; otherwise the run goes green with "Skipped: … last rollout: unknown" and
-     nothing ships.
+   - The rule stays off while the last release is unknown: after a rollback to
+     another digest or a failed or cancelled rollout, or when about the last 10
+     release jobs have no rollout. A superseded commit then skips as it did before
+     the rule, and only a green head releases. On a busy night that takes a merge
+     gap longer than a CI run. So rerunning a failed rollout releases only if its
+     commit is still the head; otherwise the run goes green with "Skipped: … last
+     rollout: unknown" and nothing ships.
+   - A rollback that puts back the digest already running is only a restart: the
+     rule stays on and counts from the release that is running. The script reads the
+     digests from the two jobs' logs, and takes a log it can't read for a rollback
+     to another digest.
    - A release that fails before its rollout (a failed migration, say) leaves the
      last rollout as it was, so each later green commit tries again and fails
      visibly, until about 10 such jobs turn the rule off.
@@ -174,9 +178,9 @@ this scrape endpoint.
    serve: they hold the default branch head instead of the released `dev` commit,
    they include jobs that stopped before the rollout (disabled, failed migration,
    superseded), and Vercel's web deployments land in `Production`, which GitHub
-   treats as `production`. After a rollback, a failed rollout, or a release whose
-   run predates these names, the next automatic run whose commit is still the head
-   deploys.
+   treats as `production`. After a rollback to another digest, a failed rollout, or
+   a release whose run predates these names, the next automatic run whose commit is
+   still the head deploys.
 3. The environment must explicitly enable deployment and provide all secrets.
    The release job also reads the environment's Supabase sign-in settings
    (`scripts/deploy/check-signin-settings.cjs`, read-only, with the same
@@ -302,6 +306,11 @@ summary. The repository name comes from the environment, not from input.
 Rollback uses the same candidate/readiness/recovery script and restores both API
 and worker. It does not undo database migrations; use backward-compatible
 expand/contract schema changes so the previous application remains usable.
+
+Supplying the digest that is already running restarts the API and worker without
+changing the release, for example after an env file change on the host. Overdue
+releases carry on after that. After a rollback to an older digest they stop until
+a green commit that is still the branch head releases (see "Deployment sequence").
 
 If automatic recovery itself fails, the workflow reports a critical error.
 Inspect retained `*-previous` containers on the host and recover service before

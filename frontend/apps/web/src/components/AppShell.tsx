@@ -63,6 +63,8 @@ const PostComposer = dynamic(() => import('@/components/feed/PostComposer'), {
   ssr: false,
   loading: ComposerSkeleton,
 });
+// Voice calls ring on every page of the app; the code comes after the page itself.
+const CallLayer = dynamic(() => import('@/components/calls/CallLayer'), { ssr: false });
 const MagicTaskComposerV2 = dynamic(() => import('@/components/magic-task-v2').then((m) => m.MagicTaskComposerV2), { ssr: false, loading: ComposerSkeleton });
 import FloatingChatWidget from '@/components/chat/FloatingChatWidget';
 import NamePrompt from '@/components/profile/NamePrompt';
@@ -970,6 +972,7 @@ export default function AppShell({ children, publicPage = false }: {
         <PrerenderSuspense fallback={SHELL_FALLBACK}>
           <AppShellInner publicPage={publicPage}>{children}</AppShellInner>
         </PrerenderSuspense>
+        <CallLayer />
       </BadgeProvider>
     </SocketProvider>
   );

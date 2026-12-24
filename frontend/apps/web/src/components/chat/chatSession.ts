@@ -31,6 +31,8 @@ export function openChatDatabase(): Promise<IDBDatabase> {
     request.onblocked = () => reject(new Error('Close older Pantopus tabs to enable chat recovery.'));
     request.onsuccess = () => {
       request.result.onversionchange = () => { request.result.close(); database = undefined; };
+      // The browser may close it on its own (storage cleared, a phone short of memory): open it again next time.
+      request.result.onclose = () => { database = undefined; };
       resolve(request.result);
     };
   }).catch((error) => { database = undefined; throw error; });

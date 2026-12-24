@@ -3,33 +3,31 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
 import { createPortal } from 'react-dom';
-import LivePhotoTile from '../feed/LivePhotoTile';
 import { useChatMedia } from '@/hooks/useChatMedia';
 
-interface ImageLightboxProps {
+interface PdfLightboxProps {
   currentUserId?: string | null;
   roomId?: string;
   messageId?: string;
-  imageUrl: string | null;
+  url: string | null;
   title?: string;
-  mimeType?: string;
-  liveUrl?: string;
   onClose: () => void;
 }
 
-export default function ImageLightbox({ imageUrl, currentUserId, roomId, messageId, title, mimeType, liveUrl, onClose }: ImageLightboxProps) {
-  const media = useChatMedia(imageUrl, currentUserId, roomId, messageId);
+/** A PDF from a conversation, over the page. Photos and videos open in `messages/media/MediaViewer`. */
+export default function PdfLightbox({ url, currentUserId, roomId, messageId, title, onClose }: PdfLightboxProps) {
+  const media = useChatMedia(url, currentUserId, roomId, messageId);
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
   useEffect(() => {
-    if (!imageUrl) return;
+    if (!url) return;
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [imageUrl, onClose]);
+  }, [url, onClose]);
 
-  if (!mounted || !imageUrl) return null;
+  if (!mounted || !url) return null;
 
   // Rendered into document.body, as the feed's post panel and the home slide panel are: inside the app's <main> (its
   // own stacking context) the viewer stayed under the header and sidebar, and the header covered its close button.
@@ -61,29 +59,7 @@ export default function ImageLightbox({ imageUrl, currentUserId, roomId, message
 
       {!media.url ? <div role="status" className="rounded-lg bg-white p-4 text-gray-900" onClick={event => event.stopPropagation()}>
         {media.loading ? 'Loading attachment…' : <>This attachment is unavailable. <button type="button" className="underline" onClick={media.retry}>Retry</button></>}
-      </div> : mimeType === 'application/pdf' ? (
-        <ChatPdfPreview key={media.url} url={imageUrl} savedUrl={media.url} title={title} />
-      ) : liveUrl ? (
-        <div onClick={e => e.stopPropagation()}>
-          <LivePhotoTile stillUrl={media.url} videoUrl={liveUrl} privateMedia fit="contain" showsReplayPill showsDot={false} className="h-[85vh] w-[90vw]" />
-        </div>
-      ) : (
-      /* Native img: arbitrary chat URLs; avoids next/image dev sizing warnings in lightbox. */
-      <img
-        src={media.url}
-        onError={media.rejectMedia}
-        alt={title || 'Image preview'}
-        className="rounded-lg shadow-2xl"
-        style={{
-          width: 'auto',
-          height: 'auto',
-          maxWidth: '90vw',
-          maxHeight: '90vh',
-          objectFit: 'contain',
-        }}
-        onClick={e => e.stopPropagation()}
-      />
-      )}
+      </div> : <ChatPdfPreview key={media.url} url={url} savedUrl={media.url} title={title} />}
     </div>,
     document.body,
   );

@@ -432,17 +432,17 @@ async function stop() {
   }
 }
 
-// Best-effort, content-free typing signals reuse the live LISTEN connection.
-// Bound pg's pending query queue; stale typing is dropped rather than replayed.
+// Best-effort, content-free typing signals reuse the live LISTEN connection, and so do a call's (sealed, services/calls).
+// Bound pg's pending query queue; stale typing is dropped rather than replayed. Answers whether it was sent.
 let ephemeralPublishes = 0;
 function publishChatSignal(change) {
   if (!live || !client || ephemeralPublishes >= 32
-    || !['ChatTyping', 'ChatPresence', 'ChatPresenceQuery'].includes(change?.t)) return Promise.resolve();
+    || !['ChatTyping', 'ChatPresence', 'ChatPresenceQuery', 'VoiceCallSignal', 'VoiceCallAlive'].includes(change?.t)) return Promise.resolve(false);
   const payload = JSON.stringify(change);
-  if (Buffer.byteLength(payload) > 7500) return Promise.resolve();
+  if (Buffer.byteLength(payload) > 7500) return Promise.resolve(false);
   ephemeralPublishes += 1;
   return client.query({ text: 'SELECT pg_notify($1, $2)', values: [CHANNEL, payload], query_timeout: 2000 })
-    .catch(() => { /* Typing expires; durable message delivery is independent. */ })
+    .then(() => true, () => false) // Typing expires; durable message delivery is independent.
     .finally(() => { ephemeralPublishes -= 1; });
 }
 

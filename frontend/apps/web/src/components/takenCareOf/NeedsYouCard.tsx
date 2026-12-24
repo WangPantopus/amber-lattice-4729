@@ -6,7 +6,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronRight, Sparkles } from 'lucide-react';
-import { FILLED_BUTTON, FOCUS, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
+import { BUSINESS_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
 
 export interface NeedButton {
   key: string;
@@ -43,15 +43,18 @@ export interface Need {
 export const NEEDS_YOU_TITLE = 'needs-you-title';
 const CARD = 'rounded-2xl border border-app-border bg-app-surface';
 
-const buttonLook = (filled: boolean) => `min-w-0 flex-1 basis-32 text-center ${filled ? FILLED_BUTTON : SOFT_BUTTON}`;
+/** Two short names stand side by side; a long one takes a line of its own. */
+const LONG_NAME = 18;
+const buttonLook = (filled: boolean, business: boolean, long: boolean) => `min-w-0 flex-1 ${long ? 'basis-full' : 'basis-32'} text-center ${filled ? (business ? BUSINESS_BUTTON : FILLED_BUTTON) : SOFT_BUTTON}`;
 
-export function NeedButtons({ buttons, title, className = '' }: { buttons: NeedButton[]; title: string; className?: string }) {
+export function NeedButtons({ buttons, title, className = '', business = false }: { buttons: NeedButton[]; title: string; className?: string; business?: boolean }) {
   if (buttons.length === 0) return null;
+  const long = buttons.some((button) => button.label.length > LONG_NAME);
   return (
     <div className={`flex flex-wrap gap-2.5 ${className}`}>
       {buttons.map((button) => (button.href
-        ? <Link key={button.key} href={button.href} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
-        : <button key={button.key} type="button" onClick={button.onPress} disabled={button.waits} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
+        ? <Link key={button.key} href={button.href} className={buttonLook(button.filled, business, long)} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
+        : <button key={button.key} type="button" onClick={button.onPress} disabled={button.waits} className={buttonLook(button.filled, business, long)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
     </div>
   );
 }
@@ -62,7 +65,7 @@ export function RowButton({ button, title }: { button: NeedButton; title: string
 }
 
 /** The task just marked done, while it can be undone. The keyboard moves here, because its own button has gone. */
-export function UndoLine({ title, onUndo }: { title: string; onUndo: () => void }) {
+export function UndoLine({ title, says = 'Done', onUndo }: { title: string; /** What happened ("Skipped. You weren’t charged."). */ says?: string; onUndo: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => { button.current?.focus({ preventScroll: true }); }, [title]);
   // Its time is up while the keyboard is on it: on to what needs them now, instead of the top of the page.
@@ -75,14 +78,16 @@ export function UndoLine({ title, onUndo }: { title: string; onUndo: () => void 
   }, []);
   return (
     <div role="status" className={`flex items-center justify-between gap-3 py-1.5 pl-4 pr-2 ${CARD}`} data-testid="needsYou.undo">
-      <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">Done<span className="sr-only">: {title}</span></span></p>
+      <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">{says}<span className="sr-only">: {title}</span></span></p>
       <button ref={button} type="button" onClick={onUndo} data-testid="needsYou.undo.button" className={`min-h-[44px] shrink-0 rounded-lg px-3 text-[15px] font-semibold text-primary-600 hover:underline ${FOCUS}`}>Undo</button>
     </div>
   );
 }
 
 /** Today's card. `rows`: up to this many others are listed here too, where a wide window has the room; more than that wait behind the server's line. */
-export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplete, trying, onRetry }: {
+export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplete, trying, onRetry, business = false }: {
+  /** In a business's own Home, in violet. */
+  business?: boolean;
   lead: Need; others: Need[]; rows: number; moreHref: string; moreLine: string | null;
   /** Something else may be waiting. */
   incomplete: boolean; trying: boolean; onRetry: () => void;
@@ -101,7 +106,7 @@ export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplet
               {lead.line ? <p className="mt-1 break-words text-[15px] font-semibold leading-5 text-app-warning">{lead.line}</p> : null}
             </div>
           </div>
-          <NeedButtons buttons={lead.buttons} title={lead.title} className="mt-4" />
+          <NeedButtons buttons={lead.buttons} title={lead.title} className="mt-4" business={business} />
         </div>
         {listed.length ? <div className="border-t border-app-border-subtle [&>ul]:rounded-none [&>ul]:border-0"><RowList>{listed.map((need) => <Row key={need.id} look={need.look} title={need.title} line={need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`} />)}</RowList></div> : null}
         {moreLine && listed.length === 0 ? (
@@ -154,10 +159,10 @@ export function CouldNotCheckCard({ title, body, trying, onRetry, heading = fals
 export function NeedsYouWaiting() {
   return (
     <div role="status" aria-label="Checking what needs you" className="animate-pulse motion-reduce:animate-none" data-testid="needsYou.waiting">
-      <div className="mb-2 ml-1 h-5 w-24 rounded bg-app-surface-sunken" />
+      <div className="mb-2 ml-1 h-5 w-24 rounded bg-app-border" />
       <div className={`p-4 ${CARD}`}>
-        <div className="flex gap-3.5"><div className="h-12 w-12 rounded-xl bg-app-surface-sunken" /><div className="flex-1 space-y-2 pt-1"><div className="h-5 w-3/5 rounded bg-app-surface-sunken" /><div className="h-4 w-2/5 rounded bg-app-surface-sunken" /></div></div>
-        <div className="mt-4 flex gap-2.5"><div className="h-11 flex-1 rounded-xl bg-app-surface-sunken" /><div className="h-11 flex-1 rounded-xl bg-app-surface-sunken" /></div>
+        <div className="flex gap-3.5"><div className="h-12 w-12 rounded-xl bg-app-border" /><div className="flex-1 space-y-2 pt-1"><div className="h-5 w-3/5 rounded bg-app-border" /><div className="h-4 w-2/5 rounded bg-app-border" /></div></div>
+        <div className="mt-4 flex gap-2.5"><div className="h-11 flex-1 rounded-xl bg-app-border" /><div className="h-11 flex-1 rounded-xl bg-app-border" /></div>
       </div>
     </div>
   );

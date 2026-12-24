@@ -17,6 +17,7 @@ const { closedGigRoomIds, gigRoomRecipients, isGigRoomClosedTo, isRoomClosedForW
 const { chatAccessUnavailable, actingBusinessInRoom, UNPUBLISHED_BUSINESS_REFUSAL } = require('../services/chatBusinessAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const chatItems = require('../services/chatItems');
 const { markChatRead } = require('../services/chatReadState');
 const { buildReactionSummary } = require('../services/chatSync');
 const { react } = require('../services/chatReactions');
@@ -335,6 +336,8 @@ module.exports = (io) => {
   chatPresence.init(io, emitTyping);
   // Storefront orders (Wave D): a business's open order screens, and each buyer's own order updates
   require('../services/businessCommerce/orderEvents').init(io, connectedUsers);
+  // Voice calls: who is on one, and what their devices say to each other to connect
+  require('../services/calls/calls').init(io, connectedUsers);
   syncChangedService.start();
   // Persistent login: disconnect sockets of revoked sessions
   subscribeSessionRevocation(io);
@@ -534,6 +537,10 @@ module.exports = (io) => {
     // business:orders:join / :leave, for staff with orders.manage (checked on join).
     require('../services/businessCommerce/orderEvents').registerSocketHandlers(socket, on, userId);
 
+    // ============ VOICE CALLS ============
+    // call:attach and call:signal, from a device on a call of this person's.
+    require('../services/calls/calls').registerSocketHandlers(socket, on, userId);
+
     // ============ GIG DETAIL ROOMS ============
 
     // Join a gig detail room for real-time updates
@@ -687,6 +694,7 @@ module.exports = (io) => {
             ...message,
             sender: chatPersonRow(message.sender, people),
             reactions: reactionMap.get(String(message.id)) || [],
+            ...(chatItems.hasCard(message) ? { has_item: true } : {}),
           })),
           roomId
         });
