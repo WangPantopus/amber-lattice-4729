@@ -5,12 +5,13 @@
 
 import { useRouter } from 'next/navigation';
 import { Lock } from 'lucide-react';
+import { HIT_AREA } from '@/components/archetypes/place/hitArea';
 import { useMailAvailable } from './useVerifyOptions';
 import { FAST_VERIFY_WORDS } from './fastVerifyWords';
 
-export const MAIL_PROOF_WORDS = 'This needs a mailed code. Ask for the postcard in Place.';
+const MAIL_PROOF_WORDS = 'This needs a mailed code. Ask for the postcard in Place.';
 /** While no postcard can be sent, a document a person has checked is the proof to give. */
-export const DOCUMENT_PROOF_WORDS = 'This opens once a person at Pantopus has checked a document with your name and this address.';
+const DOCUMENT_PROOF_WORDS = 'This opens once a person at Pantopus has checked a document with your name and this address.';
 
 /** True when the server refused because the thing needs a mailed code (403 MAIL_PROOF_REQUIRED). */
 export function isMailProofRequired(error: unknown): boolean {
@@ -32,7 +33,7 @@ export default function MailProofCard({ title, homeId }: { title: string; homeId
         <button
           type="button"
           onClick={() => router.push(`/app/homes/${homeId}/${mailAvailable ? 'verify-postcard' : 'verify-residency'}?return=place`)}
-          className="mt-2 text-[13.5px] font-semibold text-primary-600 dark:text-primary-300 hover:underline underline-offset-2"
+          className={`mt-2 text-[13.5px] font-semibold text-primary-600 dark:text-primary-300 hover:underline underline-offset-2 ${HIT_AREA.text}`}
         >
           {mailAvailable ? FAST_VERIFY_WORDS.mailMeACode : 'Add a document'}
         </button>

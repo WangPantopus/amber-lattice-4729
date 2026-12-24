@@ -104,7 +104,7 @@ export function useHasNoPlace(userId: string | null | undefined, enabled: boolea
   const homes = useQuery({ ...myHomesQuery(), enabled: on });
   const claims = useQuery({ ...myClaimsQuery(), enabled: on });
   const saved = useQuery({
-    queryKey: ['place-entry', userId ?? null, 'saved'],
+    queryKey: queryKeys.savedPlaces(userId ?? null),
     queryFn: () => api.savedPlaces.getSavedPlaces(),
     enabled: on,
     staleTime: 0,

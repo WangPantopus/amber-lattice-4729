@@ -25,6 +25,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
   usePathname: () => '/app/place',
   useParams: () => ({}),
+  useSearchParams: () => jest.requireActual('./addressParams').useAddressParams(),
 }));
 // getPlaceIntelligence itself (not the app-wide mock) is exercised below.
 jest.mock('../../../packages/api/src/client', () => ({ get: jest.fn(), put: jest.fn() }));
@@ -648,13 +649,13 @@ function intelligence(electionData: unknown): PlaceIntelligence {
 describe('placement', () => {
   beforeEach(() => window.localStorage.clear());
 
-  it('leads the dashboard with "This season" and drops the duplicate election row', () => {
+  it('leads the dashboard with "This season" and drops the duplicate election row', async () => {
     render(<PlaceDashboardView intelligence={intelligence(IN_SEASON)} homeId="home-1" />);
     expect(screen.getByText('This season')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Your ballot' })).toBeInTheDocument();
     expect(screen.queryByText('Next election')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'See your governments' }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('keeps the existing election row while the flag is off', () => {

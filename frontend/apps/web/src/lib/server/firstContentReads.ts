@@ -50,11 +50,9 @@ function setHomes(entries: FirstContentEntries, reply: MyHomesReply | undefined)
 /** Place (/app/place): the setup checklist, your homes and the open home's PlaceIntelligence. */
 export async function placeFirstContent(session: FirstContentSession): Promise<DehydratedState | null> {
   const entries = new FirstContentEntries();
-  const [homesReply, hub] = await Promise.all([
-    settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes')),
-    settled(readAsVisitor<HubPayload>(session, '/api/hub')),
-  ]);
-  entries.set(['hub', 'setup'], hub);
+  // Beside the homes and the place, never ahead of them: the hub is the slowest of the three.
+  const hubRead = settled(readAsVisitor<HubPayload>(session, '/api/hub'));
+  const homesReply = await settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes'));
   const { homeId, homes } = setHomes(entries, homesReply);
   if (homeId) {
     const home = homes?.find((candidate) => candidate.id === homeId);
@@ -64,6 +62,7 @@ export async function placeFirstContent(session: FirstContentSession): Promise<D
       if (intelligence && placeCopyGate(home)(intelligence)) entries.set(queryKeys.placeIntelligence(homeId), intelligence);
     }
   }
+  entries.set(['hub', 'setup'], await hubRead);
   return entries.dehydrate();
 }
 
