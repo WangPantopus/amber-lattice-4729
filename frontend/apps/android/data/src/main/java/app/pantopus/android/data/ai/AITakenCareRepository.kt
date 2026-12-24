@@ -42,7 +42,7 @@ class AITakenCareRepository
         ): Stored<AINeedsTodayResponse> =
             store.read(StoreKeys.needsToday(homeId, opens), force) { etag ->
                 conditionalApiCall { api.needsToday(homeId, opens, zone, etag) }
-            }
+            }.also { stored -> stored.data?.takingCare?.let { pausedAsk.everythingPaused = it.paused } }
 
         fun needsTodayCopy(
             homeId: String?,
@@ -53,7 +53,9 @@ class AITakenCareRepository
         fun pageState(): StateFlow<Stored<AITakenCareResponse>> = store.state(StoreKeys.takenCareOf)
 
         suspend fun page(force: Boolean): Stored<AITakenCareResponse> =
-            store.read(StoreKeys.takenCareOf, force) { etag -> conditionalApiCall { api.takenCareOf(zone, etag) } }
+            store
+                .read(StoreKeys.takenCareOf, force) { etag -> conditionalApiCall { api.takenCareOf(zone, etag) } }
+                .also { stored -> stored.data?.let { pausedAsk.everythingPaused = it.paused != null } }
 
         suspend fun earlier(before: String?): NetworkResult<AICareEarlierResponse> = safeApiCall { api.takenCareEarlier(before, zone) }
 
@@ -64,7 +66,10 @@ class AITakenCareRepository
         suspend fun resume(): NetworkResult<AITakenCareResponse> = keep(safeApiCall { api.resumeTakenCare(zone) })
 
         private fun keep(result: NetworkResult<AITakenCareResponse>): NetworkResult<AITakenCareResponse> {
-            if (result is NetworkResult.Success) store.put(StoreKeys.takenCareOf, result.data)
+            if (result is NetworkResult.Success) {
+                pausedAsk.everythingPaused = result.data.paused != null
+                store.put(StoreKeys.takenCareOf, result.data)
+            }
             return result
         }
 

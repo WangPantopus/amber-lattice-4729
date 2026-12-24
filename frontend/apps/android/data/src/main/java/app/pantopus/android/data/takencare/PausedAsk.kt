@@ -24,6 +24,12 @@ class PausedAsk
             if (paused == true) _open.value = true
         }
 
+        /** Everything is paused, as the last answer about it said. */
+        @Volatile var everythingPaused: Boolean = false
+
+        /** A plan set to repeat in its own form: that answer names no pause, so the last one known decides. */
+        fun repeatStarted() = turnedOn(everythingPaused)
+
         fun close() {
             _open.value = false
         }
