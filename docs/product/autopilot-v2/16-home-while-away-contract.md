@@ -1,12 +1,32 @@
 # Home while you're away
 
 **For:** the sessions that build part 5 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** agreed on December 24, 2026, with the defaults of section 14. Not built yet; it comes after contract 15, behind a switch that is off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 14. The server is built, behind a switch that is off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** the lower half of "trip", and "away", in the drawings (08), under section 9 of 07. **The trip itself, with its flight, hotel and dinners, is not in this part.** It needs a table of its own, and so the founder's yes.
 
 ## Changes
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
+
+- **December 24, while building it, with the shapes the website's session had drawn up:**
+  - **Everybody in `people` has `says` and `line`.** `says` is exactly what they get; `line` is what else to know before asking.
+  - **A task given to somebody** brings them the notice that exists, with its fixed words: "A Home task was assigned to you. Open Pantopus to view the current task details." So `says` has those, not the sentence of section 4, and `line` names what they see: "Sam sees “Water the plants” and its day, Wednesday, March 10."
+  - **The `id` of a row about the bins changes every day,** as the words do: `bins:2027-03-11:2027-03-07`. Send back the one on the screen. An older one answers `409 CANT_ASK_NOW`, and nothing goes out.
+  - **"It can wait" has an undo:** `away_show`, `POST /api/ai/away/show` with `{ "id", "row_id" }`.
+  - **"Take it back" carries `message_id`,** and "Open the task" carries `note` for a task that comes back: what to say before it opens.
+  - **`alone`:** `{ "line", "label", "link" }` for somebody who lives alone, else `null`. `turn_on` has the `id` of its own trip, for "Leave them off".
+  - **`as_of` and `time_zone`** are on the page, as on the others. Its times are those of the home.
+  - **The day they leave counts, the day they are back doesn't.** They are home that day.
+  - **"Sam has this"** for a task, "Sam has them" for the bins. A row that comes back names the days that are open: "Nobody's yet on March 10 and 11".
+  - **A standing pickup reminder for somebody at home** covers the bins: "Sam gets a reminder". Not when everything is paused for whoever set it, when Sam turned home reminders off, or when it is for other kinds of pickup only.
+  - **Bins this person said yes to for somebody else** are "Yours", with "Open the chat": only the two of them can change that.
+  - **Before the bins can be asked for,** `who` says so: "Nobody's yet. You can ask from March 4."
+  - **Only tasks that everyone at home sees** can be given from here. For the others there is "Open the task".
+  - **In `goes_on`** every row has one control: `pause`, `turn_on` for what was paused from here, or `open`.
+  - **In Needs you,** "Sam can't take the bins" says "Nobody has them on Wednesday" to somebody who is away then, instead of "They're yours".
+  - **With the switch off,** something paused from here still brings the page back once, with only `turn_on`: "What you paused".
+  - **`home_clock.times_line`** is `null` in the rare case that the server doesn't write its times for the home either.
+  - **After a cancellation** the reminder lasts three days from when the server sees it, within the hour.
 
 ---
 

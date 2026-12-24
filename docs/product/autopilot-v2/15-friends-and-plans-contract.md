@@ -1,7 +1,7 @@
 # Friends, plans and a table: telling the group, a friend's page, and asking a café on Pantopus
 
 **For:** the sessions that build part 4 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** agreed on December 24, 2026, with the defaults of section 13. The server is being built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 13. The server is built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** tell, link-friend, ask-cafe, cafe, cafe-table and table-lost in the drawings (08), under sections 5 and 10 of 07.
 
 ## Changes
