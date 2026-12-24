@@ -127,7 +127,7 @@ async function page(person, { now: at = new Date() } = {}) {
     asked_line: !found ? null : found.asked.length ? `You asked ${listed(found.asked)} about the bins. We didn't say why.` : "You haven't asked anyone.",
     mail_line: `Your letters wait until the morning of ${trip.back.toFormat('LLLL d')}.`,
     plans, goes_on: going, turn_on: turnOnView(again),
-    nothing_line: found && !found.rows.length ? "Nothing is on the household's list for those days." : null,
+    nothing_line: !found ? null : found.unseen ? "You can't see the household's tasks, so only the bins would be here." : found.rows.length ? null : "Nothing is on the household's list for those days.",
     alone: found?.alone ? { line: 'Nobody else is in your household on Pantopus. You can ask someone you know in a chat.', label: 'Open Messages', link: 'pantopus://chat' } : null,
     problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null,
     actions: [open('Change the dates', DATES_LINK), open('Add something', `pantopus://homes/${trip.home.id}/tasks`)],
@@ -202,11 +202,13 @@ async function done(user, { id }, { now: at = new Date() }) {
 // ─── On Today ──────────────────────────────────────────────────────────────
 
 /** One line about home for someone who is away (contract, section 7). Never rests on half of what there is. */
-function todayLine({ rows }, trip) {
+function todayLine({ rows, unseen }, trip) {
   const count = (state) => rows.filter((row) => row.state === state).length;
   if (count('open')) return things(count('open'), 'on the list');
   const waiting = rows.find((row) => row.state === 'waiting');
   if (waiting) return `${waiting.who === NO_NAME ? waiting.who : `${waiting.who}'s answer`} about the bins`;
+  // Of tasks they may not see nothing is said.
+  if (unseen) return null;
   if (rows.length) return count('hidden') ? 'Everything has someone, or can wait' : 'Everything on the list has someone';
   return `Nothing is on the list until ${dayWords(trip.back, trip.now)}`;
 }
@@ -235,7 +237,8 @@ async function today({ user, opens, now: at = new Date() }) {
   const loose = found ? found.rows.filter((row) => row.state === 'open').length : 0;
   if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', things(loose, 'on the list at home'), trip.first.toMillis());
   // On the morning they are back there is no day left to say anything about.
-  return { away: trip?.state === 'away' && trip.now < trip.back ? { title: 'At home', line: todayLine(found, trip), link: LINK, private: true } : null, items };
+  const line = trip?.state === 'away' && trip.now < trip.back ? todayLine(found, trip) : null;
+  return { away: line ? { title: 'At home', line, link: LINK, private: true } : null, items };
 }
 
 /** "7:02 AM at home", when the phone tells another time than home's: { time_zone, label, times_line }, else null. */

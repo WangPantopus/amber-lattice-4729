@@ -180,8 +180,8 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people }) {
 // ─── Together ──────────────────────────────────────────────────────────────
 
 /**
- * @returns {Promise<{ rows: object[], asked: string[], alone: boolean }>}  `asked`: who has been asked about these bins. Throws when any
- *   of it can't be read: "everything has someone" must never rest on half of it.
+ * @returns {Promise<{ rows: object[], asked: string[], alone: boolean, unseen: boolean }>}  `asked`: who has been asked about these bins;
+ *   `unseen`: this person may not look at the household's tasks, so nothing can be said of them. Throws when any of it can't be read: "everything has someone" must never rest on half of it.
  */
 async function rowsFor({ userId, trip, record }) {
   const me = String(userId);
@@ -203,7 +203,7 @@ async function rowsFor({ userId, trip, record }) {
     rows: [...rows.filter((row) => row.state !== 'hidden'), ...rows.filter((row) => row.state === 'hidden')],
     asked: [...new Set(asks.filter((ask) => ask.user_id === me && ask.state !== 'cancelled').map((ask) => names.get(ask.asked)).filter(Boolean))],
     // By who lives there, not by whom this person's role lets them look up.
-    alone: !others.length,
+    alone: !others.length, unseen: list === null,
   };
 }
 
