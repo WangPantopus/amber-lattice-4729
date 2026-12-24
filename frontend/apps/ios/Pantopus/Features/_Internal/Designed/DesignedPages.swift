@@ -393,7 +393,7 @@ enum DesignedNotices {
         content.body = notice.body
         if notice.hasButtons { content.categoryIdentifier = category }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
-        try? await center.add(UNNotificationRequest(identifier: "designed.coffee", content: content, trigger: trigger))
+        await NotificationLine.add(UNNotificationRequest(identifier: "designed.coffee", content: content, trigger: trigger))
     }
 }
 
