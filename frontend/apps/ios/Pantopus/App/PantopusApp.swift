@@ -88,6 +88,8 @@ struct PantopusApp: App {
                 .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
                     if online { SocketClient.shared.reconnectNowIfWaiting() }
                 }
+                // From Wi-Fi to cellular, or back: the open connection went with the old network.
+                .onChange(of: NetworkMonitor.shared.networkChanges) { SocketClient.shared.reconnectOnNewNetwork() }
                 // A link from outside (a URL, a universal link, a push) goes to a window that is already open; it
                 // never makes a new one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])

@@ -38,6 +38,9 @@ public final class MultipartUploader: @unchecked Sendable {
     public static let shared = MultipartUploader()
 
     private let session: URLSession
+    /// For a file that may take minutes on a slow connection (a chat's photos and videos): it ends when nothing has
+    /// moved for a while, not at a total time a 100 MB video can't meet below 7 Mbps.
+    private let patientSession: URLSession
     private let environment: AppEnvironment
     private let logger = Logger(label: "app.pantopus.ios.MultipartUploader")
 
@@ -61,7 +64,13 @@ public final class MultipartUploader: @unchecked Sendable {
         self.environment = environment
         if let session {
             self.session = session
+            patientSession = session
         } else {
+            let patient = URLSessionConfiguration.ephemeral
+            // Counts from the last byte that moved; the server also takes a moment with the finished file.
+            patient.timeoutIntervalForRequest = 120
+            patient.timeoutIntervalForResource = 60 * 60
+            patientSession = URLSession(configuration: patient, delegate: APIRedirectGuard.shared, delegateQueue: nil)
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 60
             config.timeoutIntervalForResource = 120
@@ -84,6 +93,7 @@ public final class MultipartUploader: @unchecked Sendable {
         bodyFile: URL? = nil,
         headers: [String: String] = [:],
         expectedSessionGeneration: Int? = nil,
+        patient: Bool = false,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         let sessionOwner = auth
@@ -129,7 +139,7 @@ public final class MultipartUploader: @unchecked Sendable {
         let deviceId = sessionOwner.deviceId
         let token = sessionOwner.accessToken
         var (data, response) = try await uploadPayload(
-            makeRequest(token: token, deviceId: deviceId), body: body, file: bodyFile, progress: progress
+            makeRequest(token: token, deviceId: deviceId), body: body, file: bodyFile, patient: patient, progress: progress
         )
         try checkSession()
         guard var http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
@@ -141,7 +151,7 @@ public final class MultipartUploader: @unchecked Sendable {
             case .rotated:
                 let refreshed = sessionOwner.accessToken
                 (data, response) = try await uploadPayload(
-                    makeRequest(token: refreshed, deviceId: deviceId), body: body, file: bodyFile, progress: progress
+                    makeRequest(token: refreshed, deviceId: deviceId), body: body, file: bodyFile, patient: patient, progress: progress
                 )
                 try checkSession()
                 guard let retryHTTP = response as? HTTPURLResponse else { throw APIError.invalidResponse }
@@ -167,8 +177,9 @@ public final class MultipartUploader: @unchecked Sendable {
     }
 
     private func uploadPayload(
-        _ request: URLRequest, body: Data, file: URL?, progress: (@Sendable (Double) -> Void)? = nil
+        _ request: URLRequest, body: Data, file: URL?, patient: Bool, progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> (Data, URLResponse) {
+        let session = patient ? patientSession : session
         let delegate = progress.map { UploadProgressDelegate(onProgress: $0) }
         if let file { return try await session.upload(for: request, fromFile: file, delegate: delegate) }
         return try await session.upload(for: request, from: body, delegate: delegate)
@@ -473,12 +484,17 @@ public final class MultipartUploader: @unchecked Sendable {
     }
 
     func uploadChatMedia(
-        roomId: String, prepared: ChatOutboxUpload, expectedSessionGeneration: Int
+        roomId: String, prepared: ChatOutboxUpload, expectedSessionGeneration: Int, progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> ChatMediaUploadResponse {
         defer { try? FileManager.default.removeItem(at: prepared.url) }
         let url = environment.apiBaseURL.appendingPathComponent("/api/upload/chat-media/\(roomId)")
         let (data, http) = try await performUpload(
-            to: url, boundary: prepared.boundary, bodyFile: prepared.url, expectedSessionGeneration: expectedSessionGeneration
+            to: url,
+            boundary: prepared.boundary,
+            bodyFile: prepared.url,
+            expectedSessionGeneration: expectedSessionGeneration,
+            patient: true,
+            progress: progress
         )
         return try decodeChatMedia(data, response: http)
     }

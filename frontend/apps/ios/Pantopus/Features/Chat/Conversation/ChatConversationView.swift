@@ -264,8 +264,8 @@ public struct ChatConversationView: View {
                     imageURL: viewModel.counterpartyAvatarURL
                 )
             }
-            if !viewModel.queuedAttachments.isEmpty {
-                AttachmentStripView(attachments: viewModel.queuedAttachments) { id in
+            if !viewModel.queuedAttachments.isEmpty || viewModel.isPreparingAttachments {
+                AttachmentStripView(attachments: viewModel.queuedAttachments, isPreparing: viewModel.isPreparingAttachments) { id in
                     viewModel.removeQueuedAttachment(id: id)
                 }
             }

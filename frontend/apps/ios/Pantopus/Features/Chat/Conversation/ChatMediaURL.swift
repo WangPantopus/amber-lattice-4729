@@ -115,6 +115,15 @@ enum ChatMediaURL {
         return AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: [cookie]])
     }
 
+    /// The same for a screen that has nothing yet: the sign-in is renewed first when it is about to run out. Nil while
+    /// offline, where a saved copy may still open.
+    @MainActor
+    static func stream(_ url: URL) async -> AVURLAsset? {
+        guard isChatFile(url), NetworkMonitor.shared.isOnline else { return nil }
+        await AuthManager.shared.refreshIfExpiringSoon()
+        return streamingAsset(url)
+    }
+
     /// Timeline tiles request the bounded image variant; opening or saving a
     /// file keeps its original URL. Never rewrite an external sender URL.
     @MainActor
@@ -157,7 +166,8 @@ enum ChatMediaURL {
             data = try Data(contentsOf: url)
         } else {
             guard allowedAttachmentMIMEs.contains(mime) else { throw ChatLocalStorageError.unsupportedAttachment }
-            let megabytes = mime.hasPrefix("image/") ? 10 : mime.hasPrefix("video/") ? 100 : 25
+            // A photo is made smaller before it's sent (`ChatMediaPreparation`), so a large original is welcome here.
+            let megabytes = mime.hasPrefix("image/") ? 40 : mime.hasPrefix("video/") ? 100 : 25
             let limit = megabytes * 1024 * 1024
             guard (values.fileSize ?? 0) <= limit else { throw ChatLocalStorageError.attachmentLimit(megabytes: megabytes) }
             let file = try FileHandle(forReadingFrom: url)

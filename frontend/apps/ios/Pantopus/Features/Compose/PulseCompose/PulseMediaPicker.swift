@@ -333,25 +333,20 @@ private enum PulsePickedMedia {
     }
 
     private static func jpeg(from original: Data) throws -> Data {
-        guard let image = UIImage(data: original), let jpeg = image.jpegData(compressionQuality: 0.9),
-              jpeg.count <= 10 * 1024 * 1024 else { throw URLError(.cannotDecodeContentData) }
-        return jpeg
+        guard let image = UIImage(data: original), let jpeg = image.jpegData(compressionQuality: 0.9) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        // A 48-megapixel photo passes 10 MB at full size: made smaller, it goes instead of being refused.
+        guard jpeg.count > 10 * 1024 * 1024 else { return jpeg }
+        guard let smaller = ChatMediaPreparation.smallerJPEG(original, longestSide: 4096), smaller.count <= 10 * 1024 * 1024 else {
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+        return smaller
     }
 
     private static func videoData(at url: URL) async throws -> Data {
-        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size > 0, size <= 100 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
-        defer { try? FileManager.default.removeItem(at: output) }
-        guard let exporter = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: AVAssetExportPreset1920x1080) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        exporter.outputURL = output
-        exporter.outputFileType = .mp4
-        exporter.metadata = []
-        exporter.shouldOptimizeForNetworkUse = true
-        await exporter.export()
-        guard exporter.status == .completed else { throw exporter.error ?? URLError(.cannotDecodeContentData) }
-        return try boundedData(at: output, megabytes: 100)
+        guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 > 0 else { throw URLError(.cannotDecodeContentData) }
+        // What counts is the size after the export, which makes a minute of 4K about a tenth as large.
+        return try await ChatMediaPreparation.export(url, limit: 100 * 1024 * 1024)
     }
 }
