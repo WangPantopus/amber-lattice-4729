@@ -68,36 +68,18 @@ public struct AddHomeWizardView: View {
         self.onOpenHomeToVerify = onOpenHomeToVerify
     }
 
-    /// What went wrong and the ways on from it, on one side of the half-folded Duo's crease.
-    @ViewBuilder private var errorAndWaysOn: some View {
-        if let error = viewModel.errorMessage {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
-                AddHomeErrorBanner(message: error)
-                if viewModel.currentStep == .confirm {
-                    Button("Try again", action: viewModel.retryCheckAddress)
-                        .disabled(viewModel.isCheckingAddress || !viewModel.isCurrent)
-                    Button("Edit address", action: viewModel.leadingTapped)
-                    if !viewModel.unitChoices.isEmpty {
-                        AddHomeUnitChoices(choices: viewModel.unitChoices, onChoose: viewModel.chooseUnit)
-                            .disabled(viewModel.isCheckingAddress || !viewModel.isCurrent)
-                    }
-                    if viewModel.offersNoUnitAttestation {
-                        Button("My home doesn't have a unit number", action: viewModel.attestNoUnit)
-                            .disabled(viewModel.isCheckingAddress || !viewModel.isCurrent)
-                            .accessibilityIdentifier("addHome_noUnitAttestation")
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // At its own height: the fold helper sets a fixed one, which the stack would share out again and cut the error short.
-            .fixedSize(horizontal: false, vertical: true)
-            .besideFold()
-        }
+    /// The step with the address in two columns has the error in them, over the address, on a big screen.
+    private var stepHoldsError: Bool {
+        WideLayout.mayBeBigScreen && viewModel.currentStep == .confirm && !viewModel.isShortAdd && !viewModel.showsCreationRecovery
     }
 
     public var body: some View {
         WizardShell(model: viewModel, scrollResetID: "\(viewModel.currentStep.rawValue):\(viewModel.errorMessage != nil)") {
-            errorAndWaysOn
+            if !stepHoldsError {
+                // On one side of the half-folded Duo's crease.
+                AddHomeErrorAndWays(viewModel: viewModel)
+                    .besideFold()
+            }
             if viewModel.showsCreationRecovery {
                 AddHomeCreationRecoveryView(viewModel: viewModel)
             } else {
@@ -397,6 +379,11 @@ private struct AddHomeConfirmStep: View {
         // A big screen: the address on its map, and the Home's details beside it. The heading leads the left side, off
         // the half-folded Duo's crease.
         WideColumns {
+            if WideLayout.mayBeBigScreen {
+                AddHomeErrorAndWays(viewModel: viewModel)
+                    .padding(.bottom, Spacing.s5)
+                    .placeColumn(.leading, order: -1)
+            }
             VStack(alignment: .leading, spacing: Spacing.s5) {
                 HeadlineBlock("Confirm the property")
                 SubcopyBlock(
@@ -823,7 +810,7 @@ private struct RoleRow: View {
     }
 }
 
-private struct AddHomeErrorBanner: View {
+struct AddHomeErrorBanner: View {
     let message: String
 
     var body: some View {

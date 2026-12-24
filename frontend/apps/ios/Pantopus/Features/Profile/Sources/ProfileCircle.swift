@@ -140,6 +140,9 @@ struct ProfileCircleScreen: View {
                 shared(with: person)
                     .padding(.top, Spacing.s4)
                     .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+            } else if WideLayout.mayBeBigScreen {
+                ProfileCircleHint(firstName: firstName)
+                    .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
             }
             if let hired = circle.hiredBy {
                 ProfileBlockCard { ProfileInkLineView(line: hired.sourceLine(at: 0)) }
@@ -217,6 +220,27 @@ struct ProfileCircleScreen: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity).padding(Spacing.s3)
             }
+        }
+    }
+}
+
+/// Where two columns fit and nobody is tapped yet: what the right one is for. Nothing in one column.
+private struct ProfileCircleHint: View {
+    let firstName: String
+    @Environment(\.wideColumnsSplit) private var splits
+
+    var body: some View {
+        if splits {
+            VStack(spacing: Spacing.s2) {
+                Icon(.users, size: 24, color: Theme.Color.appTextMuted)
+                Text("Pick a person to see the pieces they share with \(firstName).")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.s8)
+            .padding(.top, Spacing.s4)
         }
     }
 }
