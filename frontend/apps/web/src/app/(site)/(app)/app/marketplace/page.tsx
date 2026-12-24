@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { savedChanged, savedHref, savedToast } from '@/components/saved/saved';
+import { toast } from '@/components/ui/toast-store';
 import { useInfiniteQuery, useQuery, useQueryClient, useMutation, type InfiniteData } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
@@ -109,8 +111,9 @@ export default function MarketplacePage() {
 
   // ── View + filter state ──────────────────────────────────────
   const [viewMode, setViewMode] = useState<'grid' | 'map'>('map');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  // A saved search opens here with its words (?search=).
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') ?? '');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
   const [category, setCategory] = useState('all');
   const [activeTab, setActiveTab] = useState<MarketplaceTab>('near');
   const [activeFilters, setActiveFilters] = useState<FilterPillKey[]>([]);
@@ -558,8 +561,10 @@ export default function MarketplacePage() {
   }, [queryClient, browseKey]);
 
   // ── Save listing (useMutation with optimistic + rollback) ──
+  // What the tap asked for, kept past the card's own flip: a request sent twice changes nothing.
+  const wantSaved = useRef(new Map<string, boolean>());
   const saveMutation = useMutation({
-    mutationFn: (listingId: string) => api.listings.toggleSave(listingId),
+    mutationFn: (listingId: string) => api.listings.toggleSave(listingId, wantSaved.current.get(listingId)),
     onMutate: (listingId) => {
       const current = browseListings.find((l) => l.id === listingId);
       const wasSaved = current?.userHasSaved ?? false;
@@ -572,6 +577,8 @@ export default function MarketplacePage() {
       return { listingId, wasSaved, savedCount };
     },
     onSuccess: ({ saved, saveCount }, listingId) => {
+      savedToast(saved, (path) => router.push(path), 'items');
+      savedChanged(queryClient);
       updateListingInCache(listingId, (l) => ({
         ...l,
         userHasSaved: saved,
@@ -580,6 +587,7 @@ export default function MarketplacePage() {
     },
     onError: (_err, _listingId, context) => {
       if (!context) return;
+      toast.error(context.wasSaved ? 'Couldn’t take it off Saved. Try again.' : 'Couldn’t save this item. Try again.');
       updateListingInCache(context.listingId, (l) => ({
         ...l,
         userHasSaved: context.wasSaved,
@@ -589,6 +597,7 @@ export default function MarketplacePage() {
   });
 
   const handleSave = (listingId: string) => {
+    wantSaved.current.set(listingId, !(browseListings.find((l) => l.id === listingId)?.userHasSaved ?? false));
     saveMutation.mutate(listingId);
   };
 
@@ -673,10 +682,10 @@ export default function MarketplacePage() {
   // ── Sort selector ────────────────────────────────────────────
   const activeSortOption = SORT_OPTIONS.find(o => o.key === sort) || SORT_OPTIONS[0];
 
-  // Saved listings have their own page; this is the way to it.
+  // Saved items are in Saved, with everything else a person saved; this is the way to them.
   const SavedLink = (
     <button
-      onClick={() => router.push('/app/saved-listings')}
+      onClick={() => router.push(savedHref('items'))}
       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-app-border bg-app-surface text-xs font-medium text-app-text-strong hover:bg-app-hover"
     >
       <Bookmark className="w-3.5 h-3.5 text-app-text-muted" />

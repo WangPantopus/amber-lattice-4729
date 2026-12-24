@@ -3,7 +3,7 @@
 /**
  * Saved: everything a person saved, whatever it is, mounted at /api/saved (services/saved/savedList.js).
  *
- *   GET    /            ?category=&cursor=&limit=   newest save first, with each category's count
+ *   GET    /            ?category=&cursor=&limit=&q=   newest save first, with each category's count; `q` finds by words
  *   PUT    /plan/:id    saves a plan; every other thing is saved by its own route
  *   DELETE /:kind/:id   takes one off, even one that is gone; answers `undo`, good for ten minutes
  *   POST   /undo        { undo }   puts it back where it was
@@ -41,6 +41,7 @@ const route = (sorry, run) => async (req, res) => {
 router.get('/', route("Couldn't load your Saved", (req) => saved.list(me(req), {
   category: typeof req.query.category === 'string' && req.query.category !== 'all' ? req.query.category : null,
   cursor: typeof req.query.cursor === 'string' ? req.query.cursor : null,
+  q: typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : null,
   limit: Math.min(Math.max(parseInt(req.query.limit, 10) || saved.PAGE, 1), 60),
 })));
 
