@@ -12,6 +12,7 @@ import { kindLook, restingLook } from './looks';
 import { FOCUS, Row, RowList } from './parts';
 import type { NeedsYou } from './useNeedsYou';
 import { useTakingCare } from './useTakingCare';
+import TellGroup from '@/components/planMessages/TellGroup';
 
 const LISTED = 4;
 
@@ -63,6 +64,7 @@ export default function TodayNeeds({ needs, wide }: { needs: NeedsYou; wide: boo
               : elsewhere ? <section className="rounded-2xl border border-app-border bg-app-surface p-4 text-[15px] text-app-text" data-testid="needsYou.elsewhere">{elsewhere}</section>
                 : null}
       {takingCare?.line ? (wide ? <TakingCareList line={takingCare.line} /> : <TakingCareLine label={takingCare.line} href={TAKEN_CARE_OF_PATH} />) : null}
+      <TellGroup tell={needs.telling} onClose={needs.closeTelling} onSent={needs.told} />
     </NeedsYouPlace>
   );
 }

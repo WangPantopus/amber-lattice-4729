@@ -17,6 +17,8 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { loadChatPeople } = require('../chatPeople');
+const { blockedUserIds } = require('../blockService');
+const { readByIds } = require('../businessMoney/shared');
 const { UUID } = require('./shape');
 const { viewerFor, areConnected } = require('./viewer');
 const { kindOf, allKinds } = require('./kinds');
@@ -285,6 +287,49 @@ async function afterEnd(message, ask, state) {
     .catch((error) => logger.warn('chat_items.end_failed', { messageId: message.id, error: error.message }));
 }
 
+// A question nobody answered in two weeks isn't waiting any more; where somebody is, after a day.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WAITS_DAYS = { location: 1 };
+const WAITS_MOST_DAYS = 14;
+
+/**
+ * The requests in this person's own chats that wait for their answer, newest first: [{ id, room_id, type, name, card, ends_at }],
+ * `card` as the chat shows it and `ends_at` the moment from which it can't be answered, or null. For Needs you: throws when any of it
+ * can't be read. A request to a business isn't theirs, and one whose time has passed waits for nobody.
+ */
+async function waitingFor(userId, now = Date.now()) {
+  const { data: seats, error } = await supabaseAdmin.from('ChatParticipant').select('room_id, room:room_id!inner(type)')
+    .eq('user_id', userId).eq('is_active', true).eq('room.type', 'direct').limit(1000);
+  if (error) throw new Error(`Chats read failed: ${error.message}`);
+  if (!seats?.length) return [];
+  const since = new Date(now - WAITS_MOST_DAYS * DAY_MS).toISOString();
+  const [messages, blocked] = await Promise.all([
+    readByIds(seats.map((seat) => seat.room_id), (ids) => supabaseAdmin.from('ChatMessage').select('id, room_id, user_id, metadata, created_at')
+      .in('room_id', ids).eq('deleted', false).eq('metadata->ask->>state', 'open').gte('created_at', since).order('created_at', { ascending: false }).limit(50)),
+    blockedUserIds(userId),
+  ]);
+  const endsAt = (message, ask) => Date.parse(ask.answer_by || ask.starts_at) || (WAITS_DAYS[ask.type] ? Date.parse(message.created_at) + WAITS_DAYS[ask.type] * DAY_MS : null);
+  const waiting = messages.filter((message) => {
+    const ask = askIn(message);
+    if (!ask || stateOf(ask) !== 'open' || !same(ask.turn || ask.asked, userId)) return false;
+    const other = same(message.user_id, userId) ? ask.asked : message.user_id;
+    const ends = endsAt(message, ask);
+    return !blocked.has(String(other)) && (!ends || ends > now);
+  });
+  if (!waiting.length) return [];
+  const people = await loadChatPeople(waiting.flatMap((message) => [message.user_id, message.metadata.ask.asked]), { required: true });
+  const found = await Promise.all(waiting.map(async (message) => {
+    const { ask } = message.metadata;
+    const mine = same(message.user_id, userId);
+    const ends = endsAt(message, ask);
+    return {
+      id: String(message.id), room_id: message.room_id, type: ask.type, turned: mine, created_at: message.created_at, card: await askCard(message, ask, userId, people),
+      name: people.get(String(mine ? ask.asked : message.user_id))?.displayName?.split(/\s+/)[0] || 'Someone', ends_at: ends ? new Date(ends).toISOString() : null,
+    };
+  }));
+  return found.filter(({ card }) => card?.actions.length).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
 /** A request as it stands in the database; null when its message was deleted. Throws on a failed read. */
 async function askNow(messageId) {
   const { data, error } = await supabaseAdmin.from('ChatMessage').select('metadata').eq('id', messageId).eq('deleted', false).maybeSingle();
@@ -383,4 +428,4 @@ async function check({ ref, actorUserId, memberIds }) {
   return { card, cannot_see: await whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))) };
 }
 
-module.exports = { withoutLink, hasCard, cardsForMessages, admit, ask, act, askNow, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
+module.exports = { withoutLink, hasCard, cardsForMessages, admit, ask, act, askNow, waitingFor, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
