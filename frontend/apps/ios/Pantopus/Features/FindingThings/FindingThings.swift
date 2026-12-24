@@ -30,13 +30,13 @@ struct FindsThings: ViewModifier {
     let model: OneIdeaModel
     /// Ask Pantopus with these words in its box, not sent.
     let onAsk: (String?) -> Void
-    /// The answer's page is open. It opens once the question over Today has gone.
-    @State private var showsPage = false
+    /// The answer's page, while it is open. It opens once the question over Today has gone.
+    @State private var page: OpenedPage?
     /// Over Today: the question, or "Looking nearby…" before the first answer.
     @State private var asksHere = false
 
     private var wantsPanel: Bool {
-        !showsPage && !model.hasPage && (model.question != nil || model.isSlow)
+        page == nil && !model.hasPage && (model.question != nil || model.isSlow)
     }
 
     func body(content: Content) -> some View {
@@ -49,7 +49,10 @@ struct FindsThings: ViewModifier {
                     IdeaQuestionScreen(model: model, title: model.title, inPanel: inPanel) { model.close() }
                 }
             )
-            .opensPage(isPresented: $showsPage) { IdeaPage(model: model) }
+            // By an item, never `isPresented:`: that one compares the page itself at every pass, and until the system knows
+            // how (it learns in the background, the first time after a start), a page that holds a closure or a shared
+            // object counts as new each time. On a busy device the app then laid itself out for seconds (2026-12-24).
+            .navigationDestination(item: $page) { _ in IdeaPage(model: model) }
             .onChange(of: wantsPanel) { _, wants in asksHere = wants }
             // Swiped away: nothing is asked any more.
             .onChange(of: asksHere) { _, asks in if !asks, wantsPanel { model.close() } }
@@ -58,15 +61,15 @@ struct FindsThings: ViewModifier {
                 if has { Task { await openSoon() } }
             }
             // Closed from its page, or by another tab or account: the page goes too.
-            .onChange(of: model.want == nil) { _, closed in if closed { showsPage = false } }
+            .onChange(of: model.want == nil) { _, closed in if closed { page = nil } }
             // Back, or anything else that took the page away: the answer closes and the place goes with it.
-            .onChange(of: showsPage) { _, shows in if !shows { model.close() } }
+            .onChange(of: page) { _, page in if page == nil { model.close() } }
             .onChange(of: FindingThingsFlags.shared.isOn) { _, on in if !on { model.close() } }
             .onAppear { model.onAsk = onAsk }
     }
 
     private func open() {
-        if model.hasPage { showsPage = true }
+        if model.hasPage { page = OpenedPage() }
     }
 
     private func openSoon() async {
@@ -74,6 +77,9 @@ struct FindsThings: ViewModifier {
         open()
     }
 }
+
+/// The one page there is to open: always equal to itself.
+struct OpenedPage: Hashable {}
 
 /// The answer's page with its own question beside or over it. It is given the model and nothing else, so it is drawn again
 /// only when the model changes, not each time Today is.

@@ -39,7 +39,7 @@ struct TakenCareOfView: View {
     @State private var openedItself = false
     /// Over the list, on a phone.
     @State private var over: Page?
-    @State private var showsMemory = false
+    @State private var memory: OpenedPage?
     @State private var askTopic: AIAskTopic?
     private let opens: String?
     private let onBack: @MainActor () -> Void
@@ -92,8 +92,8 @@ struct TakenCareOfView: View {
                     over = nil
                 }
         }
-        .opensPage(isPresented: $showsMemory) {
-            AssistantMemoryView { showsMemory = false }
+        .navigationDestination(item: $memory) { _ in
+            AssistantMemoryView { memory = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
         }
@@ -221,7 +221,7 @@ struct TakenCareOfView: View {
                 look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
                 title: TakenCareSentences.remembers,
                 identifier: "takenCare.memory"
-            ) { showsMemory = true }
+            ) { memory = OpenedPage() }
         }
         .padding(.top, Spacing.s5)
     }
