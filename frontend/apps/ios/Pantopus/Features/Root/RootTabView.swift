@@ -545,9 +545,9 @@ public struct RootTabView: View {
             .task(id: signedInUserID) { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
             // The simpler Today and "Taken care of" (founder, 2026-12-24): `taken_care_of`.
             .task(id: signedInUserID) { await TakenCareOfFlags.shared.refresh(account: signedInUserID) }
-            // One good idea at a time: `finding_things`, read only while the one above is on.
+            // The parts with a switch of their own, read only while the one above is on.
             .task(id: "\(signedInUserID ?? "")|\(TakenCareOfFlags.shared.isOn)") {
-                await FindingThingsFlags.shared.follow(account: signedInUserID)
+                await TodaySwitch.followAll(account: signedInUserID)
             }
             // "What do you need?" (Track A dispatch): `real_world_dispatch`, per person; nothing of it is drawn while off.
             .task(id: signedInUserID) { await DispatchFlags.shared.refresh(account: signedInUserID) }
@@ -582,7 +582,7 @@ public struct RootTabView: View {
                 Task { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
                 Task {
                     await TakenCareOfFlags.shared.refresh(account: signedInUserID)
-                    await FindingThingsFlags.shared.follow(account: signedInUserID)
+                    await TodaySwitch.followAll(account: signedInUserID)
                 }
                 Task { await DispatchFlags.shared.refresh(account: signedInUserID) }
                 Task { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }

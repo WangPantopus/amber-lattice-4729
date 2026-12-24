@@ -164,7 +164,9 @@ struct AroundYouMagazineView: View {
             }
             .padding(.horizontal, Spacing.s4)
         }
-        if let pick, pick.place == .below { AroundPickCard(pick: pick) }
+        // With no stories yet it goes under what is coming up: nothing moves down.
+        let hasStories = model.lead != nil || !model.stories.isEmpty
+        if let pick, pick.place == .below, hasStories { AroundPickCard(pick: pick) }
         if let upcoming = model.magazine?.upcoming, !upcoming.isEmpty {
             MagazineComingUp(
                 title: "Coming up around \(town)",
@@ -174,6 +176,7 @@ struct AroundYouMagazineView: View {
                 onOpen: open
             )
         }
+        if let pick, pick.place == .below, !hasStories { AroundPickCard(pick: pick) }
         if !model.acrossState.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 MagazineSectionHeading(title: "Across \(model.magazine?.stateLabel ?? "the state")")
