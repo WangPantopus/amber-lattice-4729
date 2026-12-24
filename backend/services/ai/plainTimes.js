@@ -8,17 +8,19 @@
 const { DateTime } = require('luxon');
 const { validTimezone } = require('../../utils/timezone');
 const { zoneOr } = require('./assistantKit');
-const { userTimeZone } = require('./chatContext');
+const { readTimeZone } = require('./chatContext');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The person's own time zone: where they live or look from; when Pantopus knows no place of theirs, the zone their device
- * says it is in (`device_time_zone`), so a new account's morning isn't somebody else's.
+ * The person's own time zone: where they live or look from. When Pantopus knows no place of theirs, or couldn't read it just
+ * now, the zone their device says it is in (`device_time_zone`), so nobody's morning is somebody else's.
  */
 async function zoneFor(userId, deviceZone = null) {
-  const known = await userTimeZone(userId).catch(() => null);
-  return known && known !== 'UTC' ? zoneOr(known) : zoneOr(validTimezone(typeof deviceZone === 'string' ? deviceZone : null));
+  const { timeZone, sure } = await readTimeZone(userId).catch(() => ({ timeZone: null, sure: false }));
+  const known = timeZone && timeZone !== 'UTC' ? timeZone : null;
+  if (known && sure) return zoneOr(known);
+  return zoneOr(validTimezone(typeof deviceZone === 'string' ? deviceZone : null) || known);
 }
 
 const inZone = (value, zone) => {

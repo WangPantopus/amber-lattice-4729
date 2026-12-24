@@ -99,7 +99,8 @@ async function pause(userId, now = new Date()) {
 
 /**
  * Resume everything, sending nothing late: a check-back that came due meanwhile closes unsent, a rule's next time is
- * worked out from now, a plan alert starts with plans posted from now on, and a series that ran out ends without a notice.
+ * worked out from now, a plan alert starts with plans posted from now on, a series that ran out ends without a notice, and
+ * what still waited for quiet hours to end is dropped.
  * All of that comes first, so a failure leaves the person paused and the tap can be made again.
  */
 async function resume(userId, now = new Date()) {
@@ -108,6 +109,7 @@ async function resume(userId, now = new Date()) {
   await require('./rules').restartAfterPause(userId, now.getTime());
   await require('./memory').alertsStartFrom(userId, now);
   await require('../plans/planSeries').closeFinished(userId, now.getTime());
+  await require('./nudges/engine').dropHeldAfterPause(userId);
   const { error } = await supabaseAdmin.from(PREFS).update({ autopilot_paused_at: null, updated_at: new Date().toISOString() }).eq('user_id', userId);
   if (error) throw new Error(`Resume failed: ${error.message}`);
 }

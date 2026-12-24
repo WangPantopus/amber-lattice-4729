@@ -78,7 +78,11 @@ const KNOWN = {
   dispatch_job: { step: STEP.commitment, label: 'See the job', noLine: true },
 };
 
-const byWords = (at, now) => (daysFrom(at, now) === 0 ? clock(at, now) : dayWords(at, now));
+/** Within three hours from now, also past midnight. */
+const isNear = (at, now) => Boolean(at) && at > now && at.toMillis() - now.toMillis() <= SOON_MS;
+/** What follows "by": the time today or in the next hours ("12:10 AM"), else the day. */
+const byWords = (at, now) => (daysFrom(at, now) === 0 || isNear(at, now) ? clock(at, now) : dayWords(at, now));
+const startsLine = (at, now) => `It starts ${daysFrom(at, now) === 0 || isNear(at, now) ? `at ${clock(at, now)}` : dayAndTime(at, now)}`;
 
 function fromOld(item, read) {
   const known = KNOWN[item.type] || { step: STEP.waiting, label: 'Take a look' };
@@ -98,7 +102,7 @@ const stillComing = (item, read) => {
   const plan = item.subject.id;
   return {
     id: item.id, type: 'still_coming', step: STEP.waiting, closes: true, title: item.title, subtitle: item.subtitle || null,
-    line: at && at > read.now ? `It starts ${daysFrom(at, read.now) === 0 ? `at ${clock(at, read.now)}` : dayAndTime(at, read.now)}` : null,
+    line: at && at > read.now ? startsLine(at, read.now) : null,
     deadline: at, hideAfter: at, link: item.link, subject: item.subject,
     actions: [
       { kind: 'still_coming', label: "I'm coming", style: 'filled', plan_id: plan, coming: true },
@@ -124,12 +128,14 @@ async function taskItems(read) {
     const overdue = Boolean(due) && (days < 0 || (due < now && !dayOnly));
     if (!mine && !(overdue && (can.can_edit || can.can_complete))) continue;
     if (due && days > TASK_DAYS) continue;
-    // "Coming up at home" on this screen lists the shown home's tasks from tomorrow on.
-    if (due && days >= 1 && home.id === homeId) continue;
+    // "Coming up at home" on this screen lists the shown home's tasks from tomorrow on; one due in the next hours, past
+    // midnight, can't wait there.
+    const near = !dayOnly && isNear(due, now);
+    if (due && days >= 1 && home.id === homeId && !near) continue;
     const link = `pantopus://homes/${home.id}/tasks/${task.id}`;
     let line = null;
     if (due && days === 0) line = dayOnly ? 'Due today' : `${overdue ? 'Was due at' : 'By'} ${clock(due, now)}`;
-    else if (due) line = `${overdue ? 'Was due' : 'Due'} ${dayWords(due, now)}`;
+    else if (due) line = near ? `By ${clock(due, now)}` : `${overdue ? 'Was due' : 'Due'} ${dayWords(due, now)}`;
     items.push({
       id: `task:${task.id}`, type: 'task', step: STEP.commitment, title: clip(task.title, 70) || 'A task at home',
       subtitle: joined(mine ? 'For you' : 'For anyone at home', homes.length > 1 ? clip(home.city, 40) : null), line,
@@ -148,13 +154,29 @@ const NUDGE_TYPES = {
   follow_up: { type: 'check_back', step: STEP.timely },
 };
 
+/** When the plans that weather notices are about start: Map id → time. A plan that is off has none. */
+async function plansUnderWeather(nudges, read) {
+  const ids = [...new Set(nudges.filter(({ request }) => request?.kind === 'plan_weather' && request.subject?.type === 'plan').map(({ request }) => request.subject.id))].filter(isUuid);
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('Plan').select('post_id, status, post:Post!inner(event_date)').in('post_id', ids);
+  if (error) throw new Error(`Plans of weather notices read failed: ${error.message}`);
+  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, inZone(plan.post.event_date, read.timeZone)]));
+}
+
 async function nudgeItems(read) {
-  return (await old.openNudges(read)).map(({ row, request }) => {
+  const nudges = await old.openNudges(read);
+  const startOf = await plansUnderWeather(nudges, read);
+  return nudges.flatMap(({ row, request }) => {
     const { type, step } = NUDGE_TYPES[request?.kind] || { type: 'suggestion', step: STEP.optional };
+    const weather = type === 'plan_weather';
+    const starts = weather ? startOf.get(request.subject?.id) || null : null;
+    // Rain over a plan matters until it starts: today's is a commitment of today, tomorrow's waits.
+    if (weather && !(starts > read.now)) return [];
     const link = `pantopus://assistant?nudge=${row.id}`;
     return {
       id: `nudge:${row.id}`, type, step, title: clip(row.title, 80) || 'A suggestion from Pantopus',
-      subtitle: capital(dayWords(inZone(row.created_at, read.timeZone), read.now)), line: null, deadline: null, hideAfter: null,
+      subtitle: capital(dayWords(inZone(row.created_at, read.timeZone), read.now)),
+      line: weather ? startsLine(starts, read.now) : null, deadline: starts, hideAfter: starts,
       link, subject: request?.subject || null, actions: [open('Take a look', link)], about: request?.subject || null,
     };
   });
@@ -236,7 +258,7 @@ async function billItems(read) {
 /** Quotes a business sent by itself, as one, and new times suggested for the person's bookings. */
 async function answerItems(read) {
   const bookings = schedulingOn();
-  const { items } = await customerTransactions.list(read.account, { filter: 'action_needed', kind: bookings ? 'booking,quote' : 'quote', limit: 50 });
+  const { items } = await customerTransactions.list(read.account, { filter: 'action_needed', kind: bookings ? 'booking,quote' : 'quote', limit: 50 }, { orThrow: true });
   const out = [];
   let quotes = items.filter((item) => item.kind === 'quote' && item.needs_action);
   if (quotes.length && read.dispatch) {
@@ -318,11 +340,11 @@ function withoutRepeats(items) {
 
 /** Its step and its group. What closes within three hours is as urgent as it gets. */
 function placed(item, now) {
-  const left = item.deadline ? item.deadline.toMillis() - now.toMillis() : null;
-  const near = left != null && left > 0 && left <= SOON_MS;
+  const near = isNear(item.deadline, now);
   const step = item.closes && near ? STEP.closing : item.step;
   let group = 'later';
-  if (step === STEP.closing || (step === STEP.commitment && near)) group = 'soon';
+  // An order that may be answered until tomorrow is still the first of its group, but it isn't "Before 8:00".
+  if ((step === STEP.closing && (near || !(item.deadline > now))) || (step === STEP.commitment && near)) group = 'soon';
   // Someone who waits for an answer waits today, however late the answer may come.
   else if (item.today || [STEP.waiting, STEP.timely].includes(step) || (item.deadline && daysFrom(item.deadline, now) <= 0)) group = 'today';
   return { ...item, step, group };
@@ -337,7 +359,7 @@ function soonWords(items, now) {
   if (!Number.isFinite(last)) return null;
   const at = DateTime.fromMillis(last, { zone: now.zone });
   const hour = +at === +at.startOf('hour') ? at : at.startOf('hour').plus({ hours: 1 });
-  return hour.hasSame(now, 'day') ? clock(hour, now) : 'midnight';
+  return +hour === +now.endOf('day') + 1 ? 'midnight' : clock(hour, now);
 }
 
 function moreLine(more, now) {
@@ -345,7 +367,7 @@ function moreLine(more, now) {
   const next = Math.min(...more.map(timeOf).filter((ms) => ms > now.toMillis()));
   const at = Number.isFinite(next) ? DateTime.fromMillis(next, { zone: now.zone }) : null;
   // The end of the day is "due today", not a time to be ready by.
-  const timed = at && at.hasSame(now, 'day') && +at !== +at.endOf('day');
+  const timed = at && (at.hasSame(now, 'day') || isNear(at, now)) && +at !== +at.endOf('day');
   return `${more.length} more${timed ? `, next by ${clock(at, now)}` : ''}`;
 }
 
@@ -375,7 +397,9 @@ const canOpen = (item, names) => !names || (item.link ? names.has(linkKind(item.
  *   user: the signed-in person (req.user).
  */
 async function needsYouToday({ user, homeId = null, opens = null, deviceZone = null, now: at = new Date() }) {
-  const viewer = { id: user.id, role: user.role || null };
+  // Only apps with the simpler Today ask for this, and they draw every kind of plan: the four things the Plans routes hear
+  // from them (`biz=1`, `more=1`, `guests=1`, `extras=1`). Without these, whole plans don't exist for the reader.
+  const viewer = { id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true };
   let partial = false;
   const failed = (source, error) => {
     partial = true;
