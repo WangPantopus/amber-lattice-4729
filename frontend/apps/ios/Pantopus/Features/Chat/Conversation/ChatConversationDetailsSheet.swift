@@ -201,6 +201,8 @@ struct ChatConversationDetailsSheet: View {
             }
             .buttonStyle(.plain)
             .pointerRowHoverPastEdges()
+            // The report's form would lie over the words that say a block failed.
+            .disabled(viewModel.isBlocking)
             .accessibilityIdentifier("chatDetailsReport")
             Button {
                 blockConfirmPresented = true
