@@ -661,7 +661,8 @@ private fun ShelfCard(
         }
         return
     }
-    val large = profileLargeText()
+    // Five captions side by side break mid-word in larger text: one object a row instead.
+    val large = LocalDensity.current.fontScale >= 1.3f
     Column(
         modifier = Modifier.sourcesCard().padding(start = 12.dp, end = 12.dp, top = if (onEdit != null) 4.dp else 16.dp, bottom = 14.dp),
     ) {
@@ -686,7 +687,6 @@ private fun ShelfCard(
             }
         }
         if (large) {
-            // Five captions side by side break mid-word at the largest sizes: one object a row instead.
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -765,7 +765,7 @@ private fun ShelfCaptions(objects: List<ShelfObject>) {
         val place = (maxWidth - 4.dp * (objects.size - 1)) / objects.size
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        // One size for the whole shelf: small enough that its longest word stays in one piece.
+        // One size for the whole shelf: small enough that its longest word stays in one piece, from 12 down to 10 on the screen.
         val size =
             remember(objects, place, density) {
                 val longest =
@@ -773,7 +773,7 @@ private fun ShelfCaptions(objects: List<ShelfObject>) {
                         obj.caption.split(' ').maxOf { measurer.measure(it, shelfCaption(obj.ink), softWrap = false).size.width }
                     }
                 val room = with(density) { place.toPx() } - 1f
-                (12f * room / longest.coerceAtLeast(1)).coerceIn(10f, 12f).sp
+                (12f * room / longest.coerceAtLeast(1)).coerceIn(10f / density.fontScale.coerceAtLeast(1f), 12f).sp
             }
         val oneInk = objects.map { it.ink }.distinct().size == 1
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

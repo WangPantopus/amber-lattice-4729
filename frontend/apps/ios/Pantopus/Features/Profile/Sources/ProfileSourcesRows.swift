@@ -157,8 +157,8 @@ struct ProfileShelfBlock: View {
                     }
                     .padding(.vertical, onEdit == nil ? 0 : -12)
                 }
-                if typeSize.isAccessibilitySize {
-                    // Five captions side by side break mid-word at the largest sizes: one object a row instead.
+                if typeSize >= .xxLarge {
+                    // Five captions side by side break mid-word in larger text: one object a row instead.
                     ForEach(Array(objects.enumerated()), id: \.element.id) { index, object in
                         HStack(spacing: Spacing.s3) {
                             picture(object)
@@ -222,10 +222,10 @@ struct ProfileShelfBlock: View {
         }
     }
 
-    /// One size for the whole shelf: small enough that its longest word stays in one piece, from 12 down to 10.
-    /// At the largest text sizes each object has a row of its own, with room for any word.
+    /// One size for the whole shelf: small enough that its longest word stays in one piece, from 12 down to 10 on the
+    /// screen. In larger text each object has a row of its own, with room for any word.
     private var captionSize: CGFloat {
-        guard captionsWidth > 0, !typeSize.isAccessibilitySize else { return 12 }
+        guard captionsWidth > 0, typeSize < .xxLarge else { return 12 }
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
         let plain = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 12, compatibleWith: traits))
         let italic = plain.fontDescriptor.withDesign(.serif)?.withSymbolicTraits(.traitItalic)
@@ -238,7 +238,7 @@ struct ProfileShelfBlock: View {
             }
         }
         let place = (captionsWidth - 4 * CGFloat(objects.count - 1)) / CGFloat(objects.count) - 1
-        return longest > place ? max(10, 12 * place / longest) : 12
+        return longest > place ? max(120 / max(12, plain.pointSize), 12 * place / longest) : 12
     }
 
     /// Each object's ink, and the one ink when they all share it (then it is written once, under the shelf).
