@@ -24,6 +24,7 @@ public struct MembersListView: View {
     @State private var removalResult: String?
     @State private var actionsTarget: MemberActionTarget?
     @State private var roleTarget: MemberActionTarget?
+    @State private var movedOutTarget: MemberActionTarget?
     @State private var approveTarget: RequestTarget?
     @State private var declineTarget: RequestTarget?
 
@@ -33,6 +34,8 @@ public struct MembersListView: View {
     private let onAddGuest: () -> Void
     /// A member's or requester's row: their profile.
     private let onOpenProfile: (String) -> Void
+    /// "I moved out": the Leave home screen, which also knows where to go afterwards.
+    private let onLeaveHome: () -> Void
 
     /// `initialTab` opens a notification's section (Requests); the model
     /// falls back to Members when the viewer can't review requests.
@@ -41,12 +44,14 @@ public struct MembersListView: View {
         initialTab: String = MembersTab.members,
         opensInvite: Bool = false,
         onOpenProfile: @escaping (String) -> Void = { _ in },
-        onAddGuest: @escaping () -> Void = {}
+        onAddGuest: @escaping () -> Void = {},
+        onLeaveHome: @escaping () -> Void
     ) {
         self.homeId = homeId
         _opensInvite = State(initialValue: opensInvite)
         self.onOpenProfile = onOpenProfile
         self.onAddGuest = onAddGuest
+        self.onLeaveHome = onLeaveHome
         let model = MembersListViewModel(homeId: homeId)
         model.selectedTab = initialTab
         _viewModel = State(initialValue: model)
@@ -75,6 +80,15 @@ public struct MembersListView: View {
                     .pantopusTextStyle(.caption)
                     .padding(Spacing.s3)
                     .accessibilityIdentifier("membersListRemovalResult")
+            }
+            if let report = viewModel.movedOutAboutYou {
+                MovedOutNotice(
+                    answered: report.answered,
+                    isBusy: viewModel.isAnsweringMovedOut,
+                    onStillHere: { Task { await viewModel.answerStillHere() } },
+                    onMovedOut: onLeaveHome
+                )
+                .readableWidth()
             }
             ListOfRowsView(dataSource: viewModel)
                 .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.", icon: .users) { row in
@@ -147,8 +161,10 @@ public struct MembersListView: View {
         .modifier(MemberActionsDialogs(
             viewModel: viewModel,
             actionsTarget: $actionsTarget,
-            roleTarget: $roleTarget
+            roleTarget: $roleTarget,
+            movedOutTarget: $movedOutTarget
         ))
+        .modifier(MovedOutDialogs(viewModel: viewModel, target: $movedOutTarget))
         .modifier(AccessRequestDialogs(
             viewModel: viewModel,
             approveTarget: $approveTarget,
@@ -212,6 +228,7 @@ private struct MemberActionsDialogs: ViewModifier {
     let viewModel: MembersListViewModel
     @Binding var actionsTarget: MemberActionTarget?
     @Binding var roleTarget: MemberActionTarget?
+    @Binding var movedOutTarget: MemberActionTarget?
 
     func body(content: Content) -> some View {
         content
@@ -237,6 +254,13 @@ private struct MemberActionsDialogs: ViewModifier {
                         Task { await viewModel.confirmClaim(userId: target.userId) }
                     }
                     .accessibilityIdentifier("membersList_confirmClaimAction")
+                }
+                if target.canReportMovedOut {
+                    Button("Moved out?") {
+                        actionsTarget = nil
+                        movedOutTarget = target
+                    }
+                    .accessibilityIdentifier("membersList_movedOutAction")
                 }
                 if target.canRemove {
                     Button("Remove from home", role: .destructive) {
@@ -323,6 +347,6 @@ private struct AccessRequestDialogs: ViewModifier {
 
 #Preview {
     NavigationStack {
-        MembersListView(homeId: "preview-home-id")
+        MembersListView(homeId: "preview-home-id") { _ in } onLeaveHome: {}
     }
 }

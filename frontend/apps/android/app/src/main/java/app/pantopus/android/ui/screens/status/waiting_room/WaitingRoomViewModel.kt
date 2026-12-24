@@ -6,9 +6,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
+import app.pantopus.android.data.api.models.homes.PersonalHomeResidencyProgress
 import app.pantopus.android.data.api.models.tenant.TenantHomeStatusResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.homes.HomeResidencyProgressRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.tenant.TenantRepository
 import app.pantopus.android.ui.screens.homes.HomeDashboardAccessFactory
@@ -70,6 +72,9 @@ sealed interface WaitingRoomNav {
     /** A12 landlord-verification wizard. */
     data class LandlordVerification(val homeId: String) : WaitingRoomNav
 
+    /** Where a declined request stands: Pantopus's review, or what the person can do next. */
+    data class ResidencyStatus(val homeId: String) : WaitingRoomNav
+
     /**
      * "This isn't my home" — the existing Leave home confirm, which owns
      * `POST /api/homes/:id/move-out`.
@@ -95,6 +100,7 @@ class WaitingRoomViewModel
         accessFactory: HomeDashboardAccessFactory,
         savedStateHandle: SavedStateHandle,
         private val tenantRepo: TenantRepository,
+        private val residency: HomeResidencyProgressRepository,
     ) : ViewModel() {
         val homeId: String =
             requireNotNull(savedStateHandle[WAITING_ROOM_HOME_ID_KEY]) {
@@ -340,15 +346,20 @@ class WaitingRoomViewModel
                     _phase.value = WaitingRoomPhase.Notice(WaitingRoomNotice.LoadFailed)
                     return
                 }
-            if (access.currentVerificationKind() == null) {
-                _leavesToMyHomes.value = access.sharedAccess() == null
+            val kind = access.currentVerificationKind()
+            _leavesToMyHomes.value = kind == null && access.sharedAccess() == null
+            val progress = if (_leavesToMyHomes.value || kind == "residency") turnedDownProgress() else null
+            if (progress != null) {
+                _phase.value = WaitingRoomPhase.Verification(HomeVerificationContent.turnedDown(progress))
+                return
+            }
+            if (kind == null) {
                 _phase.value =
                     WaitingRoomPhase.Notice(
                         if (_leavesToMyHomes.value) WaitingRoomNotice.NoClaim.leavingToMyHomes() else WaitingRoomNotice.NoClaim,
                     )
                 return
             }
-            _leavesToMyHomes.value = false
             val options = verificationOptions()
             _phase.value =
                 WaitingRoomPhase.Verification(
@@ -359,6 +370,13 @@ class WaitingRoomViewModel
                     ),
                 )
         }
+
+        /**
+         * The person's own residency status, when the household said no to them. Their Home access answer doesn't say
+         * so: it's "none", or still "pending approval" after a declined request.
+         */
+        private suspend fun turnedDownProgress(): PersonalHomeResidencyProgress? =
+            (residency.progress(homeId) as? NetworkResult.Success)?.data?.takeIf { it.wasTurnedDown || it.sendsRequestAgain }
 
         private suspend fun verificationOptions(): TenantHomeStatusResponse? =
             (tenantRepo.homeStatus(homeId) as? NetworkResult.Success)?.data?.takeIf { it.matches(homeId) }
@@ -377,6 +395,8 @@ class WaitingRoomViewModel
                         WaitingRoomNav.UploadProof(homeId)
                     HomeVerificationContent.ActionKey.LANDLORD_VERIFICATION ->
                         WaitingRoomNav.LandlordVerification(homeId)
+                    HomeVerificationContent.ActionKey.RESIDENCY_STATUS ->
+                        WaitingRoomNav.ResidencyStatus(homeId)
                     HomeVerificationContent.ActionKey.MOVE_OUT ->
                         WaitingRoomNav.LeaveHome(homeId)
                     HomeVerificationContent.ActionKey.REQUEST_HELP ->

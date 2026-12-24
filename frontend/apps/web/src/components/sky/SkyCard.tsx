@@ -62,7 +62,7 @@ const READING = { textShadow: '0 2px 6px rgba(0,0,0,.28)', padding: '14px 110px 
 const CHIP = { background: 'rgba(2,6,23,.45)', textShadow: 'none', padding: '4px 9px' };
 
 /** The Weather box: "NOW", the temperature, the condition and its chips, over the sky. */
-export default function SkyCard({ input, at, temp, label, chips, className = '', presses = null }: {
+export default function SkyCard({ input, at, temp, label, chips, className = '', presses = null, short = false }: {
   input: TodaySkyInput;
   /** The house on Today (`input.objects`): what its mailbox, note and bins open. */
   presses?: SkyHousePresses | null;
@@ -72,6 +72,8 @@ export default function SkyCard({ input, at, temp, label, chips, className = '',
   label: string;
   chips: string[];
   className?: string;
+  /** The simpler Today: as tall on a phone as on a computer, so what needs the person is on the first screen. */
+  short?: boolean;
 }) {
   const Scene = useTodayScene();
   // The house on Today: at least 320 px tall on a phone-width column (188 as before on a computer), and the
@@ -81,7 +83,7 @@ export default function SkyCard({ input, at, temp, label, chips, className = '',
   const reading = larger ? { ...READING, pointerEvents: 'none' as const, ...(room != null ? { paddingRight: room } : {}) } : READING;
   return (
     <div
-      className={`relative overflow-hidden text-white ${larger ? 'min-h-[320px] md:min-h-[188px]' : ''} ${className}`}
+      className={`relative overflow-hidden text-white ${larger ? (short ? 'min-h-[188px]' : 'min-h-[320px] md:min-h-[188px]') : ''} ${className}`}
       style={{ background: skyHint(input.condition, at, input.sunrise, input.sunset), ...(larger ? {} : { minHeight: 188 }) }}
     >
       {Scene ? <Scene input={input} presses={larger ? presses : null} onReadingRoom={larger ? setRoom : undefined} /> : null}

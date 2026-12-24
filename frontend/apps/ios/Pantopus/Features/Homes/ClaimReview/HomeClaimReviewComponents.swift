@@ -120,15 +120,19 @@ struct HomeClaimAvatar: View {
     }
 }
 
-/// Amber notice shown on claims that have moved onto the challenge path.
+/// Amber notice on a claim to own a Home that already has an owner: Pantopus decides it, and the people here learn
+/// neither who made it nor what they sent (the web's Review claims words).
 struct HomeClaimChallengeNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.shield, size: 16, color: Theme.Color.warning)
-            Text("This claim is in the challenge path and should go through admin review.")
-                .scaledFont(12)
-                .foregroundStyle(Theme.Color.warning)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "This home already has an owner, so Pantopus reviews this claim. You can’t see who made it or their "
+                    + "documents, and there’s nothing for you to decide."
+            )
+            .scaledFont(12)
+            .foregroundStyle(Theme.Color.warning)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -365,7 +369,7 @@ struct HomeClaimOwnershipCard: View {
         case .adminReviewRequired:
             HStack(spacing: Spacing.s1) {
                 Icon(.gavel, size: 14, color: Theme.Color.appTextSecondary)
-                Text("Admin review required")
+                Text("Pantopus reviews this")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }

@@ -287,6 +287,40 @@ public struct ConfirmClaimMemberResponse: Decodable, Sendable, Hashable {
     }
 }
 
+// MARK: - "This person moved out"
+
+/// `GET /api/homes/:id/moved-out-reports` — route `backend/routes/homeOwnership.js:1765`.
+public struct MovedOutReportsDTO: Decodable, Sendable, Hashable {
+    /// An open report about the viewer.
+    public struct AboutYou: Decodable, Sendable, Hashable {
+        public let id: String
+        /// They already said they still live here.
+        public let answered: Bool
+    }
+
+    public let aboutYou: AboutYou?
+    /// User ids the viewer reported, still with Pantopus.
+    public let reported: [String]
+    /// User ids the viewer could report now.
+    public let canReport: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case reported
+        case aboutYou = "about_you"
+        case canReport = "can_report"
+    }
+}
+
+/// `{ reported: true }` — route `backend/routes/homeOwnership.js:1770`.
+public struct MovedOutReportResponse: Decodable, Sendable, Hashable {
+    public let reported: Bool
+}
+
+/// `{ answered: true }` — route `backend/routes/homeOwnership.js:1778`.
+public struct MovedOutAnswerResponse: Decodable, Sendable, Hashable {
+    public let answered: Bool
+}
+
 // MARK: - Household access requests
 
 /// Joined `User` record on a household-access request row.

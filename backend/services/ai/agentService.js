@@ -162,7 +162,7 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -192,7 +192,7 @@ function launchScopedChatInstructions({
     ...draftsFor,
     buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, cardSheet }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -699,6 +699,8 @@ async function streamChat({
     cardDrafts: shown.has('christmas_card'),
     // The side menu of December 20, 2026: apps that have it list "new_menu"; the web always does. Without it, the older rows.
     newMenu: clientKind === 'web' || shown.has('new_menu'),
+    // The simpler Today, for people with its switch: apps that show it list "ask_bar"; the web too.
+    askBar: shown.has('ask_bar'),
     cardSheet: toolContext.cardSheet,
     reinvented: await reinventedRead,
     // Real-world dispatch: the person has it and this app shows its cards.

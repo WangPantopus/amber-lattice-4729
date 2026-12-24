@@ -133,6 +133,7 @@ fun WeeklyHoursEditorScreen(
                         )
                         UnsetEmptyHero(onQuickDefault = viewModel::useQuickDefault)
                         LinksCard(
+                            overrideCount = form.overrideCount,
                             onOverrides = { onNavigate(viewModel.overridesRoute()) },
                             onLimits = { onNavigate(viewModel.bookingLimitsRoute()) },
                         )
@@ -168,6 +169,7 @@ fun WeeklyHoursEditorScreen(
                             onCopy = { copyFrom = it },
                         )
                         LinksCard(
+                            overrideCount = form.overrideCount,
                             onOverrides = { onNavigate(viewModel.overridesRoute()) },
                             onLimits = { onNavigate(viewModel.bookingLimitsRoute()) },
                         )
@@ -353,16 +355,17 @@ private fun DayRow(
 
 @Composable
 private fun LinksCard(
+    overrideCount: Int,
     onOverrides: () -> Unit,
     onLimits: () -> Unit,
 ) {
-    // Design: exactly two link rows — "Date overrides & holidays" (value "None set")
+    // Design: exactly two link rows — "Date overrides & holidays" (value "None set", or how many are)
     // and "Booking limits & notice rules" (value "Defaults"). No "Block off time" row.
     A3Card {
         A3LinkRow(
             icon = PantopusIcon.CalendarX,
             label = "Date overrides & holidays",
-            value = "None set",
+            value = if (overrideCount > 0) "$overrideCount set" else "None set",
             onClick = onOverrides,
             showDivider = true,
         )

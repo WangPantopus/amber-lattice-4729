@@ -22,6 +22,7 @@ import {
 import { scheduling } from "@pantopus/api";
 import type { Booking, Resource } from "@pantopus/types";
 import { useSchedulingOwner } from "@/components/scheduling";
+import { toast } from "@/components/ui/toast-store";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   Avatar,
@@ -194,8 +195,7 @@ export default function ResourceDetail({
       else await scheduling.declineBooking(id, undefined, owner);
       await load();
     } catch (err) {
-      // Non-fatal: surface as a transient row state by reloading; log decoded msg.
-      void decodeError(err);
+      toast.error(decodeError(err).message);
     } finally {
       setActing(null);
     }

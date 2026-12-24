@@ -994,6 +994,8 @@ public struct HubTabRoot: View {
             path.append(.verifyResidency(homeId: id))
         case let .landlordVerification(id):
             path.append(.verifyLandlord(homeId: id))
+        case let .residencyStatus(id):
+            path.append(.residencyStatus(homeId: id))
         case let .leaveHome(id):
             path.append(.leaveHome(homeId: id))
         case .requestHelp:
@@ -3069,18 +3071,24 @@ public struct HubTabRoot: View {
                 Task { @MainActor in push(.publicProfile(userId: userId)) }
             } onAddGuest: {
                 Task { @MainActor in push(.guestPasses(homeId: homeId)) }
+            } onLeaveHome: {
+                Task { @MainActor in push(.leaveHome(homeId: homeId)) }
             }
         case let .homeMemberRequests(homeId):
             MembersListView(homeId: homeId, initialTab: MembersTab.requests) { userId in
                 Task { @MainActor in push(.publicProfile(userId: userId)) }
             } onAddGuest: {
                 Task { @MainActor in push(.guestPasses(homeId: homeId)) }
+            } onLeaveHome: {
+                Task { @MainActor in push(.leaveHome(homeId: homeId)) }
             }
         case let .homeMembersInvite(homeId):
             MembersListView(homeId: homeId, opensInvite: true) { userId in
                 Task { @MainActor in push(.publicProfile(userId: userId)) }
             } onAddGuest: {
                 Task { @MainActor in push(.guestPasses(homeId: homeId)) }
+            } onLeaveHome: {
+                Task { @MainActor in push(.leaveHome(homeId: homeId)) }
             }
         case let .homeOwners(homeId):
             OwnersListView(
@@ -3123,6 +3131,9 @@ public struct HubTabRoot: View {
                     path.removeAll { route in
                         switch route {
                         case let .leaveHome(id) where id == homeId: true
+                        case let .homeMembers(id) where id == homeId: true
+                        case let .homeMemberRequests(id) where id == homeId: true
+                        case let .homeMembersInvite(id) where id == homeId: true
                         case let .homeSettings(id) where id == homeId: true
                         case let .homeSecurity(id) where id == homeId: true
                         case let .homeOwnershipSecurity(id) where id == homeId: true

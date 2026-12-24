@@ -79,7 +79,7 @@ struct ClaimStartStep: View {
     }
 
     private var contestedSubcopy: String {
-        "An existing household dispute requires its dedicated review flow. This upload does not open a challenge."
+        "Pantopus reviews your claim, and the current owner can’t see your documents."
     }
 
     private var requirementsRows: [RequirementsRow] {

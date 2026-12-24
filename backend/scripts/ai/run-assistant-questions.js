@@ -23,7 +23,7 @@
  * the chat's status events), `expect.maxChars` caps the reply's length and `expect.noDraft` allows no
  * draft of any kind. `--show` prints every reply, not only the failed ones.
  * Where things are: `client` is the app that asks ("web", "ios", "android"), sent as the apps send it, and `cards` with
- * "new_menu" an app with the side menu of December 20, 2026.
+ * "new_menu" an app with the side menu of December 20, 2026, "ask_bar" one with the simpler Today.
  */
 const fs = require('fs');
 const path = require('path');

@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
+import { takenCareOfOn } from '@/lib/takenCareOf';
 
 // What this app shows beyond the original draft cards (AIDraftCard, AIMessageBubble); the server offers the matching
 // tools only to apps that list them.
@@ -17,7 +18,9 @@ import { launchFeatures } from '@/lib/featureFlags';
 // "identity": the phones show Mail and the Wallet only after Face ID or the
 // passcode, and tell the assistant when that check has passed. On the web those
 // pages open with the sign-in alone, so the sign-in is the check.
-const AI_CARDS = [
+// "ask_bar" (with `taken_care_of` on): Today has the one Ask bar in place of the four quick buttons, so directions name
+// the right place. "memory", "follow_up", "rules" come with it: the web then has the pages those cards' things live on.
+const BASE_CARDS = [
   'pickup_schedule',
   'action',
   'state',
@@ -30,6 +33,7 @@ const AI_CARDS = [
   'identity',
   'dispatch',
 ];
+const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules'] : BASE_CARDS);
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {
@@ -107,7 +111,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
         const { conversations } = await api.ai.getConversations();
         const latest = conversations?.[0];
         if (!latest || cancelled || touchedRef.current) return;
-        const history = await api.ai.getConversationMessages(latest.id, AI_CARDS);
+        const history = await api.ai.getConversationMessages(latest.id, aiCards());
         if (cancelled || touchedRef.current) return;
         setConversationId(latest.id);
         setMessages(messagesFromHistory(history.messages || []));
@@ -165,7 +169,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
           message: text,
           conversationId: conversationId || undefined,
           coarseLocation,
-          cards: AI_CARDS,
+          cards: aiCards(),
           ...(contextRef.current ? { context: contextRef.current } : {}),
         },
         {
@@ -316,7 +320,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
     setIsStreaming(false);
     setError(null);
     streamTextRef.current = '';
-    api.ai.getConversationMessages(id, AI_CARDS)
+    api.ai.getConversationMessages(id, aiCards())
       .then((history) => setMessages((current) => (current.length ? current : messagesFromHistory(history.messages || []))))
       .catch(() => {});
   }, []);

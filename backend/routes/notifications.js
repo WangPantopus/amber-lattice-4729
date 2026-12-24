@@ -17,6 +17,7 @@ const Joi = require('joi');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const { isFeatureEnabled } = require('../services/featureFlagService');
 const logger = require('../utils/logger');
 const { NOTIFICATION_LIST } = require('../utils/columns');
 const pushService = require('../services/pushService');
@@ -87,9 +88,19 @@ function applyNotificationFilters(query, {
 // rule's notices (assistant_rule: runs, pauses, pickup reminders) open the apps' rules list,
 // a plan or Today, and the web leaves them out too.
 const ASSISTANT_TYPES = ['assistant_brief', 'assistant_nudge', 'assistant_memory_review', 'assistant_rule'];
+// For people with the switch `taken_care_of` the web has the pages of the last two, What Pantopus remembers and Taken care
+// of, so only the first two stay out (docs/product/autopilot-v2/10-first-part-contract.md, section 7).
+const WITHOUT_A_WEB_PAGE = ['assistant_brief', 'assistant_nudge'];
+
+/** Which types this request leaves out (`req.typesLeftOut`), for the list, the count and "Mark all read". */
+async function chooseTypesLeftOut(req, _res, next) {
+  if ((req.query.exclude ?? req.body?.exclude) !== 'assistant') req.typesLeftOut = [];
+  else req.typesLeftOut = await isFeatureEnabled('taken_care_of', req.user).catch(() => false) ? WITHOUT_A_WEB_PAGE : ASSISTANT_TYPES;
+  next();
+}
+
 function withoutAssistantRows(query, req) {
-  if ((req.query.exclude ?? req.body?.exclude) !== 'assistant') return query;
-  return query.not('type', 'in', `(${ASSISTANT_TYPES.join(',')})`);
+  return req.typesLeftOut.length ? query.not('type', 'in', `(${req.typesLeftOut.join(',')})`) : query;
 }
 
 /**
@@ -121,7 +132,7 @@ function withoutAssistantRows(query, req) {
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 const NOTIFICATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-router.get('/', verifyToken, async (req, res) => {
+router.get('/', verifyToken, chooseTypesLeftOut, async (req, res) => {
   try {
     const userId = req.user.id;
     const pagination = paginationSchema.validate({ limit: req.query.limit, offset: req.query.offset });
@@ -334,8 +345,7 @@ async function directUnreadCounts(userId, req) {
   const blocked = blockedIdsFromRows(userId, inputs.blocks);
   const context = await areaContextFromRows(inputs.occupancies, inputs.preferences, { value: inputs.areas });
   const access = await postScopeAccess(userId, context);
-  const assistant = (req.query.exclude ?? req.body?.exclude) === 'assistant' ? ASSISTANT_TYPES : [];
-  const [row] = await directDb.read('unread_counts', UNREAD_COUNTS_SQL, [userId, assistant,
+  const [row] = await directDb.read('unread_counts', UNREAD_COUNTS_SQL, [userId, req.typesLeftOut,
     hiddenLaunchNotificationTypes(), !isAudienceNotificationStreamEnabled(), [...blocked], [...access.townIds],
     [...access.areaIds]]);
   return {
@@ -376,7 +386,7 @@ async function unreadCounts(userId, req) {
   return api;
 }
 
-router.get('/unread-count', verifyToken, async (req, res) => {
+router.get('/unread-count', verifyToken, chooseTypesLeftOut, async (req, res) => {
   try {
     const { total, byContext } = await unreadCounts(req.user.id, req);
     res.json({ count: total, total, byContext });
@@ -666,7 +676,7 @@ router.patch('/:id/read', verifyToken, async (req, res) => {
  *   context_type/context_id       — legacy personal/business sub-filter
  *   exclude=assistant             — leaves the assistant's brief and nudges unread (the web)
  */
-router.post('/read-all', verifyToken, async (req, res) => {
+router.post('/read-all', verifyToken, chooseTypesLeftOut, async (req, res) => {
   try {
     const userId = req.user.id;
     const contextType = req.query.context_type ?? req.body?.context_type;

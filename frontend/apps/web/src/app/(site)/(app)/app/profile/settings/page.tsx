@@ -19,6 +19,7 @@ import { useProfileGuidance } from '@/components/guidance/profileGuidance';
 import PenNameSettings from '@/components/penName/PenNameSettings';
 import PantopusAiSetting from '@/components/reinvented/settings/PantopusAiSetting';
 import PhoneSettingRow from '@/components/phone/PhoneSettingRow';
+import AssistantSettings from '@/components/takenCareOf/AssistantSettings';
 import WaysICanHelpSetting from '@/components/dispatch/help/WaysICanHelpSetting';
 
 type SettingField = 'email_notifications' | 'push_notifications' | 'profile_visibility' | 'show_email' | 'show_phone';
@@ -271,6 +272,9 @@ export default function SettingsPage() {
 
           {/* Pulse, reinvented: the person's own Pantopus AI choice, drawn only while the switch is on (CONTRACT §7d) */}
           <PantopusAiSetting />
+
+          {/* What Pantopus does for you, and what it remembers: drawn only while `taken_care_of` is on */}
+          <AssistantSettings />
 
           {/* "Ways I Can Help" (Track A 2B): drawn only while dispatch is on for this person */}
           <WaysICanHelpSetting />

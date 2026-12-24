@@ -167,6 +167,13 @@ struct HomeResidencyCurrentReview: Equatable {
             && occupancy["verification_status"]?.stringValue == "provisional"
     }
 
+    /// They proved the address by mail and are waiting out the review window: a rejection sends that proof to Pantopus.
+    var provedByMail: Bool {
+        guard let occupancy else { return false }
+        return occupancy["verification_source"]?.stringValue == "address" && occupancy["is_active"] == .bool(true)
+            && occupancy["verification_status"]?.stringValue == "provisional"
+    }
+
     func matches(_ scope: HomeResidencyReviewScope, claimId: String, expectedSession: String?) -> Bool {
         guard scope.isValid, HomePostalValidation.uuid(claimId), fields["ok"] == .bool(true),
               fields["home_id"]?.stringValue == scope.homeId,
