@@ -9,6 +9,7 @@
  */
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 
 const verifyToken = require('../middleware/verifyToken');
 const requireFeatureFlag = require('../middleware/requireFeatureFlag');
@@ -22,6 +23,7 @@ const planInvites = require('../services/plans/planInvites');
 const planGuests = require('../services/plans/planGuests');
 const planGames = require('../services/plans/planGames');
 const planPlaces = require('../services/plans/planPlaces');
+const planTell = require('../services/plans/planTell');
 const { suggestPlaces } = require('../services/ai/planPlaceSuggest');
 const { KINDS, ALL_KINDS, WINDOWS } = require('../services/plans/planRules');
 
@@ -58,6 +60,21 @@ function serverError(res, err, where, req) {
   }
   logger.error(`plans.${where}.error`, { error: err?.message, userId: req.user?.id });
   return fail(res, 500, 'server_error', 'Something went wrong. Please try again.');
+}
+
+const planTellLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `plan-tell:${req.user.id}`,
+  message: { error: 'RATE_LIMITED', message: 'Too many requests. Please try again shortly.' },
+});
+
+/** A plan that was moved or canceled while a café holds a table for it asks its host about that too (services/tables). */
+async function withTable(req, change) {
+  const tables = require('../services/tables');
+  const unread = (err) => { logger.warn('plans.table_unread', { planId: req.params.id, error: err.message }); return null; };
+  const before = await tables.beforeChange(req.user.id, req.params.id).catch(unread);
+  const answer = await change();
+  const table = before ? await tables.questionAfter(req.user.id, req.params.id, before).catch(unread) : null;
+  return table ? { ...answer, table_question: table } : answer;
 }
 
 function number(value) {
@@ -339,7 +356,7 @@ router.post('/', contentCreationLimiter, async (req, res) => {
 // 30 minutes or changing the place asks everyone who's in "Still coming?".
 router.patch('/:id', async (req, res) => {
   try {
-    return res.json(await planActions.editPlan(req.user, req.params.id, body(req), { io: req.app.get('io') }));
+    return res.json(await withTable(req, () => planActions.editPlan(req.user, req.params.id, body(req), { io: req.app.get('io') })));
   } catch (err) {
     return serverError(res, err, 'edit', req);
   }
@@ -348,7 +365,7 @@ router.patch('/:id', async (req, res) => {
 // POST /api/plans/:id/cancel { note }
 router.post('/:id/cancel', async (req, res) => {
   try {
-    return res.json(await planActions.cancelPlan(req.user, req.params.id, body(req)));
+    return res.json(await withTable(req, () => planActions.cancelPlan(req.user, req.params.id, body(req))));
   } catch (err) {
     return serverError(res, err, 'cancel', req);
   }
@@ -477,6 +494,17 @@ router.post('/:id/requests/:requestId/:action', async (req, res) => {
 });
 
 // POST /api/plans/:id/on-my-way: a line in the chat, no push.
+// What to tell the group, and who it reaches (services/plans/planTell.js). It sends nothing.
+router.get('/:id/tell', planTellLimiter, async (req, res) => {
+  try {
+    const about = ['weather', 'table'].includes(req.query.about) ? req.query.about : null;
+    if (!about) return fail(res, 400, 'INVALID_REQUEST', 'Say what it is about.');
+    return res.json(await planTell.sheet(req.user, req.params.id, about, { requestId: typeof req.query.request_id === 'string' ? req.query.request_id.toLowerCase() : null }));
+  } catch (err) {
+    return err.statusCode ? fail(res, err.statusCode, err.code, err.message) : serverError(res, err, 'tell', req);
+  }
+});
+
 router.post('/:id/on-my-way', async (req, res) => {
   try {
     return res.json(await planActions.onMyWay(req.user, req.params.id));

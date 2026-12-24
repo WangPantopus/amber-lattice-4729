@@ -271,6 +271,29 @@ function clearText(found) {
   return parts.join(', ') || null;
 }
 
+/**
+ * What the forecast says for a plan now: { found, present, better }, or null when it can't be read or doesn't reach the plan.
+ * `checkpoint` as checkpointFor answers it. The one reading of it, for the check below and for what the host is shown
+ * (plans/planTell.js).
+ */
+async function conditionsNow(plan, now, checkpoint = checkpointFor(Date.parse(plan.post.event_date) - now)) {
+  if (!checkpoint) return null;
+  const forecast = await forecastAt(plan, checkpoint);
+  if (!forecast) return null;
+  const startMs = Date.parse(plan.post.event_date);
+  const endMs = Date.parse(plan.post.event_end_date);
+  const tz = rules.timezoneForPlan(plan);
+  let hourly = checkpoint !== '48h';
+  let found = conditionsAt(forecast, startMs, endMs, tz, { hourly, air: checkpoint === '3h' });
+  if (!found.covered && hourly && checkpoint === '24h') {
+    hourly = false;
+    found = conditionsAt(forecast, startMs, endMs, tz, { hourly: false });
+  }
+  if (!found.covered) return null;
+  const present = CONDITIONS.filter((condition) => found[condition]);
+  return { found, present, better: present.length ? betterTime(forecast, plan, tz, { hourly, now }) : null };
+}
+
 /** The weather nudges already sent for this plan at this start: checkpoint → the conditions named. */
 async function earlierWeatherNudges(plan, key) {
   const prefix = `nudge:plan_weather:${plan.host_user_id}:${plan.post_id}:`;
@@ -295,30 +318,21 @@ async function earlierWeatherNudges(plan, key) {
  */
 async function checkWeather(plan, now) {
   const startMs = Date.parse(plan.post.event_date);
-  const endMs = Date.parse(plan.post.event_end_date);
   const checkpoint = checkpointFor(startMs - now);
   if (!checkpoint) return null;
   const key = startKey(plan.post.event_date);
   const earlier = await earlierWeatherNudges(plan, key);
   if (earlier.has(checkpoint) || !(await hostWouldHear(plan, 'plan_weather', `${checkpoint}@${key}`))) return null;
-  const forecast = await forecastAt(plan, checkpoint);
-  if (!forecast) return null;
+  const read = await conditionsNow(plan, now, checkpoint);
+  if (!read || read.present.length === 0) return null;
+  const { found, present, better } = read;
   const tz = rules.timezoneForPlan(plan);
-  let hourly = checkpoint !== '48h';
-  let found = conditionsAt(forecast, startMs, endMs, tz, { hourly, air: checkpoint === '3h' });
-  if (!found.covered && hourly && checkpoint === '24h') {
-    hourly = false;
-    found = conditionsAt(forecast, startMs, endMs, tz, { hourly: false });
-  }
-  const present = CONDITIONS.filter((condition) => found[condition]);
-  if (!found.covered || present.length === 0) return null;
   const named = new Set([...earlier.values()].flat());
   const fresh = present.filter((condition) => !named.has(condition));
   if (fresh.length === 0) return null;
 
   const noun = planNotify.noun(plan);
   const when = planNotify.whenText(plan.post.event_date, tz, { long: true, at: true });
-  const better = betterTime(forecast, plan, tz, { hourly, now });
   const betterWhen = better ? planNotify.whenText(new Date(better.startMs).toISOString(), tz, { long: true, at: true }) : null;
   const requests = await planActions.activeRequests(plan.post_id);
   const going = await planActions.seatsNow(plan, requests);
@@ -366,7 +380,10 @@ async function weatherWatch(now) {
     .limit(300);
   if (error) throw new Error(`Failed to read upcoming outdoor plans: ${error.message}`);
   let sent = 0;
-  for (const plan of (data || []).filter(isOutdoor)) {
+  const outdoor = (data || []).filter(isOutdoor);
+  // Pause all stops these checks too, for hosts whose page lists them.
+  const paused = outdoor.length ? await require('../../plans/planTell').pausedHosts(outdoor.map(hostOf)) : new Set();
+  for (const plan of outdoor.filter((one) => !paused.has(hostOf(one)))) {
     try {
       const result = await checkWeather(plan, now);
       if (result?.sent) sent += 1;
@@ -771,6 +788,8 @@ module.exports = {
   afterPlans,
   // One plan at a time (also for scripts on a shared test database).
   checkWeather,
+  // For what the host is shown of it (plans/planTell.js).
+  conditionsNow, factsOf, isOutdoor, OUTDOOR_KINDS,
   checkRequestsWaiting,
   checkAfter,
   checkpointFor,
