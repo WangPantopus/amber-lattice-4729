@@ -67,6 +67,7 @@ class SimplerTodayRoutes(
     val onOpenNeeds: () -> Unit,
     /** "Pantopus is taking care of 3 things". */
     val onOpenTakenCare: () -> Unit,
+    val onOpenLink: (String) -> Unit,
 )
 
 /** Today and the page behind "2 more" share one [NeedsNow]. */
@@ -153,7 +154,7 @@ class NeedsYouActions internal constructor(
 fun rememberNeedsYouActions(
     needs: NeedsNow,
     onPickupDays: () -> Unit,
-    onOpenLink: (String) -> Unit = DeepLinkRouter::handle,
+    onOpenLink: (String) -> Unit,
 ): NeedsYouActions {
     val timeouts = LocalAccessibilityManager.current
     val undoMillis =
@@ -317,7 +318,7 @@ fun rememberSimplerToday(
     val needs = viewModel.needs
     val state by needs.state.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    val actions = rememberNeedsYouActions(needs, onPickupDays = needs::askPickupDays)
+    val actions = rememberNeedsYouActions(needs, onPickupDays = needs::askPickupDays, onOpenLink = routes.onOpenLink)
     LaunchedEffect(homeId, known) {
         if (known) {
             needs.showHome(homeId)

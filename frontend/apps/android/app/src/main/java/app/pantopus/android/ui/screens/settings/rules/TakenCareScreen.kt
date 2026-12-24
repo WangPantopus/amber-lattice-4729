@@ -58,7 +58,7 @@ class TakenCareRoutes(
     val onMemory: () -> Unit,
     /** "Ask for something", with nothing on the page yet. */
     val onAsk: () -> Unit,
-    val onOpenLink: (String) -> Unit = DeepLinkRouter::handle,
+    val onOpenLink: (String) -> Unit,
 )
 
 /**

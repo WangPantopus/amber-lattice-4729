@@ -14,9 +14,11 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
 import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
 import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
+import app.pantopus.android.ui.screens.plans.PlansRoutes
 import app.pantopus.android.ui.screens.settings.rules.CareEarlierScreen
 import app.pantopus.android.ui.screens.settings.rules.CareThingScreen
 import app.pantopus.android.ui.screens.settings.rules.RulesSettingsScreen
@@ -78,6 +80,22 @@ fun rememberTakenCareHost(
 
 private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
+/**
+ * What a row or a button opens. A plan opens over the page it was tapped on, so Back returns there; the app's own way
+ * for a plan's link, made for notifications, moves to the Plans tab.
+ */
+private fun NavHostController.openLink(link: String) {
+    val plan =
+        when (val to = DeepLinkRouter.resolveString(link).takeIf { DeepLinkRouter.plansEnabled() }) {
+            is DeepLinkRouter.Destination.Plan -> PlansRoutes.plan(to.id, invite = to.invite, open = to.open, spot = to.spot)
+            is DeepLinkRouter.Destination.PlanRequests -> PlansRoutes.requests(to.id)
+            is DeepLinkRouter.Destination.PlanGuests -> PlansRoutes.guests(to.id)
+            is DeepLinkRouter.Destination.PlanCheck -> PlansRoutes.check(to.id)
+            else -> null
+        }
+    if (plan != null) openOnce(plan) else DeepLinkRouter.handle(link)
+}
+
 private fun takenCareRoutes(nav: NavHostController) =
     TakenCareRoutes(
         onBack = { nav.popBackStack() },
@@ -85,12 +103,14 @@ private fun takenCareRoutes(nav: NavHostController) =
         onEarlier = { nav.openOnce(TakenCarePages.EARLIER) },
         onMemory = { nav.openOnce(settingsMemoryRoute()) },
         onAsk = { nav.navigate(askAboutTodayRoute()) },
+        onOpenLink = nav::openLink,
     )
 
 private fun simplerTodayRoutes(nav: NavHostController) =
     SimplerTodayRoutes(
         onOpenNeeds = { nav.openOnce(TakenCarePages.NEEDS_YOU) },
         onOpenTakenCare = { nav.openOnce(TakenCarePages.LIST) },
+        onOpenLink = nav::openLink,
     )
 
 /** Taken care of at Settings' own address, the page about one thing, Earlier, and Needs you's list. */
@@ -105,7 +125,7 @@ fun NavGraphBuilder.takenCarePages(
         arguments = listOf(navArgument(TakenCareViewModel.THING_KEY) { type = NavType.StringType }),
     ) { WhileOn(host, back) { CareThingScreen(host.routes) } }
     composable(TakenCarePages.EARLIER) { WhileOn(host, back) { CareEarlierScreen(host.routes) } }
-    composable(TakenCarePages.NEEDS_YOU) { WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back) } }
+    composable(TakenCarePages.NEEDS_YOU) { WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink) } }
 }
 
 @Composable
