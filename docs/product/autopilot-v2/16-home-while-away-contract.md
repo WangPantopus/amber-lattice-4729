@@ -18,7 +18,7 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 
 | What | How it works today | Use it? |
 |---|---|---|
-| **Travel dates** | In Mail, under "Hold my mail": one home, the day they leave and the day they're back. Their own Pantopus letters wait until that morning. No notice goes to anyone. The postal service isn't stopped. | **Yes.** The only place where someone says they are away. One repair in Mail has to come first. It is described in the hand-over notes for the server session, not on this public page. |
+| **Travel dates** | In Mail, under "Hold my mail": one home, the day they leave and the day they're back. Their own Pantopus letters wait until that morning. No notice goes to anyone. The postal service isn't stopped. | **Yes.** The only place where someone says they are away. |
 | **Household tasks** | With a day, and with a person or for anyone. One can be given to somebody at home, who gets the usual notice. Some come back every day, week or month, and the next one is made only when the last is due. | **Yes** |
 | **Pickup days** | Set by the household | **Yes** |
 | **Asking someone at home to take the bins** | Built with Your week, for an evening when the person has a plan | **Yes,** with a change for both (section 5) |
