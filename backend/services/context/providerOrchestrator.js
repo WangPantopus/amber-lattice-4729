@@ -18,6 +18,7 @@ const { composeBriefing, composeTemplate } = require('./briefingComposer');
 const { getRecentBriefings } = require('./briefingHistoryService');
 const { getLocalUpdateContext } = require('./localUpdateProvider');
 const addressCalendarService = require('../addressCalendarService');
+const homeAsks = require('../homeAsks');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const syncChangedService = require('../syncChangedService');
 const {
@@ -762,6 +763,11 @@ async function composeEveningBriefing(userId, location) {
   // A confirmed pickup can change while public providers are pending too.
   if (buildTomorrowPickupSignal(addressCalendar, location.timezone, briefingHistory)) {
     addressCalendar = await fetchAddressCalendar(location, userId);
+    // Somebody at home said they would do this person's bins. Not known: the reminder goes out.
+    addressCalendar = await homeAsks.withoutTaken(addressCalendar, userId).catch((err) => {
+      logger.warn('orchestrator: home requests unavailable', { userId, error: err.message });
+      return addressCalendar;
+    });
   }
 
   const selectedSignal = selectEveningSignal({

@@ -1,0 +1,74 @@
+'use strict';
+
+/**
+ * Where a person's week is kept: one AgentRequest row of kind `your_week` (origin `nudge`), its jobs and what was done with
+ * each in `outcome`. Its id is made from the person, the home and the Sunday, so two phones that ask at once get one week.
+ *
+ *   outcome: { sunday, unfinished?, tried_at?, not_now?, mine: [question ids], added: { id, at } | null,
+ *              rows: [{ id, job, title, reason, date, outdoor, state: open|added|left_out, tries, task_id? }] }
+ *
+ * Deleted after 90 days (jobs/assistantAgentPurge.js) and with the account.
+ */
+
+const crypto = require('crypto');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+
+const KIND = 'your_week';
+const FIELDS = 'id, user_id, home_id, outcome, created_at, updated_at';
+
+/** The same words always make the same id. */
+function idFrom(...parts) {
+  const hex = crypto.createHash('sha256').update(parts.join(':')).digest('hex');
+  return [hex.slice(0, 8), hex.slice(8, 12), `5${hex.slice(13, 16)}`, `8${hex.slice(17, 20)}`, hex.slice(20, 32)].join('-');
+}
+const weekId = (userId, homeId, sunday) => idFrom(KIND, userId, homeId, sunday);
+
+/** The person's own week, or null. Throws on a failed read. */
+async function read(userId, id) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS)
+    .eq('id', id).eq('user_id', userId).eq('kind', KIND).maybeSingle();
+  if (error) throw new Error(`Week read failed: ${error.message}`);
+  return data;
+}
+
+/** Keeps a new week; when another phone's came first, that one is the answer. */
+async function keep({ id, userId, homeId, outcome }) {
+  const at = new Date().toISOString();
+  const { data, error } = await supabaseAdmin.from('AgentRequest').insert({
+    id, user_id: userId, home_id: homeId, origin: 'nudge', kind: KIND, status: 'done', subject: { type: 'home', id: homeId },
+    outcome, created_at: at, updated_at: at, closed_at: at,
+  }).select(FIELDS).single();
+  if (error?.code === '23505') return read(userId, id);
+  if (error) throw new Error(`Week save failed: ${error.message}`);
+  return data;
+}
+
+/**
+ * Changes a week from what it is now. `change(outcome)` answers the new one, or null to leave it; it runs again when something
+ * else changed the week meanwhile.
+ */
+async function change(userId, id, change_) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const now = await read(userId, id);
+    if (!now) return null;
+    const outcome = change_(structuredClone(now.outcome));
+    if (!outcome) return now;
+    const { data, error } = await supabaseAdmin.from('AgentRequest').update({ outcome, updated_at: new Date().toISOString() })
+      .eq('id', id).eq('user_id', userId).eq('updated_at', now.updated_at).select(FIELDS);
+    if (error) throw new Error(`Week save failed: ${error.message}`);
+    if (data?.length) return data[0];
+  }
+  throw new Error('The week kept changing while it was saved');
+}
+
+/** This person's weeks for this home since `since` that had jobs, newest first: [{ sunday, jobs: [{ job, added }] }]. */
+async function weeksSince(userId, homeId, since, exceptId) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('id, outcome')
+    .eq('user_id', userId).eq('kind', KIND).eq('home_id', homeId).gte('created_at', since).limit(60);
+  if (error) throw new Error(`Earlier weeks read failed: ${error.message}`);
+  return (data || []).filter((row) => row.id !== exceptId && row.outcome?.rows?.length)
+    .map(({ outcome }) => ({ sunday: outcome.sunday, jobs: outcome.rows.map((one) => ({ job: one.job, added: one.state === 'added' })) }))
+    .sort((a, b) => (a.sunday < b.sunday ? 1 : -1));
+}
+
+module.exports = { KIND, idFrom, weekId, read, keep, change, weeksSince };

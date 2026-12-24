@@ -28,6 +28,8 @@ const { sources: old, withinTime } = require('./needsYou');
 const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
 const takingCare = require('./takingCare');
 const { todaysIdea, ideasOn } = require('../ideas');
+const week = require('../week');
+const homeAsks = require('../homeAsks');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -54,7 +56,7 @@ const LINKS = [
   ['assistant', /^pantopus:\/\/assistant/], ['post', /^pantopus:\/\/posts\//], ['dispatch', /^pantopus:\/\/dispatch\//],
   ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/businesses\/[^/]+\/orders$/],
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
-  ['mailbox', /^pantopus:\/\/mailbox/],
+  ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
 
@@ -326,9 +328,45 @@ async function pickupItems(read) {
   if (!pickup || pickup.days_until !== 1) return [];
   const there = read.now.setZone(zoneOr(timeZone));
   if (there.hour < PICKUP_FROM_HOUR) return [];
+  // Asked of somebody at home: with a yes the bins aren't the asker's any more, and the one who said it has a task that says so.
+  const { ask, taken } = await homeAsks.binsOf(read.userId, read.homeId, pickup.date);
+  if (taken) return [];
   return [{ id: `pickup:${read.homeId}:${pickup.date}`, type: 'pickup_tomorrow', step: STEP.commitment, title: 'Pickup is tomorrow',
-    subtitle: capital(listed(pickup.kinds.map((kind) => PICKUP_WORDS[kind]))), line: null, deadline: null, today: true, hideAfter: there.endOf('day'),
+    subtitle: joined(capital(listed(pickup.kinds.map((kind) => PICKUP_WORDS[kind]))), ask && BINS_BACK[ask.state]?.(ask.name)), line: null, deadline: null, today: true, hideAfter: there.endOf('day'),
     link: null, subject: { type: 'home', id: read.homeId }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }] }];
+}
+
+// How a request for the bins ended without a yes that holds.
+const BINS_BACK = {
+  declined: (name) => `${name} can't this time`, returned: (name) => `${name} can't after all`, closed: (name) => `${name} didn't answer`,
+};
+
+/** "Sam can't take the bins": for a day, and only until the pickup itself is tomorrow's item. */
+async function binsBackItems(read) {
+  const asks = await homeAsks.mine(read.userId, read.now.toJSDate());
+  return asks.flatMap((ask) => {
+    if (!['declined', 'returned'].includes(ask.state) || !ask.answered_at) return [];
+    const evening = inZone(ask.due_at, read.timeZone);
+    const until = DateTime.min(inZone(ask.answered_at, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
+    if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
+    const day = dayWords(evening, read.now);
+    return [{
+      id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: `${ask.name} can't take the bins`,
+      subtitle: `They're yours ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
+      subject: { type: 'home', id: ask.home_id }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
+    }];
+  });
+}
+
+/** "Your week is ready" (services/week): one quiet item, after everything else that waits. */
+async function weekItems(read, homeId, deviceZone) {
+  const found = await week.item({ user: read.user, homeId, deviceZone, now: read.now.toJSDate() });
+  if (!found) return [];
+  const link = 'pantopus://week';
+  return [{
+    id: `your_week:${found.id}`, type: 'your_week', step: STEP.optional, title: found.title, subtitle: found.subtitle, line: null, deadline: null,
+    hideAfter: found.closes, link, subject: null, actions: [open('Take a look', link), { kind: 'week_not_now', label: 'Not now', style: 'plain', week_id: found.id }],
+  }];
 }
 
 // ─── The order and the words ───────────────────────────────────────────────
@@ -410,7 +448,9 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     logger.warn('needs_you.source_failed', { userId: user.id, view: 'today', source, error: error?.message });
   };
   const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
-  const [zone, plans, dispatch, ideas] = await Promise.all([zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer)]);
+  const [zone, plans, dispatch, ideas, weekly] = await Promise.all([
+    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
+  ]);
   let homes = null;
   const read = {
     userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true,
@@ -425,6 +465,7 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['bills', billItems],
     ['appointment', schedulingOn() ? appointmentItems : null],
     ['pickup', read.homeId ? pickupItems : null],
+    ['home_asks', binsBackItems],
     ['answers', answerItems],
     ['home_invite', carried(old.inviteItems)],
     ['household_request', carried(old.householdRequestItems)],
@@ -435,16 +476,21 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
     ['nudges', nudgeItems],
   ].filter(([, run]) => run);
   const names = openNames(opens);
-  // The line under Needs you is told beside it, and so is Today's one idea (Finding things): neither makes the list partial.
-  const [results, taking, idea] = await Promise.all([
+  // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
+  // the list partial.
+  const [results, taking, idea, weekFound] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
     withinTime(takingCare.summary(user.id, at)).catch((err) => {
       logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
       return null;
     }),
     ideas ? withinTime(todaysIdea({ user: viewer, opens: names, now: at })).catch(() => null) : null,
+    weekly ? withinTime(weekItems(read, homeId, deviceZone)).catch((err) => {
+      logger.warn('needs_you.week_failed', { userId: user.id, error: err.message });
+      return [];
+    }) : [],
   ]);
-  const found = [];
+  const found = [...weekFound];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
 
   const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);

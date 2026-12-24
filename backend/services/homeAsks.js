@@ -9,13 +9,34 @@
  * will be home or why they ask.
  */
 
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
+const { localDisplayNames } = require('../utils/identityProfiles');
 const homeRecordService = require('./homeRecordService');
+const { firstNameOf } = require('./ai/assistantKit');
+const { idFrom } = require('./week/store');
 
-// What can be asked: the task a yes makes.
+const KIND = 'home_ask';
+const HOUR_MS = 60 * 60 * 1000;
+// The bins go out on the evening before pickup. An answer comes two hours earlier, and nobody is asked for it later than this.
+const DUE_HOUR = 20;
+const ANSWER_HOUR = 18;
+const LAST_ASK_HOUR = 16;
+// Somebody asked must have this long outside their quiet hours to answer.
+const AWAKE_MS = 2 * HOUR_MS;
+// Somebody said yes, and it holds.
+const HAS = ['accepted', 'done'];
+const FIELDS = 'id, user_id, home_id, status, outcome, created_at, updated_at';
+
+// What can be asked: the task a yes makes, the question and the words around it.
 const JOBS = {
-  bins: { task: 'Put the bins out' },
+  bins: {
+    task: 'Put the bins out',
+    title: (name) => `Ask ${name} to take the bins?`,
+    what: (day) => `Can you put the bins out ${day} by 8:00 PM?`,
+  },
 };
 
 const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
@@ -74,4 +95,328 @@ async function handBack({ ask, messageId }) {
   return { state: 'returned', reply: { text: "Sorry, I can't after all.", alone: true } };
 }
 
-module.exports = { JOBS, accept, handBack, taskOf, dropTask };
+// ─── Who may be asked, and when ────────────────────────────────────────────
+
+/** Whom Pantopus may suggest asking, by age: nobody the household marked as a child or a teenager. The one place that says so. */
+const mayBeAsked = (ageBand) => !['child', 'teen'].includes(ageBand);
+
+/** Milliseconds from `from` to `to` that are outside this person's quiet hours, in steps of ten minutes. */
+async function awakeBetween(userId, from, to, zone) {
+  const { quietHoursOf, inQuietHours } = require('./plans/planNotifications');
+  const quiet = await quietHoursOf(userId, zone);
+  const step = 10 * 60 * 1000;
+  let awake = 0;
+  for (let at = from; at < to && awake < AWAKE_MS; at += step) if (!inQuietHours(quiet, new Date(at))) awake += Math.min(step, to - at);
+  return awake;
+}
+
+/** The people this person could ask at home: [{ user_id, name, picture_url }], those who have lived there longest first. */
+async function peopleToAsk(homeId, userId) {
+  const homeDetailService = require('./homeDetailService');
+  const { areConnected } = require('./chatItems/viewer');
+  let occupants;
+  try {
+    ({ occupants } = await homeDetailService.members(homeId, userId));
+  } catch (err) {
+    if (err.statusCode === 403 || err.statusCode === 404) return [];
+    throw err;
+  }
+  const others = occupants.filter((one) => String(one.user_id) !== String(userId) && !['guest', 'service_provider', 'restricted_member'].includes(one.role_base));
+  if (!others.length) return [];
+  const ids = others.map((one) => String(one.user_id));
+  const [{ data: ages, error }, blocked, names] = await Promise.all([
+    supabaseAdmin.from('HomeOccupancy').select('user_id, age_band').eq('home_id', homeId).eq('is_active', true).in('user_id', ids),
+    require('./blockService').blockedUserIds(userId), localDisplayNames(ids),
+  ]);
+  if (error) throw new Error(`Household read failed: ${error.message}`);
+  const bandOf = new Map((ages || []).map((row) => [String(row.user_id), row.age_band]));
+  const may = await Promise.all(others.map(async (one) => {
+    const id = String(one.user_id);
+    if (!mayBeAsked(bandOf.get(id)) || blocked.has(id)) return false;
+    const [connected, access] = await Promise.all([areConnected(userId, id), getUserAccess(homeId, id)]);
+    // Their yes makes a task of their own, so they must be able to add one.
+    return connected && access.hasAccess && access.permissions.includes('tasks.view')
+      && ['tasks.edit', 'tasks.manage'].some((permission) => access.permissions.includes(permission));
+  }));
+  return others.filter((_, i) => may[i]).map((one) => ({
+    user_id: String(one.user_id), name: firstNameOf({ name: names.get(String(one.user_id)) }), picture_url: one.avatar_url || null,
+  })).filter((one) => one.name);
+}
+
+/** The times of a request for the bins of `pickupDate`, in the home's time zone. */
+function binTimes(pickupDate, zone) {
+  const evening = DateTime.fromISO(pickupDate, { zone }).minus({ days: 1 });
+  return { evening, due: evening.set({ hour: DUE_HOUR }), answerBy: evening.set({ hour: ANSWER_HOUR }), lastAsk: evening.set({ hour: LAST_ASK_HOUR }) };
+}
+
+/** Their plans somewhere else that evening. One at this home, theirs or a household member's, leaves them at home. */
+function plansThatEvening(plans, evening, household) {
+  const from = evening.set({ hour: 17 });
+  const to = evening.set({ hour: 22 });
+  return plans.filter((plan) => ['upcoming', 'live'].includes(plan.state) && plan.starts_at && !plan.dates && plan.place_kind !== 'online'
+    && !(plan.place_kind === 'home' && household.has(String(plan.host?.user_id)))
+    && Date.parse(plan.starts_at) < to.toMillis() && Date.parse(plan.ends_at || plan.starts_at) > from.toMillis());
+}
+
+/** Who lives here now, by id. */
+async function householdOf(homeId) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', homeId).eq('is_active', true).limit(50);
+  if (error) throw new Error(`Household read failed: ${error.message}`);
+  return new Set((data || []).map((row) => String(row.user_id)));
+}
+
+/** Who of these people is in one of these plans too, so is out that evening as well. */
+async function inPlans(plans, userIds) {
+  const hosts = new Set(plans.map((plan) => String(plan.host?.user_id)));
+  const { data, error } = await supabaseAdmin.from('PlanRequest').select('user_id')
+    .in('post_id', plans.map((plan) => plan.id)).in('user_id', userIds).eq('status', 'accepted');
+  if (error) throw new Error(`Plan guests read failed: ${error.message}`);
+  return new Set([...hosts, ...(data || []).map((row) => String(row.user_id))]);
+}
+
+/**
+ * The question "Ask Sam to take the bins?", or null (contract, section 6): only when the household set its pickup days, the
+ * person has a plan the evening before, and someone at home can still answer in time.
+ * @param {object} o
+ * @param {string[]} o.dates    The week's local dates.
+ * @param {object[]} o.plans    The person's own plans, as cards.
+ * @param {string[]} o.settled  Questions they have already said "I'll do it" to.
+ */
+async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] }) {
+  // Without a plan in the evening nothing else needs looking up, and most weeks have none.
+  if (!dates.some((date) => plansThatEvening(plans, binTimes(date, now.zoneName).evening, new Set()).length)) return null;
+  const { nextHouseholdPickup } = require('./addressCalendarService');
+  let found;
+  try {
+    found = await nextHouseholdPickup(homeId, { userId, now: now.toJSDate(), windowDays: 9 });
+  } catch (err) {
+    if ([403, 404].includes(err?.statusCode) || [403, 404].includes(err?.status)) return null;
+    throw err;
+  }
+  const zone = now.zoneName;
+  const household = await householdOf(homeId);
+  const out = (date) => plansThatEvening(plans, binTimes(date, zone).evening, household);
+  const day = found.days.find(({ date }) => dates.includes(date) && !settled.includes(`bins:${date}`)
+    && now < binTimes(date, zone).lastAsk && out(date).length);
+  if (!day) return null;
+  const times = binTimes(day.date, zone);
+  const [{ data: rules, error }, before, everyone] = await Promise.all([
+    supabaseAdmin.from('AgentRule').select('id').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(1),
+    asksFor(homeId, day.date), peopleToAsk(homeId, userId),
+  ]);
+  if (error) throw new Error(`Standing reminders read failed: ${error.message}`);
+  if (rules.length || before.some((ask) => ['asked', 'accepted', 'done'].includes(ask.state))) return null;
+  const asked = new Set(before.filter((ask) => ask.user_id === String(userId) && ask.state !== 'cancelled').map((ask) => ask.asked));
+  const alsoOut = everyone.length ? await inPlans(out(day.date), everyone.map((one) => one.user_id)) : new Set();
+  const free = everyone.filter((one) => !asked.has(one.user_id) && !alsoOut.has(one.user_id));
+  const awake = await Promise.all(free.map((one) => awakeBetween(one.user_id, now.toMillis(), times.answerBy.toMillis(), zone)));
+  const people = free.filter((_, i) => awake[i] >= AWAKE_MS);
+  if (!people.length) return null;
+  const me = firstNameOf({ name: (await localDisplayNames([userId])).get(String(userId)) });
+  if (!me) return null;
+  const today = times.evening.hasSame(now, 'day');
+  const what = JOBS.bins.what(today ? 'this evening' : `on ${times.evening.toFormat('cccc')}`);
+  const terms = `Just this once. Please answer by 6:00 PM${today ? '' : ' that day'}, or ${me} will do it.`;
+  return {
+    id: `bins:${day.date}`, job: 'bins', date: day.date, evening: times.evening, due: times.due, answerBy: times.answerBy,
+    people, title: JOBS.bins.title(people[0].name), line: `You have a plan ${today ? 'this evening' : `on ${times.evening.toFormat('cccc')} evening`}`, what, terms,
+  };
+}
+
+// ─── Requests that were sent ───────────────────────────────────────────────
+
+/**
+ * One row of ours per request (AgentRequest, kind `home_ask`): whom, for which day, and the message. How it stands is always read
+ * from the message, and after a yes from the task; `outcome.state` is only what the job below last saw.
+ * States: asked, accepted, declined, returned, closed, cancelled, done.
+ */
+async function withState(rows) {
+  const sent = rows.filter((row) => row.outcome?.message_id);
+  if (!sent.length) return [];
+  const ids = sent.map((row) => row.outcome.message_id);
+  const [messages, tasks] = await Promise.all([
+    supabaseAdmin.from('ChatMessage').select('id, room_id, user_id, metadata, deleted, created_at').in('id', ids),
+    supabaseAdmin.from('HomeTask').select('id, status, assigned_to, completed_at, details').in('home_id', [...new Set(sent.map((row) => row.home_id))])
+      .in('details->>ask', ids),
+  ]);
+  if (messages.error || tasks.error) throw new Error(`Requests read failed: ${(messages.error || tasks.error).message}`);
+  const messageOf = new Map((messages.data || []).map((message) => [message.id, message]));
+  const taskFor = new Map((tasks.data || []).map((task) => [task.details.ask, task]));
+  const { stateOf } = require('./chatItems');
+  return sent.map((row) => {
+    const { outcome } = row;
+    const message = messageOf.get(outcome.message_id);
+    const ask = !message?.deleted && message?.metadata?.ask;
+    const task = taskFor.get(outcome.message_id) || null;
+    // A deleted message before an answer is taken back; after a yes the task is what counts.
+    let state = ask ? stateOf(ask) : outcome.state === 'accepted' || task ? 'accepted' : 'cancelled';
+    if (state === 'open') state = 'asked';
+    if (state === 'accepted' && task?.status === 'done') state = 'done';
+    else if (state === 'accepted' && (!task || task.status === 'canceled' || String(task.assigned_to) !== outcome.asked)) state = 'returned';
+    return {
+      id: row.id, user_id: String(row.user_id), home_id: row.home_id, row, message: ask ? message : null, room_id: outcome.room_id, asked: outcome.asked,
+      job: outcome.job, date: outcome.date, due_at: outcome.due_at, answer_by: outcome.answer_by, state, seen: outcome.state,
+      answered_at: ask?.answered_at || null, done_at: task?.completed_at || null, message_id: outcome.message_id,
+    };
+  });
+}
+
+/** Everyone's requests at this home for the bins of one day. */
+async function asksFor(homeId, date) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('kind', KIND).eq('home_id', homeId)
+    .gte('created_at', new Date(Date.now() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: true }).limit(50);
+  if (error) throw new Error(`Requests read failed: ${error.message}`);
+  return withState((data || []).filter((row) => row.outcome?.date === date));
+}
+
+/** What this person asked for and what still matters: until the job's evening is over. */
+async function mine(userId, now = new Date()) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('user_id', userId).eq('kind', KIND)
+    .gte('created_at', new Date(now.getTime() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: false }).limit(20);
+  if (error) throw new Error(`Requests read failed: ${error.message}`);
+  const asks = await withState((data || []).filter((row) => Date.parse(row.outcome?.due_at) > now.getTime()));
+  const names = asks.length ? await localDisplayNames(asks.map((ask) => ask.asked)) : new Map();
+  return asks.map((ask) => ({ ...ask, name: firstNameOf({ name: names.get(ask.asked) }) || 'They' }));
+}
+
+/**
+ * The bins of one pickup day for this person: `taken` when they asked somebody who said yes, or said yes themselves; `ask` their
+ * latest request that ended otherwise, with its `name`.
+ */
+async function binsOf(userId, homeId, date) {
+  const asks = (await asksFor(homeId, date)).filter((ask) => ask.job === 'bins');
+  const taken = asks.some((ask) => HAS.includes(ask.state) && [ask.user_id, ask.asked].includes(String(userId)));
+  const ask = taken ? null : asks.filter((one) => one.user_id === String(userId) && !['cancelled', 'asked'].includes(one.state)).pop();
+  if (!ask) return { taken, ask: null };
+  return { taken, ask: { ...ask, name: firstNameOf({ name: (await localDisplayNames([ask.asked])).get(ask.asked) }) || 'They' } };
+}
+
+/** The address calendar without tomorrow's pickups when somebody else at home has this person's bins that evening. */
+async function withoutTaken(calendar, userId) {
+  if (!calendar?.homeId || !Array.isArray(calendar.upcoming)) return calendar;
+  const next = calendar.upcoming.find((event) => event?.days_until === 1 && event.scope === 'home');
+  if (!next || !(await asksFor(calendar.homeId, next.date)).some((ask) => ask.user_id === String(userId) && HAS.includes(ask.state))) return calendar;
+  return { ...calendar, upcoming: calendar.upcoming.filter((event) => !(event?.days_until === 1 && event.scope === 'home')) };
+}
+
+/**
+ * Sends the question to one of its people, in the asker's name, after their tap. A second tap finds the first request.
+ * Throws { status, code, message } with the sentence to show.
+ */
+async function send({ userId, homeId, question, to, io }) {
+  // Asked again after taking it back: a request of its own.
+  const before = (await asksFor(homeId, question.date)).filter((ask) => ask.user_id === String(userId) && ask.asked === to).length;
+  const id = idFrom(KIND, userId, homeId, question.job, question.date, to, before);
+  const at = new Date().toISOString();
+  const outcome = {
+    state: 'asked', job: question.job, date: question.date, asked: to,
+    due_at: question.due.toUTC().toISO(), answer_by: question.answerBy.toUTC().toISO(),
+  };
+  const { error } = await supabaseAdmin.from('AgentRequest').insert({
+    id, user_id: userId, home_id: homeId, origin: 'nudge', kind: KIND, status: 'waiting', subject: { type: 'person', id: to },
+    due_at: outcome.answer_by, outcome, created_at: at, updated_at: at,
+  });
+  if (error && error.code !== '23505') throw new Error(`Request save failed: ${error.message}`);
+  let message;
+  try {
+    ({ message } = await require('./chatItems').ask({
+      type: 'home_job', asker: userId, asked: to, text: `${question.what} ${question.terms}`, clientMessageId: id, io,
+      fields: { job: question.job, home_id: homeId, date: question.date, what: question.what, terms: question.terms, due_at: outcome.due_at, answer_by: outcome.answer_by },
+    }));
+  } catch (err) {
+    if (!error) await supabaseAdmin.from('AgentRequest').delete().eq('id', id).eq('user_id', userId).is('outcome->>message_id', null);
+    throw err;
+  }
+  const { error: linkError } = await supabaseAdmin.from('AgentRequest')
+    .update({ outcome: { ...outcome, message_id: message.id, room_id: message.room_id }, updated_at: new Date().toISOString() })
+    .eq('id', id).is('outcome->>message_id', null);
+  // The message is out; the job finds it again by its key.
+  if (linkError) logger.warn('home_ask.unlinked', { id, error: linkError.message });
+}
+
+// ─── The job, every five minutes ───────────────────────────────────────────
+
+const ENDED = { done: 'done', declined: 'cancelled', returned: 'cancelled', closed: 'cancelled', cancelled: 'cancelled' };
+
+/** A request whose message went out but wasn't noted: found by its key, or gone when it never went. */
+async function relink(row) {
+  const { data, error } = await supabaseAdmin.from('ChatMessage').select('id, room_id').eq('client_message_id', row.id).maybeSingle();
+  if (error) throw new Error(`Request message read failed: ${error.message}`);
+  if (!data && Date.now() - Date.parse(row.created_at) < 5 * 60 * 1000) return null;
+  const at = new Date().toISOString();
+  const outcome = data ? { ...row.outcome, message_id: data.id, room_id: data.room_id } : { ...row.outcome, state: 'cancelled' };
+  await supabaseAdmin.from('AgentRequest').update({ outcome, updated_at: at, ...(data ? {} : { status: 'cancelled', closed_at: at }) }).eq('id', row.id);
+  return data ? { ...row, outcome } : null;
+}
+
+/** Tells the asker the job is theirs again, once. Names nobody: it can show on a locked phone. */
+async function tellAsker(ask, { title, body }) {
+  const pauses = require('./ai/pauses');
+  // Someone who paused everything hears nothing from Pantopus; the card and Today say it all the same.
+  if (await pauses.isPaused(ask.user_id)) return;
+  const { quietHoursOf, inQuietHours } = require('./plans/planNotifications');
+  const quiet = inQuietHours(await quietHoursOf(ask.user_id), new Date());
+  await require('./notificationService').createNotification({
+    userId: ask.user_id, type: KIND, title, body, icon: '🗑️', link: `/app/chat/${ask.room_id}`,
+    metadata: { home_id: ask.home_id, room_id: ask.room_id }, idempotencyKey: `${KIND}:${ask.id}`, sendPush: !quiet,
+    // One that couldn't be written is tried again by the next run.
+    orThrow: true,
+  });
+}
+
+async function follow(ask, now) {
+  const chatItems = require('./chatItems');
+  const pickup = DateTime.fromISO(ask.date);
+  const stored = ask.message?.metadata.ask.state;
+  if (ask.state === 'closed') {
+    // An answer given at the very last moment wins or loses as a whole.
+    if (stored === 'open' && !(await chatItems.settle(ask.message, 'closed'))) return;
+    await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.' });
+  }
+  if (ask.state === 'returned' && stored !== 'returned') {
+    // They removed the task or passed it on, which nobody told the asker: "I can't after all" sends a message.
+    await tellAsker(ask, { title: 'The bins are yours again', body: `Pickup is on ${pickup.toFormat('cccc')}.` });
+    if (stored) await chatItems.settle(ask.message, 'returned', 'accepted');
+  }
+  // Long past and never ticked off: nobody is said to have done it.
+  const over = ask.state === 'accepted' && now > Date.parse(ask.due_at) + 24 * HOUR_MS;
+  const status = over ? 'cancelled' : ENDED[ask.state];
+  if (!status && ask.state === ask.seen) return;
+  const at = new Date().toISOString();
+  const { error } = await supabaseAdmin.from('AgentRequest').update({
+    outcome: { ...ask.row.outcome, state: over ? 'over' : ask.state }, updated_at: at,
+    ...(status ? { status, closed_at: ask.state === 'done' ? ask.done_at || at : at } : {}),
+  }).eq('id', ask.id).eq('status', 'waiting');
+  if (error) throw new Error(`Request close failed: ${error.message}`);
+}
+
+/**
+ * Closes what nobody answered in time and notes how the others ended. It runs whatever the switch says and whoever has paused:
+ * the other person was told when the request ends.
+ */
+async function runHomeAsks({ now = Date.now() } = {}) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('status', 'waiting').eq('kind', KIND)
+    .order('due_at', { ascending: true }).limit(500);
+  if (error) throw new Error(`Open requests read failed: ${error.message}`);
+  const linked = [];
+  for (const row of data || []) {
+    if (row.outcome?.message_id) linked.push(row);
+    else {
+      const found = await relink(row).catch((err) => { logger.warn('home_ask.relink_failed', { id: row.id, error: err.message }); return null; });
+      if (found) linked.push(found);
+    }
+  }
+  const asks = await withState(linked);
+  let failed = 0;
+  for (const ask of asks) {
+    try {
+      await follow(ask, now);
+    } catch (err) {
+      failed += 1;
+      logger.warn('home_ask.follow_failed', { id: ask.id, error: err.message });
+    }
+  }
+  return { open: asks.length, failed };
+}
+
+module.exports = { KIND, JOBS, accept, handBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };
