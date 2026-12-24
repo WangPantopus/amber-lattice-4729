@@ -16,6 +16,7 @@ const { getContextCache, getContextCacheStale, setContextCache } = require('../c
 const PROVIDER = 'OPEN_METEO';
 const BASE_URL = 'https://api.open-meteo.com/v1/forecast';
 const FETCH_TIMEOUT_MS = 5000;
+const STALE_WAIT_MS = 1500;
 // The forecast this asks for is about 3 KB.
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const GEOHASH_PRECISION = 5;
@@ -264,7 +265,18 @@ async function fetchWeather(latitude, longitude, { keep = true } = {}) {
     };
   }
 
-  // ── Fetch live (the timeout covers the whole body, not just the headers) ──
+  const live = fetchLive(latitude, longitude, geohash, keep);
+  if (!keep) return live;
+  // A slow API gets STALE_WAIT_MS; then a snapshot from the last few hours answers, and the live read goes on to
+  // refresh the stored copy.
+  let timer = null;
+  const patience = new Promise((resolve) => { timer = setTimeout(resolve, STALE_WAIT_MS); });
+  const early = await Promise.race([live, patience]).finally(() => clearTimeout(timer));
+  return early || await readStale(geohash) || live;
+}
+
+// Never rejects. The timeout covers the whole body, not just the headers.
+async function fetchLive(latitude, longitude, geohash, keep) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
