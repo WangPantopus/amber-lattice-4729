@@ -152,7 +152,7 @@ async function buildReactionSummary(messageIds, requestingUserId) {
   const people = new Map();
   const userIds = [...new Set(reactions.map((r) => r.user_id))];
   for (let offset = 0; offset < userIds.length; offset += 100) {
-    for (const [id, person] of await loadChatPeople(userIds.slice(offset, offset + 100))) people.set(id, person);
+    for (const [id, person] of await loadChatPeople(userIds.slice(offset, offset + 100), { required: true })) people.set(id, person);
   }
 
   // Group: messageId -> reaction -> [user_id, ...]

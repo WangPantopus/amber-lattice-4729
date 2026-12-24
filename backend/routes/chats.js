@@ -32,7 +32,7 @@ const {
   dropStaffMembership,
 } = require('../services/chatBusinessAccess');
 const s3Service = require('../services/s3Service');
-const { isBlocked, blockedUserIds, blockCheckUnavailable } = require('../services/blockService');
+const { isBlocked, blockedUserIds, recentBlockedUserIds, blockCheckUnavailable } = require('../services/blockService');
 const {
   getGigOwnerMessagingContext,
   closedGigRoomIds,
@@ -715,8 +715,9 @@ chatRealtime.setHandler(emitCommittedChatChange);
 // `members`: the room's active members as they were when it was written, when the insert brought them back.
 async function deliverNewMessage(io, { room, message, actorUserId, senderUserId = actorUserId, requestId = null, people = null, members = null }) {
   const roomId = room.id;
-  // The durable row was captured in the insert transaction, even if this process exits now.
-  if (message.push_delivery_requested) require('../services/chatPushDelivery').wake();
+  // The durable row was captured in the insert transaction, even if this process exits now. Its commit wakes the
+  // delivery on every API process; without the listener, this one looks for it.
+  if (message.push_delivery_requested && !syncChangedService.isLive()) require('../services/chatPushDelivery').wake();
   if (io) {
     chatRealtime.announce({ t: 'ChatMessage', r: roomId, m: message.id, op: 'INSERT', v: message.sync_version },
       { room, message, people, members });
@@ -953,7 +954,7 @@ function serializeChatMessageForViewer(message, options = {}) {
 
 // The people who wrote these messages (loadChatPeople).
 function loadMessageSenders(messages) {
-  return loadChatPeople((messages || []).map((message) => message?.sender?.id || message?.user_id));
+  return loadChatPeople((messages || []).map((message) => message?.sender?.id || message?.user_id), { required: true });
 }
 
 // The shared direct and task rooms, each with its sync revisions (chatSyncSnapshot).
@@ -1102,7 +1103,7 @@ async function chatSearchRoomContexts(messages, identityUserId) {
       otherByRoom.set(member.room_id, member.user_id);
     }
   }
-  const people = await loadChatPeople([...otherByRoom.values()]);
+  const people = await loadChatPeople([...otherByRoom.values()], { required: true });
   return Object.fromEntries((rooms.data || []).map((room) => {
     const other = ['direct', 'gig'].includes(room.type) ? otherByRoom.get(room.id) : null;
     const identity = other ? people.get(other) : null;
@@ -1563,7 +1564,7 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
       room.is_active = roomIsActive(room, planStates);
     }
     const members = Array.isArray(room.participants) ? room.participants : [];
-    const people = await loadChatPeople(members.map((p) => p.user?.id || p.user_id));
+    const people = await loadChatPeople(members.map((p) => p.user?.id || p.user_id), { required: true });
     res.json({ room: serializeChatRoomForViewer(room, people) });
     
   } catch (err) {
@@ -2363,10 +2364,9 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // A direct room's people, with what decides whether they may write to each other. A room of more than
     // DIRECT_MEMBER_LIMIT people isn't a direct one, and these rows go unused.
     const directMembersRead = settle(readDirectRoomMembers(roomId));
-    const ownBlocksRead = settle(blockedUserIds(userId));
+    const ownBlocksRead = settle(recentBlockedUserIds(userId));
     // A person writing as themselves is the likely sender; a business or task identity reads its own below.
-    const ownRetryRead = clientMessageId && !asBusinessUserId ? settle(retryMessage(clientMessageId, roomId, userId, userId)) : null;
-    const ownPeopleRead = asBusinessUserId ? null : settle(loadChatPeople([userId]));
+    const ownPeopleRead = asBusinessUserId ? null : settle(loadChatPeople([userId], { required: true }));
     const attachedIds = [...new Set(fileIds.map((id) => String(id)))];
     const filesRead = attachedIds.length ? settle(supabaseAdmin.from('File')
       .select('id, user_id, file_url, original_filename, mime_type, file_size, is_deleted, file_type, metadata')
@@ -2488,7 +2488,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
 
           if ((count || 0) >= PRE_BID_MESSAGE_LIMIT) {
             // The accepted last message can be retried after its response was lost.
-            // Re-read here: a concurrent attempt may have committed after ownRetryRead.
             committedRetryMessage = clientMessageId ? await retryMessage(clientMessageId, roomId, senderUserId, userId) : null;
             if (!committedRetryMessage) {
               return res.status(429).json({
@@ -2615,12 +2614,13 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     const findRetryMessage = () => retryMessage(clientMessageId, roomId, senderUserId, userId);
     const ownSender = String(senderUserId) === String(userId);
     // Read alongside the write: the reply and the room hear the sender as the chat list names them.
-    const senderPeople = ownSender && ownPeopleRead ? ownPeopleRead.then(settled) : loadChatPeople([senderUserId]);
-    senderPeople.catch(() => {}); // awaited below; a failure surfaces there
-    if (clientMessageId) {
-      const existingMsg = committedRetryMessage || (ownSender && ownRetryRead ? settled(await ownRetryRead) : await findRetryMessage());
-      if (existingMsg) return res.json({ message: serializeChatMessageForViewer(existingMsg, { people: await senderPeople, viewerId: userId }) });
-    }
+    // Without the names the room hears it from the commit's signal instead, which reads them again.
+    const senderPeople = (ownSender && ownPeopleRead ? ownPeopleRead.then(settled) : loadChatPeople([senderUserId], { required: true }))
+      .catch(() => null);
+    const answerRetry = async (existing) => res.json({ message: serializeChatMessageForViewer(existing,
+      { people: await senderPeople || new Map(), viewerId: userId }) });
+    // A retry whose first try was stored finds it when the insert below meets the same client_message_id (23505).
+    if (committedRetryMessage) return answerRetry(committedRetryMessage);
 
     // Insert message
     const messageId = randomUUID();
@@ -2730,7 +2730,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (error?.code === '23505' && clientMessageId) {
       // A concurrent same-scope insert may have won after the initial lookup.
       const existingMsg = await findRetryMessage();
-      if (existingMsg) return res.json({ message: serializeChatMessageForViewer(existingMsg, { people: await senderPeople, viewerId: userId }) });
+      if (existingMsg) return answerRetry(existingMsg);
       return res.status(409).json({ error: 'Message retry key is already in use' });
     }
 
@@ -2757,7 +2757,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     logger.info('message_send_complete', { requestId, roomId, userId, senderUserId, messageId: message.id, durationMs: sendDurationMs,
       checksMs: insertStartMs - sendStartMs, insertMs: insertedMs - insertStartMs });
 
-    res.status(201).json({ message: serializeChatMessageForViewer(message, { people, viewerId: userId }) });
+    res.status(201).json({ message: serializeChatMessageForViewer(message, { people: people || new Map(), viewerId: userId }) });
     
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });

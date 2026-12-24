@@ -677,7 +677,7 @@ module.exports = (io) => {
         const backfill = (messages || []).reverse();
         const [reactionMap, people] = await Promise.all([
           buildSocketReactionSummaryMap(backfill.map((message) => message.id), userId),
-          loadChatPeople(backfill.map((message) => message.sender?.id || message.user_id)),
+          loadChatPeople(backfill.map((message) => message.sender?.id || message.user_id), { required: true }),
         ]);
 
         if (cancelled()) return cancelledAck();

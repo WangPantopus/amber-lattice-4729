@@ -305,6 +305,7 @@ function setAuthMocks(overrides = {}) {
 const EMBEDDED_CHILDREN = {
   Home: { HomeOccupancy: 'home_id', HomeOwner: 'home_id', HomePermissionOverride: 'home_id', HomeQuorumAction: 'home_id',
     HomeOwnershipClaim: 'home_id' },
+  User: { LocalProfile: 'user_id' },
 };
 // To-one embeds, `alias:column(...)`: the row the column points at, or null.
 const EMBEDDED_PARENTS = { ChatRoom: { gig_id: 'Gig' } };
