@@ -199,6 +199,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     public let pendingOrders: Int?
     /// Refunds asked for, waiting for an answer here.
     public let refundAsks: BusinessDashboardResponse.RefundAsks?
+    /// Tables asked for, waiting for an answer here.
+    public let tableRequests: BusinessDashboardResponse.TableRequests?
 
     /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
     /// Wave F shape.
@@ -222,9 +224,11 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         liveInsights: BusinessInsightsResponse? = nil,
         insightsV2: Bool? = nil,
         pendingOrders: Int? = nil,
-        refundAsks: BusinessDashboardResponse.RefundAsks? = nil
+        refundAsks: BusinessDashboardResponse.RefundAsks? = nil,
+        tableRequests: BusinessDashboardResponse.TableRequests? = nil
     ) {
         self.refundAsks = refundAsks
+        self.tableRequests = tableRequests
         self.insightsV2 = insightsV2
         self.pendingOrders = pendingOrders
         self.access = access
@@ -292,7 +296,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             liveInsights: liveInsights,
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
-            refundAsks: refundAsks
+            refundAsks: refundAsks,
+            tableRequests: tableRequests
         )
     }
 
@@ -315,7 +320,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             liveInsights: liveInsights,
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
-            refundAsks: refundAsks
+            refundAsks: refundAsks,
+            tableRequests: tableRequests
         )
     }
 
@@ -343,7 +349,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             liveInsights: liveInsights ?? self.liveInsights,
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
-            refundAsks: refundAsks
+            refundAsks: refundAsks,
+            tableRequests: tableRequests
         )
     }
 

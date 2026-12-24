@@ -261,6 +261,10 @@ final class DeepLinkRouter {
         /// `/app/businesses/:businessId/dispatch/:id` (`pantopus://business/:businessId/dispatch/:id`): a quote request
         /// or a job, for that business's team. Opens the owner view, then the request acting as the business.
         case businessDispatch(businessId: String, dispatchId: String)
+        /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
+        case table(id: String)
+        /// `/business/:businessId/tables` and `…/tables/:id`: a café's table requests, for its team.
+        case businessTables(businessId: String, requestId: String?)
         case homeResidency(id: String)
         /// `pantopus://hub-today?deliveryId=&kind=morning|evening` — the Hub
         /// "Today" briefing opened from a Morning/Evening Briefing push. The
@@ -803,6 +807,9 @@ final class DeepLinkRouter {
         case "dispatch":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .dispatch(id: segments[1].lowercased())
+        case "tables":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .table(id: segments[1].lowercased())
         case "order", "orders":
             // A guest's receipt (`/order/<43-character token>`) is the web's page: only an order's id opens here.
             guard let id = segments.dropFirst().first else { return segments == ["orders"] ? .myOrders : .unknown(url) }
@@ -1223,8 +1230,15 @@ final class DeepLinkRouter {
         return .businessOrders(businessId: segments[1].lowercased(), orderId: segments[3].lowercased())
     }
 
-    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch).
+    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch); and its
+    /// table requests.
     private func businessDispatchDestination(_ segments: [String]) -> Destination? {
+        if segments.count == 3 || segments.count == 4, segments[2] == "tables", UUID(uuidString: segments[1]) != nil {
+            // `…/tables` and `…/tables/:id`: the tables people asked a café for.
+            let request = segments.dropFirst(3).first
+            guard request == nil || request.flatMap(UUID.init(uuidString:)) != nil else { return nil }
+            return .businessTables(businessId: segments[1].lowercased(), requestId: request?.lowercased())
+        }
         guard segments.count == 4, segments[2] == "dispatch",
               UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[3]) != nil else { return nil }
         return .businessDispatch(businessId: segments[1].lowercased(), dispatchId: segments[3].lowercased())

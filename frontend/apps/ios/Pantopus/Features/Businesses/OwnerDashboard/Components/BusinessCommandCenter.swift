@@ -31,6 +31,7 @@ struct BusinessCommandCenter: View {
     let pendingOrders: Int
     /// "1 refund asked for", and the order that has to be answered first.
     var refundAsks: BusinessDashboardResponse.RefundAsks?
+    var tableRequests: BusinessDashboardResponse.TableRequests?
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
     @Environment(\.scenePhase) private var scenePhase
@@ -61,6 +62,12 @@ struct BusinessCommandCenter: View {
             rows.append(Waiting(words: refundAsks.line, isUrgent: false, identifier: "urgent.refunds") {
                 guard let order = refundAsks.orderId else { return openOrders() }
                 DeepLinkRouter.shared.handle(path: "/business/\(businessId)/orders/\(order)")
+            })
+        }
+        if let tableRequests {
+            rows.append(Waiting(words: tableRequests.line, isUrgent: false, identifier: "urgent.tables") {
+                let one = tableRequests.requestId.map { "/\($0)" } ?? ""
+                DeepLinkRouter.shared.handle(path: "/business/\(businessId)/tables\(one)")
             })
         }
         if asked.bookings > 0, let open = actions.openBookingRequests {

@@ -28,6 +28,7 @@ struct StorefrontSettingsSheet: View {
     @State private var phone: String
     /// Nil on a server without pickup on a later day.
     @State private var schedule: ScheduledPickupSettings?
+    @State private var takesTableRequests: Bool
     @State private var error: String?
     @State private var isSaving = false
     /// The sheet's width, for the two forms side by side.
@@ -55,6 +56,7 @@ struct StorefrontSettingsSheet: View {
         _texts = State(initialValue: settings.smsAlertEnabled)
         _phone = State(initialValue: settings.smsAlertPhone ?? "")
         _schedule = State(initialValue: settings.scheduledPickup)
+        _takesTableRequests = State(initialValue: settings.tableRequestsOff != true)
     }
 
     /// A sheet wide enough for two forms side by side (the shared rule).
@@ -118,6 +120,7 @@ struct StorefrontSettingsSheet: View {
             }
             salesTax
             if !isWide { texting }
+            tables
             if let error, !isWide || error != Self.phoneMissing { problem(error) }
         }
     }
@@ -145,6 +148,19 @@ struct StorefrontSettingsSheet: View {
                 .accessibilityIdentifier("storefrontSettings.ordering")
         } footer: {
             Text("While this is off, your page shows your items without a way to order them.")
+        }
+    }
+
+    /// Only once somebody has turned them off: from there on they are turned on again here.
+    @ViewBuilder private var tables: some View {
+        if settings.tableRequestsOff != nil {
+            Section {
+                Toggle("People can ask for a table", isOn: $takesTableRequests)
+                    .disabled(!settings.canEdit)
+                    .accessibilityIdentifier("storefrontSettings.tables")
+            } footer: {
+                Text("They see your answer in the app. Nothing is charged.")
+            }
         }
     }
 
@@ -306,6 +322,7 @@ struct StorefrontSettingsSheet: View {
         if let old = settings.scheduledPickup, let schedule, schedule != old {
             patch.scheduledPickup = .init(from: old, to: schedule)
         }
+        if settings.tableRequestsOff != nil { patch.tableRequestsOff = changed(!takesTableRequests, from: settings.tableRequestsOff == true) }
         return addTexts(to: patch)
     }
 
@@ -357,6 +374,6 @@ private extension StorefrontSettingsSheet {
             && takesPickupPay == settings.payAtPickupEnabled && acceptsByItself == settings.autoAcceptPrepaid
             && texts == settings.smsAlertEnabled
         return words && switches && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
-            && schedule == settings.scheduledPickup
+            && schedule == settings.scheduledPickup && takesTableRequests == (settings.tableRequestsOff != true)
     }
 }

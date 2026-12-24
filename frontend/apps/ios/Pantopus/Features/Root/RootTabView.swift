@@ -743,7 +743,7 @@ extension RootTabView {
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .neighborMessage,
              .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,
-             .invoiceDetail, .dispatch, .businessDispatch, .cards:
+             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
         case .hubToday, .todayTab, .yourWeek, .todayStory:
@@ -1284,6 +1284,8 @@ extension RootTabView {
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .orders, orderId: orderId)
         case let .businessDispatch(id, dispatchId):
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .quotes, routes: [.dispatchDetail(id: dispatchId, businessId: id)])
+        case let .businessTables(id, requestId):
+            BusinessLink(businessId: id, tab: .businessOrders, routes: [.businessTables(businessId: id, requestId: requestId)])
         case let .businessConversation(id, roomId):
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox, chatRoomId: roomId)
         case let .bookingDetail(bookingId, .business(id)):
