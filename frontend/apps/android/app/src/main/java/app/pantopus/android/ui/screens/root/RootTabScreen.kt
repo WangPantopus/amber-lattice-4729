@@ -7056,6 +7056,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     val homeId = entry.arguments?.getString(MEMBERS_LIST_HOME_ID_KEY).orEmpty()
                     MembersListScreen(
                         onBack = { navController.popBackStack() },
+                        onLeaveHome = { navController.navigate(ChildRoutes.leaveHome(homeId)) },
                         // Guests tab "Add a guest": the guest-pass manager, which lists the new pass on return.
                         onAddGuest = { navController.navigate(ChildRoutes.guestPasses(homeId)) },
                         onReviewResidency = { navController.navigate(ChildRoutes.homeClaimReview(homeId, residency = true)) },
@@ -7128,11 +7129,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             // Acknowledgement leaves the historical-removal view.
                             // Navigation changes no membership; destination readers
                             // determine current access independently of this receipt.
-                            val poppedToHomes =
-                                navController.popBackStack(ChildRoutes.HOME_DASHBOARD, inclusive = true)
-                            if (!poppedToHomes) {
-                                navController.popBackStack(ChildRoutes.HOME_SETTINGS, inclusive = true)
-                            }
+                            // The first of these screens underneath goes with everything above it; a notification
+                            // can open Members with no dashboard under it.
+                            listOf(ChildRoutes.HOME_DASHBOARD, ChildRoutes.HOME_SETTINGS, ChildRoutes.HOME_MEMBERS, ChildRoutes.LEAVE_HOME)
+                                .any { navController.popBackStack(it, inclusive = true) }
                         },
                     )
                 }

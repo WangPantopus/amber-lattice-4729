@@ -361,12 +361,6 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         }
     }
 
-    /// "I moved out": the viewer's own reviewed leave, the same as "Remove from home" on their row.
-    public func leaveHome() async {
-        guard let currentUserId else { return }
-        await remove(userId: currentUserId)
-    }
-
     /// The question before a report is sent (the web Members page's words).
     static func movedOutPrompt(name: String) -> (title: String, message: String) {
         guard name != unnamedMember else {

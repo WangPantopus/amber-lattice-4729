@@ -33,6 +33,8 @@ public struct MembersListView: View {
     private let onAddGuest: () -> Void
     /// A member's or requester's row: their profile.
     private let onOpenProfile: (String) -> Void
+    /// "I moved out": the Leave home screen, which also knows where to go afterwards.
+    private let onLeaveHome: () -> Void
 
     /// `initialTab` opens a notification's section (Requests); the model
     /// falls back to Members when the viewer can't review requests.
@@ -41,12 +43,14 @@ public struct MembersListView: View {
         initialTab: String = MembersTab.members,
         opensInvite: Bool = false,
         onOpenProfile: @escaping (String) -> Void = { _ in },
-        onAddGuest: @escaping () -> Void = {}
+        onAddGuest: @escaping () -> Void = {},
+        onLeaveHome: @escaping () -> Void
     ) {
         self.homeId = homeId
         _opensInvite = State(initialValue: opensInvite)
         self.onOpenProfile = onOpenProfile
         self.onAddGuest = onAddGuest
+        self.onLeaveHome = onLeaveHome
         let model = MembersListViewModel(homeId: homeId)
         model.selectedTab = initialTab
         _viewModel = State(initialValue: model)
@@ -81,7 +85,7 @@ public struct MembersListView: View {
                     answered: report.answered,
                     isBusy: viewModel.isAnsweringMovedOut,
                     onStillHere: { Task { await viewModel.answerStillHere() } },
-                    onMovedOut: { Task { await viewModel.leaveHome() } }
+                    onMovedOut: onLeaveHome
                 )
             }
             ListOfRowsView(dataSource: viewModel)
@@ -332,6 +336,6 @@ private struct AccessRequestDialogs: ViewModifier {
 
 #Preview {
     NavigationStack {
-        MembersListView(homeId: "preview-home-id")
+        MembersListView(homeId: "preview-home-id") { _ in } onLeaveHome: {}
     }
 }

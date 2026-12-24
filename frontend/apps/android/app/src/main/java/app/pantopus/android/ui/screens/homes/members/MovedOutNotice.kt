@@ -184,7 +184,7 @@ internal fun MembersToast(
         Toast(
             message = ToastMessage(text = it, kind = ToastKind.Success),
             // Above the invite button.
-            modifier = modifier.padding(bottom = Spacing.s16 + Spacing.s5).testTag("membersList_toast"),
+            modifier = modifier.padding(bottom = Spacing.s16 + Spacing.s10).testTag("membersList_toast"),
         )
     }
 }

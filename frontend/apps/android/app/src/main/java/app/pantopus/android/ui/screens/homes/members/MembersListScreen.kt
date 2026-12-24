@@ -52,6 +52,8 @@ const val MEMBERS_LIST_TAG = "membersList"
 @Composable
 fun MembersListScreen(
     onBack: () -> Unit,
+    /** The viewer moved out, or removes themselves: the Leave home screen, which also knows where to go afterwards. */
+    onLeaveHome: () -> Unit,
     onAddGuest: () -> Unit = {},
     onReviewResidency: () -> Unit = {},
     /** A member's or requester's row: their profile. */
@@ -110,9 +112,13 @@ fun MembersListScreen(
                 viewModel.acknowledgeEvent()
             }
             is MembersListEvent.ConfirmRemove -> {
-                viewModel.retireForRemovalRecovery()
-                removeTarget = HomeMemberRemovalTarget(viewModel.homeId, event.userId, self = viewModel.isSelf(event.userId))
                 viewModel.acknowledgeEvent()
+                if (viewModel.isSelf(event.userId)) {
+                    onLeaveHome()
+                } else {
+                    viewModel.retireForRemovalRecovery()
+                    removeTarget = HomeMemberRemovalTarget(viewModel.homeId, event.userId)
+                }
             }
             is MembersListEvent.ConfirmApproveRequest -> {
                 approveTarget = event.requestId to event.name

@@ -2711,6 +2711,8 @@ public struct YouTabRoot: View {
                 Task { @MainActor in path.append(.publicProfile(userId: userId)) }
             } onAddGuest: {
                 Task { @MainActor in path.append(.guestPasses(homeId: homeId)) }
+            } onLeaveHome: {
+                Task { @MainActor in path.append(.leaveHome(homeId: homeId)) }
             }
         case let .guestPasses(homeId):
             GuestPassesListView(homeId: homeId) {
@@ -3037,6 +3039,7 @@ public struct YouTabRoot: View {
                     path.removeAll { route in
                         switch route {
                         case let .leaveHome(id) where id == homeId: true
+                        case let .homeMembers(id) where id == homeId: true
                         case let .waitingRoom(id) where id == homeId: true
                         case let .homeDashboard(id) where id == homeId: true
                         default: false
