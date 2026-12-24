@@ -19,6 +19,7 @@ import {
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useKeptHeight } from '@/hooks/useKeptHeight';
+import { TAKEN_CARE_OF_KEPT } from '@/lib/takenCareOf';
 
 type Weekday = PickupCollection['weekdays'][number];
 const DAYS: Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -167,7 +168,8 @@ const PLACE_ID = 'today-needs-you';
 const QUIET_HEIGHT = 57;
 
 // The server draws the page without knowing this device: its HTML takes the height from here before the first paint.
-const HOLD_SCRIPT = `(function(){try{var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
+// With the simpler Today on (lib/takenCareOf.ts), that card has a place of its own.
+const HOLD_SCRIPT = `(function(){try{if(localStorage.getItem('${TAKEN_CARE_OF_KEPT}'))return;var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
 
 /**
  * Where "Needs you" goes, right under the picture. Its rows come from several reads, after the page has drawn: until all are

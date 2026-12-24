@@ -1,4 +1,5 @@
 import { isLaunchCutPath } from '@/lib/featureFlags';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -33,7 +34,17 @@ const FIXED: Record<string, string> = {
   assistant: ASSISTANT_PATH,
 };
 
+// The phones' two assistant pages, which the web has while `taken_care_of` is on.
+const TAKEN_CARE_OF: Record<string, string> = {
+  'settings/memory': MEMORY_PATH,
+  'settings/rules': TAKEN_CARE_OF_PATH,
+};
+
 function pageFor(path: string, query: URLSearchParams): string | null {
+  if (TAKEN_CARE_OF[path]) return takenCareOfOn() ? TAKEN_CARE_OF[path] : null;
+  // Who asked to connect, or to join a home: the list's own tab.
+  const requests = query.get('tab') === 'requests' ? '?tab=requests' : '';
+  if (path === 'connections') return `${FIXED[path]}${requests}`;
   if (path === 'mailbox/cards') {
     // One picture already picked.
     const design = (query.get('design') || '').toLowerCase();
@@ -47,7 +58,7 @@ function pageFor(path: string, query: URLSearchParams): string | null {
     return PLACE_SECTIONS.has(m[2]) ? `/app/place/${m[2]}?home=${m[1]}` : null;
   }
   m = path.match(one(`homes/(${UUID})/(dashboard|members|verify-postcard|waiting-room)`));
-  if (m) return `/app/homes/${m[1]}/${m[2]}`;
+  if (m) return `/app/homes/${m[1]}/${m[2]}${m[2] === 'members' ? requests : ''}`;
   m = path.match(one(`homes/(${UUID})/tasks/(${UUID})`));
   if (m) return `/app/homes/${m[1]}/tasks/${m[2]}`;
   m = path.match(one(`posts/(${UUID})`));
@@ -80,8 +91,8 @@ function pageFor(path: string, query: URLSearchParams): string | null {
 
 /**
  * The web page one of the apps' addresses opens (pantopus://settings/notifications → /app/settings/notifications),
- * or null where the web has no such screen (the phones' memory and rules lists, their identity check, anything
- * this build doesn't know) or the screen belongs to a feature that is hidden for the launch. A button is drawn only
+ * or null where the web has no such screen (the phones' identity check, their memory and rules lists while
+ * `taken_care_of` is off, anything this build doesn't know) or the screen belongs to a feature that is hidden for the launch. A button is drawn only
  * for an address this answers, so none leads nowhere.
  */
 export function webPathForAppLink(url: string | null | undefined): string | null {

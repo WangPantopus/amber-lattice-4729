@@ -3,7 +3,7 @@
 // Chat agent, draft generation, mail summarization, place brief
 // ============================================================
 
-import { get, post, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
+import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
   AIDraftGigResponse,
@@ -327,4 +327,54 @@ export interface NeedsYouItem {
 /** What waits on the person, most urgent first (at most 20). */
 export async function getNeedsYou(): Promise<{ items: NeedsYouItem[]; partial?: boolean }> {
   return get('/api/ai/needs-you');
+}
+
+// ─── What Pantopus remembers ─────────────────────────────────
+
+/** One thing the person asked Pantopus to remember. Theirs alone: nobody in their household sees it. */
+export interface MemoryItem {
+  id: string;
+  fact: string;
+  topic: string;
+  /** Only a "fact" can be edited; a "plan_alert" is forgotten and asked for again. */
+  kind: string;
+  sensitive: boolean;
+  home: { id: string; label: string } | null;
+  /** False once the person has left the home it is about. */
+  in_use: boolean;
+  from: { conversation_id: string; at: string } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryList {
+  items: MemoryItem[];
+  count: number;
+  limit: number;
+  /** A year after the oldest item was saved or confirmed. */
+  review_due_at: string | null;
+}
+
+/** These pages show their own errors. */
+const QUIET = { suppressDevErrorOverlay: true };
+
+export async function getMemory(): Promise<MemoryList> {
+  return get<MemoryList>('/api/ai/memory', undefined, QUIET);
+}
+
+export async function editMemory(id: string, fact: string): Promise<{ item: MemoryItem }> {
+  return patch<{ item: MemoryItem }>(`/api/ai/memory/${encodeURIComponent(id)}`, { fact }, QUIET);
+}
+
+export async function forgetMemory(id: string): Promise<void> {
+  await del(`/api/ai/memory/${encodeURIComponent(id)}`, undefined, QUIET);
+}
+
+export async function forgetAllMemory(): Promise<{ deleted: number }> {
+  return del<{ deleted: number }>('/api/ai/memory', undefined, QUIET);
+}
+
+/** "Looks right": every item counts as confirmed today. */
+export async function confirmMemory(): Promise<{ review_due_at: string | null }> {
+  return post<{ review_due_at: string | null }>('/api/ai/memory/reviewed', {}, QUIET);
 }

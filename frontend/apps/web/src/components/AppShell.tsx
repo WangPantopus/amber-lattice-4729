@@ -38,6 +38,7 @@ import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
 import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
+import { TAKEN_CARE_OF_PATH, useTakenCareOf } from '@/lib/takenCareOf';
 import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
 import { rememberBusiness, useBusinessPendingOrders, useMyBusinessList } from '@/components/nav/ownerBusinesses';
@@ -85,7 +86,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { chosenUsername } from '@pantopus/utils';
@@ -464,11 +465,13 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const myOrders = useMyOrdersRow(Boolean(user?.id));
   const rewards = useRewardsRow(Boolean(user?.id));
   const activityCount = myOrders.active + rewards.ready;
+  // "Taken care of" (founder, 2026-12-24): first in Activity, while `taken_care_of` is on for the person.
+  const takenCareOf = useTakenCareOf(Boolean(user?.id)).on;
   const isPersonalContext = !isBusinessContext && !isHomeContext;
   // The business whose workspace was opened last: the menu's "Open <Business>" chip opens it.
   useEffect(() => { if (businessId) rememberBusiness(businessId); }, [businessId]);
   const menuRows: PersonalMenuRows = {
-    currentPath: pathname, toPayCount, activityCount, isActivityRoute, showIdentityNavigation, isIdentityRoute,
+    currentPath: pathname, toPayCount, activityCount, takenCareOf, isActivityRoute, showIdentityNavigation, isIdentityRoute,
     isConnectionsRoute, isMyPostsRoute, readsReleased: shellReadsReleased, chatUnread, mailUnread,
   };
 
@@ -1134,6 +1137,8 @@ type PersonalMenuRows = {
   currentPath: string;
   toPayCount: number;
   activityCount: number;
+  /** Whether "Taken care of" is on for the person. */
+  takenCareOf: boolean;
   isActivityRoute: boolean;
   showIdentityNavigation: boolean;
   isIdentityRoute: boolean;
@@ -1194,6 +1199,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
+      {rows.takenCareOf && <SidebarItem icon={Sparkles} label="Taken care of" active={currentPath === TAKEN_CARE_OF_PATH || currentPath.startsWith(`${TAKEN_CARE_OF_PATH}/`)} onClick={() => go(TAKEN_CARE_OF_PATH)} onPrefetch={() => router.prefetch(TAKEN_CARE_OF_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-taken-care-of" />}
       <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
 
       <SidebarSectionLabel label="My places" showLabel={showLabels} />
