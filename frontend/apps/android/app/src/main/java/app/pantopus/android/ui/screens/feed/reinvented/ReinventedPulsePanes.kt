@@ -25,8 +25,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.ui.screens.moments.map.stillWaiting
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
+import app.pantopus.android.ui.screens.moments.map.stillWaiting
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
