@@ -136,6 +136,8 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
     public let chatOpen: Bool?
     /// The host's note when they cancelled.
     public let cancelNote: String?
+    /// In the answer to a change only: a café has a table for the plan as it was (contract 15, section 6.3).
+    public let tableQuestion: TableQuestionDTO?
 
     public var id: String {
         card.id
@@ -146,6 +148,7 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         case chatRoomId = "chat_room_id"
         case chatOpen = "chat_open"
         case cancelNote = "cancel_note"
+        case tableQuestion = "table_question"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -156,6 +159,7 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         chatRoomId = try container.decodeIfPresent(String.self, forKey: .chatRoomId)
         chatOpen = try container.decodeIfPresent(Bool.self, forKey: .chatOpen)
         cancelNote = try container.decodeIfPresent(String.self, forKey: .cancelNote)
+        tableQuestion = try? container.decodeIfPresent(TableQuestionDTO.self, forKey: .tableQuestion)
     }
 
     /// The viewer's own request.
@@ -177,6 +181,7 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         chatRoomId = nil
         chatOpen = nil
         cancelNote = nil
+        tableQuestion = nil
     }
 }
 

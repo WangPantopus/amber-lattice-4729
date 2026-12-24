@@ -57,6 +57,10 @@ struct NeedsYouAct: Identifiable, Equatable {
         case newTime(bookingId: String, startAt: String, accept: Bool)
         /// "Tell the group": opens the message with its words, and sends nothing itself.
         case tell(PlanTellAsk)
+        /// "Take it", "Let it go": an answer about a table a café holds.
+        case table(TableMove, requestId: String)
+        /// "Ask somewhere else", with what was wanted.
+        case tableElsewhere(at: String?, people: Int?, planId: String?)
     }
 
     let kind: Kind
@@ -71,8 +75,8 @@ struct NeedsYouAct: Identifiable, Equatable {
     /// It tells the server something, so it waits for a connection.
     var sends: Bool {
         switch kind {
-        case .markDone, .stillComing, .weekNotNow, .newTime: true
-        case .open, .showPickupDays, .tell: false
+        case .markDone, .stillComing, .weekNotNow, .newTime, .table: true
+        case .open, .showPickupDays, .tell, .tableElsewhere: false
         }
     }
 
@@ -86,6 +90,8 @@ struct NeedsYouAct: Identifiable, Equatable {
         case .weekNotNow: "notNow"
         case let .newTime(_, _, accept): accept ? "newTime.yes" : "newTime.no"
         case .tell: "tell"
+        case let .table(move, _): "table.\(move.rawValue)"
+        case .tableElsewhere: "table.elsewhere"
         }
     }
 }
@@ -172,8 +178,14 @@ extension NeedsYouAct {
         case "plan_tell_open":
             guard let planId = action.planId else { return nil }
             kind = .tell(PlanTellAsk(planId: planId, about: action.about ?? "weather", requestId: action.requestId))
+        case "plan_change":
+            guard let planId = action.planId else { return nil }
+            kind = .open(link: PlanChangeAsk(startsAt: action.startsAt, atPlaces: action.place == true).link(planId: planId))
+        case "table_elsewhere":
+            kind = .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
         default:
-            return nil
+            guard let move = TableMove(TableActionDTO.Kind(rawValue: action.kind)), let id = action.requestId else { return nil }
+            kind = .table(move, requestId: id)
         }
         label = action.label
         isMain = action.style == "filled"
@@ -273,6 +285,11 @@ struct NeedsYouLook: Equatable {
         "check_back": sky(.clock),
         "plan_alert": home(.flag),
         "plan_weather": sky(.cloudRain),
+        "table": business(.store),
+        "table_answer": business(.store),
+        "table_no": NeedsYouLook(.store, Theme.Color.appTextSecondary, Theme.Color.appHover),
+        "table_lost": amber(.users),
+        "table_request": business(.store),
         "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
         "dispatch_changed": amber(.alertCircle),
         "dispatch_invite": business(.wrench)
@@ -299,6 +316,8 @@ extension NeedsYouNowModel {
             ("order", "order/\(id)"),
             ("invoice", "invoice/\(id)"),
             ("activity", "activity?tab=active"),
+            ("table", "tables/\(id)"),
+            ("business_tables", "business/\(id)/tables/\(id)"),
             ("mailbox", "mailbox")
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []

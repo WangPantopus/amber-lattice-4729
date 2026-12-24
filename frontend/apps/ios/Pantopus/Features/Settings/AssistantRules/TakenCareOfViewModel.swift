@@ -200,10 +200,19 @@ final class TakenCareOfViewModel {
         guard !hasJustClosed else { return }
         if control.known == .tellGroup, let planId = control.targetId {
             telling = PlanTellAsk(planId: planId, about: control.about ?? "weather", requestId: control.requestId)
-        } else if let words = control.confirm {
+        } else if let words = control.confirm ?? Self.confirm(control) {
             asking = Asking(control: control, words: words)
         } else {
             Task { await run(control) }
+        }
+    }
+
+    /// Letting a table go can't be taken back, so it is asked once; the server's words for it are the button's alone.
+    private static func confirm(_ control: AITakenCareRowDTO.Control) -> AITakenCareRowDTO.Confirm? {
+        guard control.known == .tableLetGo else { return nil }
+        let isOffer = control.label.hasPrefix("No")
+        return TableMoves.question(for: .letGo, isOffer: isOffer).map {
+            AITakenCareRowDTO.Confirm(title: $0.title, body: "", yes: $0.yes, no: $0.no)
         }
     }
 
@@ -211,6 +220,12 @@ final class TakenCareOfViewModel {
         guard busy == nil, let kind = control.known, kind != .open, let id = control.targetId else { return }
         busy = Self.key(control)
         defer { busy = nil }
+        if let move = kind.tableMove {
+            let outcome = await TableMoves.run(move, id: id, api: api)
+            if let problem = outcome.problem { toast = ToastMessage(text: problem, kind: .error) }
+            await load()
+            return
+        }
         do {
             try await send(kind, id: id)
         } catch APIError.notFound {
@@ -238,7 +253,7 @@ final class TakenCareOfViewModel {
         case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
         case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
         case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
-        case .open, .tellGroup: break
+        case .open, .tellGroup, .tableWithdraw, .tableLetGo: break
         }
     }
 
@@ -252,5 +267,15 @@ final class TakenCareOfViewModel {
 
     private func change(_ id: String, _ body: AIRuleChangeRequest) async throws -> AIRuleResponse {
         try await api.request(AIEndpoints.changeRule(id: id, body))
+    }
+}
+
+private extension AITakenCareRowDTO.Control.Kind {
+    var tableMove: TableMove? {
+        switch self {
+        case .tableWithdraw: .withdraw
+        case .tableLetGo: .letGo
+        default: nil
+        }
     }
 }

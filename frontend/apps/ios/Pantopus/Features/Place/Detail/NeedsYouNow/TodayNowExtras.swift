@@ -92,6 +92,16 @@ struct TodayNowExtras {
             tabs.todayPickupLitHomeId = homeId
         case let .tell(ask):
             model.telling = ask
+        case let .table(move, requestId):
+            if move == .letGo {
+                // It can't be taken back, so it is asked once.
+                model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
+            } else {
+                Task { await model.answerTable(thing, act, move, requestId: requestId) }
+            }
+        case let .tableElsewhere(at, people, planId):
+            WantedTable.remember(at: at, people: people, planId: planId)
+            tabs.openOrderBookShop()
         case let .weekNotNow(weekId):
             Task { await model.leaveWeek(thing, act, weekId: weekId) }
         case let .newTime(bookingId, startAt, accept):

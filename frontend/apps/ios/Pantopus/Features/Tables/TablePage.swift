@@ -191,7 +191,7 @@ struct TablePage: View {
             guard let planId = action.planId else { return }
             open(PlanChangeAsk(startsAt: action.startsAt, atPlaces: action.place == true).link(planId: planId))
         case .elsewhere:
-            WantedTable.remember(action)
+            WantedTable.remember(at: action.at, people: action.people, planId: action.planId)
             tabs?.openOrderBookShop()
         case .open:
             if let link = action.link { open(link) }

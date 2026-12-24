@@ -45,6 +45,8 @@ struct PlanChangeScreen: View {
     @State private var times = PlanTimesEdit()
     /// The gift exchange as the plan has it and as changed here (08-extras section 4).
     @State private var gift = PlanGiftEdit()
+    /// "Let the table go too?", once the change is saved.
+    @State private var tableQuestion: TableQuestionDTO?
     /// Everything as it was read, to tell whether something isn't saved.
     @State private var opened: Fields?
 
@@ -86,6 +88,10 @@ struct PlanChangeScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .tellsPlanPages(unsaved: opened != nil && opened != fields)
         .task { await load() }
+        .modifier(AsksAboutTable(question: $tableQuestion) { words in
+            PlansNavigator.shared.toast = words
+            onBack()
+        })
         .sheet(item: $placeDraft) { draft in
             PlanPlacePicker(model: draft) {
                 newPlace = draft.place ?? newPlace
@@ -337,10 +343,11 @@ struct PlanChangeScreen: View {
                 body.gps = PlanGPSBody(latitude: fix.latitude, longitude: fix.longitude, timestamp: Date())
             }
             do {
-                let _: PlanDetailDTO = try await APIClient.shared.request(PlansEndpoints.update(id: planId, body))
+                let saved: PlanDetailDTO = try await APIClient.shared.request(PlansEndpoints.update(id: planId, body))
                 PlansStoreReads.changed(planId: planId)
                 isSaving = false
-                onBack()
+                opened = fields
+                if saved.tableQuestion?.letsGo == nil { onBack() } else { tableQuestion = saved.tableQuestion }
             } catch {
                 isSaving = false
                 self.error = PlanErrors.sentence(for: error)

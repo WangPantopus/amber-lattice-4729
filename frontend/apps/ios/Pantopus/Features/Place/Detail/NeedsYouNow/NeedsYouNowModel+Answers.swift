@@ -1,0 +1,51 @@
+//
+//  NeedsYouNowModel+Answers.swift
+//  Pantopus
+//
+//  Answers from "Needs you" to a business: a booking's new time, and a table a café holds. A lost answer isn't a no: the
+//  request is read again, and what is so then is what shows.
+//
+
+import SwiftUI
+
+extension NeedsYouNowModel {
+    /// "Let it go", before it is sent.
+    struct LettingGo {
+        let thing: NeedsYouThing
+        let act: NeedsYouAct
+        let requestId: String
+
+        /// The café only offered another time: "No, thanks" lets nothing go.
+        var isOffer: Bool {
+            act.label.hasPrefix("No")
+        }
+    }
+
+    /// "Take Monday" or "Keep Thursday". A no from the server says why, and the list is read again: the time may have
+    /// changed, or be taken.
+    func answerNewTime(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ answer: BookingNewTimeAnswer) async {
+        await self.answer(thing, act) {
+            let outcome = await answer.send(api: api)
+            if outcome.isDone { NotificationCenter.default.post(name: .bookingsChanged, object: nil) }
+            return ToastMessage(text: outcome.words, kind: outcome.isDone ? .success : .neutral)
+        }
+    }
+
+    /// "Take it", or "Let it go" once it was asked.
+    func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) async {
+        await answer(thing, act) {
+            let outcome = await TableMoves.run(move, id: requestId, api: api)
+            return ToastMessage(text: outcome.problem ?? outcome.request?.title ?? "", kind: outcome.problem == nil ? .success : .neutral)
+        }
+    }
+
+    /// One answer at a time. `send`: what came of it; the thing goes once it went through.
+    private func answer(_ thing: NeedsYouThing, _ act: NeedsYouAct, send: () async -> ToastMessage) async {
+        guard begin(thing, act) else { return }
+        let said = await send()
+        let isDone = said.kind == .success
+        end(thing, isDone: isDone, saying: said)
+        // Not taken, or nobody can tell: the person asked, so what is so now shows at once, also in place of this one.
+        await load(isDone ? .changed : .shown)
+    }
+}

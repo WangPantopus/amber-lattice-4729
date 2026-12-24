@@ -327,7 +327,7 @@ struct TakenCareQuestions: ViewModifier {
                 }
                 Button(asking.words.no, role: .cancel) {}
             } message: { asking in
-                Text(asking.words.body)
+                if !asking.words.body.isEmpty { Text(asking.words.body) }
             }
     }
 }

@@ -70,9 +70,9 @@ enum WantedTable {
 
     private static var kept: Wanted?
 
-    static func remember(_ action: TableActionDTO) {
-        guard let at = action.at.flatMap(StorefrontTime.date), let people = action.people else { return forget() }
-        kept = Wanted(at: at, people: people, planId: action.planId, until: Date().addingTimeInterval(30 * 60))
+    static func remember(at: String?, people: Int?, planId: String?) {
+        guard let at = at.flatMap(StorefrontTime.date), let people else { return forget() }
+        kept = Wanted(at: at, people: people, planId: planId, until: Date().addingTimeInterval(30 * 60))
     }
 
     static var now: Wanted? {
@@ -89,7 +89,8 @@ enum WantedTable {
 /// itself: closing the question keeps it.
 struct AsksAboutTable: ViewModifier {
     @Binding var question: TableQuestionDTO?
-    let onDone: (_ words: String) -> Void
+    /// Answered; with what came of it, where the table was let go.
+    let onDone: (_ words: String?) -> Void
 
     func body(content: Content) -> some View {
         content.alert(
@@ -105,7 +106,7 @@ struct AsksAboutTable: ViewModifier {
                     }
                 }
             }
-            Button(asked.actions.first { $0.known == .keep }?.label ?? "Keep it", role: .cancel) {}
+            Button(asked.actions.first { $0.known == .keep }?.label ?? "Keep it", role: .cancel) { onDone(nil) }
         } message: { asked in
             Text(asked.line)
         }

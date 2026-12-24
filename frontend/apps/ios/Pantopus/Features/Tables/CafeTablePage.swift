@@ -139,6 +139,7 @@ private struct CafeTableAnswers: View {
             facts: facts,
             note: note,
             acts: acts,
+            pairsQuietActs: true,
             ifNothing: request.isAsked ? request.nothingLine : nil,
             side: .business
         )

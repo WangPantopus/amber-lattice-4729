@@ -57,6 +57,13 @@ final class NeedsYouNowModel {
         }
     }
 
+    /// "Let it go" waits for its question to be answered.
+    var lettingGo: LettingGo? {
+        didSet {
+            if oldValue != nil, lettingGo == nil { movedAt = Date() }
+        }
+    }
+
     /// "Can't make it" waits for its question to be answered.
     var leaving: Leaving? {
         // Its question closed: a second tap on its button must not land on what is behind it.
@@ -247,6 +254,7 @@ extension NeedsYouNowModel {
         finishing = nil
         busy = nil
         telling = nil
+        lettingGo = nil
         done = []
         finishedTasks = []
         savedTasks = []
@@ -436,21 +444,18 @@ extension NeedsYouNowModel {
         await tell(thing, act, WeekEndpoints.notNow(weekId: weekId), behind: YourWeekFlags.shared)
     }
 
-    /// "Take Monday" or "Keep Thursday". A no from the server says why, and the list is read again: the time may have
-    /// changed, or be taken.
-    func answerNewTime(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ answer: BookingNewTimeAnswer) async {
-        guard busy == nil else { return }
+    /// A button's answer is on its way: one at a time.
+    func begin(_ thing: NeedsYouThing, _ act: NeedsYouAct) -> Bool {
+        guard busy == nil else { return false }
         busy = "\(thing.id)|\(act.id)"
-        defer { busy = nil }
-        let outcome = await answer.send(api: api)
-        if outcome.isDone {
-            done.insert(thing.id)
-            NotificationCenter.default.post(name: .bookingsChanged, object: nil)
-        }
-        toast = ToastMessage(text: outcome.words, kind: outcome.isDone ? .success : .neutral)
+        return true
+    }
+
+    func end(_ thing: NeedsYouThing, isDone: Bool, saying said: ToastMessage) {
+        busy = nil
+        if isDone { done.insert(thing.id) }
+        toast = said
         noteMove(byPerson: true)
-        // Not taken, or nobody can tell: the person asked, so what is so now shows at once, also in place of this one.
-        await load(outcome.isDone ? .changed : .shown)
     }
 
     /// Something changed at home on a page over Today: "Coming up at home" reads its list again.

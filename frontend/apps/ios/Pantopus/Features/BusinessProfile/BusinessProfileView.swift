@@ -29,6 +29,8 @@ public struct BusinessProfileView: View {
     @State private var showsEndorse = false
     /// The business takes payments at its counter now: "Pay" shows.
     @State private var takesPayments = false
+    /// Where this person may ask it for a table (`table_requests`).
+    @State private var tables = AsksForTableModel()
     @State private var paying: CounterPayTarget?
     @State private var givingCard: GiftCardTarget?
     @State private var showsReportSheet = false
@@ -113,6 +115,7 @@ public struct BusinessProfileView: View {
             guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
             takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
         }
+        .modifier(AsksForTable(model: tables, businessId: followableBusinessId, name: loadedName))
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sendsInChat($sendingInChat)
@@ -162,6 +165,10 @@ public struct BusinessProfileView: View {
     private var followableBusinessId: String? {
         guard case let .loaded(payload) = viewModel.state, !payload.viewerOnTeam else { return nil }
         return payload.businessId
+    }
+
+    private var loadedName: String? {
+        if case let .loaded(payload) = viewModel.state { payload.header.displayName } else { nil }
     }
 
     /// The loaded business's id when the viewer owns it.
@@ -383,6 +390,7 @@ private extension BusinessProfileView {
                 )
             }
         }
+        if tables.canAsk { links.onTable = { tables.isAsking = true } }
         if followableBusinessId != nil, let offer = payload.giftCards {
             links.onGiftCard = {
                 givingCard = GiftCardTarget(

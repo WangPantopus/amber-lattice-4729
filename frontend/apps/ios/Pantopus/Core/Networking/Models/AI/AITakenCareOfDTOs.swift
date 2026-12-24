@@ -88,6 +88,9 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case takeBackRefund = "take_back_refund"
             /// The message to a plan's group: `targetId` is the plan.
             case tellGroup = "plan_tell_open"
+            /// A table asked for at a café: `targetId` is the request.
+            case tableWithdraw = "table_withdraw"
+            case tableLetGo = "table_let_go"
             case open
         }
 
@@ -124,8 +127,8 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public let id: String
-    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask` or
-    /// `plan_weather`.
+    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
+    /// `plan_weather` or `table`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.

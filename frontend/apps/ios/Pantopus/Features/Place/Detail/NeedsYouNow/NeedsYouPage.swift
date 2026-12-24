@@ -212,6 +212,17 @@ private struct NeedsYouToasts: ViewModifier {
                 Binding(get: { isOnTop ? model.telling : nil }, set: { model.telling = $0 }),
                 onSent: { Task { await model.load(.shown) } }
             )
+            .alert(
+                model.lettingGo.flatMap { TableMoves.question(for: .letGo, isOffer: $0.isOffer)?.title } ?? "",
+                isPresented: Binding(get: { isOnTop && model.lettingGo != nil }, set: { if !$0 { model.lettingGo = nil } }),
+                presenting: model.lettingGo
+            ) { asked in
+                let words = TableMoves.question(for: .letGo, isOffer: asked.isOffer)
+                Button(words?.yes ?? "", role: asked.isOffer ? nil : .destructive) {
+                    Task { await model.answerTable(asked.thing, asked.act, .letGo, requestId: asked.requestId) }
+                }
+                Button(words?.no ?? "", role: .cancel) {}
+            }
             // The plan page's own question before it takes someone out ("Can't make it?").
             .alert(
                 "Can\u{2019}t make it?",

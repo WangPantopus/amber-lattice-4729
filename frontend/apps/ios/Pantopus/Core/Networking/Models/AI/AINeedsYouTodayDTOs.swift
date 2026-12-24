@@ -86,7 +86,8 @@ public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiabl
     /// One of the buttons (section 3.3). One this app doesn't know is left out.
     public struct Action: Decodable, Sendable, Hashable {
         /// `open`, `task_done`, `still_coming`, `pickup_days`, `week_not_now`,
-        /// `booking_new_time_yes`, `booking_new_time_no` or `plan_tell_open`.
+        /// `booking_new_time_yes`, `booking_new_time_no`, `plan_tell_open`, `plan_change`,
+        /// `table_take`, `table_let_go`, `table_withdraw` or `table_elsewhere`.
         public let kind: String
         public let label: String
         /// `filled` or `plain`.
@@ -103,9 +104,16 @@ public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiabl
         /// With `plan_tell_open`: `weather`, or `table` with the request that fell through.
         public let about: String?
         public let requestId: String?
+        /// With `plan_change`: the time to fill in, or that it opens at its places.
+        public let startsAt: String?
+        public let place: Bool?
+        /// With `table_elsewhere`: what to ask another café for.
+        public let at: String?
+        public let people: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case kind, label, style, link, coming, about
+            case kind, label, style, link, coming, about, place, at, people
+            case startsAt = "starts_at"
             case requestId = "request_id"
             case homeId = "home_id"
             case taskId = "task_id"

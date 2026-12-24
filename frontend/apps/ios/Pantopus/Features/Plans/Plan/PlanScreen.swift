@@ -115,6 +115,7 @@ struct PlanScreen: View {
         } message: { item in
             Text(item.message)
         }
+        .modifier(AsksAboutTable(question: $viewModel.tableQuestion) { if let words = $0 { toast = words } })
         .environment(\.planOpenRoute) { open($0) } // B5: the check and the guest list with money
         .overlay(alignment: .bottom) { toastView }
         .onChange(of: viewModel.notice) { _, notice in

@@ -57,6 +57,7 @@ final class PlanScreenViewModel {
     var spot: PlanSpotState?
     /// A repeating plan's date skipped (Plans step 2): the date posted in its place, for the screen to open.
     var nextPlanId: String?
+    var tableQuestion: TableQuestionDTO?
     /// The plan became "in" while this screen was open: play the reveal.
     private(set) var revealToken = 0
     /// Other plans nearby, for J8.
@@ -322,7 +323,7 @@ final class PlanScreenViewModel {
                 note: note,
                 keepRepeating: keepRepeating
             ))
-            next = reply.nextPlanId
+            (next, tableQuestion) = (reply.nextPlanId, reply.tableQuestion)
             await load()
         }
         guard done else { return false }
