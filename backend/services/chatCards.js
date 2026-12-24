@@ -5,7 +5,7 @@
  * an id); the card is read live for each viewer, so nobody sees more than they may.
  *
  * To add a kind, add one entry to KINDS:
- *  - `kind`: metadata.kind on the message, which only the server writes;
+ *  - `kind`: metadata.kind on the message, which only the server writes (none for `item`: chatItems.admit checks it);
  *  - `marks`: the metadata keys that go with it, taken off anything a client sends;
  *  - `field`: where the card sits on the message each app reads;
  *  - `cards(messages, { identityUserId, actorUserId })`: a Map of message id → card for this viewer. It looks at the
@@ -14,6 +14,7 @@
 
 const moneyCards = require('./moneyCards');
 const quoteCards = require('./quotes/quoteCards');
+const chatItems = require('./chatItems');
 
 const KINDS = [
   {
@@ -28,9 +29,11 @@ const KINDS = [
     field: 'quote',
     cards: (messages, { identityUserId, actorUserId }) => quoteCards.cardsForMessages(messages, identityUserId, actorUserId),
   },
+  // Anything else in Pantopus: a thing someone sent, a Pantopus link, a request (services/chatItems).
+  { marks: [], field: 'item', cards: (messages, viewer) => chatItems.cardsForMessages(messages, viewer) },
 ];
 
-const SERVER_KINDS = new Set(KINDS.map(({ kind }) => kind));
+const SERVER_KINDS = new Set(KINDS.map(({ kind }) => kind).filter(Boolean));
 const SERVER_MARKS = [...new Set(KINDS.flatMap(({ marks }) => marks))];
 
 /**
