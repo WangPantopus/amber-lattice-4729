@@ -298,7 +298,8 @@ struct MailVaultShelf: View {
     private func searchResults(_ results: [MailPieceModel]) -> some View {
         if !results.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s4) {
-                sectionTitle(results.count == 1 ? "1 filed piece matches" : "\(results.count)\(viewModel.vaultHasMore ? "+" : "") filed pieces match")
+                let count = "\(results.count)" + (viewModel.vaultHasMore ? "+" : "")
+                sectionTitle(results.count == 1 ? "1 filed piece matches" : "\(count) filed pieces match")
                 pieceRows(results)
             }
             .dimmed(whileSearching: viewModel.vaultAwaitsAnswer)
