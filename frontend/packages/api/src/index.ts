@@ -78,6 +78,7 @@ export * as penNames from './endpoints/penNames';       // Made-up names for Pul
 export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameCheck, PenNameRefusal } from './endpoints/penNames';
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
+export * as planMessages from './endpoints/planMessages'; // Telling a plan's group about the forecast (contract 15; off unless the server says)
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as storefrontOrders from './endpoints/storefrontOrders'; // Ordering from a business's page, and its order queue (Wave D)
 export * as loyalty from './endpoints/loyalty'; // A business's punch card, and the cards a person has (Phase C1)

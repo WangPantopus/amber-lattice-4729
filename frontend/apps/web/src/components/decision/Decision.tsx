@@ -64,7 +64,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
       {view.onWords ? (
         <label className="block"><span className="sr-only">The message</span>
           {/* It opens because the person asked to change it. */}
-          <textarea autoFocus rows={4} value={view.words ?? ''} onChange={(event) => view.onWords?.(event.target.value)} className={`w-full resize-y rounded-2xl border border-app-border-strong bg-app-surface p-4 text-[16px] leading-7 text-app-text ${FOCUS}`} /></label>
+          <textarea autoFocus rows={4} maxLength={view.wordsMax} value={view.words ?? ''} onChange={(event) => view.onWords?.(event.target.value)} className={`w-full resize-y rounded-2xl border border-app-border-strong bg-app-surface p-4 text-[16px] leading-7 text-app-text ${FOCUS}`} /></label>
       ) : view.words ? <Words>{view.words}</Words> : null}
       {view.card ? (
         <div className="flex items-start gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -135,7 +135,7 @@ export function Sent({ view, headingId }: { view: SentView; headingId?: string }
       <span aria-hidden className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-700 text-white"><Check className="h-7 w-7" strokeWidth={2.75} /></span>
       <div role="status">
         <h2 id={headingId} tabIndex={-1} className="px-8 outline-none text-[21px] font-bold leading-7 text-app-text">{view.title}</h2>
-        <p className="mt-1 text-[15px] leading-6 text-app-text-secondary">{view.line}</p>
+        <p className="mt-1 break-words text-[15px] leading-6 text-app-text-secondary">{view.line}</p>
       </div>
       {view.offer ? (
         <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 text-left dark:border-violet-500/30">
@@ -152,6 +152,7 @@ export function Sent({ view, headingId }: { view: SentView; headingId?: string }
           </div>
         </div>
       ) : null}
+      {view.close ? <ActionButton button={view.close} look={QUIET_BUTTON} className="min-h-[52px] w-full text-[17px]" /> : null}
     </div>
   );
 }

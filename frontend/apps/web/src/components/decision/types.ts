@@ -30,6 +30,8 @@ export interface DecisionView {
   words?: string;
   /** While the person changes them. */
   onWords?: (words: string) => void;
+  /** The most letters they may be. */
+  wordsMax?: number;
   /** A card's picture and words. */
   card?: { picture: ReactNode; words: string };
   facts?: Fact[];
@@ -57,4 +59,6 @@ export interface SentView {
   title: string;
   line: string;
   offer?: { title: string; line: string; yes: DecisionButton; no: DecisionButton };
+  /** Nothing more to ask: the way out. */
+  close?: DecisionButton;
 }

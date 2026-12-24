@@ -441,6 +441,18 @@ export type PublicPlanForGuest = {
   chip_in?: PublicPlanChipIn | null;
   /** The gift exchange (the extras): whom this guest drew is in their own page only. */
   gift?: PublicPlanGift | null;
+  /** The plan changed and this guest hasn't answered since (`plan_messages`). Every word is the server's. */
+  still_coming?: PublicPlanStillComing | null;
+};
+
+export type PublicPlanStillComing = {
+  title: string;
+  line: string;
+  place: { name: string; address: string | null } | null;
+  group_line: string | null;
+  yes: string;
+  no: string;
+  after_no: string | null;
 };
 
 export type PublicPlanGift = plans.Gift;

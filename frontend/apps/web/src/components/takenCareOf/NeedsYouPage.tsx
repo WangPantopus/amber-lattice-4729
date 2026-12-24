@@ -6,6 +6,7 @@ import { useRef } from 'react';
 import { useKeyboardKept } from '@/components/findingThings/parts';
 import { usePrimaryHome } from '@/lib/primaryHome';
 import { NEEDS_YOU_PATH } from '@/lib/takenCareOf';
+import TellGroup from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import { AllSetCard, CouldNotCheckCard, NeedButtons, RowButton, UndoLine } from './NeedsYouCard';
 import { PageFrame, Row, RowList, RowsWaiting, Section, TEXT_BUTTON, useSwitchedPage } from './parts';
@@ -50,6 +51,7 @@ export default function NeedsYouPage() {
         {/* In sight wherever on the list the task was. */}
         {needs.undoing ? <div className="sticky bottom-20 z-10 mt-2 rounded-2xl shadow-lg md:bottom-6"><UndoLine title={needs.undoing.title} onUndo={needs.undo} /></div> : null}
       </div>
+      <TellGroup tell={needs.telling} onClose={needs.closeTelling} />
     </PageFrame>
   );
 }

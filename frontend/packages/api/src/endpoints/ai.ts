@@ -396,6 +396,8 @@ export interface NeedAction {
   plan_id?: string;
   coming?: boolean;
   week_id?: string;
+  /** With "plan_tell_open": what the group is told about ("weather" or "table"). */
+  about?: string;
 }
 
 /** One thing that needs the person. Its words and its place in the order are the server's. */
@@ -558,6 +560,9 @@ export interface TakenCareControl {
   on_row: boolean;
   /** Asked first, in these words; null: done at once. */
   confirm: { title: string; body: string; yes: string; no: string } | null;
+  /** With "plan_tell_open". */
+  plan_id?: string;
+  about?: string;
 }
 
 export interface TakenCareRow {

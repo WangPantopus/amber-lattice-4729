@@ -342,7 +342,7 @@ export default function PlanPage() {
                   </button>
                 )}
                 {person.deal?.state === 'used' && ' · Deal used'}
-                {isHost && person.reconfirm_needed && ' · Reconfirmation requested'}
+                {isHost && person.reconfirm_needed && (person.guest_id ? ' · Hasn’t answered since the change' : ' · Reconfirmation requested')}
                 {isHost && active && person.request_id && (
                   <button
                     className="ml-3 text-sm text-primary-700"

@@ -12,7 +12,8 @@ import Link from 'next/link';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import { NEEDS_YOU_KEY, TAKEN_CARE_OF_KEY } from './keys';
 import { kindLook, pausedLook, restingLook } from './looks';
@@ -34,11 +35,12 @@ function reasonOf(error: unknown): string {
 
 // ─── Pause all, resume, and each thing's own buttons ──────────
 
-function useControls(onGone: () => void) {
+function useControls(onGone: () => void, forecasts = false) {
   const client = useQueryClient();
   const setPage = useSetTakingCare();
   /** What is being done now: "pause", "resume", or a control's kind and id. */
   const [busy, setBusy] = useState<string | null>(null);
+  const [telling, setTelling] = useState<Tell | null>(null);
   const readAgain = () => Promise.all([
     client.invalidateQueries({ queryKey: ['assistant'] }),
     client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
@@ -48,7 +50,7 @@ function useControls(onGone: () => void) {
     if (busy) return;
     if (paused && !(await confirmStore.open({
       title: 'Pause everything?',
-      description: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop. Your briefings stay on. What is already posted stays up.',
+      description: `Weekly and repeating plans, pickup reminders, check-backs${forecasts ? ', plan alerts and forecast checks for your plans' : ' and plan alerts'} stop. Your briefings stay on. What is already posted stays up.`,
       confirmLabel: 'Pause all', cancelLabel: 'Not now',
     }))) return;
     setBusy(paused ? 'pause' : 'resume');
@@ -99,9 +101,10 @@ function useControls(onGone: () => void) {
     }
     if (waits && await confirmStore.open({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
   };
-  return { busy, pauseAll, run };
+  return { busy, pauseAll, run, telling, setTelling };
 }
-export type Controls = ReturnType<typeof useControls>;
+type Held = ReturnType<typeof useControls>;
+export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
 
 const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask']);
 
@@ -112,6 +115,10 @@ function ControlButton({ control, about, controls, onRow = false }: { control: a
   if (control.kind === 'open') {
     const href = webPathForAppLink(control.link);
     return href ? <Link href={href} className={look} data-testid="takenCareOf.control.open">{inside}</Link> : null;
+  }
+  const { plan_id: planId } = control;
+  if (control.kind === 'plan_tell_open') {
+    return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about) })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
   }
   if (!KNOWN.has(control.kind)) return null;
   return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
@@ -263,7 +270,7 @@ export default function TakenCareOf() {
     before.current = named;
   }, [named]);
   const toList = () => (fromList ? router.back() : router.replace(TAKEN_CARE_OF_PATH));
-  const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); });
+  const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on);
   const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
   // The switch went off while the page was open.
   const refused = statusOf(read.error) === 404;
@@ -311,6 +318,7 @@ export default function TakenCareOf() {
           </PageFrame>
         </div>
       ) : null}
+      <TellGroup tell={controls.telling} onClose={() => controls.setTelling(null)} />
     </div>
   );
 }

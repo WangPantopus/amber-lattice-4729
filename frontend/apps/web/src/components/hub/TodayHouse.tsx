@@ -14,7 +14,7 @@
 import { useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  AlarmClock, CalendarCheck, CalendarDays, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
+  AlarmClock, CalendarCheck, CalendarDays, Check, ChevronRight, CloudSun, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 import { useHydrated } from '@/hooks/useHydrated';
@@ -142,6 +142,7 @@ export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   mail: { icon: Mail, tile: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
   pickup: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
   still_coming: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  plan_weather: { icon: CloudSun, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   plan_requests: { icon: Users, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   task_overdue: { icon: AlarmClock, tile: 'bg-app-warning-bg text-app-warning' },
   task_assigned: { icon: ListChecks, tile: 'bg-app-home-bg text-app-home' },
