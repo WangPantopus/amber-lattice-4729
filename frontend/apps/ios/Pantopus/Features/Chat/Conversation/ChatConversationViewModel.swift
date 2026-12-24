@@ -3090,12 +3090,7 @@ public final class ChatConversationViewModel {
             queuePrepared(kind: kind, filename: filename, mimeType: mimeType, data: data, liveVideo: liveVideo)
             return
         }
-        // One after another, in the order they were picked. Send waits for them (`send()`).
-        let previous = attachmentTask
-        let token = UUID()
-        attachmentToken = token
-        attachmentTask = Task { [weak self] in
-            await previous?.value
+        prepareInTurn { [weak self] in
             let ready = await ChatMediaPreparation.isNeeded(mimeType: mimeType, size: data.count)
                 ? ChatMediaPreparation.prepare(data: data, mimeType: mimeType, filename: filename)
                 : ChatMediaPreparation.Prepared(data: data, mimeType: mimeType, filename: filename, poster: nil)
@@ -3103,7 +3098,36 @@ public final class ChatConversationViewModel {
             queuePrepared(
                 kind: kind, filename: ready.filename, mimeType: ready.mimeType, data: ready.data, liveVideo: liveVideo, poster: ready.poster
             )
-            if attachmentToken == token { attachmentTask = nil }
+        }
+    }
+
+    /// Photos and videos chosen from the library, still to be read.
+    func queuePicked(_ load: @escaping @MainActor () async -> (media: [PulseComposePhoto], error: String?)) {
+        prepareInTurn { [weak self] in
+            let picked = await load()
+            guard let self else { return }
+            for item in picked.media {
+                queueAttachment(
+                    kind: (item.mimeType ?? "").hasPrefix("image/") ? .image : .document,
+                    filename: item.filename ?? "photo.jpg",
+                    mimeType: item.mimeType ?? "image/jpeg",
+                    data: item.data,
+                    liveVideo: item.liveVideo
+                )
+            }
+            if let error = picked.error { actionFailure = error }
+        }
+    }
+
+    /// One after another, in the order they were picked. Send waits for them (`send()`).
+    private func prepareInTurn(_ work: @escaping @MainActor () async -> Void) {
+        let previous = attachmentTask
+        let token = UUID()
+        attachmentToken = token
+        attachmentTask = Task { [weak self] in
+            await previous?.value
+            await work()
+            if self?.attachmentToken == token { self?.attachmentTask = nil }
         }
     }
 

@@ -7,10 +7,11 @@ import UniformTypeIdentifiers
 /// PHLivePhoto preserves its paired resources without asking for library access.
 struct PulseMediaPicker: UIViewControllerRepresentable {
     let limit: Int
-    let onPicked: ([PulseComposePhoto], String?) -> Void
+    /// What was chosen, still to be read (`load`). Nothing on Cancel.
+    let onChosen: ([PHPickerResult]) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPicked: onPicked)
+        Coordinator(onChosen: onChosen)
     }
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
@@ -30,31 +31,35 @@ struct PulseMediaPicker: UIViewControllerRepresentable {
         return PHPickerViewController(configuration: config)
     }
 
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        let onPicked: ([PulseComposePhoto], String?) -> Void
+    /// Reads what was chosen, one after another. The words say that something couldn't be read.
+    @MainActor
+    static func load(_ results: [PHPickerResult]) async -> (media: [PulseComposePhoto], error: String?) {
+        var media: [PulseComposePhoto] = []
+        var failed = false
+        for result in results {
+            do {
+                try await media.append(PulsePickedMedia.load(result.itemProvider))
+            } catch {
+                failed = true
+            }
+        }
+        return (
+            media,
+            failed ? "Couldn't load some attachments. Choose photos under 10 MB or videos under 100 MB, then try again." : nil
+        )
+    }
 
-        init(onPicked: @escaping ([PulseComposePhoto], String?) -> Void) {
-            self.onPicked = onPicked
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private var onChosen: (([PHPickerResult]) -> Void)?
+
+        init(onChosen: @escaping ([PHPickerResult]) -> Void) {
+            self.onChosen = onChosen
         }
 
+        /// Once: the picker says it again for each tap on Add before it closes, and everything was attached twice.
         func picker(_: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            Task { @MainActor in
-                var media: [PulseComposePhoto] = []
-                var failed = false
-                for result in results {
-                    do {
-                        try await media.append(PulsePickedMedia.load(result.itemProvider))
-                    } catch {
-                        failed = true
-                    }
-                }
-                onPicked(
-                    media,
-                    failed ?
-                        "Couldn't load some attachments. Choose photos under 10 MB or videos under 100 MB, then try again." :
-                        nil
-                )
-            }
+            onChosen?(results)
+            onChosen = nil
         }
     }
 }
@@ -77,10 +82,13 @@ final class PulseSystemPickers {
     /// The Photos picker. It stays up while what was picked loads, then closes and `onPicked` gets it (nothing on
     /// Cancel). Swiping it down does nothing, as with the sheet it replaces: Cancel and Add close it.
     func openPhotos(limit: Int, onPicked: @escaping ([PulseComposePhoto], String?) -> Void) {
-        let coordinator = PulseMediaPicker.Coordinator { [weak self] media, error in
-            self?.photosPicker?.dismiss(animated: true)
-            self?.delegate = nil
-            onPicked(media, error)
+        let coordinator = PulseMediaPicker.Coordinator { [weak self] results in
+            Task { @MainActor in
+                let picked = await PulseMediaPicker.load(results)
+                self?.photosPicker?.dismiss(animated: true)
+                self?.delegate = nil
+                onPicked(picked.media, picked.error)
+            }
         }
         let picker = PulseMediaPicker.picker(limit: limit)
         picker.delegate = coordinator
