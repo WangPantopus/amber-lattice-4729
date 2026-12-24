@@ -48,6 +48,7 @@ const { cardsForChat, withoutCardMarks } = require('../services/chatCards');
 const { react } = require('../services/chatReactions');
 const { clientMetadata } = require('../services/chatMetadata');
 const { chatAttachmentDetails, PREVIEWED_IMAGES } = require('../services/chatAttachments');
+const chatItems = require('../services/chatItems');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
@@ -953,6 +954,8 @@ function serializeChatMessageForViewer(message, options = {}) {
     sender: (senderId && options.people?.get(String(senderId))) || serializeUserIdentityForViewer(sender),
     ...(moment ? { moment } : {}),
     ...(card || {}),
+    // A copy for a whole room carries no card: each app asks for its own (POST /api/chat/items/cards).
+    ...(!options.cards && chatItems.hasCard(safe) ? { has_item: true } : {}),
   };
 }
 
@@ -2654,6 +2657,9 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       // Plain values only (services/chatMetadata.js), and no card's marks (services/chatCards.js): only the server
       // writes a card.
       messageData.metadata = withoutCardMarks(clientMetadata(given));
+      // A thing from Pantopus, or a request: checked, and its words and pointer written here (services/chatItems).
+      const thing = await chatItems.admit({ metadata: given, room, senderUserId, actorUserId: userId });
+      if (thing) Object.assign(messageData, { message: thing.text, type: 'text', metadata: thing.metadata });
     }
     if (replyToId) {
       messageData.reply_to_id = replyToId;
@@ -2770,6 +2776,9 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
+    // Why a thing or a request can't go to this chat (services/chatItems), or a plan's or home's own refusal.
+    const refusal = err.status || err.statusCode;
+    if (refusal >= 400 && refusal < 500) return res.status(refusal).json({ error: err.message, code: err.code });
     logger.error('Message send error', { requestId: req.requestId, roomId: req.body.roomId, userId: req.user?.id, error: err.message });
     res.status(500).json({ error: 'Failed to send message' });
   }

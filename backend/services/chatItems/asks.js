@@ -1,0 +1,208 @@
+'use strict';
+
+/**
+ * What one person can ask another for in their chat, one entry per request. The question is an ordinary message
+ * anyone can read and answer in words; an app that knows the card answers on it, and both people see how it ended.
+ * The answer itself is a message too (an address, a place on the map, a business, "Yes, I can help."), written as the
+ * person who gave it.
+ *
+ * An entry:
+ *  - `label`, `icon`: in the + menu; `cardLabel`: over the question on its card; `with`: 'person' or 'business', who it can be asked of;
+ *  - `fields`: what the asker fills in: { key, kind: text | time | home | plan, label, placeholder?, max?, optional? };
+ *  - `question(fields)`: the message, in the asker's words to the other person;
+ *  - `actions(ask)`: the buttons the person asked gets: { id, label, style, needs? }. `needs` names the one thing the app
+ *    asks for before it sends the answer: home | location | business | time;
+ *  - `answers`: action id → async ({ ask, input, answerer, asker }) => { state, reply?, ask? }. `state` ends it (accepted
+ *    or declined) or leaves it `open`; `reply` is the answerer's message; `ask` is what changes on the question itself;
+ *  - `start(context)`: a request another part of Pantopus carries out (an invitation): it runs that part's own flow and
+ *    answers { item }, the thing the message shows instead of a question.
+ *
+ * Money has its own request card and payment steps (services/moneyRequests.js); it is not repeated here.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const parsePostGISPoint = require('../../utils/parsePostGISPoint');
+const { UUID, rowsBy, line } = require('./shape');
+
+/** A refusal with the sentence to show. */
+function refuse(status, code, message) {
+  return Object.assign(new Error(message), { status, code });
+}
+
+const DECLINE = { id: 'decline', label: 'Not now', style: 'plain' };
+const declined = (text) => async () => ({ state: 'declined', reply: { text } });
+
+/** "Sat, Dec 26, 10:00 AM" where the asker is, for the readable line; the card itself carries the exact time. */
+function whenText(iso, timeZone) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timeZone || 'America/Los_Angeles' }).format(new Date(iso));
+  } catch { return whenText(iso); }
+}
+
+function futureTime(value) {
+  const at = Date.parse(value);
+  if (!Number.isFinite(at) || at < Date.now() - 60_000 || at > Date.now() + 366 * 86_400_000) {
+    throw refuse(400, 'BAD_TIME', 'Pick a time in the next year.');
+  }
+  return new Date(at).toISOString();
+}
+
+/** The answerer's own homes: the ones they live in. A visit or a guest pass isn't a home of theirs to give out. */
+async function homesOf(userId) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('home_id, role_base')
+    .eq('user_id', userId).eq('is_active', true).eq('verification_status', 'verified').neq('role_base', 'guest').limit(20);
+  if (error) throw error;
+  const homes = await rowsBy('Home', 'id, name, address, address2, city, state, zipcode, location', (data || []).map((row) => row.home_id));
+  return [...homes.values()].map((home) => ({
+    id: home.id,
+    name: home.name || home.address,
+    address: [[home.address, home.address2].filter(Boolean).join(' '), home.city, [home.state, home.zipcode].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+    point: parsePostGISPoint(home.location),
+  }));
+}
+
+const place = ({ latitude, longitude, address }) => ({
+  type: 'location', text: line(address || 'Shared location', 300),
+  metadata: { latitude, longitude, address: line(address || 'Shared location', 300) },
+});
+
+const ASKS = [
+  {
+    type: 'time', label: 'Suggest a time', cardLabel: 'A time to meet', icon: 'clock', with: 'person',
+    fields: [
+      { key: 'what', kind: 'text', label: 'What for?', placeholder: 'Coffee, a walk, picking up the ladder', max: 80 },
+      { key: 'starts_at', kind: 'time', label: 'When?' },
+    ],
+    question: ({ what, starts_at: at, time_zone: zone }) => `${what}? How about ${whenText(at, zone)}?`,
+    title: ({ what }) => what,
+    actions: () => [
+      { id: 'accept', label: 'Works for me', style: 'primary' },
+      { id: 'change', label: 'Another time', style: 'plain', needs: 'time' },
+      { ...DECLINE, label: "Can't" },
+    ],
+    answers: {
+      accept: async () => ({ state: 'accepted', reply: { text: 'That works for me.' } }),
+      change: async ({ input, ask }) => {
+        const at = futureTime(input.starts_at);
+        return { state: 'open', ask: { starts_at: at }, reply: { text: `How about ${whenText(at, input.time_zone || ask.time_zone)} instead?` } };
+      },
+      decline: declined("Sorry, I can't make it."),
+    },
+  },
+  {
+    type: 'help', label: 'Ask for help', cardLabel: 'Asked for help', icon: 'hand', with: 'person',
+    fields: [{ key: 'what', kind: 'text', label: 'What do you need help with?', placeholder: 'Moving a couch on Saturday', max: 140 }],
+    question: ({ what }) => `Can you help me with this? ${what}`,
+    title: ({ what }) => what,
+    actions: () => [{ id: 'accept', label: 'I can help', style: 'primary' }, { ...DECLINE, label: "Sorry, I can't" }],
+    answers: {
+      accept: async () => ({ state: 'accepted', reply: { text: 'Yes, I can help.' } }),
+      decline: declined("Sorry, I can't help this time."),
+    },
+  },
+  {
+    type: 'recommendation', label: 'Ask for a recommendation', cardLabel: 'Asked for a recommendation', icon: 'store', with: 'person',
+    fields: [{ key: 'what', kind: 'text', label: 'What are you looking for?', placeholder: 'A plumber, a good dentist', max: 80 }],
+    question: ({ what }) => `Can you recommend a business? I'm looking for: ${what}`,
+    title: ({ what }) => what,
+    actions: () => [{ id: 'accept', label: 'Recommend one', style: 'primary', needs: 'business' }, { ...DECLINE, label: "I don't know one" }],
+    answers: {
+      accept: async ({ input }) => {
+        if (!UUID.test(String(input.id || ''))) throw refuse(400, 'PICK_ONE', 'Pick a business to recommend.');
+        return { state: 'accepted', reply: { item: { kind: 'business', id: String(input.id).toLowerCase() } } };
+      },
+      decline: declined("Sorry, I don't know one."),
+    },
+  },
+  {
+    type: 'address', label: 'Ask for their address', cardLabel: 'Asked for an address', icon: 'home', with: 'person', fields: [],
+    question: () => "What's your address?",
+    title: () => "What's your address?",
+    actions: () => [{ id: 'accept', label: 'Send my address', style: 'primary', needs: 'home' }, DECLINE],
+    answers: {
+      accept: async ({ input, answerer }) => {
+        const home = (await homesOf(answerer)).find((one) => String(one.id) === String(input.id));
+        if (!home) throw refuse(400, 'PICK_ONE', 'Pick one of your homes.');
+        return { state: 'accepted', reply: place({ latitude: home.point?.latitude, longitude: home.point?.longitude, address: home.address }) };
+      },
+      decline: declined("I'd rather not share it here."),
+    },
+  },
+  {
+    type: 'location', label: 'Ask where they are', cardLabel: 'Asked where you are', icon: 'pin', with: 'person', fields: [],
+    question: () => 'Where are you?',
+    title: () => 'Where are you?',
+    actions: () => [{ id: 'accept', label: 'Send my location', style: 'primary', needs: 'location' }, DECLINE],
+    answers: {
+      accept: async ({ input }) => {
+        const [latitude, longitude] = [Number(input.latitude), Number(input.longitude)];
+        if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)) throw refuse(400, 'NO_LOCATION', "Your location couldn't be read.");
+        return { state: 'accepted', reply: place({ latitude, longitude, address: input.address }) };
+      },
+      decline: declined("I can't share it right now."),
+    },
+  },
+  {
+    type: 'plan_invite', label: 'Invite to a plan', icon: 'calendar', with: 'person',
+    fields: [{ key: 'plan', kind: 'plan', label: 'Which plan?' }],
+    /** The plan's own invitation, with its own limits, notice and answers; the chat shows the plan. */
+    async start({ fields, asker, asked }) {
+      await require('../plans/planInvites').createInvites({ id: asker }, fields.plan, { user_ids: [asked] });
+      return { item: { kind: 'plan', id: fields.plan } };
+    },
+  },
+  {
+    type: 'home_invite', label: 'Invite to your home', icon: 'home', with: 'person',
+    fields: [{ key: 'home', kind: 'home', label: 'Which home?' }],
+    /** The home's own invitation, for a household member; who may invite is the home's rule. Guests have guest passes. */
+    async start({ fields, asker, asked }) {
+      const invitations = require('../homeInvitationService');
+      const made = await invitations.write({ homeId: fields.home, actorId: asker, action: 'create', payload: { user_id: asked, relationship: 'member' } });
+      invitations.notifyCreated(made, null).catch(() => null);
+      return { item: { kind: 'home_invite', id: String(made.invitation.id) } };
+    },
+  },
+  {
+    type: 'quote', label: 'Ask for a quote', cardLabel: 'Asked for a quote', icon: 'receipt', with: 'business',
+    fields: [{ key: 'what', kind: 'text', label: 'What do you need done?', placeholder: 'Clean the gutters on a two-story house', max: 300 }],
+    question: ({ what }) => `Hi! I'd like a quote for this: ${what}`,
+    title: ({ what }) => what,
+    actions: () => [{ id: 'quote', label: 'Send a quote', style: 'primary', needs: 'quote' }, { ...DECLINE, label: "We can't do this" }],
+    answers: { decline: declined("Sorry, we can't take this one.") },
+    /** Answered by the quote itself: the business sent one here after the question. */
+    async settled({ message }) {
+      const { data, error } = await supabaseAdmin.from('BusinessQuote').select('id').eq('room_id', message.room_id)
+        .gt('created_at', message.created_at).limit(1);
+      if (error) throw error;
+      return (data || []).length > 0;
+    },
+  },
+];
+
+const byType = new Map(ASKS.map((ask) => [ask.type, ask]));
+
+/** The asker's fields, checked and cut to what the request takes. Throws the sentence to show. */
+function checkedFields(kind, given = {}) {
+  const fields = {};
+  for (const { key, kind: type, max, optional } of kind.fields) {
+    const value = given[key];
+    if (type === 'text') {
+      const text = line(value, max);
+      if (!text && !optional) throw refuse(400, 'MISSING_FIELD', 'Say what it is first.');
+      if (text) fields[key] = text;
+    } else if (type === 'time') {
+      fields[key] = futureTime(value);
+      if (typeof given.time_zone === 'string') fields.time_zone = given.time_zone.slice(0, 60);
+    } else {
+      if (!UUID.test(String(value || ''))) throw refuse(400, 'PICK_ONE', 'Pick one first.');
+      fields[key] = String(value).toLowerCase();
+    }
+  }
+  return fields;
+}
+
+/** What the + menu lists for someone, without the parts only the server uses. */
+const menuFor = (whom) => ASKS.filter((ask) => ask.with === whom)
+  .map(({ type, label, icon, fields }) => ({ type, label, icon, fields }));
+
+module.exports = { askOf: (type) => byType.get(type), checkedFields, menuFor, homesOf, refuse };
