@@ -37,7 +37,7 @@ const COULD_NOT_CHECK = {
 
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
-  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', 'chat', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', 'away', 'chat', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -67,6 +67,9 @@ export interface NeedsYou {
   /** Something was found, but not everything could be checked. */
   incomplete: boolean;
   elsewhere: string | null;
+  /** While away: one line about home. Theirs alone, so it is drawn here and handed to nothing else. */
+  away: ai.NeedsYouToday['away'];
+  homeClock: ai.NeedsYouToday['home_clock'];
   takingCare: { count: number; paused: boolean; line: string | null } | null;
   /** The group being told, on the sheet over the page (contract 15, section 4). */
   telling: Tell | null;
@@ -320,6 +323,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     problem,
     incomplete: state === 'partial' && !!lead,
     elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
+    away: latest?.away ?? null,
+    homeClock: latest?.home_clock ?? null,
     takingCare: latest?.taking_care ?? null,
     telling,
     closeTelling,
