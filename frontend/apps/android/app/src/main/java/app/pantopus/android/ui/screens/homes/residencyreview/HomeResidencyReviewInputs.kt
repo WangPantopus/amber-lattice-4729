@@ -55,11 +55,14 @@ internal fun HomeResidencyReviewInputs(
         )
     } else {
         Text(
-            if (state.review?.onProbation == true) {
-                "They’re on probation, so rejecting also ends their membership here, and they can’t ask again. " +
-                    "If they prove the address by mail, Pantopus reviews it."
-            } else {
-                "Rejecting declines this request. It doesn’t change anyone’s current access."
+            when {
+                state.review?.onProbation == true ->
+                    "They’re on probation, so rejecting also ends their membership here, and they can’t ask again. " +
+                        "If they prove the address by mail, Pantopus reviews it."
+                state.review?.provedByMail == true ->
+                    "They proved this address by mail, so if you reject, Pantopus reviews their proof and decides. " +
+                        "They have no access until then."
+                else -> "Rejecting declines this request. It doesn’t change anyone’s current access."
             },
             style = MaterialTheme.typography.bodySmall,
         )

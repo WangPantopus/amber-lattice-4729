@@ -13,6 +13,7 @@ const {
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 // Mail comes in the morning (SRV-1): the delivery rule every writer follows, and the mailbox's delivery line.
 const mailDelivery = require('../services/mailDelivery');
+const mailUnread = require('../services/mailUnread');
 // What the apps read about a piece (SRV-2): kind, from_pantopus, postmark, on_counter, summary; the kept summaries;
 // the Vault's folders (Home folders belong to the Home).
 const mailPiece = require('../services/mailPiece');
@@ -289,47 +290,10 @@ router.get('/drawers', verifyToken, async (req, res) => {
     const { homeIds, homes } = await drawerHomes(userId);
     const now = new Date();
 
-    // Count unread + urgent per drawer in parallel. Only incoming mail counts
-    // (the Incoming tab's filter): dismissed, filed and archived letters left it,
-    // and a piece waiting for its morning round isn't there yet. A bundle counts
-    // once, as Incoming shows it, while any of its pieces is unopened (SRV-5).
+    // Count unread + urgent per drawer in parallel (services/mailUnread). A drawer that can't be counted shows none.
     const countForDrawer = async (drawer) => {
-      if (drawer === 'home' && homeIds.length === 0) return { unread_count: 0, urgent_count: 0, last_item_at: null };
-      const unopened = (select, options) => {
-        let query = onlyDelivered(supabaseAdmin
-          .from('Mail')
-          .select(select, options)
-          .eq('drawer', drawer)
-          .eq('viewed', false)
-          .in('lifecycle', ['delivered', 'opened'])
-          .eq('archived', false)
-          .is('deleted_at', null)
-          // A bundle is a wrapper: it counts through its pieces.
-          .or('mail_object_type.is.null,mail_object_type.neq.bundle'), now);
-        if (drawer === 'personal' || drawer === 'earn') {
-          query = query.eq('recipient_user_id', userId);
-        } else if (drawer === 'home') {
-          // Only Home letters the Home mail rule shows this member (M01).
-          query = query.or(homesMailFilter(homeIds, userId));
-        } else if (drawer === 'business') {
-          // The Business list's rule (the caller's own letters, or Home letters filed there that they may read).
-          query = query.or(visibleMailFilter(userId, homeIds));
-        }
-        return query;
-      };
-
       try {
-        // The newest unopened pieces. When that is all of them (fewer than asked for came back), they give the
-        // count too; a fuller drawer is counted.
-        const { data, error } = await unopened('priority, delivered_at, bundle_id')
-          .order('delivered_at', { ascending: false }).limit(mailDelivery.LISTED_PIECES_MAX);
-        if (error) throw new Error(error.message);
-        const unreadCount = (data || []).length < mailDelivery.LISTED_PIECES_MAX
-          ? mailDelivery.countListedPieces(data || []) : await mailDelivery.countPieces(unopened);
-        const urgent = (data || []).filter(m => m.priority === 'urgent' || m.priority === 'high');
-        const urgentCount = urgent.filter(m => !m.bundle_id).length
-          + new Set(urgent.filter(m => m.bundle_id).map(m => m.bundle_id)).size;
-        return { unread_count: unreadCount, urgent_count: urgentCount, last_item_at: data?.[0]?.delivered_at || null };
+        return await mailUnread.countDrawer(drawer, { userId, homeIds, now });
       } catch (error) {
         logger.error(`Failed to count drawer ${drawer}`, { error: error.message });
         return { unread_count: 0, urgent_count: 0, last_item_at: null };
@@ -1399,13 +1363,16 @@ router.post('/earn/close/:offerId', verifyToken, validate(closeOfferSchema), asy
   }
 });
 
-// POST /api/mailbox/v2/earn/save/:offerId — Save an offer
+// POST /api/mailbox/v2/earn/save/:offerId — Save an offer: it shows in Saved, under Offers. It used to only write down
+// that the button was pressed, so "Offer saved" was never true.
 router.post('/earn/save/:offerId', verifyToken, async (req, res) => {
   try {
+    const answer = await require('../services/saved/offerSaves').saveOffer(req.params.offerId, req.user.id);
+    if (answer.status !== 200) return res.status(answer.status).json({ error: answer.error });
     await logMailEvent('offer_saved', null, req.user.id, { offer_id: req.params.offerId });
     return res.json({ message: 'Offer saved' });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error' });
+    return res.status(500).json({ error: "We couldn't save this offer. Please try again." });
   }
 });
 

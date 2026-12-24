@@ -58,6 +58,8 @@ data class WeeklyHoursForm(
     /** True when schedule has never had rules and the user hasn't dirtied it yet
      *  (mirrors iOS WeeklyHoursEditorViewModel.isUnset = allOff && !isDirty). */
     val isDirty: Boolean = false,
+    /** How many days have hours of their own, or none. */
+    val overrideCount: Int = 0,
 ) {
     val allDaysOff: Boolean get() = days.none { it.enabled }
     val hasNoRules: Boolean get() = days.all { it.blocks.isEmpty() }
@@ -152,6 +154,7 @@ class WeeklyHoursEditorViewModel
                                         schedule.timezone.isNullOrBlank() ||
                                             schedule.timezone == ZoneId.systemDefault().id,
                                     days = days,
+                                    overrideCount = result.data.overrides.count { it.scheduleId == scheduleId },
                                 ),
                             )
                     }

@@ -41,6 +41,7 @@ import {
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
+import ApproveDeclineSheet from "@/components/scheduling/bookings/ApproveDeclineSheet";
 import ScopePills from "@/components/scheduling/bookings/ScopePills";
 import ShareBookingSheet from "@/components/scheduling/bookings/ShareBookingSheet";
 import { SegmentedTabs } from "@/components/scheduling/bookings/primitives";
@@ -59,6 +60,9 @@ import {
 } from "@/components/scheduling/bookings/format";
 
 type Tab = "upcoming" | "pending" | "past" | "cancelled";
+
+/** As long as the pause the iPhone and Android apps make. */
+const DOUBLE_CLICK_MS = 600;
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "upcoming", label: "Upcoming" },
@@ -279,33 +283,39 @@ export default function BookingsInboxPage() {
     [rows, eventNames],
   );
 
-  const quickAction = useCallback(
-    async (row: Row, action: "approve" | "decline") => {
+  // The request being turned down: asked about first, with its reason.
+  const [declining, setDeclining] = useState<Row | null>(null);
+  const answeredAt = useRef(0);
+
+  /** Its row goes, and the next one moves up under the pointer. */
+  const answered = useCallback(
+    (row: Row) => {
+      answeredAt.current = Date.now();
+      void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
+      setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
+      // The count is the server's: its own notice of this may have counted it already.
+      quietly.current = true;
+      setReloadKey((k) => k + 1);
+    },
+    [queryClient],
+  );
+
+  const approve = useCallback(
+    async (row: Row) => {
+      // The rest of a double click would approve the next person, and take their payment.
+      if (Date.now() - answeredAt.current < DOUBLE_CLICK_MS) return;
       setBusyId(row.booking.id);
       try {
-        if (action === "approve") {
-          await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
-          toast.success("Booking approved.");
-        } else {
-          await api.scheduling.declineBooking(
-            row.booking.id,
-            undefined,
-            row.ownerRef,
-          );
-          toast.success("Request declined.");
-        }
-        void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
-        setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
-        // The count is the server's: its own notice of this may have counted it already.
-        quietly.current = true;
-        setReloadKey((k) => k + 1);
+        await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
+        toast.success("Booking approved.");
+        answered(row);
       } catch (err) {
         toast.error(decodeError(err).message);
       } finally {
         setBusyId(null);
       }
     },
-    [queryClient],
+    [answered],
   );
 
   const past = tab === "past" || tab === "cancelled";
@@ -464,14 +474,30 @@ export default function BookingsInboxPage() {
                     unread={tab === "pending"}
                     quickActions={tab === "pending" && maySayYes(row)}
                     busy={busyId === row.booking.id}
-                    onApprove={() => quickAction(row, "approve")}
-                    onDecline={() => quickAction(row, "decline")}
+                    onApprove={() => approve(row)}
+                    onDecline={() => setDeclining(row)}
                   />
                 ))}
               </div>
             </section>
           ))}
         </div>
+      )}
+
+      {declining && (
+        <ApproveDeclineSheet
+          open
+          onClose={() => setDeclining(null)}
+          booking={declining.booking}
+          eventName={declining.eventName}
+          owner={declining.ownerRef}
+          pillar={declining.pillar}
+          initialMode="decline"
+          onDone={() => {
+            toast.success("Request declined.");
+            answered(declining);
+          }}
+        />
       )}
 
       {/* Approve and Decline wait on what this person may do for the business: unread, the page says so. */}

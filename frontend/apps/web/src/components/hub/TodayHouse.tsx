@@ -19,6 +19,7 @@ import {
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useKeptHeight } from '@/hooks/useKeptHeight';
+import { TAKEN_CARE_OF_KEPT } from '@/lib/takenCareOf';
 
 type Weekday = PickupCollection['weekdays'][number];
 const DAYS: Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -137,7 +138,7 @@ export interface NeedsYouRow {
   onOpen?: () => void;
 }
 
-const LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
+export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   mail: { icon: Mail, tile: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
   pickup: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
   still_coming: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
@@ -155,9 +156,9 @@ const LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   commerce_booking: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   business_orders: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
 };
-const OTHER = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
+export const OTHER_LOOK = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
 // Every "What do you need?" row (quotes to compare, a job to confirm): one look, whatever its kind.
-const DISPATCH = { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' };
+export const DISPATCH_LOOK = { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' };
 const FIRST_ROWS = 3;
 
 /** The height "Needs you" came to last time on this device, at this width of the window ("390:359"). */
@@ -167,7 +168,8 @@ const PLACE_ID = 'today-needs-you';
 const QUIET_HEIGHT = 57;
 
 // The server draws the page without knowing this device: its HTML takes the height from here before the first paint.
-const HOLD_SCRIPT = `(function(){try{var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
+// With the simpler Today on (lib/takenCareOf.ts), that card has a place of its own.
+const HOLD_SCRIPT = `(function(){try{if(localStorage.getItem('${TAKEN_CARE_OF_KEPT}'))return;var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
 
 /**
  * Where "Needs you" goes, right under the picture. Its rows come from several reads, after the page has drawn: until all are
@@ -210,7 +212,7 @@ export function TodayNeedsYouCard({ live, rows, quiet }: { live: NeedsYouRow[]; 
       <h2 id="today-house-needs-you" className="mb-1 text-xs font-bold uppercase tracking-wider text-app-text-muted">Needs you</h2>
       <ul className="divide-y divide-app-border-subtle">
         {shown.map((row) => {
-          const look = LOOK[row.type] ?? (row.type.startsWith('dispatch') ? DISPATCH : OTHER);
+          const look = NEED_LOOK[row.type] ?? (row.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
           const Icon = look.icon;
           const body = (
             <>

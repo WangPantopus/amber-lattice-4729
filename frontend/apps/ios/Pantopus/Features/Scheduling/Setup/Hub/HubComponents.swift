@@ -381,13 +381,17 @@ struct HubPausedBanner: View {
     }
 }
 
-/// Permission-gated read-only status row ("Managed by the home owner").
+/// Permission-gated read-only status row ("Managed by the home owner", "Managed by the business").
 struct HubReadOnlyStatus: View {
     let owner: SchedulingOwner
     let isPaused: Bool
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
+    }
+
+    private var managedBy: String {
+        if case .business = owner { "Managed by the business" } else { "Managed by the home owner" }
     }
 
     var body: some View {
@@ -397,7 +401,7 @@ struct HubReadOnlyStatus: View {
                 Text(isPaused ? "Bookings are paused" : "Accepting bookings")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Managed by the home owner").font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
+                Text(managedBy).font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
             }
             Spacer(minLength: Spacing.s2)
             Icon(.lock, size: 16, color: Theme.Color.appTextMuted)

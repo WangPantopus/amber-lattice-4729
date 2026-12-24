@@ -18,7 +18,7 @@ const {
   serializeUserIdentityForViewer,
 } = require('../serializers/identitySerializers');
 const { verifiedResidentUserIds } = require('../utils/identityProfiles');
-const { isUnpublishedBusiness, unpublishedBusinessIds } = require('../utils/visibilityPolicy');
+const { isUnpublishedBusiness, unpublishedBusinessIds, unpublishedAmong } = require('../utils/visibilityPolicy');
 const {
   chatAccessUnavailable,
   UNPUBLISHED_BUSINESS_REFUSAL,
@@ -41,6 +41,7 @@ const {
   hiddenGigRoomMembers,
   gigRoomRecipients,
   isRoomClosedForWrites,
+  readRoomForWrite,
 } = require('../services/chatGigRoomAccess');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { cardsForChat } = require('../services/chatCards');
@@ -49,11 +50,13 @@ const { momentQuotes, momentField, lastMessageMoments } = require('../services/m
 const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
 const { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, buildReactionSummary } = require('../services/chatSync');
 const chatRealtime = require('../services/chatRealtime');
+const syncChangedService = require('../services/syncChangedService');
 const { incCounter, recordHistogram, getSnapshot } = require('../services/chatMetrics');
 const pushService = require('../services/pushService');
 const notificationService = require('../services/notificationService');
 const rateLimit = require('express-rate-limit');
 const { pipeline } = require('stream/promises');
+const { randomUUID } = require('crypto');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const CHAT_DELETED_REDACT_DAYS = Math.max(parseInt(process.env.CHAT_DELETED_REDACT_DAYS || '180', 10) || 180, 1);
 const REDACTED_DELETED_MESSAGE = '[deleted message]';
@@ -307,6 +310,20 @@ async function unpublishedRoomRefusal(roomId, senderUserId) {
   return unpublishedDirectRoomRefusal(senderUserId, members.map((member) => member.user_id));
 }
 
+// The active people of a direct room and which of them are drafts or closed businesses, in one read.
+const DIRECT_MEMBER_LIMIT = 20;
+async function readDirectRoomMembers(roomId) {
+  const { data, error } = await supabaseAdmin.from('ChatParticipant')
+    .select('user_id, user:user_id(id, account_type, profile:BusinessProfile!BusinessProfile_business_user_id_fkey(business_user_id, is_published))')
+    .eq('room_id', roomId).eq('is_active', true).order('user_id').limit(DIRECT_MEMBER_LIMIT);
+  if (error || !Array.isArray(data)) throw blockCheckUnavailable();
+  const accounts = data.map((row) => row.user).filter(Boolean);
+  return {
+    ids: data.map((row) => String(row.user_id)),
+    unpublished: unpublishedAmong(accounts, accounts.flatMap((account) => account.profile || [])),
+  };
+}
+
 async function getBusinessMessagingMemberIds(businessUserId) {
   const ids = new Set([String(businessUserId)]);
   if (!(await isBusinessAccount(businessUserId))) {
@@ -374,10 +391,13 @@ async function retryMessage(clientMessageId, roomId, senderUserId, actorUserId) 
   return data;
 }
 
-async function roomMembership(roomId, userId, asBusinessUserId, { activeOnly = false } = {}) {
+// `roomRead`: the room's own read (readRoomForWrite, settled) when the caller has one under way.
+async function roomMembership(roomId, userId, asBusinessUserId, { activeOnly = false, roomRead = null } = {}) {
   const named = asBusinessUserId && String(asBusinessUserId) !== String(userId);
   // The caller's own row and, when no business is named, the task's business don't depend on each other.
-  const taskBusinessRead = named ? null : settle(taskBusinessInRoom(roomId, userId));
+  const taskBusinessRead = named ? null : settle(roomRead
+    ? roomRead.then((read) => taskBusinessInRoom(roomId, userId, settled(read)))
+    : taskBusinessInRoom(roomId, userId));
   const { data: own, error } = await supabaseAdmin
     .from('ChatParticipant')
     .select('*')
@@ -447,16 +467,9 @@ function getVisibleMessagePreview(message) {
 // task room the two share, including earlier unseen incoming messages in the
 // room just written to. Sending does not mark that room read.
 async function personRowUnread(userId, otherUserId) {
-  const roomIds = await personChatRoomIds(userId, otherUserId);
-  let unread = 0;
-  for (let offset = 0; offset < roomIds.length; offset += 200) {
-    const { data, error } = await supabaseAdmin.from('ChatParticipant')
-      .select('unread_count').eq('user_id', userId).eq('is_active', true)
-      .in('room_id', roomIds.slice(offset, offset + 200));
-    if (error) throw chatAccessUnavailable();
-    unread += (data || []).reduce((sum, row) => sum + (Number(row.unread_count) || 0), 0);
-  }
-  return unread;
+  const rooms = await personChatRooms(userId, otherUserId, null);
+  return rooms.reduce((sum, room) => sum + ([].concat(room.mine || [])
+    .reduce((total, row) => total + (Number(row.unread_count) || 0), 0)), 0);
 }
 
 // The owner and staff of a business in the room aren't members themselves, so their open business inbox hears its
@@ -549,9 +562,11 @@ async function readBusinessNotices(userId, businessUserId, roomIds) {
   }
 }
 
-async function emitNewMessage(io, { room, message, actorUserId, identityUserId }) {
+// The room's active members as the emitters below need them.
+const EMIT_MEMBER_COLUMNS = 'user_id, unread_count, user:user_id(account_type)';
+
+async function emitNewMessage(io, { room, message, actorUserId, identityUserId, members }) {
   const { connectedUsers } = require('../socket/chatSocketio');
-  const members = await readChatParticipants([room.id], 'user_id, unread_count, user:user_id(account_type)');
   const actor = String(actorUserId);
   const identity = String(identityUserId);
   const others = members.filter((row) => ![actor, identity].includes(String(row.user_id)));
@@ -578,7 +593,7 @@ async function emitNewMessage(io, { room, message, actorUserId, identityUserId }
   let own = base;
   if (!personChat) {
     own = { ...base, unread_for: Number(members.find((row) => String(row.user_id) === actor)?.unread_count) || 0 };
-  } else if (identity === actor && recipients.size === 1) {
+  } else if (identity === actor && recipients.size === 1 && connectedUsers.get(actor)?.size) {
     const [counterpart] = recipients;
     const unread = await personRowUnread(actor, counterpart).catch(() => null);
     if (unread !== null) own = { ...base, other_user_id: counterpart, unread_for: unread };
@@ -601,9 +616,8 @@ async function emitNewMessage(io, { room, message, actorUserId, identityUserId }
 
 // Mutation broadcasts use current membership, including staff acting for a
 // business. A stale Socket.IO room subscription is not access authorization.
-async function emitChatMutation(io, room, event, payload) {
+async function emitChatMutation(io, room, event, payload, members) {
   const { connectedUsers } = require('../socket/chatSocketio');
-  const members = await readChatParticipants([room.id], 'user_id, user:user_id(account_type)');
   // A room-wide read boundary is not a group delivery receipt. Clients may
   // project the other person's Read state only for this current direct pair.
   const receiptPayload = ['messages:read', 'messages:topic_read'].includes(event)
@@ -628,41 +642,46 @@ async function emitChatMutation(io, room, event, payload) {
 }
 
 async function emitCommittedChatChange(io, change, prepared) {
-  const { data: room, error: roomError } = prepared?.room
-    ? { data: prepared.room } : await supabaseAdmin.from('ChatRoom').select('id, type, gig_id').eq('id', change.r).maybeSingle();
+  // What the change needs is read together, not one after another: someone is waiting for it. A message this process
+  // just inserted arrives with all of it (`prepared`); a direct room's members come back with the insert itself.
+  // Nobody is connected to this process (a second API process hears every commit too): there is no one to tell.
+  if (require('../socket/chatSocketio').connectedUsers.size === 0) return Number(change.v || 0);
+  const messageChange = !['ChatRead', 'ChatTopicRead'].includes(change.t);
+  const readRow = () => {
+    if (change.t === 'ChatTopicRead') return supabaseAdmin.from('ChatTopicRead')
+      .select('last_read_message_id, last_read_message_at, read_at, participant:ChatParticipant!inner(is_active)')
+      .eq('room_id', change.r).eq('user_id', change.u).eq('topic_id', change.q)
+      .eq('participant.is_active', true).maybeSingle();
+    if (change.t === 'ChatRead') return supabaseAdmin.from('ChatParticipant')
+      .select('last_read_at, last_read_message_id, last_read_message_at')
+      .eq('room_id', change.r).eq('user_id', change.u).eq('is_active', true).maybeSingle();
+    return prepared?.message ? { data: prepared.message } : supabaseAdmin.from('ChatMessage').select('*').eq('id', change.m).maybeSingle();
+  };
+  const [{ data: room, error: roomError }, { data: row, error }, members] = await Promise.all([
+    prepared?.room ? { data: prepared.room }
+      : supabaseAdmin.from('ChatRoom').select('id, type, gig_id').eq('id', change.r).maybeSingle(),
+    readRow(),
+    prepared?.members || readChatParticipants([change.r], EMIT_MEMBER_COLUMNS),
+  ]);
   if (roomError) throw roomError;
   if (!room) return Number(change.v || 0);
-  if (change.t === 'ChatTopicRead') {
+  if (error) throw error;
+  if (!messageChange) {
     // The topic event has a separate name: old clients must never apply a
     // selected-topic boundary to every message in the room.
-    const { data: receipt, error } = await supabaseAdmin.from('ChatTopicRead')
-      .select('last_read_message_id, last_read_message_at, read_at, participant:ChatParticipant!inner(is_active)')
-      .eq('room_id', room.id).eq('user_id', change.u).eq('topic_id', change.q)
-      .eq('participant.is_active', true).maybeSingle();
-    if (error) throw error;
-    if (receipt && room.type === 'direct') await emitChatMutation(io, room, 'messages:topic_read', {
-      userId: change.u, roomId: room.id, topicId: change.q, readAt: receipt.read_at,
-      throughMessageId: receipt.last_read_message_id, throughCreatedAt: receipt.last_read_message_at,
-    });
+    const topic = change.t === 'ChatTopicRead';
+    if (row?.last_read_message_id && (!topic || room.type === 'direct')) await emitChatMutation(io, room,
+      topic ? 'messages:topic_read' : 'messages:read', {
+        userId: change.u, roomId: room.id, ...(topic ? { topicId: change.q } : {}),
+        readAt: topic ? row.read_at : row.last_read_at,
+        throughMessageId: row.last_read_message_id, throughCreatedAt: row.last_read_message_at,
+      }, members);
     return 0;
   }
-  if (change.t === 'ChatRead') {
-    const { data: participant, error } = await supabaseAdmin.from('ChatParticipant')
-      .select('last_read_at, last_read_message_id, last_read_message_at')
-      .eq('room_id', room.id).eq('user_id', change.u).eq('is_active', true).maybeSingle();
-    if (error) throw error;
-    if (participant?.last_read_message_id) await emitChatMutation(io, room, 'messages:read', {
-      userId: change.u, roomId: room.id, readAt: participant.last_read_at,
-      throughMessageId: participant.last_read_message_id, throughCreatedAt: participant.last_read_message_at,
-    });
-    return 0;
-  }
-  const { data: message, error } = prepared?.message
-    ? { data: prepared.message } : await supabaseAdmin.from('ChatMessage').select('*').eq('id', change.m).maybeSingle();
-  if (error) throw error;
+  const message = row;
   const version = Math.max(Number(change.v || 0), Number(message?.sync_version || 0));
   if (!message || message.deleted) {
-    await emitChatMutation(io, room, 'message:deleted', { messageId: change.m, roomId: room.id, sync_version: version });
+    await emitChatMutation(io, room, 'message:deleted', { messageId: change.m, roomId: room.id, sync_version: version }, members);
     return version;
   }
   // The insert's own snapshot has no reactions yet; skip that read on the recipient's path.
@@ -674,12 +693,12 @@ async function emitCommittedChatChange(io, change, prepared) {
   const reactions = summaries.get(message.id) || [];
   const safe = { ...serializeChatMessageForViewer(message, { people, moments }), reactions };
   if (change.insert) await emitNewMessage(io, {
-    room, message: safe, actorUserId: message.actor_user_id || message.user_id, identityUserId: message.user_id,
+    room, message: safe, actorUserId: message.actor_user_id || message.user_id, identityUserId: message.user_id, members,
   });
-  else await emitChatMutation(io, room, 'message:edited', { messageId: message.id, message: safe });
+  else await emitChatMutation(io, room, 'message:edited', { messageId: message.id, message: safe }, members);
   if (!change.insert || reactions.length) await emitChatMutation(io, room, 'message:reaction_updated', {
     messageId: message.id, roomId: room.id, sync_version: version, reactions,
-  });
+  }, members);
   return version;
 }
 
@@ -693,15 +712,19 @@ chatRealtime.setHandler(emitCommittedChatChange);
 // POST /messages and an organizer's Support Train reminder
 // (routes/supportTrains.js) both deliver through here. `people` names the
 // sender (loadChatPeople); without it they're looked up here.
-async function deliverNewMessage(io, { room, message, actorUserId, senderUserId = actorUserId, requestId = null, people = null }) {
+// `members`: the room's active members as they were when it was written, when the insert brought them back.
+async function deliverNewMessage(io, { room, message, actorUserId, senderUserId = actorUserId, requestId = null, people = null, members = null }) {
   const roomId = room.id;
   // The durable row was captured in the insert transaction, even if this process exits now.
   if (message.push_delivery_requested) require('../services/chatPushDelivery').wake();
-  const broadcast = serializeChatMessageForViewer(message, { people: people || await loadMessageSenders([message]) });
   if (io) {
     chatRealtime.announce({ t: 'ChatMessage', r: roomId, m: message.id, op: 'INSERT', v: message.sync_version },
-      { room, message, people });
+      { room, message, people, members });
   }
+  // The commit's own signal refreshes every member's badge on every API process (syncChangedService); without its
+  // listener, or for a message without a durable push, this process does both below.
+  if (message.push_delivery_requested && syncChangedService.isLive()) return;
+  const broadcast = serializeChatMessageForViewer(message, { people: people || await loadMessageSenders([message]) });
 
   // Push fresh badge counts (including total message count) immediately.
   let participantRows;
@@ -953,7 +976,7 @@ async function personChatRooms(userId, otherUserId, asBusinessUserId) {
   for (;;) {
     let query = supabaseAdmin.from('ChatRoom')
       .select('id, type, gig_id, message_revision, history_reset_revision, '
-        + 'mine:ChatParticipant!inner(user_id), other:ChatParticipant!inner(user_id)')
+        + 'mine:ChatParticipant!inner(user_id, unread_count), other:ChatParticipant!inner(user_id)')
       .in('type', ['direct', 'gig'])
       .eq('mine.user_id', identityUserId).eq('mine.is_active', true)
       .eq('other.user_id', otherUserId).eq('other.is_active', true)
@@ -2330,16 +2353,30 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     let senderUserId = userId;
     let committedRetryMessage = null;
 
-    // These reads don't depend on one another, so they start together; their answers are
-    // still applied in the order below, so each refusal is the one the sequential checks gave.
-    const membershipCheck = settle(roomMembership(roomId, userId, asBusinessUserId, { activeOnly: true }));
-    const closedCheck = settle(gigRoomClosed(roomId, userId, asBusinessUserId));
-    const roomRead = settle(supabaseAdmin.from('ChatRoom').select('id, type, gig_id, is_active').eq('id', roomId).single());
-    const otherMembersRead = settle(supabaseAdmin.from('ChatParticipant').select('user_id')
-      .eq('room_id', roomId).neq('user_id', userId).eq('is_active', true));
+    // Everything that can be read before the message is written starts at once: each round trip here is time both
+    // people wait. The answers are still applied in the order below, so each refusal is the one the sequential
+    // checks gave, and the database decides membership, blocks, topic, reply and files again as it inserts.
+    const roomRead = settle(readRoomForWrite(roomId));
+    const membershipCheck = settle(roomMembership(roomId, userId, asBusinessUserId, { activeOnly: true, roomRead }));
+    const closedCheck = settle(roomRead.then(async (read) => {
+      const known = settled(read);
+      return known ? (await closedGigRoomIds([known], userId, await verifiedBusinessIdentity(asBusinessUserId, userId))).has(String(known.id)) : false;
+    }));
+    // A direct room's people, with what decides whether they may write to each other. A room of more than
+    // DIRECT_MEMBER_LIMIT people isn't a direct one, and these rows go unused.
+    const directMembersRead = settle(readDirectRoomMembers(roomId));
+    const ownBlocksRead = settle(blockedUserIds(userId));
     // A person writing as themselves is the likely sender; a business or task identity reads its own below.
     const ownRetryRead = clientMessageId && !asBusinessUserId ? settle(retryMessage(clientMessageId, roomId, userId, userId)) : null;
     const ownPeopleRead = asBusinessUserId ? null : settle(loadChatPeople([userId]));
+    const attachedIds = [...new Set(fileIds.map((id) => String(id)))];
+    const filesRead = attachedIds.length ? settle(supabaseAdmin.from('File')
+      .select('id, user_id, file_url, original_filename, mime_type, file_size, is_deleted, file_type, metadata')
+      .in('id', attachedIds)) : null;
+    const replyRead = replyToId ? settle(supabaseAdmin.from('ChatMessage')
+      .select('id, room_id, deleted').eq('id', replyToId).maybeSingle()) : null;
+    const topicRead = req.body.topicId ? settle(supabaseAdmin.from('ConversationTopic')
+      .select('id, conversation_user_id_1, conversation_user_id_2').eq('id', req.body.topicId).maybeSingle()) : null;
 
     // Verify participant
     const participant = settled(await membershipCheck);
@@ -2352,9 +2389,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // ─── Pre-bid message limit for gig chats ───
     const PRE_BID_MESSAGE_LIMIT = 3;
 
-    const { data: room, error: roomError } = settled(await roomRead);
-
-    if (roomError) throw blockCheckUnavailable();
+    const room = settled(await roomRead);
     if (!room) return res.status(404).json({ error: 'Room not found' });
 
     // A task chat retired when its worker was released or bidding reopened keeps its
@@ -2370,15 +2405,15 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // ─── Block check for direct chats ───
     // For gig/group chats, blocking is handled differently (not enforced here).
     let directMemberIds = [];
-    if (room && room.type === 'direct') {
-      const { data: otherParticipants, error: participantsError } = settled(await otherMembersRead);
-      if (participantsError || !Array.isArray(otherParticipants)) throw blockCheckUnavailable();
-      for (const participant of otherParticipants) {
-        if (await isBlocked(userId, participant.user_id)) {
-          return res.status(403).json({ error: 'Unable to message this user' });
-        }
+    let directUnpublished = null;
+    if (room.type === 'direct') {
+      const directMembers = settled(await directMembersRead);
+      directUnpublished = directMembers.unpublished;
+      directMemberIds = directMembers.ids.filter((memberId) => memberId !== String(userId));
+      const blocked = settled(await ownBlocksRead);
+      if (directMemberIds.some((memberId) => blocked.has(memberId))) {
+        return res.status(403).json({ error: 'Unable to message this user' });
       }
-      directMemberIds = otherParticipants.map((participant) => participant.user_id);
     }
 
     // ─── Explicit business identity ───
@@ -2391,20 +2426,9 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // Every supported room can contain a business membership. Never silently
     // replace an explicitly chosen business sender with its staff member.
     if (asBusinessUserId) {
-      const canAct = await canReplyAsBusiness(asBusinessUserId, userId);
-      if (!canAct) {
-        return res.status(403).json({ error: 'You do not have permission to message as this business' });
-      }
-      const { data: businessParticipant, error: businessParticipantError } = await supabaseAdmin
-        .from('ChatParticipant')
-        .select('id')
-        .eq('room_id', roomId)
-        .eq('user_id', asBusinessUserId)
-        .eq('is_active', true)
-        .maybeSingle();
-
-      if (businessParticipantError) throw chatAccessUnavailable();
-      if (!businessParticipant) {
+      // roomMembership has just checked both: the caller may answer for this business, and `participant` is the
+      // business's own active membership of the room.
+      if (String(asBusinessUserId).toLowerCase() !== String(participant.user_id)) {
         return res.status(400).json({ error: 'This business is not a participant in the chat room' });
       }
       // A block between the business and anyone else in a direct conversation stops what is written as the business,
@@ -2423,7 +2447,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // A draft or closed business takes no messages in a direct room, whether it writes (as itself or through its
     // staff) or a person writes to it in a conversation they already have.
     if (room && room.type === 'direct') {
-      const refusal = await unpublishedDirectRoomRefusal(senderUserId, directMemberIds);
+      const refusal = await unpublishedDirectRoomRefusal(senderUserId, directMemberIds, directUnpublished);
       if (refusal) return res.status(403).json(refusal);
     } else if (asBusinessUserId && room.type !== 'gig') {
       // A group must not emit an unresolvable private business as its sender.
@@ -2434,11 +2458,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
 
     if (room && room.type === 'gig' && room.gig_id) {
       // Check if user is the gig poster or has a bid
-      const { data: gig } = await supabaseAdmin
-        .from('Gig')
-        .select('user_id, accepted_by')
-        .eq('id', room.gig_id)
-        .single();
+      const { gig } = room;
 
       const ownerCtx = gig
         ? await getGigOwnerMessagingContext(gig.user_id, userId)
@@ -2488,11 +2508,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // Validate and expand attachment payload.
     let attachmentPayload = [];
     if (fileIds && fileIds.length > 0) {
-      const uniqueFileIds = [...new Set(fileIds.map((id) => String(id)))];
-      const { data: files, error: fileErr } = await supabaseAdmin
-        .from('File')
-        .select('id, user_id, file_url, original_filename, mime_type, file_size, is_deleted, file_type, metadata')
-        .in('id', uniqueFileIds);
+      const uniqueFileIds = attachedIds;
+      const { data: files, error: fileErr } = settled(await filesRead);
 
       if (fileErr) {
         return res.status(400).json({ error: 'Failed to validate attached files' });
@@ -2539,6 +2556,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       return res.status(400).json({ error: 'Message text required' });
     }
 
+    // A direct room's members come back with the insert, so the other person's phone hears the message without
+    // another round trip. Everyone else's row needs its count from after the insert: those are read again.
     const insertMessage = async (payload) => supabaseAdmin
       .from('ChatMessage')
       .insert(payload)
@@ -2549,18 +2568,15 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
           username,
           name,
           profile_picture_url
-        )
+        )${room.type === 'direct' ? `,
+        delivery:room_id(members:ChatParticipant(is_active, ${EMIT_MEMBER_COLUMNS}))` : ''}
       `)
       .single();
 
     // ─── Validate cross-object references ───
 
     if (replyToId) {
-      const { data: replyTarget } = await supabaseAdmin
-        .from('ChatMessage')
-        .select('id, room_id, deleted')
-        .eq('id', replyToId)
-        .maybeSingle();
+      const { data: replyTarget } = settled(await replyRead);
 
       if (!replyTarget || replyTarget.room_id !== roomId || replyTarget.deleted) {
         return res.status(400).json({ error: 'Reply target not found in this room' });
@@ -2572,11 +2588,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       if (!['direct', 'gig'].includes(room.type)) {
         return res.status(400).json({ error: 'Invalid topic for this conversation' });
       }
-      const { data: topic, error: topicError } = await supabaseAdmin
-        .from('ConversationTopic')
-        .select('id, conversation_user_id_1, conversation_user_id_2')
-        .eq('id', topicId)
-        .maybeSingle();
+      const { data: topic, error: topicError } = settled(await topicRead);
 
       if (topicError) throw chatAccessUnavailable();
       if (!topic) {
@@ -2613,7 +2625,9 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     }
 
     // Insert message
+    const messageId = randomUUID();
     const messageData = {
+      id: messageId,
       push_delivery_requested: true,
       room_id: roomId,
       user_id: senderUserId,
@@ -2649,7 +2663,10 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
 
     let supportsMetadataColumn = true;
     const insertStartMs = Date.now();
+    // Its commit is announced before the insert's reply gets here; deliverNewMessage answers that signal.
+    chatRealtime.expectInsert(messageId);
     let { data: message, error } = await insertMessage(messageData);
+    if (error) chatRealtime.releaseInsert(messageId);
 
     // Attachment admission is rechecked while holding its File locks in the
     // inserting transaction; a deletion can win after the earlier REST read.
@@ -2731,10 +2748,13 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     }
 
     const insertedMs = Date.now();
+    const members = [].concat(message.delivery?.members || []).filter((member) => member.is_active);
+    delete message.delivery;
     const people = await senderPeople;
     // Realtime delivery is announced synchronously inside deliverNewMessage; the sender's
     // acceptance doesn't also wait for the badge-recipient read and push hand-off after it.
-    deliverNewMessage(req.app.get('io'), { room, message, actorUserId: userId, senderUserId, requestId, people })
+    deliverNewMessage(req.app.get('io'), { room, message, actorUserId: userId, senderUserId, requestId, people,
+      members: members.length ? members : null })
       .catch((deliveryError) => logger.warn('chat_delivery_after_accept_failed', { requestId, roomId, errorCode: deliveryError.code }));
 
     const sendDurationMs = Date.now() - sendStartMs;
@@ -2748,7 +2768,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
-    if (err.code === 'CHAT_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
+    if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Message send error', { requestId: req.requestId, roomId: req.body.roomId, userId: req.user?.id, error: err.message });
     res.status(500).json({ error: 'Failed to send message' });
   }

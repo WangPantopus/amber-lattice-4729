@@ -207,7 +207,7 @@ public struct ReviewClaimDetailView: View {
                         }
                     }
                     if detail.claim.requiresDisputeReview {
-                        Text("This disputed claim needs the dedicated dispute review flow.")
+                        Text("This home already has an owner, or the claim is disputed. Decide it at pantopus.com.")
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     } else if !isReviewable {
                         TerminalStateBanner(state: detail.claim.state)

@@ -1,0 +1,448 @@
+'use strict';
+
+/**
+ * "Needs you" for the simpler Today (docs/product/autopilot-v2/10-first-part-contract.md, section 3): one item that leads,
+ * the rest behind one line, and "You're all set" only when everything has answered. Behind the switch `taken_care_of`.
+ *
+ * The same sources as needsYou.js, read as the person, plus what each app used to add by itself (a business's new orders,
+ * ready pickups, bills, quotes, the next appointment, mail and tomorrow's bins), with the apps' own filters. Each source
+ * has needsYou's 1.5 seconds. Here only a refusal (403 or 404) means there is nothing: anything else that fails makes the
+ * answer `partial`, never `quiet`. Order and words are written in code, never by the model; nothing is stored.
+ */
+
+const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { isFeatureEnabledOrThrow } = require('../featureFlagService');
+const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { nextHouseholdPickup } = require('../addressCalendarService');
+const { actingForBusiness } = require('../businessActing');
+const { listReceived } = require('../businessMoney/receivedInvoices');
+const { money } = require('../businessMoney/shared');
+const moneyCards = require('../moneyCards');
+const customerTransactions = require('../customerTransactions');
+const { schedulingOn } = require('../scheduling/schedulingShared');
+const { unopenedMail } = require('../mailUnread');
+const { isUuid, clip, homesOf, zoneOr } = require('./assistantKit');
+const { sources: old, withinTime } = require('./needsYou');
+const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
+const takingCare = require('./takingCare');
+const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
+
+// The five steps of 07-ui-design-spec.md section 4.
+const STEP = { closing: 1, commitment: 2, waiting: 3, timely: 4, optional: 5 };
+const GROUPS = ['soon', 'today', 'later'];
+// Something this close to closing, or to being due, is "Before 8:00".
+const SOON_MS = 3 * 60 * 60 * 1000;
+const TASK_DAYS = 7;
+const PICKUPS_APART = 2;
+const PICKUP_FROM_HOUR = 16;
+const PICKUP_WORDS = { garbage: 'garbage', recycling: 'recycling', yard_waste: 'yard waste', bulk_pickup: 'bulk items' };
+// A day without a time is saved as 9 AM that day, by every app and by the assistant.
+const DAY_ONLY_HOUR = 9;
+
+const joined = (...parts) => parts.filter(Boolean).join(' · ') || null;
+const open = (label, link) => ({ kind: 'open', label, style: 'plain', link });
+const listed = (words) => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+// What an app may say it can open (`opens`), by the link.
+const LINKS = [
+  ['plan_requests', /^pantopus:\/\/plans\/[^/?]+\/requests$/], ['plan', /^pantopus:\/\/plans\/[^/?]+$/],
+  ['task', /^pantopus:\/\/homes\/[^/]+\/tasks\//], ['home_members', /^pantopus:\/\/homes\/[^/]+\/members/],
+  ['notifications', /^pantopus:\/\/notifications/], ['connections', /^pantopus:\/\/connections/],
+  ['assistant', /^pantopus:\/\/assistant/], ['post', /^pantopus:\/\/posts\//], ['dispatch', /^pantopus:\/\/dispatch\//],
+  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/businesses\/[^/]+\/orders$/],
+  ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
+  ['mailbox', /^pantopus:\/\/mailbox/],
+];
+const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
+
+// ─── What today's list already reads, said the new way ─────────────────────
+
+// By the old list's type: its step, whether the chance is gone once its time passes, and the button.
+const KNOWN = {
+  plan_requests: { step: STEP.waiting, closes: true, label: 'See who asked' },
+  home_invite: { step: STEP.waiting, closes: true, label: 'See the invitation', noLine: true },
+  household_request: { step: STEP.waiting, label: 'See the request' },
+  connection_request: { step: STEP.waiting, label: 'See the request' },
+  question_answered: { step: STEP.timely, label: 'See the answers' },
+  dispatch_changed: { step: STEP.waiting, label: 'See the new terms' },
+  dispatch_done: { step: STEP.waiting, label: 'Take a look' },
+  dispatch_quotes: { step: STEP.waiting, closes: true, label: 'See the quotes' },
+  dispatch_pay: { step: STEP.waiting, closes: true, label: 'Go to the payment', verb: 'Pay' },
+  dispatch_invite: { step: STEP.waiting, closes: true, label: 'See the request' },
+  dispatch_item_offer: { step: STEP.waiting, closes: true, label: 'See the offers' },
+  dispatch_item_pay: { step: STEP.waiting, closes: true, label: 'Go to the payment', verb: 'Pay' },
+  dispatch_item_confirm: { step: STEP.waiting, label: 'Take a look' },
+  dispatch_item_window: { step: STEP.waiting, label: 'See the time' },
+  dispatch_job: { step: STEP.commitment, label: 'See the job', noLine: true },
+};
+
+const byWords = (at, now) => (daysFrom(at, now) === 0 ? clock(at, now) : dayWords(at, now));
+
+function fromOld(item, read) {
+  const known = KNOWN[item.type] || { step: STEP.waiting, label: 'Take a look' };
+  const at = item.due_at ? inZone(item.due_at, read.timeZone) : null;
+  const ahead = at && at > read.now;
+  return {
+    id: item.id, type: item.type, step: known.step, closes: Boolean(known.closes),
+    title: item.title, subtitle: item.subtitle || null,
+    line: ahead && known.closes && !known.noLine ? `${known.verb || 'Answer'} by ${byWords(at, read.now)}` : null,
+    deadline: at, hideAfter: known.closes && ahead ? at : null,
+    link: item.link, subject: item.subject || null, actions: [open(known.label, item.link)],
+  };
+}
+
+const stillComing = (item, read) => {
+  const at = item.due_at ? inZone(item.due_at, read.timeZone) : null;
+  const plan = item.subject.id;
+  return {
+    id: item.id, type: 'still_coming', step: STEP.waiting, closes: true, title: item.title, subtitle: item.subtitle || null,
+    line: at && at > read.now ? `It starts ${daysFrom(at, read.now) === 0 ? `at ${clock(at, read.now)}` : dayAndTime(at, read.now)}` : null,
+    deadline: at, hideAfter: at, link: item.link, subject: item.subject,
+    actions: [
+      { kind: 'still_coming', label: "I'm coming", style: 'filled', plan_id: plan, coming: true },
+      { kind: 'still_coming', label: "Can't make it", style: 'plain', plan_id: plan, coming: false },
+    ],
+  };
+};
+
+const carried = (run) => async (read) => (await run(read)).map((item) => (item.type === 'still_coming' ? stillComing(item, read) : fromOld(item, read)));
+
+/** The person's own tasks, and overdue ones that are nobody's: another member's are theirs to do. */
+async function taskItems(read) {
+  const { now, timeZone, homeId } = read;
+  const { homes } = await read.homes();
+  const items = [];
+  for (const { home, task } of await old.openTasks(read)) {
+    const mine = String(task.assigned_to || '') === String(read.userId);
+    if (task.assigned_to && !mine) continue;
+    const can = task.capabilities || {};
+    const due = task.due_at ? inZone(task.due_at, timeZone) : null;
+    const days = due ? daysFrom(due, now) : null;
+    const dayOnly = Boolean(due) && due.hour === DAY_ONLY_HOUR && due.minute === 0;
+    const overdue = Boolean(due) && (days < 0 || (due < now && !dayOnly));
+    if (!mine && !(overdue && (can.can_edit || can.can_complete))) continue;
+    if (due && days > TASK_DAYS) continue;
+    // "Coming up at home" on this screen lists the shown home's tasks from tomorrow on.
+    if (due && days >= 1 && home.id === homeId) continue;
+    const link = `pantopus://homes/${home.id}/tasks/${task.id}`;
+    let line = null;
+    if (due && days === 0) line = dayOnly ? 'Due today' : `${overdue ? 'Was due at' : 'By'} ${clock(due, now)}`;
+    else if (due) line = `${overdue ? 'Was due' : 'Due'} ${dayWords(due, now)}`;
+    items.push({
+      id: `task:${task.id}`, type: 'task', step: STEP.commitment, title: clip(task.title, 70) || 'A task at home',
+      subtitle: joined(mine ? 'For you' : 'For anyone at home', homes.length > 1 ? clip(home.city, 40) : null), line,
+      deadline: dayOnly ? due.endOf('day') : due, hideAfter: null, link, subject: { type: 'task', id: task.id, home_id: home.id },
+      actions: [
+        ...(can.can_complete ? [{ kind: 'task_done', label: 'Done', style: 'filled', home_id: home.id, task_id: task.id }] : []),
+        open('See the task', link),
+      ],
+    });
+  }
+  return items;
+}
+
+const NUDGE_TYPES = {
+  plan_weather: { type: 'plan_weather', step: STEP.commitment },
+  follow_up: { type: 'check_back', step: STEP.timely },
+};
+
+async function nudgeItems(read) {
+  return (await old.openNudges(read)).map(({ row, request }) => {
+    const { type, step } = NUDGE_TYPES[request?.kind] || { type: 'suggestion', step: STEP.optional };
+    const link = `pantopus://assistant?nudge=${row.id}`;
+    return {
+      id: `nudge:${row.id}`, type, step, title: clip(row.title, 80) || 'A suggestion from Pantopus',
+      subtitle: capital(dayWords(inZone(row.created_at, read.timeZone), read.now)), line: null, deadline: null, hideAfter: null,
+      link, subject: request?.subject || null, actions: [open('Take a look', link)], about: request?.subject || null,
+    };
+  });
+}
+
+// ─── What each app used to add by itself ───────────────────────────────────
+
+/** New orders waiting for a yes, for each business where the person has a seat and their role handles orders. */
+async function businessOrderItems(read) {
+  const seats = await businessSeats(read);
+  if (!seats.length) return [];
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, business_user_id, placed_at, accept_deadline_at')
+    .in('business_user_id', seats.map((seat) => seat.id)).eq('status', 'placed').order('placed_at', { ascending: true }).limit(500);
+  if (error) throw new Error(`New orders read failed: ${error.message}`);
+  const waiting = seats.map((seat) => ({ seat, orders: (data || []).filter((order) => order.business_user_id === seat.id) })).filter(({ orders }) => orders.length);
+  const allowed = await Promise.all(waiting.map(async ({ seat }) => {
+    const acting = await actingForBusiness({ businessUserId: seat.id, actorUserId: read.userId, permission: 'orders.manage' });
+    if (!acting.ok && ![403, 404].includes(acting.status)) throw new Error('Order access check failed');
+    return acting.ok;
+  }));
+  return waiting.filter((_, i) => allowed[i]).map(({ seat, orders }) => {
+    const first = orders[0].placed_at ? inZone(orders[0].placed_at, read.timeZone) : null;
+    const closing = orders.map((order) => order.accept_deadline_at).filter(Boolean).map((at) => inZone(at, read.timeZone)).sort((a, b) => a - b);
+    const next = closing.find((at) => at > read.now) || null;
+    const link = `pantopus://businesses/${seat.id}/orders`;
+    return {
+      id: `business_orders:${seat.id}`, type: 'business_orders', step: STEP.closing,
+      title: `${orders.length} new ${orders.length === 1 ? 'order' : 'orders'} at ${seat.name}`,
+      subtitle: first ? `${orders.length === 1 ? 'It' : 'The first'} came in ${daysFrom(first, read.now) === 0 ? `at ${clock(first, read.now)}` : dayAndTime(first, read.now)}` : null,
+      line: next ? `Answer by ${byWords(next, read.now)}` : null, deadline: next,
+      hideAfter: closing.length === orders.length ? closing[closing.length - 1] : null,
+      link, subject: { type: 'business', id: seat.id }, actions: [open('See the orders', link)],
+    };
+  });
+}
+
+/** The person's own orders ready to pick up: up to two on their own, more as one. */
+async function readyOrderItems(read) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, order_number, ready_at, business:business_user_id(name, username)')
+    .eq('customer_user_id', read.userId).eq('status', 'ready').not('placed_at', 'is', null).order('ready_at', { ascending: true }).limit(50);
+  if (error) throw new Error(`Ready orders read failed: ${error.message}`);
+  const ready = data || [];
+  const nameOf = (order) => clip(order.business?.name || order.business?.username, 50);
+  const base = { type: 'order_ready', step: STEP.closing, line: null, deadline: null, hideAfter: null };
+  if (ready.length > PICKUPS_APART) {
+    const link = 'pantopus://activity?tab=active';
+    return [{ ...base, id: 'order_ready:all', title: `${ready.length} orders are ready`, subtitle: [...new Set(ready.map(nameOf).filter(Boolean))].join(', ') || null,
+      link, subject: null, actions: [open('Show codes', link)] }];
+  }
+  return ready.map((order) => {
+    const link = `pantopus://order/${order.id}`;
+    return { ...base, id: `order_ready:${order.id}`, title: order.order_number ? `Order ${order.order_number} is ready` : 'Your order is ready', subtitle: nameOf(order),
+      link, subject: { type: 'order', id: order.id }, actions: [open('Show code', link)] };
+  });
+}
+
+/** What the person owes now, one each. A payment a person already made is not a bill. */
+async function billItems(read) {
+  const { invoices } = await listReceived(read.userId, { pageSize: 50, state: 'owed' });
+  return invoices.filter((invoice) => invoice.kind !== 'payment' && invoice.way_in !== 'person_pay').map((invoice) => {
+    const asked = invoice.kind === 'request';
+    // A due date is a day, saved at midnight UTC.
+    const day = invoice.due_date ? new Date(invoice.due_date).toISOString().slice(0, 10) : null;
+    const due = day ? DateTime.fromISO(day, { zone: zoneOr(read.timeZone) }).endOf('day') : null;
+    const link = `pantopus://invoice/${invoice.id}`;
+    const name = clip(invoice.from?.name, 50) || (asked ? 'Someone' : 'a business');
+    const what = clip(moneyCards.whatFor(invoice), 60);
+    return {
+      id: `${asked ? 'money_request' : 'bill'}:${invoice.id}`, type: asked ? 'money_request' : 'bill', step: asked ? STEP.waiting : STEP.commitment,
+      title: asked ? `${name} asked you for ${money(invoice.total_cents)}` : `Bill from ${name}`,
+      subtitle: asked ? what : joined(money(invoice.total_cents), what),
+      line: due ? `${daysFrom(due, read.now) < 0 ? 'Was due' : 'Due'} ${dayWords(due, read.now)}` : null,
+      deadline: due, hideAfter: null, link, subject: { type: 'invoice', id: invoice.id },
+      actions: [open(asked ? 'See the request' : 'See the bill', link)],
+    };
+  });
+}
+
+/** Quotes a business sent by itself, as one, and new times suggested for the person's bookings. */
+async function answerItems(read) {
+  const bookings = schedulingOn();
+  const { items } = await customerTransactions.list(read.account, { filter: 'action_needed', kind: bookings ? 'booking,quote' : 'quote', limit: 50 });
+  const out = [];
+  let quotes = items.filter((item) => item.kind === 'quote' && item.needs_action);
+  if (quotes.length && read.dispatch) {
+    // A "What do you need?" request compares its own quotes in its own row.
+    const own = new Set((await myRequests(read)).flatMap((request) => (request?.quotes || []).map((quote) => quote?.quote_id)).filter(Boolean));
+    quotes = quotes.filter((item) => !own.has(item.id));
+  }
+  if (quotes.length) {
+    const ends = quotes.map((item) => item.action?.by).filter(Boolean).map((at) => inZone(at, read.timeZone)).filter((at) => at > read.now).sort((a, b) => a - b);
+    const link = 'pantopus://activity?tab=active';
+    out.push({
+      id: 'quote:waiting', type: 'quote', step: STEP.waiting, closes: true,
+      title: quotes.length === 1 ? '1 quote waiting from a local pro' : `${quotes.length} quotes waiting from local pros`,
+      subtitle: [...new Set(quotes.map((item) => clip(item.business?.name, 50)).filter(Boolean))].slice(0, 3).join(', ') || null,
+      line: ends[0] ? `Answer by ${byWords(ends[0], read.now)}` : null, deadline: ends[0] || null,
+      hideAfter: ends.length === quotes.length ? ends[ends.length - 1] : null, link, subject: null,
+      actions: [open(quotes.length === 1 ? 'See the quote' : 'See the quotes', link)],
+    });
+  }
+  for (const item of items.filter((one) => one.kind === 'booking' && one.action?.key === 'answer_new_time')) {
+    const link = 'pantopus://activity?tab=bookings';
+    const start = item.starts_at ? inZone(item.starts_at, read.timeZone) : null;
+    out.push({
+      id: `booking_new_time:${item.id}`, type: 'booking_new_time', step: STEP.waiting, closes: true,
+      title: `New time for ${clip(item.title, 60) || 'your booking'}`, subtitle: joined(clip(item.detail_text, 80), clip(item.business?.name, 50)),
+      line: null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id }, actions: [open('See the new time', link)],
+    });
+  }
+  return out;
+}
+
+/** The next appointment of today and tomorrow the business said yes to (one with a new time to answer is above). */
+async function appointmentItems(read) {
+  const { bookingsOf } = require('../scheduling/myBookings');
+  const { describeBookings } = require('../scheduling/bookingPlace');
+  const found = await bookingsOf(read.account, { from: read.now.toUTC().toISO(), to: read.now.startOf('day').plus({ days: 2 }).toUTC().toISO(), orThrow: true });
+  const next = found.filter((b) => b.status === 'confirmed' && !b.cohost_of_booking_id
+    && !(b.proposed_start_at && String(b.proposed_by) !== String(read.userId))).sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))[0];
+  if (!next) return [];
+  const words = (await describeBookings([next], { viewer: 'customer', viewerId: read.userId })).get(next.id) || {};
+  const at = inZone(next.start_at, read.timeZone);
+  const link = 'pantopus://activity?tab=bookings';
+  return [{
+    id: `appointment:${next.id}`, type: 'appointment', step: STEP.commitment, title: `Appointment ${dayWords(at, read.now)} at ${fullClock(at)}`,
+    subtitle: joined(clip(words.service_name, 60), clip(words.with_name, 50)), line: null, deadline: at, hideAfter: at, link,
+    subject: { type: 'booking', id: next.id }, actions: [open('See the booking', link)],
+  }];
+}
+
+async function mailItems(read) {
+  const count = await unopenedMail(read.userId, read.now.toJSDate());
+  if (!count) return [];
+  const link = 'pantopus://mailbox';
+  return [{ id: 'mail:unopened', type: 'mail', step: STEP.timely, title: 'You have mail', subtitle: `${count} unopened`, line: null, deadline: null, hideAfter: null,
+    link, subject: null, actions: [open('Open Mail', link)] }];
+}
+
+/** Tomorrow's bins, from 4 PM where the home is, and only for days the household set. */
+async function pickupItems(read) {
+  const { pickup, timeZone } = await nextHouseholdPickup(read.homeId, { userId: read.userId, now: read.now.toJSDate(), windowDays: 2 }).catch((err) => {
+    if ([403, 404].includes(err?.statusCode) || [403, 404].includes(err?.status)) return { pickup: null };
+    throw err;
+  });
+  if (!pickup || pickup.days_until !== 1) return [];
+  const there = read.now.setZone(zoneOr(timeZone));
+  if (there.hour < PICKUP_FROM_HOUR) return [];
+  return [{ id: `pickup:${read.homeId}:${pickup.date}`, type: 'pickup_tomorrow', step: STEP.commitment, title: 'Pickup is tomorrow',
+    subtitle: capital(listed(pickup.kinds.map((kind) => PICKUP_WORDS[kind]))), line: null, deadline: null, today: true, hideAfter: there.endOf('day'),
+    link: null, subject: { type: 'home', id: read.homeId }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }] }];
+}
+
+// ─── The order and the words ───────────────────────────────────────────────
+
+/** A suggestion about a plan, post or task that already has its own item says nothing new. */
+function withoutRepeats(items) {
+  const has = new Set(items.filter((item) => !item.about && item.subject?.id).map((item) => `${item.subject.type}:${item.subject.id}`));
+  return items.filter((item) => item.type !== 'suggestion' || !item.about?.id || !has.has(`${item.about.type}:${item.about.id}`));
+}
+
+/** Its step and its group. What closes within three hours is as urgent as it gets. */
+function placed(item, now) {
+  const left = item.deadline ? item.deadline.toMillis() - now.toMillis() : null;
+  const near = left != null && left > 0 && left <= SOON_MS;
+  const step = item.closes && near ? STEP.closing : item.step;
+  let group = 'later';
+  if (step === STEP.closing || (step === STEP.commitment && near)) group = 'soon';
+  // Someone who waits for an answer waits today, however late the answer may come.
+  else if (item.today || [STEP.waiting, STEP.timely].includes(step) || (item.deadline && daysFrom(item.deadline, now) <= 0)) group = 'today';
+  return { ...item, step, group };
+}
+
+const timeOf = (item) => (item.deadline ? item.deadline.toMillis() : Infinity);
+const inOrder = (a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.step - b.step || timeOf(a) - timeOf(b) || 0;
+
+/** "Before 8:00": the hour after the last thing in it is due; "Now" when none has a time. */
+function soonWords(items, now) {
+  const last = Math.max(...items.map(timeOf).filter((ms) => Number.isFinite(ms) && ms > now.toMillis()));
+  if (!Number.isFinite(last)) return null;
+  const at = DateTime.fromMillis(last, { zone: now.zone });
+  const hour = +at === +at.startOf('hour') ? at : at.startOf('hour').plus({ hours: 1 });
+  return hour.hasSame(now, 'day') ? clock(hour, now) : 'midnight';
+}
+
+function moreLine(more, now) {
+  if (!more.length) return null;
+  const next = Math.min(...more.map(timeOf).filter((ms) => ms > now.toMillis()));
+  const at = Number.isFinite(next) ? DateTime.fromMillis(next, { zone: now.zone }) : null;
+  // The end of the day is "due today", not a time to be ready by.
+  const timed = at && at.hasSame(now, 'day') && +at !== +at.endOf('day');
+  return `${more.length} more${timed ? `, next by ${clock(at, now)}` : ''}`;
+}
+
+function pageLine(soon, count, words) {
+  if (!soon) return null;
+  const first = words ? `${soon} before ${words}.` : `${soon} ${soon === 1 ? 'needs' : 'need'} you now.`;
+  return count > soon ? `${first} The rest can wait.` : first;
+}
+
+const view = ({ id, type, group, title, subtitle, line, deadline, hideAfter, link, subject, actions }) => ({
+  id, type, group, title, subtitle, line, deadline: deadline ? iso(deadline.toMillis()) : null, hide_after: hideAfter ? iso(hideAfter.toMillis()) : null, link, subject, actions,
+});
+
+const quietWords = (now) => ({ title: "You're all set.", line: `Enjoy your ${now.hour >= 4 && now.hour < 12 ? 'morning' : now.hour >= 12 && now.hour < 17 ? 'afternoon' : 'evening'}.` });
+
+/** The names an app sent in `opens`, or null when it sent none (then nothing is left out). */
+function openNames(opens) {
+  if (opens == null) return null;
+  return new Set((Array.isArray(opens) ? opens : [opens]).flatMap((names) => String(names).split(',')).map((name) => name.trim()).filter(Boolean));
+}
+
+const canOpen = (item, names) => !names || (item.link ? names.has(linkKind(item.link)) : item.actions.some((action) => names.has(action.kind)));
+
+/**
+ * GET /api/ai/needs-you?view=today.
+ * @param {{ user: object, homeId?: string|null, opens?: string|null, deviceZone?: string|null, now?: Date }} ctx
+ *   user: the signed-in person (req.user).
+ */
+async function needsYouToday({ user, homeId = null, opens = null, deviceZone = null, now: at = new Date() }) {
+  const viewer = { id: user.id, role: user.role || null };
+  let partial = false;
+  const failed = (source, error) => {
+    partial = true;
+    logger.warn('needs_you.source_failed', { userId: user.id, view: 'today', source, error: error?.message });
+  };
+  const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
+  const [zone, plans, dispatch] = await Promise.all([zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch')]);
+  let homes = null;
+  const read = {
+    userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true,
+    homeId: isUuid(homeId) ? homeId.toLowerCase() : null, homes: () => (homes ||= homesOf(user.id, { orThrow: true })),
+  };
+  const mail = isLaunchFeatureEnabled('mailbox');
+  const sources = [
+    ['business_orders', businessOrderItems],
+    ['orders', readyOrderItems],
+    ['plans', plans ? carried(old.planItems) : null],
+    ['tasks', taskItems],
+    ['bills', billItems],
+    ['appointment', schedulingOn() ? appointmentItems : null],
+    ['pickup', read.homeId ? pickupItems : null],
+    ['answers', answerItems],
+    ['home_invite', carried(old.inviteItems)],
+    ['household_request', carried(old.householdRequestItems)],
+    ['connection_request', carried(old.connectionItems)],
+    ...(dispatch ? dispatchSources.map(([name, run]) => [name, carried(run)]) : []),
+    ['mail', mail ? mailItems : null],
+    ['question_answered', carried(old.questionItems)],
+    ['nudges', nudgeItems],
+  ].filter(([, run]) => run);
+  // The line under Needs you is told beside it; it never makes the list partial.
+  const [results, taking] = await Promise.all([
+    Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
+    withinTime(takingCare.summary(user.id, at)).catch((err) => {
+      logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
+      return null;
+    }),
+  ]);
+  const found = [];
+  results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
+
+  const names = openNames(opens);
+  const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);
+  const items = all.filter((item) => canOpen(item, names)).map((item) => placed(item, read.now)).sort(inOrder);
+  const elsewhere = all.filter((item) => !canOpen(item, names) && item.step !== STEP.optional).length;
+  const [lead = null, ...more] = items;
+  const soon = items.filter((item) => item.group === 'soon');
+  const before = soon.length ? soonWords(soon, read.now) : null;
+  const titles = { soon: before ? `Before ${before}` : 'Now', today: 'Today', later: 'Later' };
+  const state = partial ? 'partial' : items.length || elsewhere ? 'items' : 'quiet';
+  return {
+    view: 'today',
+    as_of: iso(at),
+    time_zone: zone,
+    state,
+    lead: lead ? view(lead) : null,
+    more: more.map(view),
+    more_line: moreLine(more, read.now),
+    page_line: pageLine(soon.length, items.length, before),
+    groups: GROUPS.filter((key) => items.some((item) => item.group === key)).map((key) => ({ key, title: titles[key] })),
+    quiet: state === 'quiet' ? quietWords(read.now) : null,
+    problem: !partial ? null : lead
+      ? { title: "We couldn't check everything.", line: 'Something else may be waiting.' }
+      : { title: "We couldn't check what needs you", line: "Something may be waiting. Things you've set up, like a weekly plan, may still go ahead." },
+    elsewhere: elsewhere ? { count: elsewhere, line: `${elsewhere} ${elsewhere === 1 ? 'thing is' : 'things are'} waiting in the Pantopus phone app.` } : null,
+    taking_care: taking,
+  };
+}
+
+module.exports = { needsYouToday };

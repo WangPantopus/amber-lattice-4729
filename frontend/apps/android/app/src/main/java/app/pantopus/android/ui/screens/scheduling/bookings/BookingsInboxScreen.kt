@@ -31,8 +31,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +90,7 @@ object BookingsInboxTags {
 
 private const val TOAST_MS = 2000L
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookingsInboxScreen(
     onBack: () -> Unit = {},
@@ -102,6 +105,7 @@ fun BookingsInboxScreen(
     val searching by viewModel.searching.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val decline by viewModel.decline.collectAsStateWithLifecycle()
     val mayShare by viewModel.mayShare.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -177,7 +181,7 @@ fun BookingsInboxScreen(
                             sections = s.sections,
                             onOpen = { id -> onNavigate(viewModel.detailRoute(id)) },
                             onApprove = viewModel::approve,
-                            onDecline = viewModel::decline,
+                            onDecline = viewModel::openDecline,
                         )
                 }
             }
@@ -193,6 +197,18 @@ fun BookingsInboxScreen(
             )
         }
         toastText?.let { Toast(text = it, modifier = Modifier.align(Alignment.TopCenter)) }
+    }
+    decline?.let { sheet ->
+        ApproveDeclineSheet(
+            state = sheet,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismiss = viewModel::dismissDecline,
+            onApprove = {},
+            onExpandDecline = {},
+            onSelectReason = viewModel::selectDeclineReason,
+            onSetNote = viewModel::setDeclineNote,
+            onDecline = viewModel::confirmDecline,
+        )
     }
 }
 

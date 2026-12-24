@@ -46,6 +46,7 @@ const { isAssistantOff } = require('../assistantBudget');
 const { userTimeZone } = require('../chatContext');
 const { clip, isUuid } = require('../assistantKit');
 const agentRecord = require('../agentRecord');
+const pauses = require('../pauses');
 
 // ─── Kinds and limits ──────────────────────────────────────────────────────
 
@@ -421,9 +422,25 @@ async function pushNudge(row) {
 const MEMORY_REVIEW_TYPE = 'assistant_memory_review';
 const RULE_TYPE = 'assistant_rule';
 
+// What "Pause all" stops among the nudges: a check-back and a plan alert. Suggestions and the brief go on.
+const PAUSED_KINDS = new Set(['follow_up', 'plan_you_like']);
+
+/**
+ * Whether a held push is about something its owner has paused since. A pickup reminder goes to the member it is for, and
+ * it is the person who set it up whose pause stops it, never the member's own.
+ */
+async function pausedSince(row) {
+  if (row.type !== RULE_TYPE) return PAUSED_KINDS.has(row.metadata?.kind) && pauses.isPaused(row.user_id);
+  if (!isUuid(row.metadata?.rule_id)) return false;
+  const { data: rule, error } = await supabaseAdmin.from('AgentRule').select('user_id').eq('id', row.metadata.rule_id).maybeSingle();
+  if (error) throw new Error(`Rule read failed: ${error.message}`);
+  return Boolean(rule) && pauses.isPaused(rule.user_id);
+}
+
 /** A held push goes only if the nudge is still current and wanted when quiet hours end. */
 async function heldPushDropped(row) {
   if (!(Date.parse(row.metadata?.expires_at) > Date.now())) return true;
+  if (await pausedSince(row)) return true;
   // About the person's own data, a rule they turned on, or asked for by them (a follow-up): neither Suggestions
   // nor a mute drops it, only its expiry.
   if (row.type === MEMORY_REVIEW_TYPE || row.type === RULE_TYPE || row.metadata?.requested === true) return false;

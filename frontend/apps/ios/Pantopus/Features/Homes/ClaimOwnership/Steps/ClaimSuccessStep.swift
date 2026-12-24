@@ -11,11 +11,9 @@ import SwiftUI
 
 struct ClaimSuccessStep: View {
     let homeName: String?
-    /// Extra line describing what the submission actually did — a
-    /// parallel claim, or a challenge that opened against the current
-    /// verified household. Derived from the backend's
-    /// `routing_classification` (RN passes the same signal into its
-    /// `submitted` screen as `?parallel=1` / `?challenge=1`).
+    /// Extra line on what happens next: who reviews the document, and
+    /// what the current owner sees when the Home already has one (the
+    /// web's `submitted` page, `?challenge=1`).
     let outcomeNote: String?
 
     init(homeName: String? = nil, outcomeNote: String? = nil) {

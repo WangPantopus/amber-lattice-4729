@@ -37,6 +37,7 @@ const { linkFor } = require('./appGuide');
 const { DEFAULT_TIMEZONE } = require('./llm');
 const { isAssistantOff } = require('./assistantBudget');
 const agentRecord = require('./agentRecord');
+const pauses = require('./pauses');
 const { isUuid, clip, homesOf, zoneOr, firstNameOf } = require('./assistantKit');
 
 const KINDS = ['plan_repeat', 'pickup_reminder'];
@@ -246,8 +247,8 @@ async function ownRule(userId, id) {
   return data;
 }
 
-/** The last runs of each rule, newest first: { at, status, label, link }, with how many are going to a posted plan. */
-async function runsOf(rules) {
+/** The last runs of each rule, newest first: { run, status, plan, going }, with how many are going to a posted plan. */
+async function runDetails(rules) {
   const byRule = new Map();
   // One read per rule (a person has at most five), so a busy rule never crowds out an older one's runs.
   await Promise.all(rules.map(async (rule) => {
@@ -279,15 +280,25 @@ async function runsOf(rules) {
   for (const [ruleId, list] of byRule) {
     byRule.set(ruleId, list.map((run) => {
       const planId = run.outcome?.plan_id;
-      const plan = isUuid(planId) ? planById.get(planId) : null;
-      let label = run.summary || (run.status === 'done' ? 'Done' : "Couldn't run");
-      if (plan) label += plan.status === 'cancelled' ? ' · cancelled' : ` · ${seats.get(planId) || 0} going`;
       return {
-        at: iso(run.created_at),
+        run,
         status: stepStatus.get(run.id) || (run.status === 'done' ? 'done' : 'error'),
-        label,
-        link: plan ? linkFor('plan', plan.post_id) : null,
+        plan: (isUuid(planId) && planById.get(planId)) || null,
+        going: seats.get(planId) || 0,
       };
+    }));
+  }
+  return byRule;
+}
+
+/** The same as the rules list shows them: { at, status, label, link }. */
+async function runsOf(rules) {
+  const byRule = await runDetails(rules);
+  for (const [ruleId, list] of byRule) {
+    byRule.set(ruleId, list.map(({ run, status, plan, going }) => {
+      let label = run.summary || (run.status === 'done' ? 'Done' : "Couldn't run");
+      if (plan) label += plan.status === 'cancelled' ? ' · cancelled' : ` · ${going} going`;
+      return { at: iso(run.created_at), status, label, link: plan ? linkFor('plan', plan.post_id) : null };
     }));
   }
   return byRule;
@@ -494,8 +505,9 @@ const PAUSED_WORDS = {
 
 async function listRulesTool(_args, ctx) {
   const rows = await readRules(ctx.userId);
-  const runs = await runsOf(rows);
+  const [runs, paused] = await Promise.all([runsOf(rows), pauses.isPaused(ctx.userId).catch(() => false)]);
   return {
+    ...(paused ? { paused: 'They paused everything Pantopus does for them (Pause all, on Taken care of): none of these runs until they tap Resume there. Say so.' } : {}),
     rules: rows.map((row) => ({
       rule_id: row.id,
       kind: row.kind,
@@ -772,9 +784,9 @@ async function deleteRule(userId, id) {
 
 /** Rules that are due, each claimed by moving next_run_at ahead, so two servers never run one. */
 async function claimDue(kind, now, leaseMs) {
-  const { data, error } = await supabaseAdmin.from('AgentRule').select(RULE_FIELDS)
+  const { data, error } = await pauses.dueRows('user_id', (select) => supabaseAdmin.from('AgentRule').select(select(RULE_FIELDS))
     .eq('kind', kind).eq('enabled', true).lte('next_run_at', new Date(now).toISOString())
-    .order('next_run_at', { ascending: true }).limit(BATCH);
+    .order('next_run_at', { ascending: true }).limit(BATCH));
   if (error) throw new Error(`Due rules read failed: ${error.message}`);
   const mine = [];
   for (const rule of data || []) {
@@ -784,6 +796,13 @@ async function claimDue(kind, now, leaseMs) {
     if (claimed && claimed.length) mine.push(rule);
   }
   return mine;
+}
+
+/** Paused since the rule was claimed: it goes back as it was, and waits. */
+async function pausedMeanwhile(rule) {
+  if (!(await pauses.isPaused(rule.user_id))) return false;
+  await moveOn(rule, { next_run_at: rule.next_run_at });
+  return true;
 }
 
 /** A plan this host already posted at that start (a run that stopped after posting), or null. */
@@ -887,6 +906,7 @@ async function runPlanRepeats({ now = Date.now() } = {}) {
   let posted = 0;
   for (const rule of due) {
     try {
+      if (await pausedMeanwhile(rule)) continue;
       if ((await runPlanRepeat(rule, now)) === true) posted += 1;
     } catch (err) {
       // The claim runs out and the next tick tries again.
@@ -921,6 +941,13 @@ function pickupWords(kinds) {
   return `${joined[0].toUpperCase()}${joined.slice(1)} ${plural ? 'go' : 'goes'} out tonight.`;
 }
 
+/** That evening's time for a member: when their evening briefing comes, in the home's zone. */
+function eveningOf(local, prefs) {
+  const chosen = String(prefs.evening_briefing_time_local || '').slice(0, 5);
+  const [hour, minute] = [HHMM.test(chosen) ? chosen : EVENING_DEFAULT, EVENING_LATEST].sort()[0].split(':').map(Number);
+  return local.set({ hour, minute, second: 0, millisecond: 0 });
+}
+
 async function runPickupReminder(rule, now) {
   const memberId = rule.config?.member_user_id;
   const home = await homeRow(rule.home_id);
@@ -934,10 +961,8 @@ async function runPickupReminder(rule, now) {
   }
   const zone = resolveHomeTimezone(home, DEFAULT_TIMEZONE);
   const prefs = await memberPrefs(memberId);
-  const chosen = String(prefs.evening_briefing_time_local || '').slice(0, 5);
-  const [hour, minute] = [HHMM.test(chosen) ? chosen : EVENING_DEFAULT, EVENING_LATEST].sort()[0].split(':').map(Number);
   const local = DateTime.fromMillis(now, { zone });
-  const evening = local.set({ hour, minute, second: 0, millisecond: 0 });
+  const evening = eveningOf(local, prefs);
   // Not evening yet (or a late run after midnight): look again at tonight's time.
   if (local < evening) return moveOn(rule, { next_run_at: evening.toUTC().toISO() });
   const tomorrow = { next_run_at: evening.plus({ days: 1 }).toUTC().toISO() };
@@ -984,6 +1009,7 @@ async function runPickupReminders({ now = Date.now() } = {}) {
   let sent = 0;
   for (const rule of due) {
     try {
+      if (await pausedMeanwhile(rule)) continue;
       if ((await runPickupReminder(rule, now)) === true) sent += 1;
     } catch (err) {
       logger.warn('rules.pickup_reminder_failed', { ruleId: rule.id, error: err.message });
@@ -993,7 +1019,38 @@ async function runPickupReminders({ now = Date.now() } = {}) {
   return { claimed: due.length, sent };
 }
 
+// ─── After a pause (pauses.js) ─────────────────────────────────────────────
+
+/** A rule's next time when everything is resumed at `now`. A pickup evening that has begun is over: nothing goes out late. */
+async function nextAfterPause(rule, now) {
+  if (rule.kind === 'plan_repeat') return firstRunAt(rule.kind, rule.config, now);
+  const home = await homeRow(rule.home_id);
+  if (!home) return new Date(now).toISOString();
+  const local = DateTime.fromMillis(now, { zone: resolveHomeTimezone(home, DEFAULT_TIMEZONE) });
+  const evening = eveningOf(local, await memberPrefs(rule.config?.member_user_id));
+  return (local < evening ? evening : evening.plus({ days: 1 })).toUTC().toISO();
+}
+
+/** Resuming: every rule that is on gets its next time from now; a weekly plan whose weeks ran out meanwhile has ended. */
+async function restartAfterPause(userId, now) {
+  for (const rule of await readRules(userId)) {
+    if (!rule.enabled) continue;
+    const over = rule.kind === 'plan_repeat' && !(Date.parse(rule.ends_at) > now);
+    await moveOn(rule, over ? { enabled: false, paused_reason: 'ended' } : { next_run_at: await nextAfterPause(rule, now) });
+  }
+}
+
 module.exports = {
+  // For Taken care of (takingCare.js) and the pause.
+  readRules,
+  runDetails,
+  restartAfterPause,
+  eveningOf,
+  memberPrefs,
+  lastBy,
+  validSlot,
+  KINDS,
+  NOTICE_AHEAD_MS,
   ruleToolDefinitions,
   runRuleTool,
   RULE_CARD_TOOLS,
