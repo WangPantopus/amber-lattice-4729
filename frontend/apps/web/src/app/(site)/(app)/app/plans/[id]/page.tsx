@@ -23,6 +23,7 @@ import { toast } from '@/components/ui/toast-store';
 import { ages, labelFor } from '@/components/plans/PlanKindFields';
 import PlanDatePoll, { type ParticipationProps } from '@/components/plans/PlanDatePoll';
 import PlanInvitations, { InviteFriend } from '@/components/plans/PlanInvitations';
+import { askAboutTable } from '@/components/tableRequests/moves';
 import { BringList, ChipInCard, GiftCard, downloadCalendar } from '@/app/(site)/plans/[id]/GuestAnswer';
 import PlanPhotoAlbum from '@/components/plans/PlanPhotoAlbum';
 import { PlanAfterActions, isPlanToday } from '@/components/plans/PlanFollowUp';
@@ -631,6 +632,7 @@ export default function PlanPage() {
 }
 
 function HostTools({ plan, busy, run }: ParticipationProps) {
+  const client = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
   return (
     <section className="space-y-3 border-t border-app pt-4">
@@ -660,7 +662,10 @@ function HostTools({ plan, busy, run }: ParticipationProps) {
                   : 'Cancel this plan and tell the guests?',
               )
             )
-              run(() => plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined));
+              run(async () => {
+                const { table_question: question } = await plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined);
+                void askAboutTable(client, question);
+              });
           }}
         >
           {plan.repeat && (

@@ -399,6 +399,14 @@ export interface NeedAction {
   week_id?: string;
   /** With "plan_tell_open": what the group is told about ("weather" or "table"). */
   about?: string;
+  /** With "table_take" and "table_let_go", and with "plan_tell_open" about a table. */
+  request_id?: string;
+  /** With "table_elsewhere": what to ask another café for. */
+  at?: string;
+  people?: number;
+  /** With "plan_change": the time to fill in, or the list of places to open at. */
+  starts_at?: string | null;
+  place?: boolean;
   /** With "booking_new_time_yes" and "booking_new_time_no": the time that was on the screen. */
   booking_id?: string;
   start_at?: string;
@@ -451,9 +459,9 @@ function deviceZone(): { device_time_zone?: string } {
   }
 }
 
-/** `opens`: the kinds of links this client can open; the server leaves the rest out. */
-export async function getNeedsYouToday(homeId: string | null, opens: string[]): Promise<NeedsYouToday> {
-  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...deviceZone() }, QUIET);
+/** `opens`: the kinds of links this client can open; the server leaves the rest out. `kept`: the item first on the screen now, which `more_line_kept` leaves out. */
+export async function getNeedsYouToday(homeId: string | null, opens: string[], kept: string | null = null): Promise<NeedsYouToday> {
+  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...(kept ? { kept } : {}), ...deviceZone() }, QUIET);
 }
 
 // ─── Finding things (`finding_things`; docs/product/autopilot-v2/11-finding-things-contract.md) ───
@@ -569,6 +577,8 @@ export interface TakenCareControl {
   /** With "plan_tell_open". */
   plan_id?: string;
   about?: string;
+  /** And which table, when it is about one. */
+  request_id?: string;
 }
 
 export interface TakenCareRow {

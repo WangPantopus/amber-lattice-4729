@@ -14,6 +14,10 @@ export const TAKEN_CARE_OF_PATH = '/app/taken-care-of';
 export const NEEDS_YOU_PATH = '/app/today/needs-you';
 export const MEMORY_PATH = '/app/settings/memory';
 export const WEEK_PATH = '/app/today/week';
+/** A table asked for at a café, by its request. */
+export const TABLES_PATH = '/app/tables';
+/** The café's side of them. */
+export const cafeTablesPath = (businessId: string) => `/app/businesses/${businessId}/tables`;
 
 /** The account the switch was last on for, on this device: its Today starts on the new screen instead of changing to it. */
 export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
@@ -24,6 +28,8 @@ const FINDING_THINGS_KEPT = 'pantopus.findingThings';
 const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
 /** And for `plan_messages`. */
 const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
+/** And for `table_requests`. */
+const TABLE_REQUESTS_KEPT = 'pantopus.tableRequests';
 
 function keptFor(key: string): string | null {
   try {
@@ -79,5 +85,7 @@ function useInnerSwitch(name: string, key: string, enabled: boolean): { on: bool
 export const useFindingThings = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('finding_things', FINDING_THINGS_KEPT, enabled);
 /** Your week (`your_week`). */
 export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);
+/** Asking a café for a table (`table_requests`). */
+export const useTableRequests = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('table_requests', TABLE_REQUESTS_KEPT, enabled);
 /** Telling a plan's group, and the forecast on Taken care of (`plan_messages`). */
 export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);

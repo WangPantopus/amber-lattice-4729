@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +16,7 @@ import PlanScheduleFields, { readRepeat, readTimes } from './PlanScheduleFields'
 import PlanBusinessFields, { readBusinessFields } from './PlanBusinessFields';
 import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/components/reinvented/plan/WantToCome';
 import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
+import { askAboutTable } from '@/components/tableRequests/moves';
 import { askedStart } from '@/components/planMessages/planChange';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
@@ -185,8 +186,16 @@ function PlanEditor({
   const [audience, setAudience] = useState(
     initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || webDraft?.audience || 'nearby',
   );
+  // "Find another place first" (contract 15, 6.5) opens at the list of places.
+  const [anotherPlace] = useState(() => !!initial && !initial.business && query.get('place') === '1');
+  const meeting = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (!anotherPlace) return;
+    meeting.current?.scrollIntoView({ block: 'start' });
+    meeting.current?.querySelector('select')?.focus({ preventScroll: true });
+  }, [anotherPlace]);
   const [placeMode, setPlaceMode] = useState<PlaceMode>(
-    initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
+    anotherPlace ? 'public' : initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
   );
   const [offerDates, setOfferDates] = useState(!!initial?.dates || Boolean(webDraft?.offerDates));
   const poll =
@@ -238,6 +247,7 @@ function PlanEditor({
     onSuccess: async (plan) => {
       if (webDraft?.id) clearPendingPlan(webDraft.id);
       await client.invalidateQueries({ queryKey: ['plans'] });
+      if (initial) void askAboutTable(client, plan.table_question);
       router.replace(
         detailPath(plan.id) +
           (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations' : ''),
@@ -527,7 +537,7 @@ function PlanEditor({
             touch={(key) => dirty.current.add(key)}
           />
         )}
-        <fieldset className="space-y-3 border-t border-app pt-4">
+        <fieldset ref={meeting} className="scroll-mt-20 space-y-3 border-t border-app pt-4">
           <legend className="font-semibold">Meeting details</legend>
           {isBusiness ? (
             <PlanBusinessFields key={kind} business={business} kind={kind} initial={initial} />
