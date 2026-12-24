@@ -9,7 +9,8 @@
 //  blocks (Says, Known for, You and, doors) and your own tips. A tab with
 //  nothing isn't sent; with one tab left there is no tab bar. The top bar
 //  floats over the sky as round glass buttons and turns solid once the sky
-//  has gone under it. The rest comes from `PublicProfileView`, as today.
+//  has gone under it. The screen's buttons, sheets and the owner's own parts
+//  come from `PublicProfileView`, as on today's page.
 //
 
 import SwiftUI
@@ -41,6 +42,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     var onManagePieces: (@MainActor () -> Void)?
     /// Your own page on a server with pieces (phase 2): the editor, pushed, for a new piece or one started from a job.
     var onEditPiece: (@MainActor (ProfilePieceEditorStart) -> Void)?
+    /// Your own page: Saved, on one category or all of it (nil), from the Record tab's card.
     var onOpenSaved: (@MainActor (String?) -> Void)?
     @ViewBuilder let actions: () -> Actions
     /// Your own page: the tips only you see, on the first tab after its lead blocks.
@@ -76,29 +78,20 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         "profileSourcesTopAnchor"
     }
 
-    /// The first tab's opening run: drawn above the tabs, as board 1 does.
-    private static func isLead(_ block: ProfilePageBlockDTO) -> Bool {
-        switch block.content {
-        case .notice, .cards, .linesForYou, .wall, .says, .knownFor, .knownForWrite, .knownForHidden, .inCommon, .doors: true
-        case .lines: block.id == "key_lines"
-        default: false
-        }
-    }
-
     private var person: ProfileSourcesTab? {
         content.tab(.person)
     }
 
     /// `key_lines` sits inside the header card. Only the owner's notices come before it.
     private var keyLines: [ProfilePageLineDTO] {
-        let lead = person?.blocks.prefix { Self.isLead($0) }
+        let lead = person?.blocks.prefix { $0.isLead }
         guard let key = lead?.first(where: { $0.id == "key_lines" }), case let .lines(lines, _) = key.content else { return [] }
         return lines
     }
 
     private var leadBlocks: [ProfilePageBlockDTO] {
         guard let blocks = person?.blocks else { return [] }
-        let lead = Array(blocks.prefix { Self.isLead($0) })
+        let lead = Array(blocks.prefix { $0.isLead })
         return lead.filter { $0.id != "key_lines" }
     }
 
@@ -110,7 +103,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
 
     private func tabBlocks(_ tab: ProfileSourcesTab) -> [ProfilePageBlockDTO] {
         guard tab.key == .person else { return tab.blocks }
-        return Array(tab.blocks.drop { Self.isLead($0) })
+        return Array(tab.blocks.drop { $0.isLead })
     }
 
     private var selected: ProfileSourcesTab? {
