@@ -17,8 +17,8 @@ const guidance = {
 // Probation (a request nobody answered in 7 days) has its own guidance; next_step stays what older apps know.
 const probationGuidance = {
   active: { title: 'You’re on probation', body: 'Nobody in the household answered your request in 7 days, so you’re on probation. Household records stay private until someone there says yes or you verify your address by mail.' },
-  ended: { title: 'The household said no', body: 'Someone in the household said you don’t live here, so your probation ended. If you do live here, verify your address by mail. Pantopus will review your proof, and your access stays off until then.' },
-  review: { title: 'Pantopus is reviewing your proof', body: 'You verified this address by mail after the household said no. Pantopus is reviewing it, and your access stays off until then.' },
+  ended: { title: 'The household said no', body: 'Someone in the household said you don’t live here, so your access ended. If you do live here, verify your address by mail. Pantopus will review your proof, and your access stays off until then.' },
+  review: { title: 'Pantopus is reviewing your proof', body: 'Someone in the household said you don’t live here, and you verified this address by mail. Pantopus is reviewing it, and your access stays off until then.' },
   declined: { title: 'Pantopus kept the household’s answer', body: 'Pantopus reviewed your proof of this address and kept the household’s no. If you have new proof, you can verify by mail again and Pantopus will take another look.' },
 };
 
@@ -43,6 +43,10 @@ export function residencyNextStep(progress: homes.PersonalResidencyProgress, hom
   if (progress.next_step === 'home') actions.push({ label: 'Open Home', href: `/app/homes/${homeId}/dashboard`, primary: true });
   if (progress.next_step === 'resubmit') actions.push({ label: 'Check address and send again', href: `/app/homes/new?joinHome=${homeId}`, primary: true });
   if (needsRequest) actions.push({ label: 'Check address', href: `/app/homes/new?joinHome=${homeId}`, primary: true });
+  // The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again.
+  const mailAfterNo = progress.next_step === 'resubmit' && !progress.probation;
+  if (mailAvailable && mailAfterNo) body = 'If you live here, verify your address by mail and Pantopus will review it. Or check the street, apartment and how you live here, then send your request again.';
+  if (mailAvailable && mailAfterNo) actions.push({ label: 'Verify by mail', href: `/app/homes/${homeId}/verify-postcard`, primary: false });
   if (mailAvailable && ((progress.next_step === 'address_verification' && !needsRequest) || mailBack)) {
     actions.push({ label: 'Verify by mail', href: `/app/homes/${homeId}/verify-postcard`, primary: true });
   }

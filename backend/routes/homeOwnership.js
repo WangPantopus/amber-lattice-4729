@@ -363,6 +363,11 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
       initialState = 'pending_review';
     }
 
+    // A landlord's document for a home their renter added: Pantopus reviews it (policy.evaluateRentalFirewall).
+    if (!isResidencyClaim && method === 'doc_upload' && ['rental', 'managed_property'].includes(home.tenure_mode)) {
+      initialState = 'pending_review';
+    }
+
     const { data: claim, error } = await supabaseAdmin
       .from('HomeOwnershipClaim')
       .insert({
@@ -526,6 +531,8 @@ router.get('/:id/ownership-claims', verifyToken, async (req, res) => {
     // Mask claimant details by default
     const maskedClaims = (claims || []).filter(c => homeClaimRoutingService.isOpenForReview(c)).map(c => ({
       ...c,
+      // Pantopus reviews a claim against the household; the documents and what Pantopus asked stay with the claimant.
+      ...(homeClaimRoutingService.isAgainstHousehold(c) ? { evidence: [], review_note: null } : {}),
       claimant: {
         masked: true,
         account_age_days: c.claimant?.created_at
@@ -588,7 +595,10 @@ router.get('/:id/ownership-claims/:claimId', verifyToken, async (req, res) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     const result = await homeClaimReviewService.read({ homeId: req.params.id, claimId: req.params.claimId, actorId: req.user.id });
-    const approval = await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
+    // Pantopus reviews a claim against the household, so what approval needs, the name on the claimant's ID included, stays
+    // with Pantopus.
+    const approval = homeClaimRoutingService.isAgainstHousehold(result.claim)
+      ? null : await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
     res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
@@ -1738,6 +1748,38 @@ router.post('/:id/removal-votes/:voteId/vote', removalVoteNoStore, verifyToken, 
 router.post('/:id/removal-votes/:voteId/contest', removalVoteNoStore, verifyToken, async (req, res) => {
   try { res.json(await homeRemovalVotes.contest({ homeId: req.params.id, actorId: req.user.id, voteId: req.params.voteId })); }
   catch (err) { homeRemovalVotes.sendError(res, err); }
+});
+
+
+// ============================================================
+// "THIS PERSON MOVED OUT"
+// ============================================================
+// Someone who proved the address tells Pantopus that a past tenant moved out (services/homeMovedOutService.js). The
+// person is told and can answer; only Pantopus ends the membership.
+
+const homeMovedOut = require('../services/homeMovedOutService');
+const movedOutReportSchema = Joi.object({ target_user_id: Joi.string().uuid().required(),
+  note: Joi.string().trim().max(500).allow('', null) });
+const movedOutAnswerSchema = Joi.object({ note: Joi.string().trim().max(500).allow('', null) });
+
+router.get('/:id/moved-out-reports', removalVoteNoStore, verifyToken, async (req, res) => {
+  try { res.json(await homeMovedOut.list({ homeId: req.params.id, actorId: req.user.id })); }
+  catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+router.post('/:id/moved-out-reports', removalVoteNoStore, verifyToken, ownershipClaimLimiter, validate(movedOutReportSchema), async (req, res) => {
+  try {
+    const report = await homeMovedOut.report({ homeId: req.params.id, actorId: req.user.id,
+      targetId: req.body.target_user_id, note: req.body.note || null });
+    res.status(report.replayed ? 200 : 201).json({ reported: true });
+  } catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+router.post('/:id/moved-out-reports/:reportId/still-here', removalVoteNoStore, verifyToken, validate(movedOutAnswerSchema), async (req, res) => {
+  try {
+    res.json(await homeMovedOut.stillHere({ homeId: req.params.id, actorId: req.user.id, reportId: req.params.reportId,
+      note: req.body.note || null }));
+  } catch (err) { homeMovedOut.sendError(res, err); }
 });
 
 

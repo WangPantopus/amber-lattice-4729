@@ -73,7 +73,8 @@ BEGIN
  RAISE EXCEPTION 'Pending state revived previously verified access'; END IF;
  UPDATE public."HomeOccupancy" SET verified_at=NULL WHERE home_id=h AND user_id=a;
  UPDATE public."HomeResidencyClaim" SET status='rejected' WHERE home_id=h AND user_id=a;
- IF public.home_postcard_current_context(h,a,true)->>'code' IS DISTINCT FROM 'POSTCARD_ACCESS_REVIEW_REQUIRED' THEN
+ -- Proof after the household's no is a dispute for Pantopus (verify_home_postcard_current); it never opens access itself.
+ IF public.home_postcard_current_context(h,a,true)->>'dispute' IS DISTINCT FROM 'true' THEN
  RAISE EXCEPTION 'Postcard revived a rejected request'; END IF;
  UPDATE public."HomeResidencyClaim" SET status='pending' WHERE home_id=h AND user_id=a;
  UPDATE public."Home" SET owner_id=a WHERE id=h;

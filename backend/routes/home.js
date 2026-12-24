@@ -4990,15 +4990,20 @@ router.post('/:id/claim/:claimId/reject', verifyToken, validate(residencyRejecti
     if (!result.replayed) {
       // Home claims PR 4: a no ends probation (the membership is suspended), and asking again is refused. Their way
       // back is proof by mail, which goes to Pantopus review; the residency page offers it.
-      const probationEnded = result.occupancy?.verification_source === 'probation'
-        && result.occupancy.is_active === false && result.occupancy.verification_status === 'suspended_challenged';
+      const suspended = result.occupancy?.is_active === false && result.occupancy.verification_status === 'suspended_challenged';
+      const probationEnded = suspended && result.occupancy.verification_source === 'probation';
+      // Someone who had proved the address: Pantopus reviews the proof they gave (open_home_residency_dispute).
+      const inReview = suspended && result.occupancy.verification_source === 'address';
+      if (inReview) require('../services/homePostcardVerificationService').alertDispute(req.params.id, result.target_id);
       try {
         await require('../services/notificationService').createNotification({
           userId: result.target_id, type: 'residency_rejected', title: probationEnded ? 'Your probation ended' : 'Verification update',
           body: probationEnded
             ? "Someone in the household said you don't live there, so your probation ended. If you do live there, verify your address by mail and Pantopus will review it."
-            : "We couldn't verify you for this home. You can try again or verify by mail.",
-          icon: '📬', link: `/homes/${req.params.id}/${probationEnded ? 'residency' : 'waiting-room'}`,
+            : inReview
+              ? "Someone in the household said you don't live there. You proved the address by mail, so Pantopus is reviewing it. Your access stays off until then."
+              : "The household declined your request. If you live there, verify your address by mail and Pantopus will review it, or send your request again.",
+          icon: '📬', link: `/homes/${req.params.id}/residency`,
           metadata: { home_id: req.params.id, claim_id: req.params.claimId },
         });
       } catch (err) { logger.error('Residency rejection notification failed', { errorCode: err.code }); }

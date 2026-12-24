@@ -78,6 +78,13 @@ function waitingOn(claim, { documents = 0, documentsSinceRequest = 0 } = {}) {
   return documents > 0 ? 'reviewer' : 'claimant';
 }
 
+// A claim against the people already at the home (home_claim_against_household, migration 20261224014500): Pantopus
+// reviews it, and the household sees that it exists but not its documents.
+function isAgainstHousehold(claim) {
+  return claim?.routing_classification === 'challenge_claim' || claim?.claim_phase_v2 === 'challenged'
+    || claim?.challenge_state === 'challenged';
+}
+
 function hasQualifyingActiveChallenge(claim) {
   if (!claim || claim.merged_into_claim_id) {
     return false;
@@ -422,6 +429,7 @@ module.exports = {
   deriveClaimStrength,
   isChallengeStrengthEligible,
   syncClaimChallengeState,
+  isAgainstHousehold,
   getHomeResolutionSnapshot,
   recalculateHomeResolutionState,
   reconcileOperationalDisputeState,

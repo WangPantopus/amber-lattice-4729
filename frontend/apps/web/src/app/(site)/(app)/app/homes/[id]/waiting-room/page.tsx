@@ -39,7 +39,7 @@ function getStatusConfig(status: string, access: any): StatusConfig {
       }
       return { icon: ShieldHalf, iconColor: '#f59e0b', iconBg: 'bg-amber-100', title: 'Provisional access', body: 'Verify your address to unlock full home management features.' };
     case 'suspended_challenged':
-      return { icon: AlertCircle, iconColor: '#dc2626', iconBg: 'bg-red-100', title: 'Access suspended', body: 'Your access has been challenged by a household member. Contact support if you believe this is an error.' };
+      return { icon: AlertCircle, iconColor: '#dc2626', iconBg: 'bg-red-100', title: 'Access suspended', body: 'Someone in the household said you don\'t live here. If you verified this address by mail, Pantopus reviews it. Open Residency status to see where that stands.' };
     default:
       return { icon: Hourglass, iconColor: '#6b7280', iconBg: 'bg-gray-100', title: 'Verification required', body: 'Complete verification to access this home.' };
   }
@@ -152,6 +152,11 @@ function WaitingRoomContent() {
             <ActionCard icon={ShieldCheck} label="Landlord verification"
               desc={status === 'pending_approval' ? 'Check your approval status' : 'Request landlord approval'}
               onClick={() => router.push(`/app/homes/${homeId}/verify-landlord${returnQuery}`)} />
+          )}
+
+          {status === 'suspended_challenged' && (
+            <ActionCard icon={Clock} label="Residency status" desc="See what happens next"
+              onClick={() => router.push(`/app/homes/${homeId}/residency`)} />
           )}
 
           {mailAvailable && status !== 'pending_postcard' && status !== 'pending_approval' && (

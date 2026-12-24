@@ -15,6 +15,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import ErrorState from '@/components/ui/ErrorState';
 import InviteMemberModal from '@/components/home/InviteMemberModal';
 import HouseholdVotes from '@/components/home/members/HouseholdVotes';
+import MovedOutNotice from '@/components/home/members/MovedOutNotice';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import { RETURN_REFRESH_MS, transientFailure } from '@/components/home/returnRefresh';
@@ -87,6 +88,8 @@ function MembersContent() {
   // members they could ask the household about now.
   const [removalVotes, setRemovalVotes] = useState<HouseholdRemovalVote[]>([]);
   const [canStartVoteFor, setCanStartVoteFor] = useState<string[]>([]);
+  // "This person moved out" (GET /:id/moved-out-reports): a report about this person, and the members they reported or could.
+  const [movedOut, setMovedOut] = useState<api.homeOwnership.MovedOutReports | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<MemberTab>('members');
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
@@ -115,7 +118,7 @@ function MembersContent() {
     pageConfirmation.current = null;
     if (dialog && confirmStore.getSnapshot() === dialog) confirmStore.close(false);
     setRoleMenuFor(null); setMembers([]); setMyAccess(null); setAuditLog([]); setAuditError(''); setAccessRequests([]); setRequestsError(''); setMembersError(''); setBusyRequestId(null);
-    setRemovalVotes([]); setCanStartVoteFor([]);
+    setRemovalVotes([]); setCanStartVoteFor([]); setMovedOut(null);
   }, []);
   // A full load clears the page first. A background re-check (coming back to the page) keeps it and applies
   // only complete, verified answers; a refusal or an answer that doesn't verify reloads in full instead.
@@ -129,10 +132,10 @@ function MembersContent() {
     lastAttempt.current = Date.now();
     if (!background) setLoading(true);
     inFlight.current++;
-    const [membersRes, accessRes, auditRes, reqRes, votesRes] = await Promise.allSettled([
+    const [membersRes, accessRes, auditRes, reqRes, votesRes, movedOutRes] = await Promise.allSettled([
       api.homeIam.getHomeMembers(homeId), api.homeIam.getMyHomeAccess(homeId),
       api.homeIam.getAuditLog(homeId), api.getHouseholdAccessRequests(homeId, { status: 'pending' }),
-      api.homeOwnership.getRemovalVotes(homeId),
+      api.homeOwnership.getRemovalVotes(homeId), api.homeOwnership.getMovedOutReports(homeId),
     ]).finally(() => { inFlight.current--; });
     if (!current()) return;
     const memberRows = (value: any) => {
@@ -164,6 +167,7 @@ function MembersContent() {
     if (votesRes.status === 'fulfilled' && Array.isArray(votesRes.value?.votes) && Array.isArray(votesRes.value?.can_start_for)) {
       setRemovalVotes(votesRes.value.votes); setCanStartVoteFor(votesRes.value.can_start_for);
     }
+    if (movedOutRes.status === 'fulfilled' && Array.isArray(movedOutRes.value?.can_report)) setMovedOut(movedOutRes.value);
     setLoading(false);
   }, [homeId, retire]);
 
@@ -300,6 +304,33 @@ function MembersContent() {
     } catch (err: any) { if (current()) toast.error(err?.message || 'The vote couldn’t start. Please try again.'); }
   }, [homeId, canStartVoteFor, fetchData]);
 
+  // Tell Pantopus that a past tenant moved out. It changes nobody's access: Pantopus decides (homeMovedOutService).
+  const handleMovedOut = useCallback(async (member: any) => {
+    if (!homeId || typeof member.user_id !== 'string' || !movedOut?.can_report.includes(member.user_id)) return;
+    const name = member.display_name || chosenUsername(member.user?.username || member.username) || 'this member';
+    const revision = generation.current, token = api.getAuthToken(), origin = api.getApiBaseUrl();
+    const marker = localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY);
+    const current = () => generation.current === revision && api.getAuthToken() === token && api.getApiBaseUrl() === origin
+      && localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY) === marker && document.visibilityState !== 'hidden';
+    const confirmation = confirmStore.open({
+      title: `Did ${name} move out?`,
+      description: `We’ll tell Pantopus that ${name} doesn’t live here any more. ${name} keeps access until Pantopus decides, and is asked whether they still live here. They aren’t told who said so.`,
+      confirmLabel: 'Tell Pantopus',
+      variant: 'primary',
+    });
+    const dialog = confirmStore.getSnapshot();
+    pageConfirmation.current = dialog;
+    const yes = await confirmation;
+    if (pageConfirmation.current === dialog) pageConfirmation.current = null;
+    if (!yes || !current()) return;
+    try {
+      await api.homeOwnership.reportMovedOut(homeId, member.user_id);
+      if (!current()) return;
+      toast.success('Thanks. Pantopus will look into it and tell you.');
+      await fetchData();
+    } catch (err: any) { if (current()) toast.error(err?.message || 'That wasn’t sent. Please try again.'); }
+  }, [homeId, movedOut, fetchData]);
+
   const handleApproveAccessRequest = useCallback(async (requestId: string) => {
     if (!canManage || !homeId) return;
     const revision = generation.current, token = api.getAuthToken(), origin = api.getApiBaseUrl();
@@ -384,6 +415,7 @@ function MembersContent() {
         {membersError && <p role="alert" className="text-sm text-amber-800">{membersError}</p>}
       </div>
       <HouseholdVotes homeId={homeId} votes={removalVotes} onChanged={() => void fetchData()} />
+      {movedOut?.about_you && <MovedOutNotice homeId={homeId} report={movedOut.about_you} onChanged={() => void fetchData()} />}
 
       {/* Tabs */}
       <div className="flex border-b border-app-border mb-4 overflow-x-auto">
@@ -438,7 +470,17 @@ function MembersContent() {
                               : 'Claimed this home. A verified resident confirmed they live here.'}
                           </p>
                         )}
+                        {movedOut?.reported.includes(member.user_id) && (
+                          <p className="text-xs text-app-text-secondary mt-1">You said they moved out. Pantopus is looking into it.</p>
+                        )}
                       </div>
+                      {movedOut?.can_report.includes(member.user_id) && (
+                        <button type="button" onClick={() => void handleMovedOut(member)}
+                          aria-label={`Tell Pantopus that ${member.display_name || chosenUsername(member.user?.username || member.username) || 'this member'} moved out`}
+                          className="px-2 py-1 text-xs font-medium text-app-text-secondary border border-app-border rounded-lg hover:bg-app-hover transition flex-shrink-0">
+                          Moved out?
+                        </button>
+                      )}
                       {canStartVoteFor.includes(member.user_id) && (
                         <button type="button" onClick={() => void handleStartVote(member)}
                           aria-label={`Ask the household whether ${member.display_name || chosenUsername(member.user?.username || member.username) || 'this member'} lives here`}

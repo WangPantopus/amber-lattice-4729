@@ -43,6 +43,29 @@ async function emailClaimant({ userId, heading, paragraphs, quote = null, button
   }
 }
 
+/**
+ * Pantopus approved a new owner and, because the home was sold, ended these people's ownership and membership. Each is
+ * told in the app and by email, with what to do if it's wrong. Never names the new owner. Best effort: the decision stands.
+ */
+async function tellFormerOwners({ homeId, claimId, userIds }) {
+  let where = 'your home';
+  try {
+    const { data } = await db.from('Home').select('address, address2').eq('id', homeId).maybeSingle();
+    where = addressOf(data);
+  } catch (_) { /* Named generically. */ }
+  const ended = `Pantopus reviewed the documents of a new owner of ${where} and approved them, so your ownership there has ended and you no longer have access to its household.`;
+  for (const userId of new Set(userIds)) {
+    try {
+      await require('./notificationService').createNotification({ userId, type: 'ownership_ended', title: 'Your ownership has ended',
+        body: `${ended} If you still own it, contact help@pantopus.com right away.`, icon: '🏠', link: '/homes',
+        metadata: { home_id: homeId, claim_id: claimId }, idempotencyKey: `ownership-ended:${claimId}:${userId}` });
+    } catch (error) { logger.warn('Former owner notice failed', { errorCode: error?.code }); }
+    await emailClaimant({ userId, heading: `Your ownership of ${where} on Pantopus has ended`,
+      paragraphs: [ended, 'If you sold the home, there is nothing to do. If you still own it, write to help@pantopus.com right away and we will look at it again.'],
+      buttonLabel: 'Open My Homes', path: '/app/homes' });
+  }
+}
+
 /** Request info by email: the reviewer's note in full, and a button to the claim. The app notice went out already. */
 function emailMoreInfo({ userId, homeId, claimId, claimType, address, note }) {
   const where = address || 'your home';
@@ -123,4 +146,4 @@ async function tellClaimClosed({ claim, key }) {
   return true;
 }
 
-module.exports = { CLOSE_AFTER_DAYS, claimPagePath, emailClaimant, emailMoreInfo, remindAboutDocument, tellClaimClosed };
+module.exports = { tellFormerOwners, CLOSE_AFTER_DAYS, claimPagePath, emailClaimant, emailMoreInfo, remindAboutDocument, tellClaimClosed };

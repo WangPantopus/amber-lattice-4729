@@ -618,6 +618,26 @@ async function notifyRemovalVoteToReview({ caseId, home }) {
 }
 
 /**
+ * Someone who proved the address said a past tenant moved out (homeMovedOutService). The person keeps access until
+ * Pantopus decides. One email per case, with ids and the city only.
+ */
+async function notifyMovedOutToReview({ caseId, home, answered = false }) {
+  const to = await recipients();
+  if (!to.length || !caseId) return false;
+  const where = formatArea(home);
+  const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
+  const what = answered ? 'The person a moved-out report is about says they still live there.'
+    : 'A resident who proved the address says another member moved out. That member keeps access until it\'s decided, and was told.';
+  const decide = 'with {"outcome": "approved"} to end their membership, "rejected" to keep it, or "dismissed" to close the case.';
+  const text = [what, '', `Case: ${caseId}`, `Area: ${where}`, '', `Decide it: ${resolve} ${decide}`,
+    'Open cases: GET /api/admin/address-review/queue'].join('\n');
+  const html = `<p>${escapeHtml(what)}</p><ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li></ul>
+<p>Decide it: <code>${escapeHtml(resolve)}</code> ${escapeHtml(decide)}</p><p>Open cases: <code>GET /api/admin/address-review/queue</code></p>`;
+  return deliver({ to, subject: `[Pantopus] ${answered ? 'Answer to a moved-out report' : 'Moved-out report to review'} · ${where}`, text, html,
+    label: 'moved-out-to-review', meta: { caseId } });
+}
+
+/**
  * The address watch opened a case in the address review queue: a request to live at a home, or a home many people
  * are asking to live at, that a person should look at. One email per case addressReviewService.flagAddressWatch
  * says to send. It carries the case, home and account ids, the signal codes and the city: never the street address,
@@ -697,7 +717,7 @@ Close a case: <code>POST /api/admin/address-review/&lt;case id&gt;/resolve</code
 }
 
 /**
- * Someone a household turned down while on probation proved the address by mail, so an AddressReviewCase (trigger
+ * Someone a household turned down proved the address by mail, before or after the no, so an AddressReviewCase (trigger
  * probation_dispute) waits for Pantopus and their access stays off until it's decided (homePostcardVerificationService).
  * One email per case with the case id and how to decide it; never names or the address. No admin screen lists these
  * cases yet, so the email says which API calls do.
@@ -712,18 +732,18 @@ async function notifyProbationDisputeToReview({ caseId, home }) {
   if (!to.length || !caseId) return false;
 
   const where = formatArea(home);
-  const subject = `[Pantopus] Probation dispute to review · ${where}`;
+  const subject = `[Pantopus] Residency dispute to review · ${where}`;
   const resolve = `POST /api/admin/address-review/${caseId}/resolve`;
   const text = [
-    'A household said no to someone on probation, and they proved the address by mail. Their access stays off until it\'s decided.',
+    'A household said no to someone who proved the address by mail. Their access stays off until it\'s decided.',
     '',
     `Case: ${caseId}`,
     `Area: ${where}`,
     '',
-    `Decide it: ${resolve} with {"outcome": "approved"} to restore their membership, "rejected" to keep the household's no, or "dismissed" to close it without a decision (either way they can send proof again).`,
+    `Decide it: ${resolve} with {"outcome": "approved"} to let them in, "rejected" to keep the household's no, or "dismissed" to close it without a decision (either way they can send proof again).`,
     'Open cases: GET /api/admin/address-review/queue',
   ].join('\n');
-  const html = `<p>A household said no to someone on probation, and they <strong>proved the address by mail</strong>. Their access stays off until it’s decided.</p>
+  const html = `<p>A household said no to someone who <strong>proved the address by mail</strong>. Their access stays off until it’s decided.</p>
 <ul>
   <li>Case: <code>${escapeHtml(caseId)}</code></li>
   <li>Area: ${escapeHtml(where)}</li>
@@ -854,6 +874,7 @@ module.exports = {
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,
+  notifyMovedOutToReview,
   notifyAddressWatchCase,
   notifyPostcardReported,
   notifyProbationDisputeToReview,

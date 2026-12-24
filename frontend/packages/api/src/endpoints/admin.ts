@@ -67,6 +67,8 @@ export interface ClaimDetail {
   evidence: ClaimEvidence[];
   /** Null when it couldn't be read; approval itself still decides. */
   approval?: ClaimReviewApproval | null;
+  /** Who approving would affect; null when it couldn't be read. */
+  household?: { current_owners: { id: string; name: string | null }[]; other_members: number } | null;
   claim_session: { actor_id: string; session_scope: string; home_id: string; claim_id: string };
 }
 
@@ -89,6 +91,8 @@ export async function reviewClaim(
     note?: string;
     approve_as?: ClaimApprovalRole;
     identity_confirmed?: boolean;
+    /** The home was sold: approving also ends the current owners' ownership and membership. Off unless chosen. */
+    home_sold?: boolean;
   },
   sessionScope?: string,
 ): Promise<{ message: string }> {

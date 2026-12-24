@@ -719,7 +719,7 @@ internal fun ProfileSourcesPostsPage(
     loadFailed: Boolean,
     loading: Boolean,
     hiddenByBlock: Boolean,
-    onSayHi: () -> Unit,
+    onSayHi: (() -> Unit)?,
     onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {

@@ -1281,8 +1281,10 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   const displayReviewCount = reviewStats.total || profile.review_count || 0;
   const featuredSkills = Array.isArray(viewProfile.skills) ? viewProfile.skills : [];
   const blocked = connectionState === 'blocked';
-  // Someone you blocked can't be messaged (the block says so); the menu or Settings unblocks.
-  const canMessage = !blocked;
+  // Message is for people you're connected to or share a home with (founder, 2026-12-24), as the server's canMessageUser
+  // has it. Until where you stand is read, the page's own view says. Doors the person keeps open still open a chat.
+  const canMessage = !blocked && (shownSources?.view === 'household'
+    || (connectionKnown ? connectionState === 'connected' : shownSources?.view === 'connection'));
   const canFollow = !blocked && !followUnavailable;
 
   // Worker history: tasks done, no-shows and late cancels. The score (100 less 15 per no-show and 5 per late
@@ -1589,6 +1591,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
         relationship={previewing ? (previewAudience === 'connections' ? 'connected' : 'none') : connectionState}
         relationshipKnown={previewing || connectionKnown}
         relationshipFailed={!previewing && connectionFailed}
+        canMessage={previewing ? previewAudience === 'connections' : canMessage}
         busy={actionLoading}
         inert={previewing}
         onConnect={() => setConnectOpen(true)}

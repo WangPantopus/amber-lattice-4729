@@ -6,7 +6,7 @@ const claimConfig = require('../config/householdClaims');
 const claimPolicy = require('./homeClaimRoutingService');
 const property = require('./ai/propertyIntelligenceService');
 const valueEstimate = require('./propertyRecords/valueEstimate');
-const { serializeCountyRecord, serializePropertyRecord, serializeEstimate } = require('../serializers/countyRecordSerializer');
+const { serializeCountyRecord, serializePropertyRecord, serializeEstimate, isThin } = require('../serializers/countyRecordSerializer');
 const homeRecords = require('./propertyRecords/homeRecord');
 const estimates = require('./propertyRecords/estimates');
 const householdFacts = require('./householdFacts');
@@ -323,6 +323,16 @@ async function estimateAnswer(home, raw, household) {
     household: await householdPart(household) };
 }
 
+// Under a county's record that gives no year built or no size: the same estimates, as a last section with its own title and
+// sources, for the rows the record doesn't answer. It goes in after the household's part, which asks about and takes
+// problem reports on the record's own sections.
+async function withEstimate(answer, raw, facts) {
+  if (!answer.county_record || !isThin(facts)) return answer;
+  const floor = serializeEstimate(await estimates.forHome(raw), raw, facts);
+  for (const shown of floor ? [answer.county_record, answer.household?.record_view] : []) shown?.sections.push(floor.sections[0]);
+  return answer;
+}
+
 // `sharedFacts`: a build that draws a record section's note is asking, so a Home at an address with several homes on
 // record can show what all of them agree on (homeRecord.js agreedCopy). Other builds get today's answer.
 async function propertyDetail(homeId, actorId, { sharedFacts = false } = {}) {
@@ -361,16 +371,16 @@ async function propertyDetail(homeId, actorId, { sharedFacts = false } = {}) {
       // always has, so a measured figure never reaches a screen that can't say it was measured.
       const shown = record.copy && !sharedFacts && (record.copy.derived || record.copy.measured) ? { ...record.copy, derived: undefined, measured: undefined } : record.copy;
       const county = shown ? serializePropertyRecord(shown, await valueEstimate.forCopy(record.copy, raw)) : serializePropertyRecord(shared);
-      // A county that stopped publishing says so; the estimate is for homes no record ever covered.
+      // A county that stopped publishing says so; the estimate alone is for homes no record ever covered.
       if (!county && record.lookup !== 'pending' && record.reason !== 'withdrawn') {
         const floor = await estimateAnswer(home, raw, { homeId, home: columns, raw, access, actorId, problems });
         if (floor) return floor;
       }
-      return { home, attom_property_detail: null, source: county ? 'cache' : 'unavailable',
+      return withEstimate({ home, attom_property_detail: null, source: county ? 'cache' : 'unavailable',
         unavailable_reason: county ? null : (record.lookup === 'pending' ? 'LOOKUP_PENDING' : (record.reason === 'withdrawn' ? 'SOURCE_WITHDRAWN' : 'NO_PROPERTY_FOUND')), county_record: county,
         ...(county ? { provenance: homeRecords.provenanceOf(record.copy || shared) } : {}),
         // While the record is still being read, nothing asks for what it may answer.
-        household: record.lookup === 'pending' ? null : await householdPart({ homeId, home: columns, raw, access, actorId, problems, copy: county ? record.copy : null, countyRecord: county }) };
+        household: record.lookup === 'pending' ? null : await householdPart({ homeId, home: columns, raw, access, actorId, problems, copy: county ? record.copy : null, countyRecord: county }) }, raw, (record.copy || shared)?.facts);
     }
     const avm = await property.getCachedAttomValue(homeId);
     const result = await property.getHomeAttomPropertyDetail(raw);

@@ -724,10 +724,8 @@ internal fun PreviewHeaderActions(
                     modifier = Modifier.weight(1f),
                     testTag = "ownerPreviewJoin",
                 )
-            PreviewAudience.Neighbors -> {
+            PreviewAudience.Neighbors ->
                 ProfileActionButton("Connect", PantopusIcon.UserPlus, primary = true, onClick = {}, modifier = Modifier.weight(1f))
-                ProfileActionButton("Message", PantopusIcon.MessageSquare, primary = false, onClick = {}, modifier = Modifier.weight(1f))
-            }
             PreviewAudience.Connections -> {
                 ProfileActionButton("Message", PantopusIcon.MessageSquare, primary = true, onClick = {}, modifier = Modifier.weight(1f))
                 ProfileActionButton(

@@ -108,7 +108,7 @@ async function buildHomeClaimComparison(homeId, { forAdmin = false } = {}) {
     risk_score: claim.risk_score,
     created_at: claim.created_at,
     updated_at: claim.updated_at,
-    evidence: evidenceByClaimId[claim.id] || [],
+    evidence: !forAdmin && homeClaimRoutingService.isAgainstHousehold(claim) ? [] : evidenceByClaimId[claim.id] || [],
   }));
 
   return {

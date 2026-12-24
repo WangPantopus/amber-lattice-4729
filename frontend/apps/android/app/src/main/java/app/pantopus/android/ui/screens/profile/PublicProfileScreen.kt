@@ -348,6 +348,10 @@ fun PublicProfileScreen(
                                 onSendCard?.takeIf { mayOfferCard && cardGoesTo == personId }?.let { send ->
                                     { send(personId, content.header.displayName) }
                                 }
+                            val sourcesPage = (sourcesState as? ProfileSourcesState.Ready)?.page
+                            val openMessages =
+                                { onOpenMessages(content.profile) }
+                                    .takeIf { mayMessage(connection, relationshipLoaded, sourcesPage?.view) }
                             val frameActions =
                                 ProfileActionsState(
                                     isOwner = content.isOwner,
@@ -363,7 +367,7 @@ fun PublicProfileScreen(
                                     onAccept = { viewModel.connect() },
                                     onDecline = viewModel::declineRequest,
                                     onDisconnect = viewModel::requestDisconnect,
-                                    onMessage = { onOpenMessages(content.profile) },
+                                    onMessage = openMessages,
                                     onEditProfile = onEditProfile,
                                     onSendCard = sendCard,
                                 )
@@ -395,7 +399,6 @@ fun PublicProfileScreen(
                                 } else {
                                     ProfileFrameMode.Visitor
                                 }
-                            val sourcesPage = (sourcesState as? ProfileSourcesState.Ready)?.page
                             val shownPage = sourcesPreview.takeIf { frameMode is ProfileFrameMode.Owner } ?: sourcesPage
                             when {
                                 // The profile with sources is read beside today's page: wait for it rather than flash today's first.
