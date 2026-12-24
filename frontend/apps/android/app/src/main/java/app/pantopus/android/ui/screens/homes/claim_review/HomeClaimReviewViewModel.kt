@@ -652,6 +652,31 @@ class HomeClaimReviewViewModel
                 challenge: String?,
             ): Boolean = routing == "challenge_claim" || phase == "challenged" || challenge == "challenged"
 
+            /** One claimant's card; a claim against the household shows neither who made it nor what they sent. */
+            private fun challengerCard(claim: HomeClaimComparisonClaimDto): HomeClaimReviewPartyCard {
+                val keptPrivate = isAgainstHousehold(claim.routingClassification, claim.claimPhaseV2, claim.challengeState)
+                val name = if (keptPrivate) UNNAMED_CLAIMANT else displayName(claim.claimant?.name, claim.claimant?.username)
+                val lines = mutableListOf<String>()
+                claim.claimPhaseV2?.takeIf { it.isNotEmpty() }?.let { lines += humanise(it) }
+                claim.claimStrength?.takeIf { it.isNotEmpty() }?.let {
+                    lines += "Strength: ${humanise(it)}"
+                }
+                val evidenceCount = claim.evidence?.size ?: 0
+                lines +=
+                    when {
+                        keptPrivate -> "Documents stay with Pantopus"
+                        evidenceCount == 1 -> "1 evidence file"
+                        else -> "$evidenceCount evidence files"
+                    }
+                submittedLabel(claim.createdAt)?.let { lines += it }
+                return HomeClaimReviewPartyCard(
+                    id = claim.id,
+                    name = name,
+                    initials = if (keptPrivate) "?" else initials(name),
+                    lines = lines,
+                )
+            }
+
             fun comparison(dto: HomeClaimComparisonDto): HomeClaimReviewComparison {
                 val incumbents =
                     dto.incumbent?.owners.orEmpty().map { owner ->
@@ -677,30 +702,7 @@ class HomeClaimReviewViewModel
                             lines = lines,
                         )
                     }
-                val challengers =
-                    dto.claims.map { claim ->
-                        val keptPrivate = isAgainstHousehold(claim.routingClassification, claim.claimPhaseV2, claim.challengeState)
-                        val name = if (keptPrivate) UNNAMED_CLAIMANT else displayName(claim.claimant?.name, claim.claimant?.username)
-                        val lines = mutableListOf<String>()
-                        claim.claimPhaseV2?.takeIf { it.isNotEmpty() }?.let { lines += humanise(it) }
-                        claim.claimStrength?.takeIf { it.isNotEmpty() }?.let {
-                            lines += "Strength: ${humanise(it)}"
-                        }
-                        val evidenceCount = claim.evidence?.size ?: 0
-                        lines +=
-                            when {
-                                keptPrivate -> "Documents stay with Pantopus"
-                                evidenceCount == 1 -> "1 evidence file"
-                                else -> "$evidenceCount evidence files"
-                            }
-                        submittedLabel(claim.createdAt)?.let { lines += it }
-                        HomeClaimReviewPartyCard(
-                            id = claim.id,
-                            name = name,
-                            initials = if (keptPrivate) "?" else initials(name),
-                            lines = lines,
-                        )
-                    }
+                val challengers = dto.claims.map(::challengerCard)
                 val homeTitle =
                     dto.home?.name?.takeIf { it.isNotEmpty() }
                         ?: dto.home?.address?.takeIf { it.isNotEmpty() }
