@@ -69,6 +69,8 @@ final class StorefrontCheckoutModel {
     private var chosenMode = false
     /// They said as soon as possible themselves: a closed shop then says so, and doesn't switch it back.
     @ObservationIgnored var choseNow = false
+    /// "Schedule" came from a closed location, not from them: another location starts at as soon as possible again.
+    @ObservationIgnored var closedChoseSchedule = false
     /// The time a link asked for, until the times are read.
     @ObservationIgnored var wantedPickup: Date?
 
@@ -182,6 +184,10 @@ final class StorefrontCheckoutModel {
 
     func setPlace(_ id: String?) {
         bags.setLocation(id, businessId: businessId)
+        if closedChoseSchedule {
+            closedChoseSchedule = false
+            isScheduling = false
+        }
         changed()
     }
 

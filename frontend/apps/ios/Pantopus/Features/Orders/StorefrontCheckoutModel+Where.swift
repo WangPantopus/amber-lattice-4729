@@ -16,6 +16,11 @@ extension StorefrontCheckoutModel {
             ?? places.first
     }
 
+    /// Who is closed: the location, where the business has others that may be open.
+    var pickupPlaceName: String {
+        places.count > 1 ? pickupPlace?.name ?? businessName : businessName
+    }
+
     /// Sent only by a business with several; otherwise the server uses its one.
     var pickupPlaceId: String? {
         places.count > 1 ? pickupPlace?.id : bag?.locationId

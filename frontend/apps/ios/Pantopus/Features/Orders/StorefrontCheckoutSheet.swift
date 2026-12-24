@@ -273,7 +273,7 @@ extension StorefrontCheckoutSheet {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.when.lost")
                 } else if model.preview?.storeOpenNow == false {
-                    Text("\(model.businessName) is closed right now. They see your order and answer when they open.")
+                    Text("\(model.pickupPlaceName) is closed right now. They see your order and answer when they open.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)

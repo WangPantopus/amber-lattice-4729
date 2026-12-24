@@ -43,6 +43,7 @@ extension StorefrontCheckoutModel {
     func schedule(_ on: Bool) {
         guard on != isScheduling else { return }
         isScheduling = on
+        closedChoseSchedule = false
         timeLost = nil
         choseNow = !on
         if !on { bags.setPickup(nil, businessId: businessId) }
@@ -51,6 +52,7 @@ extension StorefrontCheckoutModel {
 
     func pick(_ pickup: StorefrontBag.Pickup) {
         isScheduling = true
+        closedChoseSchedule = false
         timeLost = nil
         bags.setPickup(pickup, businessId: businessId)
         changed(after: .zero)
@@ -83,6 +85,7 @@ extension StorefrontCheckoutModel {
         case .storeClosed where takesSchedule && !choseNow && bag?.pickup == nil:
             // Closed now is no reason to stop: they choose when to pick it up.
             isScheduling = true
+            closedChoseSchedule = true
             problem = nil
         default:
             break
