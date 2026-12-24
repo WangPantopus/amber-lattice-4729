@@ -9,6 +9,11 @@ import app.pantopus.android.data.api.models.homes.HomeAuditLogResponse
 import app.pantopus.android.data.api.models.homes.HomeVerificationAccessDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestActionResponse
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestsResponse
+import app.pantopus.android.data.api.models.homes.MovedOutAnswerRequest
+import app.pantopus.android.data.api.models.homes.MovedOutAnswerResponse
+import app.pantopus.android.data.api.models.homes.MovedOutReportRequest
+import app.pantopus.android.data.api.models.homes.MovedOutReportResponse
+import app.pantopus.android.data.api.models.homes.MovedOutReportsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.conditionalApiCall
 import app.pantopus.android.data.api.net.safeApiCall
@@ -86,6 +91,21 @@ open class HomeAdminRepository
             homeId: String,
             userId: String,
         ): NetworkResult<ConfirmClaimMemberResponse> = safeApiCall { api.confirmClaimMember(homeId, userId) }.also { changed(homeId, it) }
+
+        /** `GET /api/homes/:id/moved-out-reports`. Never stored: it is about one person. */
+        open suspend fun movedOutReports(homeId: String): NetworkResult<MovedOutReportsDto> = safeApiCall { api.movedOutReports(homeId) }
+
+        /** `POST /api/homes/:id/moved-out-reports` — "This person moved out". Pantopus decides; no access changes. */
+        open suspend fun reportMovedOut(
+            homeId: String,
+            userId: String,
+        ): NetworkResult<MovedOutReportResponse> = safeApiCall { api.reportMovedOut(homeId, MovedOutReportRequest(userId)) }
+
+        /** `POST …/moved-out-reports/:reportId/still-here` — "I still live here". */
+        open suspend fun answerMovedOutReport(
+            homeId: String,
+            reportId: String,
+        ): NetworkResult<MovedOutAnswerResponse> = safeApiCall { api.answerMovedOutReport(homeId, reportId, MovedOutAnswerRequest()) }
 
         /** `GET /api/homes/:id/household-access-requests?status=…`. */
         open suspend fun householdAccessRequests(

@@ -93,6 +93,7 @@ data class HomeVerificationContent(
         const val UPLOAD_PROOF = "upload_proof"
         const val LANDLORD_VERIFICATION = "landlord_verification"
         const val REQUEST_MAILED_CODE = "request_mailed_code"
+        const val RESIDENCY_STATUS = "residency_status"
         const val MOVE_OUT = "move_out"
         const val REQUEST_HELP = "request_help"
     }
@@ -199,8 +200,8 @@ data class HomeVerificationContent(
                         "Verify your address to unlock full home management features."
                     }
                 HomeVerificationStatus.SuspendedChallenged ->
-                    "Your access has been challenged by a household member. " +
-                        "Contact support if you believe this is an error."
+                    "Someone in the household said you don’t live here. If you verified this address by mail, " +
+                        "Pantopus reviews it. Open Residency status to see where that stands."
                 HomeVerificationStatus.Unverified ->
                     "Complete verification to access this home."
             }
@@ -305,6 +306,16 @@ data class HomeVerificationContent(
                                 "Request landlord approval"
                             },
                         actionKey = ActionKey.LANDLORD_VERIFICATION,
+                    )
+            }
+            if (status == HomeVerificationStatus.SuspendedChallenged) {
+                actions +=
+                    HomeVerificationAction(
+                        id = "residencyStatus",
+                        icon = PantopusIcon.Clock,
+                        title = "Residency status",
+                        subtitle = "See what happens next",
+                        actionKey = ActionKey.RESIDENCY_STATUS,
                     )
             }
             if (mailAvailable && status != HomeVerificationStatus.PendingPostcard &&

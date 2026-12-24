@@ -84,7 +84,8 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
 
     /// Probation (home claims PR 4), for a request nobody in the household answered in 7 days: 'active' until someone
     /// there says yes or the address is verified by mail, 'ended' after a no (proof by mail is the way back),
-    /// 'review' while Pantopus reviews that proof, and 'declined' when Pantopus kept the household's no (new proof
+    /// 'review' while Pantopus reviews that proof (someone who had proved the address before the no starts there), and 'declined' when
+    /// Pantopus kept the household's no (new proof
     /// by mail opens another review; an approval restores the membership instead). It has its own field because
     /// `next_step` stays what older apps know. Older servers omit it, and a value this app doesn't know falls back to
     /// `next_step`.
@@ -106,11 +107,11 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
                 "Nobody in the household answered your request in 7 days, so you're on probation. "
                     + "Household records stay private until someone there says yes or you verify your address by mail."
             case .ended:
-                "Someone in the household said you don't live here, so your probation ended. If you do live here, "
+                "Someone in the household said you don't live here, so your access ended. If you do live here, "
                     + "verify your address by mail. Pantopus will review your proof, and your access stays off until then."
             case .review:
-                "You verified this address by mail after the household said no. Pantopus is reviewing it, "
-                    + "and your access stays off until then."
+                "Someone in the household said you don't live here, and you verified this address by mail. "
+                    + "Pantopus is reviewing it, and your access stays off until then."
             case .declined:
                 "Pantopus reviewed your proof of this address and kept the household's no. If you have new proof, "
                     + "you can verify by mail again and Pantopus will take another look."
@@ -148,6 +149,11 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
         nextStep == .addressVerification && request == nil
     }
 
+    /// The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again.
+    var canProveAfterDecline: Bool {
+        nextStep == .resubmit && probation == nil && mailAvailable == true
+    }
+
     var title: String {
         if let probation { return probation.title }
         return switch nextStep {
@@ -182,7 +188,11 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
                 + "We don't mail anything until you ask for a postcard."
                 : "Your request is saved. To finish, verify your address by mail: request a postcard, "
                 + "then enter the code printed on it."
-        case .resubmit: "Check the street, apartment and how you live here, then send your request again."
+        case .resubmit:
+            canProveAfterDecline
+                ? "If you live here, verify your address by mail and Pantopus will review it. "
+                + "Or check the street, apartment and how you live here, then send your request again."
+                : "Check the street, apartment and how you live here, then send your request again."
         case .accessReview: "To come back, add this Home again or ask someone in the household to invite you."
         case .ownershipVerification: "Continue your ownership claim to see which steps are left."
         case .unavailable: "This Home isn't accepting changes right now. Your request is still saved."
@@ -252,6 +262,7 @@ final class HomeResidencyProgressViewModel {
         // Proof by mail ends probation, and it's the way back after a no (Pantopus reviews it then, again if needed).
         case .mail: return progress.mailAvailable == true && (progress.nextStep == .ownershipVerification
                 || (progress.nextStep == .addressVerification && !progress.needsResidencyRequest)
+                || progress.canProveAfterDecline
                 || [.active, .ended, .declined].contains(progress.probation))
         case .ownership: return progress.nextStep == .ownershipVerification
         case .addHome: return progress.nextStep == .resubmit || progress.needsResidencyRequest

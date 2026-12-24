@@ -124,6 +124,7 @@ public extension HomeVerificationContent {
         public static let uploadProof = "upload_proof"
         public static let landlordVerification = "landlord_verification"
         public static let requestMailedCode = "request_mailed_code"
+        public static let residencyStatus = "residency_status"
         public static let moveOut = "move_out"
         public static let requestHelp = "request_help"
     }
@@ -232,8 +233,8 @@ public extension HomeVerificationContent {
                 "Full access will be granted once the window closes."
                 : "Verify your address to unlock full home management features."
         case .suspendedChallenged:
-            "Your access has been challenged by a household member. " +
-                "Contact support if you believe this is an error."
+            "Someone in the household said you don\u{2019}t live here. If you verified this address by mail, " +
+                "Pantopus reviews it. Open Residency status to see where that stands."
         case .unverified:
             "Complete verification to access this home."
         }
@@ -317,6 +318,17 @@ public extension HomeVerificationContent {
                         ? "Check your approval status"
                         : "Request landlord approval",
                     actionKey: ActionKey.landlordVerification
+                )
+            )
+        }
+        if status == .suspendedChallenged {
+            actions.append(
+                HomeVerificationAction(
+                    id: "residencyStatus",
+                    icon: .clock,
+                    title: "Residency status",
+                    subtitle: "See what happens next",
+                    actionKey: ActionKey.residencyStatus
                 )
             )
         }

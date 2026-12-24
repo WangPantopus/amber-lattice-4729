@@ -350,9 +350,12 @@ public struct HomeClaimReviewView: View {
                                 }
                             }
                         )
-                        Button("Review private documents") {
-                            Task { evidenceTarget = await viewModel.makeEvidenceViewModel(claimId: item.id) }
-                        }.disabled(viewModel.actionLoading != nil)
+                        // Pantopus reviews a claim against the people here; its documents never open for them.
+                        if !item.isChallenged {
+                            Button("Review private documents") {
+                                Task { evidenceTarget = await viewModel.makeEvidenceViewModel(claimId: item.id) }
+                            }.disabled(viewModel.actionLoading != nil)
+                        }
                     }
                 }
                 .padding(Spacing.s4)

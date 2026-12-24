@@ -54,15 +54,19 @@ data class PersonalHomeResidencyProgress(
     /**
      * Probation (home claims PR 4), for a request nobody in the household answered in 7 days: "active" until someone
      * there says yes or the address is verified by mail, "ended" after a no (proof by mail is the way back), "review"
-     * while Pantopus reviews that proof, and "declined" when Pantopus kept the household's no (new proof by mail opens
-     * another review; an approval restores the membership instead). It has its own field because [nextStep] stays
-     * what older apps know. Older servers omit it, and a value this app doesn't know falls back to [nextStep].
+     * while Pantopus reviews that proof (someone who had proved the address before the no starts there), and "declined"
+     * when Pantopus kept the household's no (new proof by mail opens another review; an approval restores the
+     * membership instead). It has its own field because [nextStep] stays what older apps know. Older servers omit it,
+     * and a value this app doesn't know falls back to [nextStep].
      */
     val probation: String? = null,
     @Json(name = "mail_available") val mailAvailable: Boolean = false,
 ) {
     /** Proof by mail ends probation, and it's the way back after a no (Pantopus reviews it then, again if needed). */
     val verifiesOnProbation: Boolean get() = probation in setOf("active", "ended", "declined")
+
+    /** The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again. */
+    val canProveAfterDecline: Boolean get() = nextStep == "resubmit" && probation == null && mailAvailable
 
     fun matches(home: String): Boolean =
         homeId == home && homeTaskUUID(homeId) &&
@@ -98,11 +102,11 @@ data class PersonalHomeResidencyProgress(
                 "Nobody in the household answered your request in 7 days, so you're on probation. " +
                     "Household records stay private until someone there says yes or you verify your address by mail."
             "ended" ->
-                "Someone in the household said you don't live here, so your probation ended. If you do live here, " +
+                "Someone in the household said you don't live here, so your access ended. If you do live here, " +
                     "verify your address by mail. Pantopus will review your proof, and your access stays off until then."
             "review" ->
-                "You verified this address by mail after the household said no. Pantopus is reviewing it, " +
-                    "and your access stays off until then."
+                "Someone in the household said you don't live here, and you verified this address by mail. " +
+                    "Pantopus is reviewing it, and your access stays off until then."
             "declined" ->
                 "Pantopus reviewed your proof of this address and kept the household's no. If you have new proof, " +
                     "you can verify by mail again and Pantopus will take another look."
@@ -137,7 +141,13 @@ data class PersonalHomeResidencyProgress(
                     "Your request is saved. To finish, verify your address by mail: request a postcard, " +
                         "then enter the code printed on it."
                 }
-            "resubmit" -> "Check the street, apartment and how you live here, then send your request again."
+            "resubmit" ->
+                if (canProveAfterDecline) {
+                    "If you live here, verify your address by mail and Pantopus will review it. " +
+                        "Or check the street, apartment and how you live here, then send your request again."
+                } else {
+                    "Check the street, apartment and how you live here, then send your request again."
+                }
             "access_review" -> "To come back, add this Home again or ask someone in the household to invite you."
             "ownership_verification" -> "Continue your ownership claim to see which steps are left."
             else -> "This Home isn't accepting changes right now. Your request is still saved."

@@ -70,6 +70,9 @@ sealed interface WaitingRoomNav {
     /** A12 landlord-verification wizard. */
     data class LandlordVerification(val homeId: String) : WaitingRoomNav
 
+    /** Where a declined request stands: Pantopus's review, or what the person can do next. */
+    data class ResidencyStatus(val homeId: String) : WaitingRoomNav
+
     /**
      * "This isn't my home" — the existing Leave home confirm, which owns
      * `POST /api/homes/:id/move-out`.
@@ -377,6 +380,8 @@ class WaitingRoomViewModel
                         WaitingRoomNav.UploadProof(homeId)
                     HomeVerificationContent.ActionKey.LANDLORD_VERIFICATION ->
                         WaitingRoomNav.LandlordVerification(homeId)
+                    HomeVerificationContent.ActionKey.RESIDENCY_STATUS ->
+                        WaitingRoomNav.ResidencyStatus(homeId)
                     HomeVerificationContent.ActionKey.MOVE_OUT ->
                         WaitingRoomNav.LeaveHome(homeId)
                     HomeVerificationContent.ActionKey.REQUEST_HELP ->

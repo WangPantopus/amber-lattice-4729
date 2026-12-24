@@ -23,6 +23,7 @@ public struct MembersListView: View {
     @State private var removalResult: String?
     @State private var actionsTarget: MemberActionTarget?
     @State private var roleTarget: MemberActionTarget?
+    @State private var movedOutTarget: MemberActionTarget?
     @State private var approveTarget: RequestTarget?
     @State private var declineTarget: RequestTarget?
 
@@ -74,6 +75,14 @@ public struct MembersListView: View {
                     .pantopusTextStyle(.caption)
                     .padding(Spacing.s3)
                     .accessibilityIdentifier("membersListRemovalResult")
+            }
+            if let report = viewModel.movedOutAboutYou {
+                MovedOutNotice(
+                    answered: report.answered,
+                    isBusy: viewModel.isAnsweringMovedOut,
+                    onStillHere: { Task { await viewModel.answerStillHere() } },
+                    onMovedOut: { Task { await viewModel.leaveHome() } }
+                )
             }
             ListOfRowsView(dataSource: viewModel)
         }
@@ -137,8 +146,10 @@ public struct MembersListView: View {
         .modifier(MemberActionsDialogs(
             viewModel: viewModel,
             actionsTarget: $actionsTarget,
-            roleTarget: $roleTarget
+            roleTarget: $roleTarget,
+            movedOutTarget: $movedOutTarget
         ))
+        .modifier(MovedOutDialogs(viewModel: viewModel, target: $movedOutTarget))
         .modifier(AccessRequestDialogs(
             viewModel: viewModel,
             approveTarget: $approveTarget,
@@ -202,6 +213,7 @@ private struct MemberActionsDialogs: ViewModifier {
     let viewModel: MembersListViewModel
     @Binding var actionsTarget: MemberActionTarget?
     @Binding var roleTarget: MemberActionTarget?
+    @Binding var movedOutTarget: MemberActionTarget?
 
     func body(content: Content) -> some View {
         content
@@ -227,6 +239,13 @@ private struct MemberActionsDialogs: ViewModifier {
                         Task { await viewModel.confirmClaim(userId: target.userId) }
                     }
                     .accessibilityIdentifier("membersList_confirmClaimAction")
+                }
+                if target.canReportMovedOut {
+                    Button("Moved out?") {
+                        actionsTarget = nil
+                        movedOutTarget = target
+                    }
+                    .accessibilityIdentifier("membersList_movedOutAction")
                 }
                 if target.canRemove {
                     Button("Remove from home", role: .destructive) {

@@ -41,6 +41,8 @@ public enum WaitingRoomNav: Sendable, Hashable {
     case uploadProof(homeId: String)
     /// A12 landlord-verification wizard.
     case landlordVerification(homeId: String)
+    /// Where a declined request stands: Pantopus's review, or what the person can do next.
+    case residencyStatus(homeId: String)
     /// "This isn't my home" — the existing Leave home confirm, which
     /// owns `POST /api/homes/:id/move-out`.
     case leaveHome(homeId: String)
@@ -242,6 +244,8 @@ public final class WaitingRoomViewModel {
             pendingNav = .uploadProof(homeId: homeId)
         case HomeVerificationContent.ActionKey.landlordVerification:
             pendingNav = .landlordVerification(homeId: homeId)
+        case HomeVerificationContent.ActionKey.residencyStatus:
+            pendingNav = .residencyStatus(homeId: homeId)
         case HomeVerificationContent.ActionKey.moveOut:
             pendingNav = .leaveHome(homeId: homeId)
         case HomeVerificationContent.ActionKey.requestHelp:

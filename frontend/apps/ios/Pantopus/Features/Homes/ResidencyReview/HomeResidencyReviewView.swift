@@ -103,6 +103,18 @@ struct HomeResidencyReviewView: View {
         }
     }
 
+    private var rejectionEffect: String {
+        if model.review?.onProbation == true {
+            return "They’re on probation, so rejecting also ends their membership here, and they can’t ask again. "
+                + "If they prove the address by mail, Pantopus reviews it."
+        }
+        if model.review?.provedByMail == true {
+            return "They proved this address by mail, so if you reject, Pantopus reviews their proof and decides. "
+                + "They have no access until then."
+        }
+        return "Rejecting declines this request. It doesn’t change anyone’s current access."
+    }
+
     private var controls: some View {
         Section("Your decision") {
             Picker("Your decision", selection: $model.action) {
@@ -115,10 +127,7 @@ struct HomeResidencyReviewView: View {
                     ForEach(HomeResidencyReviewRole.allCases, id: \.self) { Text($0.label).tag($0) }
                 }.accessibilityIdentifier("homeResidencyReview.role")
             } else {
-                Text(model.review?.onProbation == true
-                    ? "They’re on probation, so rejecting also ends their membership here, and they can’t ask again. "
-                    + "If they prove the address by mail, Pantopus reviews it."
-                    : "Rejecting declines this request. It doesn’t change anyone’s current access.").font(.caption)
+                Text(rejectionEffect).font(.caption)
                 Text("Reason for rejection (optional)").font(.caption)
                 TextField("Reason for rejection (optional)", text: $model.reason, axis: .vertical)
                     .lineLimit(3...8)

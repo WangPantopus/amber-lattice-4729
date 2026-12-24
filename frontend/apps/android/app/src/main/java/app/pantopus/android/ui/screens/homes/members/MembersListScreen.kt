@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -71,6 +72,7 @@ fun MembersListScreen(
     var removeTarget by remember { mutableStateOf<HomeMemberRemovalTarget?>(null) }
     var actionsTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
     var roleTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
+    var movedOutTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
     var approveTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var declineTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
@@ -78,6 +80,7 @@ fun MembersListScreen(
         if (state is ListOfRowsUiState.Loading || state is ListOfRowsUiState.Error) {
             actionsTarget = null
             roleTarget = null
+            movedOutTarget = null
             approveTarget = null
             declineTarget = null
         }
@@ -134,6 +137,7 @@ fun MembersListScreen(
                     viewModel.retireForRemovalRecovery()
                     removeTarget = HomeMemberRemovalTarget(viewModel.homeId)
                 }
+                MovedOutNotice(viewModel)
             },
             state = state,
             onRefresh = { viewModel.refresh() },
@@ -152,6 +156,7 @@ fun MembersListScreen(
             refreshing = refreshing,
             refreshNotice = refreshNotice,
         )
+        MembersToast(viewModel, Modifier.align(Alignment.BottomCenter))
     }
 
     inviting?.let { target ->
@@ -180,7 +185,22 @@ fun MembersListScreen(
                 actionsTarget = null
                 viewModel.confirmClaim(target.userId)
             },
+            onMovedOut = {
+                actionsTarget = null
+                movedOutTarget = target
+            },
             onDismiss = { actionsTarget = null },
+        )
+    }
+
+    movedOutTarget?.let { target ->
+        MovedOutDialog(
+            name = target.name,
+            onConfirm = {
+                movedOutTarget = null
+                viewModel.reportMovedOut(target.userId)
+            },
+            onDismiss = { movedOutTarget = null },
         )
     }
 
@@ -251,6 +271,7 @@ private fun MemberActionsDialog(
     onChangeRole: () -> Unit,
     onRemove: () -> Unit,
     onConfirmClaim: () -> Unit,
+    onMovedOut: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -269,6 +290,12 @@ private fun MemberActionsDialog(
                         onClick = onConfirmClaim,
                         modifier = Modifier.fillMaxWidth().testTag("membersList_confirmClaimAction"),
                     ) { Text("Yes, they live here") }
+                }
+                if (target.canReportMovedOut) {
+                    TextButton(
+                        onClick = onMovedOut,
+                        modifier = Modifier.fillMaxWidth().testTag("membersList_movedOutAction"),
+                    ) { Text("Moved out?") }
                 }
                 if (target.canRemove) {
                     TextButton(

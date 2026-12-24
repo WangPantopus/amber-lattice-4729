@@ -970,6 +970,8 @@ public struct HubTabRoot: View {
             path.append(.verifyResidency(homeId: id))
         case let .landlordVerification(id):
             path.append(.verifyLandlord(homeId: id))
+        case let .residencyStatus(id):
+            path.append(.residencyStatus(homeId: id))
         case let .leaveHome(id):
             path.append(.leaveHome(homeId: id))
         case .requestHelp:

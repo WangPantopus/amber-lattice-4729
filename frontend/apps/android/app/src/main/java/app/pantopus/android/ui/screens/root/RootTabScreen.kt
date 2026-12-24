@@ -10371,6 +10371,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.verifyResidency(nav.homeId))
                                 is WaitingRoomNav.LandlordVerification ->
                                     navController.navigate(ChildRoutes.verifyLandlord(nav.homeId))
+                                is WaitingRoomNav.ResidencyStatus ->
+                                    navController.navigate(ChildRoutes.homeResidency(nav.homeId))
                                 is WaitingRoomNav.LeaveHome ->
                                     navController.navigate(ChildRoutes.leaveHome(nav.homeId))
                                 WaitingRoomNav.RequestHelp ->

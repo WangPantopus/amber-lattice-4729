@@ -11,6 +11,8 @@ import app.pantopus.android.data.api.models.homes.HomeAuditEntryDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestDto
 import app.pantopus.android.data.api.models.homes.InvitationDto
 import app.pantopus.android.data.api.models.homes.MemberClaimReviewDto
+import app.pantopus.android.data.api.models.homes.MovedOutAboutYouDto
+import app.pantopus.android.data.api.models.homes.MovedOutReportsDto
 import app.pantopus.android.data.api.models.homes.OccupantDto
 import app.pantopus.android.data.api.models.homes.OccupantsResponse
 import app.pantopus.android.data.api.models.homes.PendingInviteDto
@@ -119,6 +121,8 @@ data class MemberActionTarget(
     val canRemove: Boolean,
     /** "Yes, they live here": the viewer proved the address and this member's claim steps back for it. */
     val canConfirmClaim: Boolean = false,
+    /** "Moved out?": the viewer proved the address and can tell Pantopus this member left (`can_report`). */
+    val canReportMovedOut: Boolean = false,
 )
 
 /**
@@ -233,6 +237,21 @@ class MembersListViewModel
         private var memberListRefused = false
         private var busyRequestId: String? = null
 
+        /** "This person moved out": the members the viewer reported or could; the report about them is [movedOutAboutYou]. */
+        private var movedOut: MovedOutReportsDto? = null
+
+        /** An open report that the viewer moved out. They keep their access while Pantopus looks into it. */
+        private val _movedOutAboutYou = MutableStateFlow<MovedOutAboutYouDto?>(null)
+        val movedOutAboutYou: StateFlow<MovedOutAboutYouDto?> = _movedOutAboutYou.asStateFlow()
+
+        /** True while the viewer's "I still live here" is being saved. */
+        private val _answeringMovedOut = MutableStateFlow(false)
+        val answeringMovedOut: StateFlow<Boolean> = _answeringMovedOut.asStateFlow()
+
+        /** A short confirmation ("Thanks. Pantopus will look into it and tell you."). */
+        private val _toast = MutableStateFlow<String?>(null)
+        val toast: StateFlow<String?> = _toast.asStateFlow()
+
         private val _tabs = MutableStateFlow(makeTabs())
         val tabs: StateFlow<List<ListOfRowsTab>> = _tabs.asStateFlow()
 
@@ -298,6 +317,7 @@ class MembersListViewModel
             loadInFlight = false
             pendingInvites = emptyList()
             invitationsKnown = false
+            showMovedOut(null)
             if (!gate.showsCopy) retireSnapshot() else applyState()
             gate.leave()
         }
@@ -386,6 +406,67 @@ class MembersListViewModel
                         _actionError.value = result.error.displayMessage("Could not confirm this member")
                 }
             }
+        }
+
+        /**
+         * `POST /api/homes/:id/moved-out-reports` — tells Pantopus that a member moved out
+         * (`backend/routes/homeOwnership.js:1770`). Nobody's access changes: the person is asked, and Pantopus decides.
+         */
+        fun reportMovedOut(userId: String) {
+            if (movedOut?.canReport?.contains(userId) != true) return
+            _actionError.value = null
+            viewModelScope.launch {
+                when (val result = adminRepo.reportMovedOut(homeId, userId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Thanks. Pantopus will look into it and tell you."
+                        readMovedOut(readGeneration)
+                    }
+                    is NetworkResult.Failure ->
+                        _actionError.value = result.error.displayMessage("That wasn’t sent. Please try again.")
+                }
+            }
+        }
+
+        /** "I still live here": the viewer answers the report about them. Pantopus reads it with the report. */
+        fun answerStillHere() {
+            val report = _movedOutAboutYou.value ?: return
+            if (report.answered || _answeringMovedOut.value) return
+            _answeringMovedOut.value = true
+            _actionError.value = null
+            viewModelScope.launch {
+                when (val result = adminRepo.answerMovedOutReport(homeId, report.id)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Thanks. Pantopus will see that you still live here."
+                        readMovedOut(readGeneration)
+                    }
+                    is NetworkResult.Failure ->
+                        _actionError.value = result.error.displayMessage("Your answer wasn’t saved. Please try again.")
+                }
+                _answeringMovedOut.value = false
+            }
+        }
+
+        /** "I moved out": the viewer's own reviewed leave, the same as "Remove from home" on their row. */
+        fun leaveHome() {
+            currentUserId?.let(::requestRemoval)
+        }
+
+        /** Screen calls this after showing [toast]. */
+        fun clearToast() {
+            _toast.value = null
+        }
+
+        private fun showMovedOut(reports: MovedOutReportsDto?) {
+            movedOut = reports
+            _movedOutAboutYou.value = reports?.aboutYou
+        }
+
+        /** Best-effort: without an answer the screen shows neither the notice nor "Moved out?". */
+        private suspend fun readMovedOut(generation: Long) {
+            val reports = (adminRepo.movedOutReports(homeId) as? NetworkResult.Success)?.data ?: return
+            if (!active || generation != readGeneration || !loadedOnce) return
+            showMovedOut(reports)
+            applyState()
         }
 
         /** Review an explicit withdrawal; current server authority is checked before submission. */
@@ -498,6 +579,7 @@ class MembersListViewModel
             readError = null
             loadedOnce = false
             invitationsKnown = false
+            showMovedOut(null)
             applyState()
         }
 
@@ -521,6 +603,9 @@ class MembersListViewModel
                 if (!active || generation != readGeneration) return@coroutineScope
                 _refreshing.value = false
                 publish(reads)
+                // Shown after the roster, so it never holds the members back. Nobody can report an owner, and an owner
+                // removes a member instead.
+                if (loadedOnce && reads.access?.isOwner != true) readMovedOut(generation)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -606,6 +691,7 @@ class MembersListViewModel
             auditEntries = emptyList()
             readError = message
             loadedOnce = false
+            showMovedOut(null)
             applyState()
         }
 
@@ -798,6 +884,7 @@ class MembersListViewModel
                 assignableRoles = assignable,
                 canRemove = canRemove,
                 canConfirmClaim = claimReview?.canConfirm == true,
+                canReportMovedOut = !isSelf && movedOut?.canReport?.contains(occ.userId) == true,
             )
         }
 
@@ -812,10 +899,15 @@ class MembersListViewModel
             val palette = role.palette
             val name = displayName(occ)
             val target = actionTarget(occ, name)
-            val hasActions = target.assignableRoles.isNotEmpty() || target.canRemove || target.canConfirmClaim
-            val claimNote = claimNote(occ.claimReview)
+            val hasActions =
+                target.assignableRoles.isNotEmpty() || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
+            val reported = movedOut?.reported?.contains(occ.userId) == true
+            val note =
+                listOfNotNull(claimNote(occ.claimReview), MOVED_OUT_NOTE.takeIf { reported })
+                    .joinToString(" ")
+                    .ifEmpty { null }
             val joined =
-                claimNote ?: relativeText(
+                note ?: relativeText(
                     occ.joinedAt ?: occ.startAt ?: occ.createdAt,
                     now = now,
                     zone = zone,
@@ -843,7 +935,7 @@ class MembersListViewModel
                     },
                 body = joined,
                 subtitleIcon = role.icon,
-                bodyIcon = if (claimNote != null) PantopusIcon.ShieldAlert else joined?.let { PantopusIcon.Clock },
+                bodyIcon = if (note != null) PantopusIcon.ShieldAlert else joined?.let { PantopusIcon.Clock },
                 inlineChip =
                     RowChip(
                         text = role.label,
@@ -1037,8 +1129,26 @@ class MembersListViewModel
             fun displayName(occ: OccupantDto): String {
                 if (!occ.displayName.isNullOrEmpty()) return occ.displayName
                 MadeUpUsername.handle(occ.username)?.let { return it }
-                return "Member"
+                return UNNAMED_MEMBER
             }
+
+            /** What a member without a name of their own is called. */
+            private const val UNNAMED_MEMBER = "Member"
+
+            /** The line on the row of a member the viewer reported, while Pantopus looks into it (the web's words). */
+            internal const val MOVED_OUT_NOTE = "You said they moved out. Pantopus is looking into it."
+
+            /** The question before a report is sent (the web Members page's words): its title and what happens. */
+            internal fun movedOutPrompt(name: String): Pair<String, String> =
+                if (name == UNNAMED_MEMBER) {
+                    "Did this member move out?" to
+                        "We’ll tell Pantopus that they don’t live here any more. They keep access until Pantopus decides, " +
+                        "and are asked whether they still live here. They aren’t told who said so."
+                } else {
+                    "Did $name move out?" to
+                        "We’ll tell Pantopus that $name doesn’t live here any more. $name keeps access until Pantopus " +
+                        "decides, and is asked whether they still live here. They aren’t told who said so."
+                }
 
             private val iso8601: DateTimeFormatter = DateTimeFormatter.ISO_DATE_TIME
 
