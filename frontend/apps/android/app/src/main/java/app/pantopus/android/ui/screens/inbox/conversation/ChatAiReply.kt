@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.ui.screens.autopilot.ideas.IdeaInChat
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiActionCard
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiEstimateCard
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiLinkButtons
@@ -45,6 +46,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+
+/** The app's own form for a new plan. */
+private const val START_PLAN_LINK = "pantopus://plans/new"
 
 @Composable
 internal fun AiReplyBubble(
@@ -82,7 +86,16 @@ internal fun AiReplyBubble(
             body.estimate?.let { AiEstimateCard(estimate = it, modifier = Modifier.fillMaxWidth()) }
             body.drafts.forEach { draft ->
                 val card = draft.action
-                if (card != null) {
+                val idea = draft.idea
+                if (idea != null) {
+                    IdeaInChat(
+                        cardId = draft.id,
+                        first = idea,
+                        onOpenLink = actions.onOpenLink,
+                        onStartPlan = { actions.onOpenLink(START_PLAN_LINK) },
+                        onChangeAsk = { words -> actions.onChangeAsk(draft.id, words) },
+                    )
+                } else if (card != null) {
                     AiActionCard(
                         card = card,
                         onAction = { scope, action -> actions.onAction(draft, scope, action) },

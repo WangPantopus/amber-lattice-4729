@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.search.PlaceWords
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.living.LivingAskAnswerCardDto
@@ -100,6 +102,8 @@ data class ReinventedPulseSuggestState(
     val query: String = "",
     val response: LivingSuggestResponse? = null,
     val loading: Boolean = false,
+    /** Why the suggestions for these words couldn't be read; null when they were. */
+    val problem: String? = null,
     val recents: List<String> = emptyList(),
 )
 
@@ -115,6 +119,10 @@ class ReinventedPulseSuggestViewModel
         private val _state = MutableStateFlow(ReinventedPulseSuggestState(recents = readRecents()))
         val state: StateFlow<ReinventedPulseSuggestState> = _state.asStateFlow()
         private var job: Job? = null
+        private var again: (() -> Unit)? = null
+
+        /** Asks for the same suggestions again after a read that failed. */
+        fun retry() = again?.invoke() ?: Unit
 
         fun update(
             query: String,
@@ -125,10 +133,12 @@ class ReinventedPulseSuggestViewModel
             if (q == _state.value.query && (_state.value.response != null || _state.value.loading)) return
             job?.cancel()
             if (q.length < MIN_QUERY) {
-                _state.update { it.copy(query = q, response = null, loading = false, recents = readRecents()) }
+                _state.update { it.copy(query = q, response = null, loading = false, problem = null, recents = readRecents()) }
                 return
             }
-            _state.update { it.copy(query = q, loading = true) }
+            again = { update(query, box, time) }
+            // What the letters before found stays until these words are answered, so the list doesn't blink.
+            _state.update { it.copy(query = q, loading = true, problem = null) }
             job =
                 viewModelScope.launch {
                     delay(DEBOUNCE_MS)
@@ -140,7 +150,7 @@ class ReinventedPulseSuggestViewModel
                         }
                         is NetworkResult.Failure -> {
                             if (_state.value.query == q) {
-                                _state.update { it.copy(loading = false) }
+                                _state.update { it.copy(response = null, loading = false, problem = res.error.searchFailure()) }
                             }
                         }
                     }
@@ -162,7 +172,7 @@ class ReinventedPulseSuggestViewModel
 
         fun reset() {
             job?.cancel()
-            _state.update { it.copy(query = "", response = null, loading = false) }
+            _state.update { it.copy(query = "", response = null, loading = false, problem = null) }
         }
 
         private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -493,6 +503,22 @@ internal fun ReinventedPulseSuggestGroups(
     }
 }
 
+/** The place as the lens searches it; null for one the server sent no point for. */
+internal fun LivingSuggestPlaceDto.searched(): ReinventedSearchedPlace? {
+    val latitude = lat ?: return null
+    val longitude = lng ?: return null
+    return ReinventedSearchedPlace(label.ifBlank { title }, latitude, longitude, isAddress = isAddress)
+}
+
+/** The place among these suggestions that [words] name: an address, a ZIP code or a town ([PlaceWords]). */
+internal fun LivingSuggestResponse.placeNamed(words: String): ReinventedSearchedPlace? =
+    PlaceWords.find(
+        words,
+        places.filter { it.lat != null && it.lng != null },
+        isStreet = { it.isAddress },
+        names = { listOf(it.title, it.label, "${it.title}, ${it.subtitle.orEmpty()}") },
+    )?.searched()
+
 /** What a town's row needs for its Follow: the places followed already, and what a tap does. */
 internal class PulsePlaceFollow(
     private val followed: List<LivingFollowedPlaceDto>,
@@ -524,10 +550,7 @@ private fun PlacesSuggestGroup(
 ) {
     GroupHeading("PLACES & ADDRESSES")
     places.forEach { place ->
-        val lat = place.lat
-        val lng = place.lng
-        if (lat != null && lng != null) {
-            val label = place.label.ifBlank { place.title }
+        place.searched()?.let { found ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SuggestItemRow(
                     icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
@@ -535,12 +558,12 @@ private fun PlacesSuggestGroup(
                     subtitle = place.subtitle,
                     trailing = place.distanceM?.let { milesWords(it) },
                     tag = "reinventedPulse.lens.place",
-                    onClick = { onPickPlace?.invoke(ReinventedSearchedPlace(label, lat, lng, isAddress = place.isAddress)) },
+                    onClick = { onPickPlace?.invoke(found) },
                     modifier = Modifier.weight(1f),
                 )
                 if (!place.isAddress) {
                     FollowChip(place.title, followed = follow.follows(place), enabled = !follow.saving) {
-                        follow.onFollow(place.title, lat, lng)
+                        follow.onFollow(place.title, found.latitude, found.longitude)
                     }
                 }
             }

@@ -172,7 +172,7 @@ internal fun ToStep(
                         CircularProgressIndicator(color = PantopusColors.cardTextQuiet, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                         Hint("Looking…")
                     }
-                is CardSearch.Failed -> Hint("Couldn’t search just now. ${found.message}", problem = true)
+                is CardSearch.Failed -> SearchTrouble(found.message, onRetry = viewModel::retrySearch)
                 is CardSearch.Found ->
                     if (found.people.isEmpty()) {
                         Hint("No one by that name. Check the spelling, or send it to their email.")
@@ -484,6 +484,18 @@ internal fun Hint(
         color = if (problem) PantopusColors.cardTextProblem else PantopusColors.cardTextQuiet,
         modifier = Modifier.padding(horizontal = Spacing.s1),
     )
+}
+
+/** The name search didn't go through: why, and Try again. */
+@Composable
+internal fun SearchTrouble(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Column {
+        Hint("Couldn’t search just now. $message", problem = true)
+        CardButton("Try again", onClick = onRetry, kind = CardButtonKind.Words, modifier = Modifier.testTag("cardSearchRetry"))
+    }
 }
 
 // ── Step 2: pick a card ──────────────────────────────────────

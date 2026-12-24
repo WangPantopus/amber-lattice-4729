@@ -96,7 +96,8 @@ internal fun MessageActionSheet(
         // (`client_`) and AI-thread local rows (`ai_user_` /
         // `ai_assistant_`), whose edits/deletes can only ever 404.
         if (canDiscardMessage) {
-            MessageActionRow(label = "Stop retrying", icon = PantopusIcon.Trash2, destructive = true, onClick = onDiscard)
+            val label = if (content.deliveryState == ChatDeliveryState.Sending) "Cancel sending" else "Stop retrying"
+            MessageActionRow(label = label, icon = PantopusIcon.Trash2, destructive = true, onClick = onDiscard)
         }
         val isPersistedMessage = !content.id.startsWith("client_") && !content.id.startsWith("ai_")
         if (canManageMessages && content.side == ChatMessageSide.Outgoing && isPersistedMessage) {

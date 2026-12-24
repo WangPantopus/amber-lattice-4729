@@ -38,7 +38,12 @@ struct TodaySkyHero: View {
     /// ground is drawn larger, and what is true now joins the picture as buttons. Nil is the card as it was.
     var house: SkyHouseButtons?
 
+    /// The simpler Today (2026-12-24): taller where one column is wider than a phone (the open Duo upright, an iPad window
+    /// beside another app), so what needs the person starts below the Duo's fold.
+    var growsWithWidth = false
+
     static let height: CGFloat = 188
+    static let wideHeight: CGFloat = 244
     /// With the house on Today, on a phone-width column.
     static let houseHeight: CGFloat = 320
 
@@ -68,7 +73,8 @@ struct TodaySkyHero: View {
     }
 
     private var baseHeight: CGFloat {
-        shownHouse == nil ? Self.height : Self.houseHeight
+        if shownHouse != nil { return Self.houseHeight }
+        return growsWithWidth && !twoColumns && cardWidth >= 560 ? Self.wideHeight : Self.height
     }
 
     /// Where the larger ground stands in the card, once the card has a width.

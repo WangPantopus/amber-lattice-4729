@@ -673,6 +673,8 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
     case moneyCard(ChatMoneyCardRow)
     /// A business's quote, as its live card (business Wave C).
     case quoteCard(ChatQuoteCardRow)
+    /// A voice call, written by the server and changed in place as it goes.
+    case voiceCall(ChatCallRow)
 
     public var id: String {
         switch self {
@@ -683,6 +685,7 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
         case let .systemLine(line): "system_\(line.id)"
         case let .moneyCard(card): "money_\(card.id)"
         case let .quoteCard(card): "quote_\(card.id)"
+        case let .voiceCall(call): "call_\(call.id)"
         }
     }
 }
@@ -697,6 +700,15 @@ public struct ChatMoneyCardRow: Sendable, Hashable, Identifiable {
     public let stamp: String?
     /// Decline, Cancel or Refund is going through.
     public let isBusy: Bool
+}
+
+/// A voice call's line, on the side of the one who called.
+public struct ChatCallRow: Sendable, Hashable, Identifiable {
+    /// The message's id, and the call's.
+    public let id: String
+    public let side: ChatMessageSide
+    let line: ChatCallLine
+    public let stamp: String?
 }
 
 /// What a card's second button asks the server for.

@@ -192,7 +192,7 @@ public struct SettingsView: View {
         case .assistantMemory:
             AssistantMemoryView { popLast() }
         case .assistantRules:
-            AssistantRulesView { popLast() }
+            AssistantRulesScreen { popLast() }
         default:
             EmptyView()
         }

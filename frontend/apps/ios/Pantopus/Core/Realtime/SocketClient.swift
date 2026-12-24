@@ -73,9 +73,9 @@ final class SocketClient {
     /// hammer the backend in the background, and suppresses reconnects until
     /// `completeForegroundResume(generation:token:)` runs on `.active`.
     private(set) var isSuspendedForBackground = false
+    /// A voice call rings or goes on (`setHeldForCall`).
     private var isHeldForCall = false
-    /// True while Socket.IO retries (its backoff): after an unexpected drop,
-    /// or after a first connection attempt failed (the app opened offline).
+    /// True while Socket.IO retries (its backoff): after an unexpected drop, or a first attempt that failed (opened offline).
     private var isRetrying = false
     /// Set by any retry and cleared by the connection that ends it (or sign-out).
     private var retriedSinceConnected = false
@@ -245,6 +245,18 @@ final class SocketClient {
         }
     }
 
+    /// A voice call needs the socket with the app in the background too, also in an app its push has just started: held, it
+    /// isn't torn down there and may connect. Let go, it is as if the app went to the background now.
+    func setHeldForCall(_ isHeld: Bool) {
+        guard isHeld != isHeldForCall else { return }
+        isHeldForCall = isHeld
+        if isHeld {
+            isSuspendedForBackground = false
+        } else if UIApplication.shared.applicationState == .background {
+            enterBackground()
+        }
+    }
+
     /// Stamp a foreground transition before awaiting proactive token refresh.
     func beginForegroundResume() -> Int {
         lifecycleGeneration += 1
@@ -289,18 +301,6 @@ final class SocketClient {
         disconnectTransport()
         retriedSinceConnected = true // What was missed in between is caught up, as after any drop.
         connect(token: token)
-    }
-
-    /// A voice call needs the socket with the app in the background too, also in an app its push has just started: held, it
-    /// isn't torn down there and may connect. Let go, it is as if the app went to the background now.
-    func setHeldForCall(_ isHeld: Bool) {
-        guard isHeld != isHeldForCall else { return }
-        isHeldForCall = isHeld
-        if isHeld {
-            isSuspendedForBackground = false
-        } else if UIApplication.shared.applicationState == .background {
-            enterBackground()
-        }
     }
 
     private func noteRetry() {

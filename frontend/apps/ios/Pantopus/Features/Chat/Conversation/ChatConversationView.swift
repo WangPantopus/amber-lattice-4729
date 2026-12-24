@@ -194,7 +194,9 @@ public struct ChatConversationView: View {
                 onDeleteAIChat: { aiDeleteConfirmPresented = true },
                 isDeletingAIChat: viewModel.isDeletingAIConversation,
                 onOpenProfile: headerProfileTap,
-                momentsUserId: mode == .dm ? viewModel.profileUserId : nil
+                momentsUserId: mode == .dm ? viewModel.profileUserId : nil,
+                // People call as themselves, so not from a business's inbox.
+                callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil
             )
             if isSelecting {
                 ChatSelectionTopBar(count: selectedMessageIds.count, onCancel: exitSelection)

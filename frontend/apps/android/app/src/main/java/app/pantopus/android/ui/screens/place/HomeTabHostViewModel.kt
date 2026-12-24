@@ -268,13 +268,22 @@ class HomeTabHostViewModel
             }
             _arrival.value = state.copy(isSaving = true, error = null)
             viewModelScope.launch {
+                val point = placeRepository.pointOf(draft)
+                if (point == null) {
+                    _arrival.value =
+                        _arrival.value.copy(
+                            isSaving = false,
+                            error = "We couldn’t look up where this address is. Your preview is still here — please try again.",
+                        )
+                    return@launch
+                }
                 val result =
                     savedPlacesRepository.save(
                         SavePlaceBody(
                             label = draft.label,
                             placeType = "searched",
-                            latitude = draft.latitude,
-                            longitude = draft.longitude,
+                            latitude = point.first,
+                            longitude = point.second,
                             expectedUserId = draft.userId,
                         ),
                     )
@@ -360,3 +369,19 @@ private fun claimLanding(
 
 private fun NetworkError?.landingMessage(): String =
     this?.displayMessage("Couldn't load your place. Please try again.") ?: "Couldn't load your place. Please try again."
+
+/** Where the address is: kept with one picked from the list, looked up now for one typed in full (the preview never says). */
+private suspend fun PlaceRepository.pointOf(draft: PlacePendingStore.Pending): Pair<Double, Double>? {
+    val latitude = draft.latitude
+    val longitude = draft.longitude
+    if (latitude != null && longitude != null) return latitude to longitude
+    val found = (geoAutocomplete(draft.label) as? NetworkResult.Success)?.data?.suggestions.orEmpty()
+    // Another house on the street isn't it, nor the same street in another town.
+    val house = draft.label.substringBefore(' ')
+    val zip = ZIP_AT_END.find(draft.label)?.value.orEmpty()
+    return found
+        .filter { it.label.substringBefore(' ').equals(house, ignoreCase = true) && zip in it.label }
+        .firstNotNullOfOrNull { match -> match.latitude?.let { lat -> match.longitude?.let { lng -> lat to lng } } }
+}
+
+private val ZIP_AT_END = Regex("\\d{5}$")

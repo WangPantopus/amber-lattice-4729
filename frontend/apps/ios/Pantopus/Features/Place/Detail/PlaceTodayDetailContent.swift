@@ -37,6 +37,9 @@ struct TodayTabExtras {
     var onOpenTask: ((_ homeId: String, _ taskId: String) -> Void)?
     /// Needs you (AI phase 3): right under the house and the quick strip, above the hours ahead (spec 2.1).
     var needsYou: TodayNeedsYouModel?
+    /// The simpler Today (`taken_care_of`, 2026-12-24): the Ask bar and one thing at a time in place of the quick strip
+    /// and the card above; nil while its switch is off, and Today is what it was.
+    var now: TodayNowExtras?
     /// What the tab says first about the place (a claim's status, "Saved place"): first in the leading column.
     var lead: AnyView?
     /// A city kept before an address (TABCARD 4a): "Add your address for the rest", last on the page.
@@ -56,7 +59,7 @@ struct PlaceTodayDetailContent: View {
     var onOpenBallot: (() -> Void)?
     var showHomeRadon = false
     var tab: TodayTabExtras?
-    @Environment(RootTabModel.self) private var rootTabs
+    @Environment(RootTabModel.self) var rootTabs
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -76,7 +79,7 @@ struct PlaceTodayDetailContent: View {
     /// The pickup entry lit for about three seconds after a save (an event's id).
     @State private var litPickup: String?
     /// Today's Plans cards' plans: the cards draw them, and the house's lantern stands for the first.
-    @State private var plansToday = PlansTodayModel()
+    @State var plansToday = PlansTodayModel()
     /// The house on Today's question: "Yes, remind me" is saving, what went wrong, and the reminder question
     /// shown when the phone's notifications turned out to be off (true) or the reminder could not be turned on.
     @State private var houseSaving = false
@@ -111,10 +114,12 @@ struct PlaceTodayDetailContent: View {
     /// optional setup and the full detail.
     var body: some View {
         ScrollViewReader { proxy in
-            todaySections(proxy: proxy)
+            sections(proxy: proxy)
                 .task(id: vm.calendarHomeId) { await loadRadonState() }
                 .task(id: radonRequestKey) { openRequestedRadon(proxy: proxy) }
-                .task(id: agendaKey) { await agenda.load(homeId: taskHomeId, plans: tab != nil) }
+                .task(id: agendaKey) {
+                    if await agenda.load(homeId: taskHomeId, plans: tab != nil) { tab?.now?.model.agendaWasRead() }
+                }
                 .task(id: rootTabs.pickupEditorHomeId) { openRequestedPickupEditor(proxy: proxy) }
                 .task(id: rootTabs.todayPickupLitHomeId) { showRequestedPickup(proxy: proxy) }
                 .onDisappear { radonState?.suspend() }
@@ -138,6 +143,15 @@ struct PlaceTodayDetailContent: View {
                         .presentationDragIndicator(.hidden)
                         .presentationSizingPageFittedOnIPad()
                 }
+        }
+    }
+
+    @ViewBuilder
+    private func sections(proxy: ScrollViewProxy) -> some View {
+        if let now = tab?.now {
+            todaySectionsNow(now, proxy: proxy)
+        } else {
+            todaySections(proxy: proxy)
         }
     }
 
@@ -204,7 +218,7 @@ struct PlaceTodayDetailContent: View {
 
     /// The space above whatever starts the day outside, left out where it starts its column, so both columns start
     /// level: the advisories, the sky, or the Weather heading while there is no reading.
-    private var outsideTop: CGFloat {
+    var outsideTop: CGFloat {
         if vm.section(.alerts, in: intel) != nil, !activeAlerts.isEmpty { return Spacing.s1 }
         guard let weather = vm.section(.weather, in: intel) else { return Spacing.s3 }
         let ready = weather.weather != nil && (weather.status == .ready || weather.status == .stale)
@@ -228,9 +242,9 @@ struct PlaceTodayDetailContent: View {
         })
     }
 
-    /// The agenda reloads its tasks and plans whenever the place's copy does.
+    /// The agenda reloads its tasks and plans whenever the place's copy does, and when "Needs you" has saved one as done.
     private var agendaKey: String {
-        "\(taskHomeId ?? "")|\(tab != nil)|\(vm.loadedAt?.timeIntervalSince1970 ?? 0)"
+        "\(taskHomeId ?? "")|\(tab != nil)|\(vm.loadedAt?.timeIntervalSince1970 ?? 0)|\(tab?.now?.model.savedCount ?? 0)"
     }
 
     /// The Home whose tasks this viewer may read: household roles only (older
@@ -348,29 +362,11 @@ extension PlaceTodayDetailContent {
     func sky(proxy: ScrollViewProxy) -> some View {
         if let weather = vm.section(.weather, in: intel) {
             if let data = weather.weather, weather.status == .ready || weather.status == .stale {
-                TodaySkyHero(
-                    data: data,
-                    sun: sunData,
-                    pickups: calendarEvents,
-                    air: skyAir,
-                    home: skyHome,
-                    streetLights: SkyStreet.lights(vm.section(.blockDensity, in: intel)?.blockDensity?.bucket.rawValue),
-                    calendar: skyCalendar,
-                    onBins: { scrollTo("todayAddressCalendar", proxy: proxy) },
-                    house: skyHouse
-                )
-                .padding(.top, 12)
+                skyPicture(data, proxy: proxy)
+                    .padding(.top, 12)
                 underSky(proxy: proxy, picture: true)
-                // On Today the strip leaves out the band of an alert the advisory card above already draws (spec 2.1's
-                // de-dupe); any other alert keeps its band, and every hour, the rain line and the spoken summary stay.
-                TodayHourlyStrip(
-                    weather: data,
-                    sun: sunData,
-                    alerts: activeAlerts,
-                    calendar: skyCalendar,
-                    alertsShownAbove: tab == nil ? [] : alertsInAdvisory
-                )
-                .padding(.top, 8)
+                hoursAhead(data)
+                    .padding(.top, 8)
                 skyFooter(weather, proxy: proxy)
             } else {
                 PlaceDetailSectionLabel(text: "Weather")
@@ -380,6 +376,33 @@ extension PlaceTodayDetailContent {
         } else {
             underSky(proxy: proxy, picture: false)
         }
+    }
+
+    func skyPicture(_ data: PlaceWeatherData, proxy: ScrollViewProxy) -> some View {
+        TodaySkyHero(
+            data: data,
+            sun: sunData,
+            pickups: calendarEvents,
+            air: skyAir,
+            home: skyHome,
+            streetLights: SkyStreet.lights(vm.section(.blockDensity, in: intel)?.blockDensity?.bucket.rawValue),
+            calendar: skyCalendar,
+            onBins: { scrollTo("todayAddressCalendar", proxy: proxy) },
+            house: skyHouse,
+            growsWithWidth: tab?.now != nil
+        )
+    }
+
+    /// On Today the strip leaves out the band of an alert the advisory card above already draws (spec 2.1's
+    /// de-dupe); any other alert keeps its band, and every hour, the rain line and the spoken summary stay.
+    func hoursAhead(_ data: PlaceWeatherData) -> some View {
+        TodayHourlyStrip(
+            weather: data,
+            sun: sunData,
+            alerts: activeAlerts,
+            calendar: skyCalendar,
+            alertsShownAbove: tab == nil ? [] : alertsInAdvisory
+        )
     }
 
     /// Right under the house, above the hours ahead (spec 2.1, 2026-12-20): Ask Pantopus, Order & Book, Pay and Post,
@@ -395,7 +418,7 @@ extension PlaceTodayDetailContent {
     }
 
     /// "Open-Meteo · 1:21 AM" and "Weather details", on one line when they fit.
-    private func skyFooter(_ weather: PlaceSectionEnvelope, proxy: ScrollViewProxy) -> some View {
+    func skyFooter(_ weather: PlaceSectionEnvelope, proxy: ScrollViewProxy) -> some View {
         let source = skySource(weather)
         let note = Text(source)
             .font(Theme.Font.caption)
@@ -540,13 +563,23 @@ extension PlaceTodayDetailContent {
     var skyHouse: SkyHouseButtons? {
         guard houseOn else { return nil }
         let first = tab?.needsYou?.shown(hidingTaskIds: agendaTaskIds).first
+        // The simpler Today's note is the thing that leads, whatever it is.
+        let lead = tab?.now?.model.lead
+        let hasNote = tab?.now == nil ? first != nil : lead != nil
         let plan = firstPlanToday
-        let words = [first?.title, first?.subtitle].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+        let words = (tab?.now == nil ? [first?.title, first?.subtitle] : [lead?.title, lead?.subtitle])
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
         var house = SkyHouseButtons()
-        house.things = SkyHouseThings(mailbox: LaunchFeatures.mailbox, flagUp: unopenedMail > 0, note: first != nil, lantern: plan != nil)
+        house.things = SkyHouseThings(mailbox: LaunchFeatures.mailbox, flagUp: unopenedMail > 0, note: hasNote, lantern: plan != nil)
         house.onMail = { rootTabs.selected = .mail }
         house.noteWords = words.hasSuffix(".") ? String(words.dropLast()) : words
-        house.onNote = { if let first { TodayNeedsYouCard.open(first, from: rootTabs, onOpenTask: tab?.onOpenTask) } }
+        house.onNote = {
+            if let now = tab?.now {
+                if let lead { now.open(lead) }
+            } else if let first {
+                TodayNeedsYouCard.open(first, from: rootTabs, onOpenTask: tab?.onOpenTask)
+            }
+        }
         house.lanternTitle = plan?.title ?? ""
         house.onLantern = {
             guard let plan else { return }
@@ -606,18 +639,24 @@ extension PlaceTodayDetailContent {
                     hasHome: vm.calendarHomeId != nil
                 )
             )
-            .sheet(isPresented: Binding(get: { reminderHelp != nil }, set: { if !$0 { reminderHelp = nil } })) {
-                if let homeId = vm.calendarHomeId {
-                    PickupReminderPrimer(
-                        homeId: homeId,
-                        api: .shared,
-                        sessionScope: HomeClaimSessionScope(api: .shared),
-                        startsOff: reminderHelp == true,
-                        onClose: { reminderHelp = nil },
-                        onSessionChanged: { reminderHelp = nil }
-                    )
-                }
-            }
+            .sheet(isPresented: asksForReminder) { reminderPrimer }
+        }
+    }
+
+    var asksForReminder: Binding<Bool> {
+        Binding(get: { reminderHelp != nil }, set: { if !$0 { reminderHelp = nil } })
+    }
+
+    @ViewBuilder var reminderPrimer: some View {
+        if let homeId = vm.calendarHomeId {
+            PickupReminderPrimer(
+                homeId: homeId,
+                api: .shared,
+                sessionScope: HomeClaimSessionScope(api: .shared),
+                startsOff: reminderHelp == true,
+                onClose: { reminderHelp = nil },
+                onSessionChanged: { reminderHelp = nil }
+            )
         }
     }
 
@@ -684,7 +723,8 @@ extension PlaceTodayDetailContent {
             ballot: electionData?.ballotCard,
             election: electionData?.ballotCard == nil ? nil : electionData,
             canOpenBallot: onOpenBallot != nil,
-            tasks: taskHomeId == nil ? [] : agenda.tasks,
+            // The simpler Today shows a task once: the ones "Needs you" has are left out here.
+            tasks: taskHomeId == nil ? [] : agenda.tasks.filter { tab?.now?.model.hasTask($0.id) != true },
             homeId: taskHomeId,
             hosting: tab == nil ? [] : agenda.hosting,
             going: tab == nil ? [] : agenda.going,

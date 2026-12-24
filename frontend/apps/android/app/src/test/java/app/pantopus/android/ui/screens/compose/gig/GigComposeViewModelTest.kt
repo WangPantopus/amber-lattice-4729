@@ -441,7 +441,7 @@ class GigComposeViewModelTest {
         runTest {
             val suggestion =
                 GeoSuggestion(suggestionId = "s1", primaryText = "123 Main St", label = "123 Main St, Portland, OR 97214", kind = "address")
-            coEvery { geoApi.autocomplete(any()) } returns GeoAutocompleteResponse(listOf(suggestion))
+            coEvery { geoApi.autocomplete(any(), any(), any(), any()) } returns GeoAutocompleteResponse(listOf(suggestion))
             coEvery { geoApi.resolve(any()) } returns
                 GeoResolveResponse(
                     NormalizedAddress(

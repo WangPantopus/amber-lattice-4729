@@ -13,8 +13,8 @@ import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.models.listings.UpdateListingResponse
+import app.pantopus.android.data.api.models.posts.PostSaveStateRequest
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -118,16 +118,11 @@ interface ListingsMutationApi {
         @Body body: UpdateListingRequest,
     ): UpdateListingResponse
 
-    /** `POST /api/listings/:id/save` — bookmark. */
+    /** `POST /api/listings/:id/save` — the state asked for, so a request sent twice changes nothing. */
     @POST("api/listings/{id}/save")
     suspend fun save(
         @Path("id") id: String,
-    ): ListingSaveResponse
-
-    /** `DELETE /api/listings/:id/save` — un-bookmark. */
-    @DELETE("api/listings/{id}/save")
-    suspend fun unsave(
-        @Path("id") id: String,
+        @Body body: PostSaveStateRequest,
     ): ListingSaveResponse
 
     /** `POST /api/listings/:id/message` — buyer → seller message / offer. */

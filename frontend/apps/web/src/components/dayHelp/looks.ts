@@ -1,4 +1,4 @@
-import { Backpack, BellOff, CalendarDays, Coffee, CreditCard, Dog, Flag, Footprints, House, Mail, Package, Store, Tag, Trash2, Users, Utensils, Wrench } from 'lucide-react';
+import { Backpack, BellOff, CalendarDays, Coffee, CreditCard, Dog, Flag, Footprints, House, Mail, Package, Store, Sun, Tag, Trash2, Users, Utensils, Wrench } from 'lucide-react';
 import type { Look } from '@/components/takenCareOf/parts';
 
 const AMBER = 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300';
@@ -27,5 +27,6 @@ export const LOOKS = {
   packages: { icon: Package, tile: BLUE },
   home: { icon: House, tile: GREEN },
   calendar: { icon: CalendarDays, tile: BLUE },
+  sun: { icon: Sun, tile: AMBER },
   noNotices: { icon: BellOff, tile: AMBER },
 } satisfies Record<string, Look>;

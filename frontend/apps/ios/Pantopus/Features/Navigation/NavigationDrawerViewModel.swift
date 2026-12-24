@@ -348,6 +348,7 @@ extension NavigationDrawerViewModel {
                 var counted = item
                 if item.destination == .toPay || item.destination == .walletAndPayments { counted.count = toPayCount }
                 if item.destination == .activityHub { counted.count = activityCount }
+                if item.destination == .takenCareOf { counted.count = TakenCareOfCount.shared.number }
                 return counted
             }
             guard !items.isEmpty else { return nil }
@@ -387,7 +388,8 @@ extension NavigationDrawerViewModel {
     /// with "Active now" above them (the view, only while something is going on) and Settings | Help at the foot.
     /// Every other row it had stays in the collapsed More group (`moreItems`, BRIEF R3), under its own gate.
     private var personalSections: [NavigationDrawerSection] {
-        var activity = [Self.item(.shoppingBag, "Orders, bookings & rewards", .activityHub)]
+        let orders = Self.item(.shoppingBag, "Orders, bookings & rewards", .activityHub)
+        var activity = [Self.item(.sparkles, "Taken care of", .takenCareOf), orders]
         if hasActiveSupportTrain { activity.append(Self.item(.utensils, "Support Trains", .supportTrains)) }
         let noHomes = homesLoaded && homes.isEmpty && !hasHomeInReview
         let noBusinesses = businessesLoaded && businesses.isEmpty

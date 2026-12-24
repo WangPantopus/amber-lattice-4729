@@ -182,6 +182,15 @@ async function giveUp(callId, reason, endedAt = null) {
   }
 }
 
+/** One of two people blocked the other, or took it back: a call between them ends if they may no longer call each other. */
+async function blockChanged(one, other) {
+  const here = new Set([...attached.values()].map((device) => device.callId));
+  if (!here.size) return;
+  const row = (await rpc('voice_calls_live', {})).find(({ id, metadata }) => here.has(id)
+    && [one, other].includes(metadata.caller_id) && [one, other].includes(metadata.callee_id));
+  if (row && !await canCall(one, other)) await giveUp(row.id, row.metadata.state === 'ringing' ? 'refused' : 'lost');
+}
+
 async function ended(row) {
   incCounter('calls.ended', { outcome: row.metadata.outcome });
   logger.info('calls.ended', { callId: row.id, outcome: row.metadata.outcome, seconds: row.metadata.seconds ?? null });
@@ -420,6 +429,8 @@ function init(server, users) {
   syncChanged.onChange((change) => {
     if (change.t === 'VoiceCall') {
       heard(change).catch((err) => logger.warn('calls.change_not_told', { callId: change.c, error: err.message }));
+    } else if (change.t === 'UserBlock') {
+      blockChanged(change.u, change.b).catch((err) => logger.warn('calls.block_not_checked', { error: err.message }));
     } else if (change.t === 'VoiceCallAlive' && change.origin !== origin && Array.isArray(change.k)) {
       for (const key of change.k) if (typeof key === 'string' && key.length === 37) seen.set(key, Date.now());
     } else if (change.t === 'VoiceCallSignal' && change.origin !== origin) {

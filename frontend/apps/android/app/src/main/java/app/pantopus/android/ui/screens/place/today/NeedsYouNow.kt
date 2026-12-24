@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.ideas.IdeaDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareButtons
@@ -38,6 +39,8 @@ import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
+import app.pantopus.android.ui.screens.autopilot.ideas.TodayIdea
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -94,6 +97,13 @@ sealed interface NeedsYouNowUi {
         val words: String?,
     ) : NeedsYouNowUi
 
+    /** Nothing waits, and something good starts soon: "Right now", never "Needs you" (`finding_things`). */
+    data class Idea(
+        val idea: IdeaDto,
+        val routes: IdeaRoutes,
+        val onNotToday: () -> Unit,
+    ) : NeedsYouNowUi
+
     /** All that waits is something only another device opens. */
     data class Elsewhere(
         val words: String,
@@ -127,6 +137,7 @@ fun NeedsYouNow(
                 NeedsYouLeadCard(ui.item, ui.more, ui.unchecked)
             }
             is NeedsYouNowUi.Quiet -> NeedsYouAllSet(ui)
+            is NeedsYouNowUi.Idea -> TodayIdea(ui.idea, ui.routes, ui.onNotToday)
             is NeedsYouNowUi.Elsewhere -> {
                 CareSectionTitle("Needs you")
                 CareCard(modifier = Modifier.testTag("needsYou.elsewhere")) {

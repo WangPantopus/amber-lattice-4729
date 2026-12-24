@@ -191,6 +191,8 @@ enum AIActionRunner {
         case let .failed(message): return .failed(message)
         }
         changed(by: endpoint, body: action.request.body)
+        // A rule, a check-back or a plan alert turned on while everything is paused: it waits, so ask.
+        TakenCareResume.askIfPaused(reply)
         var note: String?
         if let followUp = action.then {
             if let request = AIActionPlaceholders.fill(followUp.request, from: reply),

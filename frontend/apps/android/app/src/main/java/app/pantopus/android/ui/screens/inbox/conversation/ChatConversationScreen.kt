@@ -46,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,6 +83,7 @@ import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.findFragmentActivity
 import app.pantopus.android.core.security.rememberAppLockManager
 import app.pantopus.android.data.ai.AIPdfCheck
+import app.pantopus.android.data.chats.ChatMediaPreparation
 import app.pantopus.android.sharein.ShareInShortcuts
 import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.keepsKeyboardWhileScrolling
@@ -99,7 +99,6 @@ import app.pantopus.android.ui.screens.plans.chat.PlanChatClosedBar
 import app.pantopus.android.ui.screens.plans.chat.PlanChatStrip
 import app.pantopus.android.ui.screens.plans.chat.rememberPlanChat
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
-import app.pantopus.android.ui.screens.shared.media.LocalMediaHeaders
 import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
@@ -171,6 +170,7 @@ fun ChatConversationScreen(
     val selectedTopicId by viewModel.selectedTopicId.collectAsStateWithLifecycle()
     val isCounterpartyTyping by viewModel.isCounterpartyTyping.collectAsStateWithLifecycle()
     val queuedAttachments by viewModel.queuedAttachments.collectAsStateWithLifecycle()
+    val isPreparingFiles by viewModel.isPreparingFiles.collectAsStateWithLifecycle()
     val pendingScroll by viewModel.pendingScrollTarget.collectAsStateWithLifecycle()
     val showLatestMessages by viewModel.showLatestMessages.collectAsStateWithLifecycle()
     val olderPageFailed by viewModel.olderPageFailed.collectAsStateWithLifecycle()
@@ -275,34 +275,17 @@ fun ChatConversationScreen(
     val photoPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)) { uris ->
             if (uris.isEmpty()) return@rememberLauncherForActivityResult
-            scope.launch {
-                uris.take(5).forEach { uri ->
-                    withContext(Dispatchers.IO) {
-                        val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-                        val bytes =
-                            readChatAttachment(context, uri, mimeType) ?: run {
-                                snackbarHostState.showSnackbar(
-                                    "Couldn’t read this file. Images: 10 MB, videos: 100 MB, documents: 25 MB maximum.",
-                                )
-                                return@withContext
-                            }
-                        val extension = mimeType.substringAfter('/', "jpg").substringBefore('+')
-                        val isVideo = mimeType.startsWith("video/")
-                        val name = if (isVideo) context.pickedFileName(uri) else null
-                        viewModel.queueAttachment(
-                            kind = if (isVideo) ChatQueuedAttachmentKind.Document else ChatQueuedAttachmentKind.Image,
-                            filename = name ?: "chat-${UUID.randomUUID()}.$extension",
-                            mimeType = mimeType,
-                            bytes = bytes,
-                            sourceUri = uri.toString(),
-                        )
-                    }
-                }
-            }
+            val room = MAX_CHAT_FILES - viewModel.queuedAttachments.value.size
+            viewModel.addPickedFiles { context.readPicked(uris, room, namePhotos = false) }
         }
     val attachmentPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            if (args.mode !is ChatThreadMode.Ai) {
+                val room = MAX_CHAT_FILES - viewModel.queuedAttachments.value.size
+                viewModel.addPickedFiles { context.readPicked(uris, room, namePhotos = true) }
+                return@rememberLauncherForActivityResult
+            }
             scope.launch {
                 val attachments =
                     withContext(Dispatchers.IO) {
@@ -351,22 +334,8 @@ fun ChatConversationScreen(
             val uri = pendingCameraUri?.let(Uri::parse)
             pendingCameraUri = null
             if (!success || uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    val bytes =
-                        readChatAttachment(context, uri, "image/jpeg") ?: run {
-                            snackbarHostState.showSnackbar("Couldn’t read this photo. Images must be under 10 MB.")
-                            return@withContext
-                        }
-                    viewModel.queueAttachment(
-                        kind = ChatQueuedAttachmentKind.Image,
-                        filename = "camera-${UUID.randomUUID()}.jpg",
-                        mimeType = "image/jpeg",
-                        bytes = bytes,
-                        sourceUri = uri.toString(),
-                    )
-                }
-            }
+            val room = MAX_CHAT_FILES - viewModel.queuedAttachments.value.size
+            viewModel.addPickedFiles { context.readPicked(listOf(uri), room, namePhotos = false) { "image/jpeg" } }
         }
     val launchCamera = {
         val photoFile = ChatMediaUrl.cameraFile(context.cacheDir)
@@ -449,6 +418,10 @@ fun ChatConversationScreen(
                 onDismiss = viewModel::dismissAIAction,
                 onOpenLink = { url -> if (DeepLinkRouter.canRoute(url)) DeepLinkRouter.handle(url) },
                 canOpen = DeepLinkRouter::canRoute,
+                onChangeAsk = { card, words ->
+                    viewModel.changeAsk(card, words)
+                    focusComposer = true
+                },
                 onVerifyIdentity = {
                     identityScope.launch {
                         if (!viewModel.canAskIdentity()) return@launch
@@ -477,7 +450,6 @@ fun ChatConversationScreen(
     // Cards of things in Pantopus: read, answered and opened from here (`backend/services/chatItems`).
     val itemsHost = rememberChatItemsHost(viewModel, onSendQuote = { quotes.compose() }.takeIf { moneyHub?.canQuote == true })
     val sendsItems = conversationMode == ChatConversationMode.Dm && args.mode !is ChatThreadMode.Ai
-    val mediaHeaders by produceState(emptyMap<String, String>()) { value = itemsHost.viewModel.mediaHeaders() }
     LifecycleStartEffect(itemsHost) {
         val watching = scope.launch { itemsHost.viewModel.keepFresh() }
         onStopOrDispose { watching.cancel() }
@@ -518,7 +490,7 @@ fun ChatConversationScreen(
                 }
             }
         }
-    CompositionLocalProvider(LocalChatItems provides itemsHost, LocalMediaHeaders provides mediaHeaders) {
+    CompositionLocalProvider(LocalChatItems provides itemsHost) {
         Box(
             modifier =
                 Modifier
@@ -546,6 +518,8 @@ fun ChatConversationScreen(
                         onOpenDetails = { showDetailsSheet = true },
                         onOpenProfile = profileTapFor(args.mode, conversationMode, onOpenProfile),
                         momentsUserId =
+                            (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
+                        callUserId =
                             (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
                         onNewAiChat = viewModel::startNewAiConversation,
                         onDeleteAiChat = { showAiDeleteConfirm = true },
@@ -699,6 +673,7 @@ fun ChatConversationScreen(
                                         ),
                                     quoteCardActions = quoteActions,
                                     reviewPrompt = reviewPrompt,
+                                    uploadProgress = viewModel.uploadProgress,
                                 )
                             }
                         is ChatConversationUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh)
@@ -713,10 +688,11 @@ fun ChatConversationScreen(
                         imageUrl = (activeCounterparty as? ChatCounterparty.Person)?.avatarUrl,
                     )
                 }
-                if (queuedAttachments.isNotEmpty()) {
+                if (queuedAttachments.isNotEmpty() || isPreparingFiles) {
                     PrefetchLocalPhotos(queuedAttachments)
                     AttachmentStripView(
                         attachments = queuedAttachments,
+                        isPreparing = isPreparingFiles,
                         onRemove = viewModel::removeQueuedAttachment,
                     )
                 }
@@ -855,7 +831,7 @@ fun ChatConversationScreen(
                                 },
                                 onDocument = {
                                     attachmentPicker.launch(
-                                        if (args.mode is ChatThreadMode.Ai) arrayOf("application/pdf") else arrayOf("*/*"),
+                                        if (args.mode is ChatThreadMode.Ai) arrayOf("application/pdf") else ChatMediaPreparation.pickable,
                                     )
                                 },
                                 onLocation = { viewModel.sendCurrentLocation() },
@@ -1239,10 +1215,7 @@ fun ChatConversationScreen(
                             PostMediaItem(
                                 id = opened.file.name,
                                 kind = kind,
-                                url =
-                                    Uri.fromFile(
-                                        opened.file,
-                                    ).toString(),
+                                url = opened.streamUrl ?: Uri.fromFile(opened.file).toString(),
                                 liveVideoUrl =
                                     opened.liveFile?.let {
                                         Uri.fromFile(it).toString()

@@ -13,6 +13,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.ui.screens.autopilot.ideas.isOver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -177,7 +178,7 @@ class NeedsNow
             }
             val home = homeId
             val asked = account
-            _state.update { it.copy(refreshing = true) }
+            _state.update { it.copy(refreshing = true, now = System.currentTimeMillis()) }
             reading =
                 scope.launch {
                     // Just switched on: the copy kept may be the old list's, from before.
@@ -210,7 +211,11 @@ class NeedsNow
                 val listed = (listOfNotNull(data.lead) + data.more).map { it.id }.toSet()
                 val shown = before.copy(now = now).items.firstOrNull()?.id
                 val next = (listOfNotNull(data.lead) + data.more).firstOrNull { it.id !in hidden && !it.isOver(now) }?.id
-                val moves = mayMove || shown == null || shown == next
+                // The same for an idea among "You're all set": it isn't swapped while it is read. Anything else that has
+                // nothing left to show makes room.
+                val quiet = before.answer?.takeIf { it.state == "quiet" && it.lead == null }
+                val sameIdea = quiet == null || quiet.idea?.id == data.idea?.id || next != null
+                val moves = mayMove || (if (shown == null) sameIdea else shown == next)
                 sent.retainAll(listed)
                 before.copy(
                     answer = if (moves) data else before.answer,
@@ -233,7 +238,9 @@ class NeedsNow
         private fun watchTheClock() {
             overTimer?.cancel()
             val now = System.currentTimeMillis()
-            val next = _state.value.copy(now = now).items.mapNotNull { it.hideAfter?.epochMs() }.minOrNull() ?: return
+            val idea = _state.value.answer?.idea?.takeUnless { it.isOver(now) }
+            val ends = _state.value.copy(now = now).items.map { it.hideAfter } + idea?.hideAfter
+            val next = ends.mapNotNull { it?.epochMs() }.minOrNull() ?: return
             overTimer =
                 scope.launch {
                     delay((next - now).coerceAtLeast(0) + 1)

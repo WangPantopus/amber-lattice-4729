@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.ZoneId
 import javax.inject.Inject
 
 enum class BookingStatusFilter(val label: String, val queryValue: String) {
@@ -122,6 +122,7 @@ class BookingSearchFilterViewModel
         private val _eventTypes = MutableStateFlow<List<EventTypeOption>>(emptyList())
         val eventTypes: StateFlow<List<EventTypeOption>> = _eventTypes.asStateFlow()
 
+        /** The one search that counts: a newer one ends it, on its way or still waiting for the typing to pause. */
         private var searchJob: Job? = null
         private var countJob: Job? = null
         private var started = false
@@ -139,28 +140,39 @@ class BookingSearchFilterViewModel
         }
 
         fun setSearch(text: String) {
+            val sameWords = text.trim() == _search.value.trim()
             _search.value = text
+            if (sameWords) return
+            // The sheet's "Show 3 bookings" is about these words too.
+            if (_sheetOpen.value) recount()
+            read(after = DEBOUNCE_MS)
+        }
+
+        /** Try again after a search that failed. */
+        fun retry() = reload()
+
+        private fun reload() {
+            _results.value = BookingSearchUiState.Loading
+            read(after = 0L)
+        }
+
+        /** What is on screen stays until the answer comes, so the list doesn't blink as the person types. */
+        private fun read(after: Long) {
             searchJob?.cancel()
             searchJob =
                 viewModelScope.launch {
-                    delay(DEBOUNCE_MS)
-                    reload()
+                    delay(after)
+                    if (_results.value !is BookingSearchUiState.Loaded) _results.value = BookingSearchUiState.Loading
+                    val rows = query(_applied.value, _search.value.trim())
+                    _results.value =
+                        if (rows == null) {
+                            BookingSearchUiState.Error("Couldn't load bookings.")
+                        } else if (rows.isEmpty()) {
+                            BookingSearchUiState.Empty
+                        } else {
+                            BookingSearchUiState.Loaded(rows.map { it.toRowUi() })
+                        }
                 }
-        }
-
-        private fun reload() {
-            viewModelScope.launch {
-                _results.value = BookingSearchUiState.Loading
-                val rows = query(_applied.value, _search.value)
-                _results.value =
-                    if (rows == null) {
-                        BookingSearchUiState.Error("Couldn't load bookings.")
-                    } else if (rows.isEmpty()) {
-                        BookingSearchUiState.Empty
-                    } else {
-                        BookingSearchUiState.Loaded(rows.map { it.toRowUi() })
-                    }
-            }
         }
 
         // ─── Filter sheet ────────────────────────────────────────────────────
@@ -230,7 +242,7 @@ class BookingSearchFilterViewModel
                 viewModelScope.launch {
                     _draftCount.value = null
                     delay(DEBOUNCE_MS)
-                    _draftCount.value = query(_draft.value, _search.value)?.size
+                    _draftCount.value = query(_draft.value, _search.value.trim())?.size
                 }
         }
 
@@ -261,8 +273,10 @@ class BookingSearchFilterViewModel
             // Any-success = data: a multi-owner fan-out shouldn't blank the whole
             // search because one pillar's fetch failed. All-failed → error.
             val successes = results.mapNotNull { (it as? NetworkResult.Success)?.data?.bookings }
-            if (successes.isEmpty()) return null
             val bookings = successes.flatten()
+            // Nor does "none" hold while a pillar the person has (a business they don't, 403 or 404) wasn't read.
+            val missed = results.any { it is NetworkResult.Failure && it.error.code !in NOT_THEIRS }
+            if (successes.isEmpty() || (bookings.isEmpty() && missed)) return null
             return if (filters.status == BookingStatusFilter.NoShow) {
                 bookings.filter { it.status == "no_show" }
             } else {
@@ -289,19 +303,22 @@ class BookingSearchFilterViewModel
             }
 
         private fun dateBounds(filters: BookingFilters): Pair<String?, String?> {
-            val today = LocalDate.now(ZoneOffset.UTC)
+            // The person's own days: at 9 AM in Seattle "Today" runs to their midnight, not to 4 PM.
+            val today = LocalDate.now()
             return when (filters.dateRange) {
                 BookingDateRange.Anytime -> null to null
                 BookingDateRange.Today -> isoStart(today) to isoStart(today.plusDays(1))
                 BookingDateRange.ThisWeek -> isoStart(today) to isoStart(today.plusDays(WEEK_DAYS))
                 BookingDateRange.ThisMonth -> isoStart(today) to isoStart(today.plusDays(MONTH_DAYS))
-                BookingDateRange.Custom -> parseDate(filters.customFrom) to parseDate(filters.customTo)
+                BookingDateRange.Custom ->
+                    // The last day counts whole.
+                    parseDate(filters.customFrom)?.let(::isoStart) to parseDate(filters.customTo)?.plusDays(1)?.let(::isoStart)
             }
         }
 
-        private fun isoStart(date: LocalDate): String = date.atStartOfDay(ZoneOffset.UTC).toInstant().toString()
+        private fun isoStart(date: LocalDate): String = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toString()
 
-        private fun parseDate(value: String?): String? = value?.let { runCatching { isoStart(LocalDate.parse(it)) }.getOrNull() }
+        private fun parseDate(value: String?): LocalDate? = value?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
         private fun BookingDto.toRowUi(): BookingRowUi =
             BookingRowUi(
@@ -314,6 +331,7 @@ class BookingSearchFilterViewModel
         private fun <T> NetworkResult<T>.dataOrNull(): T? = (this as? NetworkResult.Success)?.data
 
         private companion object {
+            val NOT_THEIRS = setOf(403, 404)
             const val DEBOUNCE_MS = 250L
             const val WEEK_DAYS = 7L
             const val MONTH_DAYS = 30L

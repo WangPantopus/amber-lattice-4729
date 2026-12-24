@@ -5,33 +5,11 @@ import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
-// ─── GET api/gigs/search ──────────────────────────────────────
-//
-// S2 — Universal search decodables. Five independent backend handlers,
-// five envelopes. Each DTO decodes only the fields the universal-search
+// S2 — Universal search decodables. Four independent backend handlers,
+// four envelopes (tasks come from the Tasks feed's own list). Each DTO decodes only the fields the universal-search
 // row renders, so a projection change in an unrelated feature can't
 // break this screen. Mirrors iOS
 // `Core/Networking/Models/UniversalSearch/UniversalSearchDTOs.swift`.
-
-/** `{ gigs: [...], total }` — route `backend/routes/gigs.js:1822`. */
-@JsonClass(generateAdapter = true)
-data class UniversalSearchGigsResponse(
-    val gigs: List<UniversalSearchGigDto> = emptyList(),
-)
-
-/**
- * One task row. Projection built at `backend/routes/gigs.js:1897`
- * (spatial branch) and `backend/routes/gigs.js:2046` (non-spatial
- * branch) — both emit `poster_profile_picture_url`.
- */
-@JsonClass(generateAdapter = true)
-data class UniversalSearchGigDto(
-    val id: String,
-    val title: String? = null,
-    val category: String? = null,
-    val price: Double? = null,
-    @Json(name = "poster_profile_picture_url") val posterProfilePictureUrl: String? = null,
-)
 
 // ─── GET api/users/search ─────────────────────────────────────
 
