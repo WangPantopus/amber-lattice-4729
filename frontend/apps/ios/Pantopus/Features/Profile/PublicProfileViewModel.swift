@@ -398,6 +398,7 @@ public final class PublicProfileViewModel {
         if view == "household" { return true }
         return relationshipLoaded ? connection == .connected : view == "connection"
     }
+
     /// How many portfolio items the person has, read once so Work shows only
     /// when there's work to show. Nil until read, and after a failed read.
     public private(set) var portfolioCount: Int?
