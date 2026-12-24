@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
-import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem } from '@pantopus/types';
+import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
+import { ideaIsOver } from '@/lib/findingThings';
 import { launchFeatures } from '@/lib/featureFlags';
 import { findingThingsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
@@ -69,7 +70,9 @@ function messagesFromHistory(items: AIHistoryItem[]): AIChatMessage[] {
     }
     const current: AIChatMessage = reply;
     if (item.text) current.content = current.content ? `${current.content}\n\n${item.text}` : item.text;
-    if (item.draft) current.drafts = [...(current.drafts || []), { type: item.draft.type, draft: item.draft.draft, valid: true, state: item.state ?? null }];
+    // An idea that isn't true any more (the café has closed) doesn't come back.
+    const passed = item.draft?.type === 'idea' && ideaIsOver(item.draft.draft as IdeaAnswer);
+    if (item.draft && !passed) current.drafts = [...(current.drafts || []), { type: item.draft.type, draft: item.draft.draft, valid: true, state: item.state ?? null }];
     if (item.links?.length) current.links = [...(current.links || []), ...item.links];
   });
   return out.filter((message) => message.role === 'user' || message.content || message.drafts?.length || message.links?.length);

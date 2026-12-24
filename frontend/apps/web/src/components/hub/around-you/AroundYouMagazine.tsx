@@ -453,7 +453,7 @@ export interface MagazineOpen {
 }
 
 export default function AroundYouMagazine({
-  data, queryKey, now, selectedId, onOpen, onOpenStoryId, layout, top, rightNow,
+  data, queryKey, now, selectedId, onOpen, onOpenStoryId, layout, top, rightNow, rightNowBelow,
 }: {
   data: AroundYou & { magazine: Magazine };
   /** The first page's kept key (the lists sit under it). */
@@ -471,6 +471,8 @@ export default function AroundYouMagazine({
   top?: ReactNode;
   /** One good idea for this moment, over the news (`finding_things`). */
   rightNow?: ReactNode;
+  /** The same card when it came late: after the first stories, so nothing being read moves. */
+  rightNowBelow?: ReactNode;
 }) {
   const magazine = data.magazine;
   const town = townOf(magazine.place_label);
@@ -540,6 +542,7 @@ export default function AroundYouMagazine({
           </div>
         </section>
       ) : null}
+      {rightNowBelow}
       {magazine.upcoming.length ? <UpcomingShelf items={magazine.upcoming} town={town} onOpenStory={onOpenStoryId} /> : null}
       {magazine.across_state.length ? (
         <StateShelf label={magazine.state_label ?? 'the state'} cards={magazine.across_state} selectedId={selectedId} onOpen={open} />

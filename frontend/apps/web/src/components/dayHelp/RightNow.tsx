@@ -23,7 +23,7 @@ export function IdeaPanel({ look, title, lines, facts = [], source = null, href,
       <div className="flex items-start gap-3.5" aria-live="polite">
         <Tile look={look} large />
         <div className="min-w-0 flex-1">
-          <h3 id={nameId} tabIndex={nameId ? -1 : undefined} className="break-words outline-none text-[19px] font-bold leading-6 text-app-text">{href ? <Link href={href} className={`rounded hover:underline ${FOCUS}`}>{title}</Link> : title}</h3>
+          <h3 id={nameId} tabIndex={nameId ? -1 : undefined} className="scroll-mt-20 break-words outline-none text-[19px] font-bold leading-6 text-app-text">{href ? <Link href={href} className={`rounded hover:underline ${FOCUS}`}>{title}</Link> : title}</h3>
           {lines.map((line) => <p key={line} className="mt-0.5 break-words text-[15px] leading-5 text-app-text-secondary">{line}</p>)}
           <FactsAndSource facts={facts} source={source} />
         </div>
@@ -38,7 +38,7 @@ export function IdeaPanel({ look, title, lines, facts = [], source = null, href,
 export function RightNow({ yes, no, headingId = 'right-now', ...idea }: Omit<IdeaPanelProps, 'buttons'> & { yes: DecisionButton | null; no: DecisionButton | null; headingId?: string }) {
   return (
     <section aria-labelledby={headingId} data-testid="rightNow">
-      <h2 id={headingId} tabIndex={-1} className="mb-2 px-1 text-[17px] font-bold text-app-text outline-none">Right now</h2>
+      <h2 id={headingId} tabIndex={-1} className="mb-2 scroll-mt-20 px-1 text-[17px] font-bold text-app-text outline-none">Right now</h2>
       <IdeaPanel {...idea} buttons={[yes, no].filter((button): button is DecisionButton => !!button)} />
     </section>
   );

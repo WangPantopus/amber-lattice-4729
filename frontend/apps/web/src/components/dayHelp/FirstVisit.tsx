@@ -8,7 +8,7 @@ import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';
 import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, type Look } from '@/components/takenCareOf/parts';
 
-export interface Choice { id: string; look: Look; label: string }
+export interface Choice { id: string; look: Look; label: string; /** A quiet mark before the arrow: it is being opened. */ tag?: ReactNode }
 
 /** The first visit: one question and four ways to answer it. No weather and no place until the person says where they are. */
 export function FirstVisit({ picture, choices, onChoose, askHref }: { picture: ReactNode; choices: Choice[]; onChoose: (id: string) => void; askHref: string }) {
@@ -16,7 +16,7 @@ export function FirstVisit({ picture, choices, onChoose, askHref }: { picture: R
     <div data-testid="firstVisit">
       <div aria-hidden className="mb-5 overflow-hidden rounded-2xl">{picture}</div>
       <h2 className="mb-4 px-1 text-[26px] font-bold leading-8 text-app-text">What would make today better?</h2>
-      <RowList>{choices.map((choice) => <Row key={choice.id} look={choice.look} title={choice.label} onOpen={() => onChoose(choice.id)} testId={`firstVisit.${choice.id}`} />)}</RowList>
+      <RowList>{choices.map((choice) => <Row key={choice.id} look={choice.look} title={choice.label} tag={choice.tag} onOpen={() => onChoose(choice.id)} testId={`firstVisit.${choice.id}`} />)}</RowList>
       <Link href={askHref} className={`mt-4 flex min-h-[52px] items-center gap-3 rounded-full border border-violet-200 bg-app-surface px-5 py-3 text-[16px] text-app-text-secondary hover:text-app-text dark:border-violet-500/40 ${FOCUS}`}>
         <Sparkles aria-hidden className="h-5 w-5 shrink-0 text-violet-700 dark:text-violet-300" />Or say it in your own words
       </Link>
@@ -125,7 +125,7 @@ export function OneAnswer({ picture, headingId, name, line, facts = [], source =
       <div className="sm:min-h-[220px] [&>*]:h-full [&>*]:w-full max-[260px]:hidden">{picture}</div>
       <div className="flex flex-col justify-center gap-4 p-5">
         <div aria-live="polite" aria-busy={busy}>
-          <h2 id={headingId} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none">{href ? <Link href={href} className={`rounded hover:underline ${FOCUS}`}>{name}</Link> : name}</h2>
+          <h2 id={headingId} tabIndex={-1} className="scroll-mt-20 break-words text-[21px] font-bold leading-7 text-app-text outline-none">{href ? <Link href={href} className={`rounded hover:underline ${FOCUS}`}>{name}</Link> : name}</h2>
           <p className="mt-1 break-words text-[16px] leading-6 text-app-text-secondary">{line}</p>
           <FactsAndSource facts={facts} source={source} />
         </div>

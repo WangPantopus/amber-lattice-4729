@@ -2,7 +2,7 @@
 
 // What every screen that shows an idea is made of: its look, its buttons, "Looking nearby…", and the words for no answer.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import { BookOpen, CalendarDays, Loader2, MapPin, TreePine } from 'lucide-react';
 import type { Idea, IdeaAction } from '@pantopus/types';
@@ -11,6 +11,7 @@ import type { DecisionButton } from '@/components/decision/types';
 import { SourceWords } from '@/components/dayHelp/FirstVisit';
 import { LOOKS } from '@/components/dayHelp/looks';
 import { FILLED_BUTTON, QUIET_BUTTON, SOFT_BUTTON, type Look } from '@/components/takenCareOf/parts';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { handToAsk, WORDS } from '@/lib/findingThings';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
@@ -29,7 +30,9 @@ function mapsHref(action: IdeaAction): string | null {
   return to ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}` : null;
 }
 
-export interface Handlers { onChange?: () => void; onAgain?: () => void; onLocate?: () => void; onType?: () => void; onAsk?: (text: string | null) => void }
+export interface Handlers { onChange?: () => void; onAgain?: () => void; onLocate?: () => void; onType?: () => void; onAsk?: (text: string | null) => void;
+  /** "Try again" is at it: it says so, and keeps the keyboard. */
+  busy?: boolean }
 export type IdeaButton = DecisionButton & { filled: boolean };
 
 /** The server's buttons that this website knows and that lead somewhere. */
@@ -46,7 +49,7 @@ export function useIdeaButtons(handlers: Handlers): (actions: IdeaAction[] | und
       case 'sign_in': return page(`/login?redirectTo=${encodeURIComponent('/app/today')}`);
       case 'ask': return { onPress: () => { if (handlers.onAsk) { handlers.onAsk(action.text ?? null); return; } handToAsk(action.text); router.push(ASSISTANT_PATH); } };
       case 'change': return press(handlers.onChange);
-      case 'try_again': return press(handlers.onAgain);
+      case 'try_again': return handlers.onAgain ? { onPress: handlers.onAgain, working: handlers.busy ? action.label : undefined } : null;
       case 'use_location': return press(handlers.onLocate);
       case 'type_place': return press(handlers.onType);
       default: return null;
@@ -69,7 +72,7 @@ export function Looking({ onStop, className = '' }: { onStop: () => void; classN
 }
 
 /** Whether a time has come. Asking again before it would only be refused again. */
-function useHasCome(at: number | undefined): boolean {
+export function useHasCome(at: number | undefined): boolean {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!at || at <= Date.now()) return;
@@ -85,15 +88,20 @@ export function TroubleLine({ trouble }: { trouble: Trouble }) {
 }
 
 /** No answer at all: why, and the way to try again. */
-export function TroubleCard({ trouble, busy, onAgain }: { trouble: Trouble; busy: boolean; onAgain: () => void }) {
+export function TroubleCard({ headingId, trouble, busy, slow, onAgain, onStop }: { headingId?: string; trouble: Trouble; busy: boolean; slow: boolean; onAgain: () => void; onStop: () => void }) {
   const ready = useHasCome(trouble.until);
-  return <MessageCard title={trouble.title} line={trouble.line} buttons={[{ label: WORDS.tryAgain, filled: false, disabled: !ready, onPress: busy ? undefined : onAgain }]} />;
+  return (
+    <MessageCard headingId={headingId} title={trouble.title} line={trouble.line} status={busy && slow ? <Looking className="mt-3" onStop={onStop} /> : null}
+      buttons={[{ label: WORDS.tryAgain, filled: false, disabled: !ready, working: busy ? WORDS.tryAgain : undefined, onPress: onAgain }]} />
+  );
 }
 
 /** Something other than an idea, in the server's words. `nearest`: the closest fit, with where it comes from. */
 export function MessageCard({ headingId, title, line, note, nearest, buttons, status }: {
   headingId?: string; title: string; line: string | null; note?: string | null; nearest?: Idea | null; buttons: IdeaButton[]; status?: ReactNode;
 }) {
+  // Two short names stand side by side on a phone; with a long one, or a third, each has a line of its own.
+  const long = buttons.length > 2 || buttons.some((button) => button.label.length > 14);
   return (
     <div className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid="ideas.message">
       <div role="status">
@@ -103,13 +111,47 @@ export function MessageCard({ headingId, title, line, note, nearest, buttons, st
       {nearest?.source ? <SourceWords source={nearest.source} /> : null}
       {note ? <p className="mt-1.5 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
       {status}
-      {buttons.length ? <div className="mt-4 flex flex-wrap gap-2.5">{buttons.map((button) => <ActionButton key={button.label} button={button} look={button.filled ? FILLED_BUTTON : SOFT_BUTTON} className="flex-1 basis-36" />)}</div> : null}
+      {buttons.length ? <div className="mt-4 flex flex-wrap gap-2.5">{buttons.map((button) => <ActionButton key={button.label} button={button} look={button.filled ? FILLED_BUTTON : SOFT_BUTTON} className={`flex-1 basis-36 ${long ? 'max-sm:basis-full' : ''}`} />)}</div> : null}
     </div>
   );
 }
 
-/** Stops the search; if that took the keyboard's place away, it goes to the answer's name. */
-export function stopAndStay(ideas: Ideas, headingId: string): void {
-  ideas.stop();
-  requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById(headingId)?.focus({ preventScroll: true }); });
+/** "Another idea", as every screen has it: it shows at once that it is at it, and waits when the server asked for that. */
+export function useAnother(ideas: Ideas): IdeaButton | null {
+  const { isOnline } = useOnlineStatus();
+  const ready = useHasCome(ideas.trouble?.until);
+  return ideas.canAnother ? { label: WORDS.another, filled: false, disabled: !isOnline || !ready, working: ideas.busy ? WORDS.another : undefined, onPress: ideas.another } : null;
+}
+
+/**
+ * The keyboard's place, kept: when the button it was on goes away or can't be used any more, it goes to the name of what
+ * is there now, instead of the top of the page. `headingId` can also hold a sheet's whole question, which is drawn outside `box`.
+ */
+export function useKeyboardKept(box: RefObject<HTMLElement | null>, headingId: string): void {
+  const inside = useRef(false);
+  useEffect(() => {
+    const note = (event: Event) => { inside.current = event.target instanceof Node && [box.current, document.getElementById(headingId)].some((part) => part?.contains(event.target as Node)); };
+    document.addEventListener('focusin', note);
+    document.addEventListener('pointerdown', note);
+    return () => { document.removeEventListener('focusin', note); document.removeEventListener('pointerdown', note); };
+  }, [box, headingId]);
+  // After every change: a browser drops a disabled or removed button's focus only a moment later.
+  useEffect(() => {
+    if (!inside.current) return;
+    const timer = setTimeout(() => { if (inside.current && document.activeElement === document.body) document.getElementById(headingId)?.focus({ preventScroll: true }); }, 50);
+    return () => clearTimeout(timer);
+  });
+}
+
+/** The next idea came in place: if its name is above the window (large text), it is brought into sight. */
+export function useNameInSight(headingId: string, idea: string | null): void {
+  const last = useRef(idea);
+  useEffect(() => {
+    const before = last.current;
+    last.current = idea;
+    if (!before || !idea || before === idea) return;
+    const name = document.getElementById(headingId);
+    // Under the app's own bar at the top counts as out of sight.
+    if (name && name.getBoundingClientRect().top < 64) name.scrollIntoView({ block: 'start', behavior: 'auto' });
+  }, [headingId, idea]);
 }
