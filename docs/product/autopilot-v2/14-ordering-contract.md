@@ -22,7 +22,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **Business Home** reads `refund_asks` from the dashboard: `{ "count", "line", "order_id" }`. It is missing while nobody waits.
   - **Two weeks after a refund** the title says "Your $6.25 was refunded" instead of "is coming back".
   - **Each answer to a new time** carries `booking`, as My bookings shows it, also when it refuses. If the time was taken, the business is told too, and the suggestion is gone.
-  - **A request the shop can't answer any more**, because the customer's bank has the payment, or it was paid out after all, goes to `support`.
+  - **A request the shop can't answer any more**, because the customer's bank has the payment, or it was paid out after all, went to `support`. Since the check it is `cant_refund`.
   - **Only the person who ordered, signed in, gets these fields.** A receipt link from before the order was saved to an account doesn't.
   - **With the switch off**, nothing is left on an order once its request was taken back.
 - **December 24, while building sections 4 and 5:**
@@ -37,6 +37,14 @@ Anything that changes after this page is agreed is listed here with its date and
   - **`answer_line` for a later pickup** has the time the shop really gets: "They answer within 40 minutes.", or "They answer by 11:30 PM." from an hour on.
   - **When the time is up before every shop near them was looked at,** the answer is `503` ("We couldn't look just now"), never "nothing".
   - **A pickup time that ends within ten minutes of being shown** isn't suggested.
+
+- **December 24, after the check of ordering: what is said about a refund, and never paying twice.** Everything is added; an app that knows none of it keeps working.
+  - **One truth about a refund the bank sent back** (section 6.1, new). With the switch on or off, for a guest too: `refund`, `payment_state`, `payment_state_text`, `refunded_text`, `refunded_cents` and `decline_reason` of the customer's order, and its receipt, say what reached the person. The shop's order gets `returned_note`.
+  - **Two new states** (7.2): `cant_refund`, when a request was open and the shop can't refund it any more, instead of `support`; and `settled`.
+  - **`agreed` names the amount** from the first moment (7.2).
+  - **A refund that starts from a request names it** (section 8): `ask_id` on the button, sent back with the refund. When the request is gone the answer is `409 ASK_GONE` with `confirm`, the question to ask first.
+  - **Open screens hear it:** the shop's (`business:order:updated`) and the customer's (`order:status`), when a request comes, changes or goes, and when a refund is confirmed, sent back, repaid or settled. The app then reads the order again.
+  - **For the team at Pantopus:** a list of the refunds that came back, and "settled another way" (section 8.1).
 
 ---
 
@@ -229,6 +237,39 @@ One-time orders stay in Orders, bookings & rewards. They aren't in Taken care of
 
 ---
 
+### 6.1 A refund the bank sent back
+
+Rare: Stripe confirms a refund, and up to 30 days later the customer's bank returns it. The money is then with Pantopus, not with the shop and not with the customer. The team repays it by hand.
+
+**The customer's order** gets `refund` when that happened, and only then:
+
+```json
+"refund": {
+  "lines": [
+    { "key": "refunded", "label": "Refunded", "cents": 940, "text": "$9.40" },
+    { "key": "sent_back", "label": "Sent back by your bank", "cents": 300, "text": "$3.00" }
+  ],
+  "note": "Your bank sent $3.00 back, and Pantopus has to look at it."
+}
+```
+
+| `key` | What is true of that amount |
+|---|---|
+| `refunded` | It reached the person, or is on its way to them |
+| `again` | "Being refunded again": the team repaid it, and Stripe hasn't confirmed it |
+| `sent_back` | Nobody has repaid it yet |
+| `settled` | "Settled another way" |
+
+A line without an amount is left out. `note` is `null` when nothing is left to say.
+
+- **Show the lines instead of the one "Refunded" line** where the order has a receipt. An app that doesn't know `refund` finds the same in the fields it has: `refunded_text` is only what reached them, `payment_state_text` is "Your bank sent the refund back", "Being refunded again" or "Settled another way" when nothing did, and a canceled order's `decline_reason` says it after "Refunded". **What an app adds by itself can be wrong then:** with `payment_state: "paid"` on a canceled order, Android says that nothing was charged, and the iPhone that the payment is being sent back. With `refund` there, leave that sentence out and show `refund.note` or the lines.
+- **The shop's order** keeps what the shop gave back, with "(sent back by the bank)" behind it in `refunded_text`. `returned_note`, for people who may refund or see the money: "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." ("is looking at it" when there was a dispute.) **Show it on the order and at the top of the refund sheet.** It stays once it was repaid, in other words.
+- **Never twice:** a refund made by hand at Stripe counts as the repayment until all of it is made good, in one or in parts, and isn't taken from the shop a second time. One that is larger than what is still owed counts wholly as a refund of its own, which the shop bears. The team hears at once of such a one, when the shop refunds the same payment again, when a repayment fails, when a dispute changes what to do, and when something may have been paid twice.
+- **More was refunded at Stripe than the payment has left:** the shop can't refund the rest. `409 REFUND_NEEDS_PANTOPUS`, with a sentence.
+- **Not covered yet:** a booking's, an invoice's, a package's and a plan's page, the list of payments, and what Ask Pantopus says of a payment still say "Refunded". The receipts say the truth. After a lost dispute over the same payment, the order counts what was sent back as missing, though the bank may have paid it.
+
+---
+
 ## 7. "Something was wrong"
 
 A button on the order's page, once the shop has accepted the order. `help` on the order says what is possible. It is `null` with the switch off, before the shop accepts, and for someone who ordered without an account.
@@ -268,11 +309,14 @@ The answer is the whole order. "Take it back" is `DELETE /api/orders/{id}/help`,
 | `coming_back` | Stripe has confirmed all of it | **"Your $6.25 is coming back"** | "Going back to your Visa ending 4242" · "A bank can take a few days to show it" · "You don't need to do anything." |
 | `part_back` | Stripe has confirmed a part | "$3.00 of your $6.25 is coming back" | The same. Button: "Write to Pantopus" |
 | `on_gift_card` | It was paid with a gift card, and is back on it | "Your $6.25 is back on your gift card" | "Gift card ending 7731" |
-| `sent_back` | Stripe confirmed it, and the bank returned it later | "Your bank didn't take the refund" | "Pantopus has to look at it." Button: "Write to Pantopus" |
-| `agreed` | A refund was made. Stripe hasn't confirmed it. | **"Refund requested"** | "Mill Café said yes. We're waiting for the payment to be confirmed." |
-| `asked` | Waiting for the shop | **"Refund requested"** | "Waiting for Mill Café to answer" · "$6.25, not refunded yet" · "They can answer until Saturday at 6:45 AM" |
+| `sent_back` | Stripe confirmed it, and the bank returned it later | "Your bank sent $3.00 back" | "Pantopus has to look at it." · "$9.40 of your $12.40 is coming back", if some did. Button: "Write to Pantopus" |
+| `settled` | All that came back was settled another way | "$3.00 was settled another way" | "Your bank had sent the refund back, and Pantopus looked at it." Button: "Write to Pantopus" |
+| `agreed` | A refund was made. Stripe hasn't confirmed it. | **"Refund requested"** | "Mill Café agreed to $1.00 of $6.25. We're waiting for the payment to be confirmed." With all of it: "agreed to $6.25". Without a request: "is refunding". |
+| `asked` | Waiting for the shop | **"Refund requested"** | "Waiting for Mill Café to answer" · "$6.25, not refunded yet" · "They can answer until Saturday at 6:45 AM". While the shop refunds it: "Mill Café is refunding it right now", or "… $1.00 of it right now", without "Take it back". If that comes to nothing, it waits again by itself after five minutes at most. |
 | `said_no` | The shop said no | "Mill Café said no" | Their words, if any. Button: "Write to Pantopus" |
 | `no_answer` | The time ran out | "Mill Café didn't answer in time" | "Pantopus can look at it." Button: "Write to Pantopus" |
+| `cant_refund` | It was asked for, and then the shop was paid out | "Mill Café can't refund this any more" | "Pantopus can look at it." Button: "Write to Pantopus" |
+| `cant_refund` | It was asked for, and then the bank got the payment | "Your bank is looking at this payment" | "So Mill Café can't refund it now." Button: "Write to Pantopus" |
 | `can_ask` | None of the above, and the shop can still refund for at least 3 hours | | The choices, both buttons |
 | `support` | Paid by card, and the shop can't refund it any more, or only for less than 3 hours | | The choices, with "Just let them know" and "Write to Pantopus" |
 | `tell_only` | Paid at pickup, or not paid | | The choices, with "Just let them know" only: "This order wasn't paid through Pantopus, so ask Mill Café about the money." |
@@ -280,7 +324,8 @@ The answer is the whole order. "Take it back" is `DELETE /api/orders/{id}/help`,
 - **The time to answer is a real limit.** A shop can refund a card only until it is paid out. So a request ends an hour before that, and the screen says when. If the shop refunds in that last hour after all, the money is read first and the state is `agreed`.
 - **Paid wholly with a gift card:** there is no payout and nothing for Stripe to confirm. The shop has seven days to answer, and its yes is `on_gift_card` at once. Paid partly with one: the two amounts are named apart.
 - **A refund that fails at Stripe at once** goes back to `asked`, or to `no_answer` when the time is over. The shop is told, and can try again.
-- **A refund that is confirmed and then sent back by the bank** is noticed since December 24, by a repair of its own. The team repays it by hand, and then the state goes on to `coming_back`.
+- **A refund that is confirmed and then sent back by the bank** is noticed since December 24, by a repair of its own. The team repays it by hand, and then the state goes on to `coming_back`. See 6.1.
+- **`cant_refund` ends the request**, and the person gets the notice they were promised, once. Their Today says it for a day.
 - **"Write to Pantopus"** opens the app's own feedback form with the order's number in it. Nothing is sent before the person sends it. That form is an email to the team.
 
 ### 7.3 The buttons
@@ -302,7 +347,7 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 | 404 | | Not their order, or the switch is off |
 | 409 | `CANT_ASK_NOW` | The state isn't `can_ask` any more |
 | 409 | `ALREADY_ASKED` | From another phone. The same request again is answered as the first was. |
-| 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered, or after the time ran out |
+| 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered, after the time ran out, or while the shop is refunding it |
 | 429 | `RATE_LIMITED` | |
 | 503 | `HELP_UNAVAILABLE` | "That didn't send. Try again." |
 
@@ -312,26 +357,44 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 
 In Business Mode, on the order and in its list. Only for people on the team who may refund.
 
-**The order gets** `refund_ask`: `{ "state", "title": "Maya asks for $6.25 back", "words", "line": "Answer by Saturday at 6:45 AM", "note_only": false, "refund_note", "actions" }`. It is missing or `null` when there is nothing to show.
+**The order gets** `refund_ask`: `{ "id", "state", "title": "Maya asks for $6.25 back", "words", "line": "Answer by Saturday at 6:45 AM", "note_only": false, "refund_note", "actions" }`. It is missing or `null` when there is nothing to show.
 
 | `state` | What it says |
 |---|---|
 | `asked` | As above, with both buttons |
-| `agreed` | "The refund is going through." No buttons. |
+| `agreed` | "Your refund of $1.00 is going through." No buttons. |
+| `cant_refund` | "Their bank is looking at this payment, so you can't refund it now." or, after the bank decided, "Their bank looked at this payment, so only Pantopus can refund it now.", or "This order was paid out, so you can't refund it here any more. Pantopus can." No buttons. |
 | `said_no` | "You said no to a refund" · "You wrote: …" |
 | `no_answer` | "Maya asked for $6.25 back" · "It wasn't answered in time." |
 | `told` | "A note from Maya", with `note_only: true` |
 
 | Button | What it sends |
 |---|---|
-| **"Refund $6.25"** (`refund`, with `amount_cents`) | The refund the shop has today, `POST …/orders/{id}/refund`, in its own sheet. Any part may be given instead. Before pickup the sheet says: "A full refund cancels this order." |
+| **"Refund $6.25"** (`refund`, with `amount_cents` and `ask_id`) | The refund the shop has today, `POST …/orders/{id}/refund`, in its own sheet, **with `ask_id` in the body** as the button gave it. Any part may be given instead. Before pickup the sheet says: "A full refund cancels this order." |
 | **"We can't refund this"** (`decline_refund`) | `POST /api/businesses/{business}/orders/{id}/refund-ask/decline`, with an optional `note` of up to 200 letters. The customer sees it. |
 
 - **Two of the team at once:** a refund wins over a no. A no after a refund was made, or after the request ended, answers `409 ALREADY_ANSWERED` with the order. Each step is one write that holds only if nothing changed since.
+- **A refund with `ask_id`** goes through only while exactly that request is open. From then on the customer can't take it back. Without `ask_id` it is the shop's own refund, as today.
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
 - **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard, with `order_id` of the one that ends first).
 - The team is told once when it comes, and once more a day before it ends.
+
+| Status | Code | What the app does |
+|---|---|---|
+| 409 | `ASK_GONE` | Shows `confirm`: `{ "title": "Maya took this back. Refund anyway?", "line": "A full refund cancels this order.", "yes": "Refund anyway", "no": "Don't refund" }`. `line` may be `null`. "Refund anyway" sends the refund again **without `ask_id`** and with a new `client_request_id`. The title also says "You already said no to this." or "The time to answer this is over." |
+| 409 | `REFUND_IN_PROGRESS` | Shows the sentence: "Somebody on your team is refunding this right now. Look again in a moment." |
+| 409 | `ALREADY_ANSWERED` | Shows the sentence: "This was already answered with a refund. …" |
+| 409 | `CANT_REFUND` | Shows the sentence, as in `cant_refund` above. No question: refunding it anyway would be refused as well. |
+
+Only an answer with `confirm` asks something; every other refusal is a sentence to show. Each carries `order` as it stands. The same refund sent again with its own `client_request_id` answers as the first time, never a second refund.
+
+### 8.1 For the team at Pantopus
+
+Only for admins. The email about a refund that came back links to `/app/admin/refunds?refund={id}`, a page the website builds.
+
+- `GET /api/admin/payment-ops/returned-refunds`, or with `?refund={id}` for one: `{ "refunds": [ … ] }`, those still owed first. Each has `id`, `about` ("Order P-1042"), `refund_id` and `payment_id` to look up, `returned_at`, `cents_text`, `owed_text`, `owed_cents`, `again`, `settled` (yes or no) with `settled_cents`, `over` (cents that may have been paid twice), `can_settle`, `dispute` (Stripe's word for it, or `null`), `repaid: [{ "refund_id", "status", "text" }]` and `log: [{ "did": "settled" | "undone", "text", "at", "by", "note" }]`. No customer is named.
+- `POST /api/admin/payment-ops/returned-refunds/{id}/settled` with `{ "settled": true, "owed_cents": 300, "note": "Paid by check" }`, or `{ "settled": false }` to undo all of it. It answers `{ "refund" }`. A note is needed to settle, up to 500 letters, and `owed_cents` as the page showed it: `409 OWED_CHANGED` when something else is owed by now, `409 NOTHING_OWED` when it was repaid meanwhile. Only that amount is settled: what comes back later is owed again, so `can_settle` and `settled` can both be true. **It only records, and moves no money. The page says so.** Who, when and why stays on the refund.
 
 ---
 

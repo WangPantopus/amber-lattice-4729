@@ -15,6 +15,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const processPendingTransfers = require('../jobs/processPendingTransfers');
 const { sendAlert, SEVERITY } = require('../services/alertingService');
+const returnedRefunds = require('../services/returnedRefunds');
 const logger = require('../utils/logger');
 
 // All routes require admin auth
@@ -517,6 +518,46 @@ async function checkMoneyStalls(now = new Date()) {
   }
   return alerts;
 }
+
+// ============================================================
+// GET  /api/admin/payment-ops/returned-refunds?refund=…
+// POST /api/admin/payment-ops/returned-refunds/:id/settled { settled, owed_cents, note }, or { settled: false }
+// Refunds the customer's bank sent back (services/returnedRefunds.js), and "settled another way" with its undo: who said it,
+// when and why stays on the refund, and in the log. It moves no money. The admins' email links here (/app/admin/refunds).
+// ============================================================
+const REFUND_ROW = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.get('/returned-refunds', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.refund ? String(req.query.refund) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This refund could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ refunds: await returnedRefunds.listForAdmins({ id }) });
+  } catch (err) {
+    logger.error('payment-ops returned refunds error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these refunds. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/returned-refunds/:id/settled', async (req, res) => {
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.id) || typeof req.body?.settled !== 'boolean' || note.length > 500) {
+    return res.status(400).json({ error: 'Say how it was settled, in up to 500 letters.', code: 'INVALID_REQUEST' });
+  }
+  // How it was settled is the whole point of the trace; its undo speaks for itself.
+  if (req.body.settled && !note) return res.status(400).json({ error: 'Say how it was settled.', code: 'NOTE_NEEDED' });
+  // What the page showed as owed: more may have come back since.
+  if (req.body.settled && !Number.isSafeInteger(req.body.owed_cents)) return res.status(400).json({ error: 'Look at this refund again.', code: 'INVALID_REQUEST' });
+  try {
+    const row = await require('../services/paymentRefundService').settleReturned(req.params.id, { settled: req.body.settled, owedCents: req.body.owed_cents, note: note || null, adminId: req.user.id });
+    auditLog(req.body.settled ? 'returned_refund_settled' : 'returned_refund_unsettled', req.user.id, { refund_id: row.id, payment_id: row.payment_id });
+    return res.json({ refund: (await returnedRefunds.listForAdmins({ id: row.id }))[0] });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops settle refund error', { error: err.message });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
 
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
