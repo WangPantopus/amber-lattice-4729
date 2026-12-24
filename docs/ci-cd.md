@@ -65,6 +65,15 @@ the lint job downloads them only when no copy is saved, through GitHub's release
 API first and then the github.com download link, retrying both, since that link
 sometimes answers 504 for half an hour at a time.
 
+The lint job runs on Linux, so it never waits for a Mac. It uses SwiftLint's
+regular Linux build with the SourceKit of the runner's own Swift; the static build
+in the same zip can't use SourceKit and leaves out five of our rules, two of them
+without a warning. SwiftFormat takes one file per process, because its Linux build
+is slow and ran out of its own time limit when given the whole folder. One rule
+differs from a Mac: `line_length` ignores links, and only a Mac counts an email
+address or a bare `pantopus.com` as one, so a line over 140 characters that passes
+`make lint` because of an address fails in CI. Split it.
+
 ## Deployment sequence
 
 The queue integration check uses disposable PostgreSQL to verify all registered
