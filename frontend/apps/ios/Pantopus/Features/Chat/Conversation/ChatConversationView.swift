@@ -523,9 +523,17 @@ public struct ChatConversationView: View {
         ChatItemHandlers(
             open: { path in
                 leaveWithoutKeyboard()
-                closesChatSheet?()
-                guard let rootTabs else { return DeepLinkRouter.shared.handle(path: path) }
-                rootTabs.openFromChat(path, sheetRoomId: closesChatSheet == nil ? nil : viewModel.itemRoomId)
+                guard let rootTabs else {
+                    closesChatSheet?()
+                    return DeepLinkRouter.shared.handle(path: path)
+                }
+                guard let closesChatSheet else { return rootTabs.openFromChat(path, sheetRoomId: nil) }
+                // The sheet goes; Back opens its conversation again.
+                Task {
+                    let roomId = try? await viewModel.ensureRoomId()
+                    closesChatSheet()
+                    rootTabs.openFromChat(path, sheetRoomId: roomId)
+                }
             },
             place: { [weak viewModel] in await viewModel?.currentPlace() },
             sendQuote: viewModel.actingBusinessId.flatMap { businessId in
