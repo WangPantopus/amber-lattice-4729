@@ -150,6 +150,13 @@ async function sendToUser(userId, { title, body, data }) {
   await deliver(rows, { title, body, data });
 }
 
+/** Whether this person has any phone registered for pushes. A failed read throws: it is never "nobody to reach". */
+async function hasRegistration(userId) {
+  const { data, error } = await supabaseAdmin.from('PushToken').select('id').eq('user_id', userId).limit(1);
+  if (error || !Array.isArray(data)) throw new Error('Push registration read unavailable');
+  return data.length > 0;
+}
+
 /** Durable relay variant: no tokens is settled; DB/unknown provider results retry. */
 async function sendToUserWithReceipt(userId, message, { settledRegistrationIds = null } = {}) {
   const { data: registrations, error } = await supabaseAdmin.from('PushToken')
@@ -235,6 +242,7 @@ module.exports = {
   removeAllTokens,
   removeTokensForDevice,
   sendToUser,
+  hasRegistration,
   sendToUserWithReceipt,
   sendToUserExcludingDevice,
   sendToDevice,
