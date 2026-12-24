@@ -131,10 +131,12 @@ function follow(row) {
     if (state === 'ended' || (state === 'active' && mine !== device.endpointId)) attached.delete(key);
     else if (state === 'active') device.peer = device.side === 'caller' ? callee : caller;
   }
-  if (state !== 'ringing') {
-    clearTimeout(ringTimers.get(row.id));
-    ringTimers.delete(row.id);
-  }
+  if (state !== 'ringing') stopRingTimer(row.id);
+}
+
+function stopRingTimer(callId) {
+  clearTimeout(ringTimers.get(callId));
+  ringTimers.delete(callId);
 }
 
 async function tell(row, { rings = true, push = false } = {}) {
@@ -156,7 +158,10 @@ async function tell(row, { rings = true, push = false } = {}) {
 
 /** The database announced a change, made by any process. */
 async function heard(change) {
-  if (!UUID.test(change.c || '') || told.has(`${change.c}:${change.s}`)) return;
+  if (!UUID.test(change.c || '')) return;
+  // This process may have started the ringing for people who are connected to another one.
+  if (change.s !== 'ringing') stopRingTimer(change.c);
+  if (told.has(`${change.c}:${change.s}`)) return;
   const here = [...attached.values()].some((device) => device.callId === change.c);
   if (!here && !socketsOf(change.u).length && !socketsOf(change.q).length) return;
   const row = await read(change.c);
@@ -166,7 +171,7 @@ async function heard(change) {
 
 // ── The call's steps ─────────────────────────────────────────
 
-/** Ends a call for the server's own reasons, if it still goes on. */
+/** Ends a call for the server's own reasons (voice_call_finish), if it is still where the reason applies. */
 async function giveUp(callId, reason, endedAt = null) {
   try {
     const done = await rpc('voice_call_finish', { p_call: callId, p_user: null, p_endpoint: null, p_reason: reason,
@@ -208,7 +213,7 @@ async function start({ userId, otherUserId, endpointId }) {
   let started = await attempt();
   // On a call that this person's app has gone from (it crashed, and they opened it again): that one is over.
   if (started.result === 'self_busy' && gone(started.call, sideOf(started.call, userId), CALLER_BACK_MS)) {
-    await giveUp(started.call.id, 'lost');
+    await giveUp(started.call.id, started.call.metadata.state === 'active' ? 'lost' : 'caller_gone');
     started = await attempt();
   }
   const { result, call: row } = started;
@@ -371,15 +376,10 @@ function registerSocketHandlers(socket, on, userId) {
       if (device.side !== 'caller' || device.peer) continue;
       const left = Date.now();
       setTimeout(() => {
-        if ((seen.get(`${device.callId}c`) || 0) <= left && syncChanged.isLive()) void giveUpRinging(device.callId);
+        if ((seen.get(`${device.callId}c`) || 0) <= left && syncChanged.isLive()) void giveUp(device.callId, 'caller_gone');
       }, CALLER_BACK_MS).unref?.();
     }
   });
-}
-
-async function giveUpRinging(callId) {
-  const row = await read(callId).catch(() => null);
-  if (row?.metadata.state === 'ringing') await giveUp(callId, 'lost');
 }
 
 // ── After a crash or a restart ───────────────────────────────
@@ -402,7 +402,7 @@ async function sweep() {
     const { state, started_at: startedAt, answered_at: answeredAt } = row.metadata;
     if (state === 'ringing') {
       if (Date.now() - Date.parse(startedAt) > (RING_SECONDS + 5) * 1000) await giveUp(row.id, 'timeout');
-      else if (gone(row, 'caller', CALLER_GONE_MS)) await giveUp(row.id, 'lost');
+      else if (gone(row, 'caller', CALLER_GONE_MS)) await giveUp(row.id, 'caller_gone');
     } else if (Date.now() - Date.parse(answeredAt) > iceServers.MAX_CALL_MS) {
       await giveUp(row.id, 'lost');
     } else if (gone(row, 'caller', BOTH_GONE_MS) && gone(row, 'callee', BOTH_GONE_MS)) {

@@ -31,7 +31,11 @@ function cleanDescription(sdp) {
   if (media.length !== 1 || !media[0].startsWith('m=audio ')) return null;
   const out = [];
   for (const line of lines) {
-    if (!line.startsWith('a=candidate:')) { out.push(line); continue; }
+    if (!line.startsWith('a=candidate:')) {
+      // The addresses outside the candidates: nobody connects to them, so none is passed on.
+      out.push(policy() === 'relay' ? line.replace(/^(c=IN IP[46]|a=rtcp:\d+ IN IP[46]) \S+/, (_, head) => `${head} ${head.endsWith('6') ? '::' : '0.0.0.0'}`) : line);
+      continue;
+    }
     const kept = cleanCandidate(line);
     if (kept) out.push(kept);
   }

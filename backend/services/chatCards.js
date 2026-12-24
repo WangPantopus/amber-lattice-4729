@@ -28,6 +28,8 @@ const KINDS = [
     field: 'quote',
     cards: (messages, { identityUserId, actorUserId }) => quoteCards.cardsForMessages(messages, identityUserId, actorUserId),
   },
+  // A voice call (services/calls/calls.js): all of it is on the message itself, so there is nothing to read.
+  { kind: 'voice_call', marks: [], field: 'voice_call', cards: () => new Map() },
 ];
 
 const SERVER_KINDS = new Set(KINDS.map(({ kind }) => kind));

@@ -49,6 +49,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     coalesce((SELECT mp.push_notifications FROM public."MailPreferences" mp WHERE mp.user_id = p_callee), true) AS push) c;
 $$;
 
+-- A call this person muted: their devices stay quiet, so it doesn't make them busy either.
+CREATE FUNCTION public.voice_call_rings_silently(p_row public."ChatMessage", p_user uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT p_row.metadata ->> 'state' = 'ringing' AND p_row.metadata ->> 'callee_id' = p_user::text
+    AND NOT (public.voice_call_choices(p_row.room_id, p_row.user_id, p_user) ->> 'rings')::boolean;
+$$;
+
 -- Tells every API process, with the commit.
 CREATE FUNCTION public.voice_call_announce(p_row public."ChatMessage") RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -67,15 +74,19 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
         (p.last_read_message_at, coalesce(p.last_read_message_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)));
 $$;
 
--- "Missed voice call" goes out as a chat push, through the same durable queue and the same choices.
+-- "Missed voice call" goes out as a chat push, through the same durable queue and the same choices, and like one only
+-- where there is a phone to take it (capture_chat_push_delivery).
 CREATE FUNCTION public.voice_call_queue_missed_push(p_row public."ChatMessage") RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_callee uuid := (p_row.metadata ->> 'callee_id')::uuid;
 BEGIN
-  IF NOT public.chat_push_recipient_allowed(p_row.room_id, v_callee, v_callee) THEN RETURN; END IF;
+  IF NOT public.chat_push_recipient_allowed(p_row.room_id, v_callee, v_callee)
+    OR NOT (public.voice_call_choices(p_row.room_id, p_row.user_id, v_callee) ->> 'push')::boolean
+    OR NOT EXISTS (SELECT 1 FROM public."PushToken" pt WHERE pt.user_id = v_callee AND pt.provider IS DISTINCT FROM 'apns_voip') THEN
+    RETURN;
+  END IF;
   INSERT INTO public."ChatPushDelivery" (message_id, recipient_user_id, identity_user_id, business_notice, push_allowed_at_send)
-  VALUES (p_row.id, v_callee, v_callee, false,
-    (public.voice_call_choices(p_row.room_id, p_row.user_id, v_callee) ->> 'push')::boolean)
+  VALUES (p_row.id, v_callee, v_callee, false, true)
   ON CONFLICT (message_id, recipient_user_id) DO NOTHING;
   IF FOUND THEN PERFORM pg_notify('sync_changed', '{"t":"ChatPushDelivery"}'); END IF;
 END;
@@ -145,6 +156,7 @@ BEGIN
     IF v_live.metadata ->> 'state' = 'ringing' AND v_live.metadata ->> 'caller_id' = p_callee::text THEN
       RETURN jsonb_build_object('result', 'theirs', 'call', to_jsonb(v_live));
     END IF;
+    CONTINUE WHEN public.voice_call_rings_silently(v_live, p_caller);
     RETURN jsonb_build_object('result', 'self_busy', 'call', to_jsonb(v_live));
   END LOOP;
 
@@ -156,7 +168,8 @@ BEGIN
 
   v_busy := EXISTS (SELECT 1 FROM public.voice_calls_live(p_callee) l
     WHERE l.metadata ->> 'state' = 'active'
-      OR (l.metadata ->> 'started_at')::timestamptz >= v_now - make_interval(secs => p_ring_seconds + 15));
+      OR ((l.metadata ->> 'started_at')::timestamptz >= v_now - make_interval(secs => p_ring_seconds + 15)
+        AND NOT public.voice_call_rings_silently(l, p_callee)));
 
   INSERT INTO public."ChatMessage" (room_id, user_id, type, message, metadata)
   VALUES (p_room, p_caller, 'system', 'Voice call', jsonb_build_object('kind', 'voice_call', 'v', 1, 'media', 'audio',
@@ -199,8 +212,9 @@ END;
 $$;
 
 -- Ends a call. By a person: p_user with the device's p_endpoint, p_reason 'end' or 'failed' (it never connected).
--- By the server: p_user null, p_reason 'timeout' (nobody answered), 'lost' (nobody is on it any more) or 'refused' (they
--- may no longer call each other). Answers { result: ended | already | elsewhere, call }; null when it isn't this
+-- By the server: p_user null. While it rings: p_reason 'timeout' (nobody answered), 'caller_gone' or 'refused' (they may no
+-- longer call each other). Once answered: 'lost' (nobody is on it any more). Each acts only then: a timer that fires as the
+-- call is answered changes nothing. Answers { result: ended | already | elsewhere, call }; null when it isn't this
 -- person's call. Once it is answered, only the two devices on it can end it: another device that still rings can't.
 CREATE FUNCTION public.voice_call_finish(p_call uuid, p_user uuid, p_endpoint uuid, p_reason text,
   p_ended_at timestamptz DEFAULT NULL) RETURNS jsonb
@@ -214,6 +228,9 @@ BEGIN
   PERFORM public.voice_call_lock((v_row.metadata ->> 'caller_id')::uuid, (v_row.metadata ->> 'callee_id')::uuid);
   SELECT * INTO v_row FROM public."ChatMessage" WHERE id = p_call FOR UPDATE;
   v_is_caller := v_row.metadata ->> 'caller_id' = p_user::text;
+  IF p_user IS NULL AND (p_reason = 'lost') IS DISTINCT FROM (v_row.metadata ->> 'state' = 'active') THEN
+    RETURN jsonb_build_object('result', 'already', 'call', to_jsonb(v_row));
+  END IF;
 
   IF v_row.metadata ->> 'state' = 'ringing' THEN
     v_row := public.voice_call_close(v_row, CASE
@@ -236,7 +253,8 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.voice_call_lock(uuid, uuid), public.voice_calls_live(uuid),
-  public.voice_call_choices(uuid, uuid, uuid), public.voice_call_announce(public."ChatMessage"),
+  public.voice_call_choices(uuid, uuid, uuid), public.voice_call_rings_silently(public."ChatMessage", uuid),
+  public.voice_call_announce(public."ChatMessage"),
   public.voice_call_count_unread(public."ChatMessage", integer), public.voice_call_queue_missed_push(public."ChatMessage"),
   public.voice_call_length(integer), public.voice_call_close(public."ChatMessage", text, timestamptz),
   public.voice_call_start(uuid, uuid, uuid, uuid, integer, integer), public.voice_call_answer(uuid, uuid, uuid),
