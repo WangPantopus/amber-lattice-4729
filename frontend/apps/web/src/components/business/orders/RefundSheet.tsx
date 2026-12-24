@@ -7,6 +7,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { parseDollars, requestId } from '@/components/money/money';
 import { orderProblem } from '@/components/storefront/storeWords';
+import { endsTheOrder } from '@/components/orderHelp/RefundAsk';
 
 /** Giving money back on a paid order (finance.manage): all that is left, or a part. The money engine says what is possible. */
 export default function RefundSheet({ businessId, order, onClose, onDone }: { businessId: string; order: QueueOrder; onClose: () => void; onDone: (order: QueueOrder) => void }) {
@@ -58,6 +59,7 @@ export default function RefundSheet({ businessId, order, onClose, onDone }: { bu
           ))}
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
+        {!part && endsTheOrder(order) && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">A full refund cancels this order.</p>}
         {part && (
           <div>
             <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>

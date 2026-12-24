@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { STATUS_TONE } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
+import RefundAsk from '@/components/orderHelp/RefundAsk';
 
 const PREP = [10, 15, 20, 30];
 const WORDS: Record<string, string> = {
@@ -39,6 +40,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   const [busy, setBusy] = useState(false);
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const prepaid = order.payment_mode === 'prepaid';
+  // While the customer asks for it, the refund's own button is in what they ask.
+  const mayRefund = may('refund') && !(order.refund_ask && !order.refund_ask.note_only);
   const paymentText = `${order.payment_state_text || (prepaid ? 'Paid by card' : 'Pay at pickup')} · ${order.total_text}`;
   const settled = ['authorized', 'paid', 'collected_at_pickup'].includes(order.payment_state ?? '') || (prepaid && !order.payment_state);
 
@@ -136,6 +139,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         </p>
       )}
 
+      <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
+
       <div className="mt-auto pt-4">
         {may('accept') && (
           <>
@@ -173,10 +178,10 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
           </div>
         )}
         {order.status === 'ready' && !prepaid && noShowAt && !may('no_show') && <p className="mt-2 text-xs text-app-text-secondary">If nobody comes, you can close it from {noShowAt}.</p>}
-        {(may('cancel') || may('refund')) && (
+        {(may('cancel') || mayRefund) && (
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
             {may('cancel') && <button type="button" disabled={busy} onClick={() => onDecline(order)} className="text-red-600 hover:underline">Cancel this order</button>}
-            {may('refund') && <button type="button" disabled={busy} onClick={() => onRefund(order)} data-testid="refund-order" className="text-app-text hover:underline">Refund</button>}
+            {mayRefund && <button type="button" disabled={busy} onClick={() => onRefund(order)} data-testid="refund-order" className="text-app-text hover:underline">Refund</button>}
           </div>
         )}
       </div>
