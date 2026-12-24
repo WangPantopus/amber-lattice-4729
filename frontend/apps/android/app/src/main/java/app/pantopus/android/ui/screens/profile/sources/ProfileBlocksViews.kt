@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -767,12 +768,13 @@ private fun ShelfCard(
     }
 }
 
-/** A shelf caption: 12 sp, in the person's serif when it is Said. */
+/** A shelf caption: 12 sp, in the person's serif when it is Said. A word too long for its fifth of the plank is hyphenated. */
 private fun shelfCaption(ink: ProfileInk) =
     (if (ink == ProfileInk.Said) SourcesType.said else SourcesType.body).copy(
         fontSize = 12.sp,
         lineHeight = 15.sp,
         color = PantopusColors.appTextStrong,
+        hyphens = Hyphens.Auto,
     )
 
 /** "Said", written once under the shelf when every caption has the same ink (as on the web). */
