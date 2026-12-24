@@ -151,13 +151,29 @@ module.exports = function chatMediaUpload({ validateFileMime }) {
     }
   }
 
+  /**
+   * What a file is called isn't always what it is: Android labels an iPhone's .mov as MP4, and many a saved .jpg is a PNG
+   * or WebP. A photo that is another kind of photo, or a video another kind of video, goes as what its own bytes say it
+   * is, if that is a kind we take. Anything else that isn't what it says is refused, as before.
+   */
+  async function settleType(file) {
+    const result = await validateFileMime(file);
+    if (result.valid) return;
+    // An .m4v is an MP4 under Apple's name.
+    const actual = result.detected === 'video/x-m4v' ? 'video/mp4' : result.detected;
+    const kind = s3.categorizeFile(file.mimetype);
+    if (!['image', 'video'].includes(kind) || !actual || s3.categorizeFile(actual) !== kind) {
+      throw uploadError(`“${file.originalname}” can't be sent: it isn't the kind of file it says it is, or it's damaged.`);
+    }
+    file.mimetype = actual;
+  }
+
   async function prepare(req, res, next) {
     try {
       for (const file of req.files || []) {
         req.chatUpload.controller.signal.throwIfAborted();
         file.originalname = cleanName(file.originalname);
-        const result = await validateFileMime(file);
-        if (!result.valid) throw uploadError('This attachment does not match its declared file type.');
+        await settleType(file);
         // Photos (at most the image size limit) are stored without their metadata, or refused: never with
         // retained metadata or as an unprocessed original. An iPhone HEIC becomes a JPEG (services/photoMetadata.js).
         if (file.mimetype.startsWith('image/')) {
