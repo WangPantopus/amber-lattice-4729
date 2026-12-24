@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { isRoomEcho } from '@/lib/chatEcho';
 import * as api from '@pantopus/api';
 import type { ChatMessage as BaseChatMessage, ChatRoomWithDetails, User } from '@pantopus/types';
 import { getDateKey, formatDateLabel } from '@pantopus/ui-utils';
@@ -1202,6 +1203,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = (payload: { topics?: string[] }) => {
       if (!payload?.topics?.some((topic) => topic === 'chats' || activeRoomIds.some((id) => topic === `chat:${id}`))) return;
+      if (isRoomEcho(payload.topics)) return;
       if (timer) clearTimeout(timer);
       // The revision endpoint also repairs unknown DB-only changes. A burst of
       // socket events needs one lightweight delta, never a history reload.
