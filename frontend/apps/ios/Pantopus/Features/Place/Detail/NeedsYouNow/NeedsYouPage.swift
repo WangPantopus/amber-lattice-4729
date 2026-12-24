@@ -208,6 +208,10 @@ private struct NeedsYouToasts: ViewModifier {
                 .padding(.bottom, Spacing.s6)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
+            .tellsGroup(
+                Binding(get: { isOnTop ? model.telling : nil }, set: { model.telling = $0 }),
+                onSent: { Task { await model.load(.shown) } }
+            )
             // The plan page's own question before it takes someone out ("Can't make it?").
             .alert(
                 "Can\u{2019}t make it?",

@@ -28,6 +28,13 @@ final class TakenCareOfViewModel {
     private(set) var isTurning = false
     /// The button on its way, by what it is about.
     private(set) var busy: String?
+    /// The message to a plan's group, while its sheet is open.
+    var telling: PlanTellAsk? {
+        didSet {
+            if oldValue != nil, telling == nil { closedAt = Date() }
+        }
+    }
+
     var asking: Asking? {
         didSet {
             if oldValue != nil, asking == nil { closedAt = Date() }
@@ -191,7 +198,9 @@ final class TakenCareOfViewModel {
     /// A button tapped: asked first where the server says so.
     func tap(_ control: AITakenCareRowDTO.Control) {
         guard !hasJustClosed else { return }
-        if let words = control.confirm {
+        if control.known == .tellGroup, let planId = control.targetId {
+            telling = PlanTellAsk(planId: planId, about: control.about ?? "weather", requestId: control.requestId)
+        } else if let words = control.confirm {
             asking = Asking(control: control, words: words)
         } else {
             Task { await run(control) }
@@ -229,7 +238,7 @@ final class TakenCareOfViewModel {
         case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
         case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
         case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
-        case .open: break
+        case .open, .tellGroup: break
         }
     }
 

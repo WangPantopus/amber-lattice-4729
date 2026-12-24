@@ -55,6 +55,8 @@ struct NeedsYouAct: Identifiable, Equatable {
         case weekNotNow(weekId: String)
         /// "Take Monday" or "Keep Thursday": an answer to the time that is on the screen, and to no other.
         case newTime(bookingId: String, startAt: String, accept: Bool)
+        /// "Tell the group": opens the message with its words, and sends nothing itself.
+        case tell(PlanTellAsk)
     }
 
     let kind: Kind
@@ -70,7 +72,7 @@ struct NeedsYouAct: Identifiable, Equatable {
     var sends: Bool {
         switch kind {
         case .markDone, .stillComing, .weekNotNow, .newTime: true
-        case .open, .showPickupDays: false
+        case .open, .showPickupDays, .tell: false
         }
     }
 
@@ -83,6 +85,7 @@ struct NeedsYouAct: Identifiable, Equatable {
         case .showPickupDays: "pickupDays"
         case .weekNotNow: "notNow"
         case let .newTime(_, _, accept): accept ? "newTime.yes" : "newTime.no"
+        case .tell: "tell"
         }
     }
 }
@@ -166,6 +169,9 @@ extension NeedsYouAct {
         case "booking_new_time_yes", "booking_new_time_no":
             guard let bookingId = action.bookingId, let startAt = action.startAt else { return nil }
             kind = .newTime(bookingId: bookingId, startAt: startAt, accept: action.kind == "booking_new_time_yes")
+        case "plan_tell_open":
+            guard let planId = action.planId else { return nil }
+            kind = .tell(PlanTellAsk(planId: planId, about: action.about ?? "weather", requestId: action.requestId))
         default:
             return nil
         }
@@ -266,6 +272,7 @@ struct NeedsYouLook: Equatable {
         "question_answered": sky(.messageSquare),
         "check_back": sky(.clock),
         "plan_alert": home(.flag),
+        "plan_weather": sky(.cloudRain),
         "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
         "dispatch_changed": amber(.alertCircle),
         "dispatch_invite": business(.wrench)
@@ -294,7 +301,7 @@ extension NeedsYouNowModel {
             ("activity", "activity?tab=active"),
             ("mailbox", "mailbox")
         ]
-        let plans = PlansFlags.shared.plans ? ["plan", "plan_requests"] : []
+        let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
         return plans + week
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)

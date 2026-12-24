@@ -90,6 +90,8 @@ struct TodayNowExtras {
             page = nil
             onShowToday()
             tabs.todayPickupLitHomeId = homeId
+        case let .tell(ask):
+            model.telling = ask
         case let .weekNotNow(weekId):
             Task { await model.leaveWeek(thing, act, weekId: weekId) }
         case let .newTime(bookingId, startAt, accept):

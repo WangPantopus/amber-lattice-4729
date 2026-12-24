@@ -482,7 +482,10 @@ struct PlanHostingSection: View {
         } else if person.newToPantopus {
             parts.append("new to Pantopus")
         }
-        if person.reconfirmNeeded { parts.append("asked \u{201C}Still coming?\u{201D}") }
+        if person.reconfirmNeeded {
+            // Someone who answered without an account isn't told: their page asks them.
+            parts.append(person.isGuest ? "hasn\u{2019}t answered since the change" : "asked \u{201C}Still coming?\u{201D}")
+        }
         guard let first = parts.first else { return "Going" }
         parts[0] = first.prefix(1).uppercased() + first.dropFirst()
         return parts.joined(separator: " · ")

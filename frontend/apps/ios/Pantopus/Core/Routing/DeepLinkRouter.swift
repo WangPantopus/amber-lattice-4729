@@ -319,6 +319,8 @@ final class DeepLinkRouter {
         case planGuests(id: String)
         /// `/plans/:id/check` — the guest's check at the place (Plans for the holidays B5; the check's notices open it).
         case planCheck(id: String)
+        /// `/plans/:id/edit` — the host changes the plan, with what a suggestion filled in (contract 15, section 4).
+        case planChange(id: String, ask: PlanChangeAsk)
         /// `/plans/new` — the host composer (H1).
         case planNew
         /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
@@ -738,6 +740,7 @@ final class DeepLinkRouter {
             if segments.dropFirst(2).first == "requests" { return .planRequests(id: id) }
             if segments.dropFirst(2).first == "guests" { return .planGuests(id: id) }
             if segments.dropFirst(2).first == "check" { return .planCheck(id: id) }
+            if segments.dropFirst(2).first == "edit" { return .planChange(id: id, ask: PlanChangeAsk(comps)) }
             // `?open=`: the plan's one link for everyone (Plans for the holidays, contract 6.9), from the browser
             // page's "Open app" (`pantopus:///plans/<id>?open=`) or `https://…/plans/<id>?open=`: claimed for this
             // account. Signed out it waits through sign-in like any plan link.

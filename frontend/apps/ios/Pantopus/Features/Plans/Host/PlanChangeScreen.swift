@@ -15,6 +15,8 @@ import SwiftUI
 
 struct PlanChangeScreen: View {
     let planId: String
+    /// What a suggestion filled in.
+    var ask = PlanChangeAsk()
     let onBack: () -> Void
 
     @State private var plan: PlanDetailDTO?
@@ -116,19 +118,7 @@ struct PlanChangeScreen: View {
     private func place(_ card: PlanCardDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text.planOverline("Where")
-            Button {
-                let draft = PlanComposerModel(start: PlansHostStart(kind: card.kind))
-                // A private plan moves anywhere (Plans step 1): the picker's map has no 3-mile circle.
-                draft.privacy.audience = card.privatePart.audience
-                draft.place = newPlace
-                // H6 reads each place's hours for the plan's time and orders by fit, as when hosting.
-                draft.title = card.title
-                draft.startsNow = false
-                draft.start = start
-                draft.end = end
-                if let sport = card.details?.sport { draft.sport = sport }
-                placeDraft = draft
-            } label: {
+            Button { placeDraft = draft(card) } label: {
                 PlanFormCard {
                     HStack(spacing: Spacing.s3) {
                         Text(newPlace?.name ?? plan?.place?.name ?? card.area.label)
@@ -147,6 +137,21 @@ struct PlanChangeScreen: View {
             .accessibilityHint("Choose another place")
             .accessibilityIdentifier("planChangePlace")
         }
+    }
+
+    /// The H6 picker, for this plan's time and people.
+    private func draft(_ card: PlanCardDTO) -> PlanComposerModel {
+        let draft = PlanComposerModel(start: PlansHostStart(kind: card.kind))
+        // A private plan moves anywhere (Plans step 1): the picker's map has no 3-mile circle.
+        draft.privacy.audience = card.privatePart.audience
+        draft.place = newPlace
+        // H6 reads each place's hours for the plan's time and orders by fit, as when hosting.
+        draft.title = card.title
+        draft.startsNow = false
+        draft.start = start
+        draft.end = end
+        if let sport = card.details?.sport { draft.sport = sport }
+        return draft
     }
 
     /// Where a business's plan meets: one of its own locations, chosen from "Where?".
@@ -416,20 +421,6 @@ private extension PlanChangeScreen {
     }
 }
 
-/// A refusal on the Change screen, in the server's words.
-private struct PlanChangeErrorLine: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .planFont(.small)
-            .foregroundStyle(Theme.Color.error)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("planChangeError")
-    }
-}
-
 // MARK: - Reading
 
 extension PlanChangeScreen {
@@ -451,6 +442,20 @@ extension PlanChangeScreen {
         times = PlanTimesEdit(card: detail.card)
         gift = PlanGiftEdit(card: detail.card)
         opened = fields
+        await fillIn(detail.card)
+    }
+
+    /// The better time a suggestion named, still to be saved by the host; or the list of places, where the plan has one.
+    private func fillIn(_ card: PlanCardDTO) async {
+        if !times.isPicking, let better = ask.start {
+            end = better.addingTimeInterval(end.timeIntervalSince(start))
+            start = better
+        }
+        guard ask.atPlaces, !card.isOnline, card.placeKind != .home else { return }
+        // Whatever led here closes first.
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled else { return }
+        if card.isBusiness { choosingLocation = (business?.locations.count ?? 0) > 1 } else { placeDraft = draft(card) }
     }
 
     /// What the host can change here.

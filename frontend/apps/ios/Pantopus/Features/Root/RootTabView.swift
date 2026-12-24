@@ -778,7 +778,7 @@ extension RootTabView {
             openPlans(.plan(id: id, intent: PlanOpenIntent(invite: invite, open: open, spot: spot)))
         case let .planRequests(id):
             openPlans(.requests(planId: id))
-        case .planGuests, .planCheck: openPlans(PlansRoute.screen(over: pending))
+        case .planGuests, .planCheck, .planChange: openPlans(PlansRoute.screen(over: pending))
         case .planNew:
             openPlans(nil)
         // The Moments tab, and one Moment in the viewer over it (the "added a

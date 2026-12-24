@@ -50,6 +50,13 @@ final class NeedsYouNowModel {
     /// The button on its way to the server, as `thing id|button id`.
     private(set) var busy: String?
     var toast: ToastMessage?
+    /// The message to a plan's group, while its sheet is open.
+    var telling: PlanTellAsk? {
+        didSet {
+            if oldValue != nil, telling == nil { movedAt = Date() }
+        }
+    }
+
     /// "Can't make it" waits for its question to be answered.
     var leaving: Leaving? {
         // Its question closed: a second tap on its button must not land on what is behind it.
@@ -239,6 +246,7 @@ extension NeedsYouNowModel {
         couldNotRead = false
         finishing = nil
         busy = nil
+        telling = nil
         done = []
         finishedTasks = []
         savedTasks = []

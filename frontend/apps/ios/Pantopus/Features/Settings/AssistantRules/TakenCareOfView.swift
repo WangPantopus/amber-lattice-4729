@@ -79,6 +79,10 @@ struct TakenCareOfView: View {
             if phase == .active { Task { await viewModel.load() } }
         }
         .modifier(TakenCareQuestions(viewModel: viewModel))
+        .tellsGroup(
+            Binding(get: { over == nil ? viewModel.telling : nil }, set: { viewModel.telling = $0 }),
+            onSent: { Task { await viewModel.load() } }
+        )
         .navigationDestination(item: $over) { page in
             screen(page) { over = nil }
                 .readableColumn()

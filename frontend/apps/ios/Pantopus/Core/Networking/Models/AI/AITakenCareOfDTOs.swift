@@ -86,6 +86,8 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case takeBackAsk = "take_back_ask"
             /// A refund asked of a shop, before it answers: `targetId` is the order.
             case takeBackRefund = "take_back_refund"
+            /// The message to a plan's group: `targetId` is the plan.
+            case tellGroup = "plan_tell_open"
             case open
         }
 
@@ -99,6 +101,9 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         /// Also on the row itself, in Off.
         public let onRow: Bool?
         public let confirm: Confirm?
+        /// With `plan_tell_open`: what the group is told about.
+        public let about: String?
+        public let requestId: String?
 
         public var id: String {
             kind
@@ -111,14 +116,16 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case kind, label, style, link, confirm
+            case kind, label, style, link, confirm, about
+            case requestId = "request_id"
             case targetId = "id"
             case onRow = "on_row"
         }
     }
 
     public let id: String
-    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask` or `refund_ask`.
+    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask` or
+    /// `plan_weather`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.
