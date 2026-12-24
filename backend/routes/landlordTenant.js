@@ -644,7 +644,7 @@ router.get('/tenant/home/:homeId/status', verifyToken, async (req, res) => {
       start_at: lease.start_at, end_at: lease.end_at, created_at: lease.created_at,
       metadata: state === 'pending' ? leaseRequestMetadata(lease.metadata) : {},
     } : null;
-    const mailAvailable = await postcardRequests.available({ homeId, actorId: req.user.id }).catch(() => false);
+    const mailAvailable = await postcardRequests.offered({ homeId, actorId: req.user.id }).catch(() => false);
     return res.json({ home_id: homeId, mail_available: mailAvailable,
       request_context: { home_id: homeId, actor_id: req.user.id, lease_id: lease?.id || null, lease_state: lease?.state || null },
       landlord: authority ? { has_landlord: true, landlord_entity_type: authority.subject_type, verification_tier: authority.verification_tier }
