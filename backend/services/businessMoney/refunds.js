@@ -437,11 +437,12 @@ function tellsPayer(payment, request) {
 /**
  * The customer hears of each refund of their payment that went through, once: a guest by email, anyone else by a notice.
  * The refund's own row says someone is telling them, by one update only one caller can win, and then that they were
- * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run.
+ * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run; one the bank has
+ * sent back since (paymentRefundService) isn't told.
  */
 async function tellPayer(payment) {
   const { data: rows, error } = await supabaseAdmin.from('Refund').select('id, stripe_refund_id, amount, metadata').eq('payment_id', payment.id)
-    .eq('refund_status', 'succeeded').is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
+    .eq('refund_status', 'succeeded').is('metadata->>returned', null).is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
   if (error) throw new Error(error.message);
   if (!rows?.length) return;
   const ids = rows.map((r) => r.metadata?.refund_request_id).filter(Boolean);

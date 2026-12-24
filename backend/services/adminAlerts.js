@@ -528,6 +528,32 @@ async function notifyReportToReview({ kind, reason, reportId }) {
   return deliver({ to, subject, text, html, label: 'report-to-review', meta: { kind, reportId } });
 }
 
+/**
+ * A refund that had gone through was sent back by the customer's bank (services/paymentRefundService): the money is in
+ * Pantopus's own Stripe balance, and the customer still has to get it. It carries the amount and the two ids that find
+ * it: never who paid, whom, or what for.
+ *
+ * @param {object} params
+ * @param {string} params.paymentId
+ * @param {string} params.refundId     Stripe's id of the refund.
+ * @param {number} params.amountCents
+ * @returns {Promise<boolean>} true when an email was handed to the mailer.
+ */
+async function notifyRefundSentBack({ paymentId, refundId, amountCents }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const amount = `$${(amountCents / 100).toFixed(2)}`;
+  const subject = `[Pantopus] A refund of ${amount} was sent back by the bank`;
+  const words = [
+    `A refund of ${amount} that had gone through was sent back by the customer's bank. The money is in the Pantopus balance at Stripe again, and the customer still has to get it. Pantopus has not told them.`,
+    "Find the refund at Stripe and see why it failed. If the customer disputed the charge with their bank, answer the dispute there instead, so they aren't paid twice. Otherwise repay them: refund the same amount there again if Stripe allows it, or pay them another way.",
+  ];
+  const text = [...words, `Refund at Stripe: ${refundId}\nPayment: ${paymentId}`].join('\n\n');
+  const html = `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+<ul><li>Refund at Stripe: <code>${escapeHtml(refundId)}</code></li><li>Payment: <code>${escapeHtml(paymentId)}</code></li></ul>`;
+  return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId, refundId } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -863,6 +889,7 @@ module.exports = {
   notifyClaimInfoSent,
   notifyClaimsStillWaiting,
   notifyReportToReview,
+  notifyRefundSentBack,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

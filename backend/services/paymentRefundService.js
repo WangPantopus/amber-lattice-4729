@@ -293,11 +293,68 @@ function alreadyRecorded(payment, receipt, recorded) {
     && row.amount_cents === receipt.amountCents && (row.request_id || null) === (receipt.requestId || null)
     && row.payment_id === payment.id);
 }
+// A refund can come undone: up to 30 days after Stripe called it paid, the customer's bank may send it back, and the
+// money is in Pantopus's own Stripe balance again. What was recorded stands, and nothing is worked out again: the payee
+// gave that money back, and it is still owed to the customer, who has to get it another way. So the refund's own row
+// ("Refund".metadata.returned: { at, status, again? }) says it came back, and the admins are told.
+// Someone may repay it by hand at Stripe, as a new refund of the same amount: `again` says which and how it stands. It
+// takes the first one's place, so it is no second refund of the payee's.
+const unpaid = status => ['failed', 'canceled'].includes(status);
+const cameBack = (receipt, recorded) => unpaid(receipt.status)
+  && recorded.some(row => row.provider_refund_id === receipt.id && row.status === 'succeeded');
+async function refundRows(receipts) {
+  if (!receipts.length) return new Map();
+  const { data, error } = await db.from('Refund').select('id, stripe_refund_id, metadata').in('stripe_refund_id', receipts.map(r => r.id));
+  if (error) throw fail('Refund recovery is unavailable.', 503);
+  return new Map((data || []).map(row => [row.stripe_refund_id, row]));
+}
+// The refunds made by hand in place of one that came back, oldest first, up to the one that went through: a second one
+// that did is a refund of its own. None that was recorded before, or that already stands in for another.
+function madeAgain(one, rows, found, recorded) {
+  const others = [...rows].filter(([id]) => id !== one.id).map(([, row]) => row.metadata?.returned?.again?.id);
+  const all = found.filter(r => !r.requestId && r.id !== one.id && r.amountCents === one.amountCents
+    && Date.parse(r.createdAt) > Date.parse(one.createdAt) && !others.includes(r.id)
+    && !recorded.some(row => row.provider_refund_id === r.id)).sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
+  const paid = all.findIndex(r => !unpaid(r.status));
+  return paid < 0 ? all : all.slice(0, paid + 1);
+}
+async function noteReturned(payment, one, row, again) {
+  const known = row?.metadata?.returned || null;
+  const latest = again.length ? { id: again.at(-1).id, status: again.at(-1).status } : null;
+  if (known && (!latest || (known.again?.id === latest.id && known.again?.status === latest.status))) return;
+  if (row) {
+    const returned = { at: known?.at || new Date().toISOString(), status: one.status, ...(latest ? { again: latest } : {}) };
+    let save = db.from('Refund').update({ metadata: { ...row.metadata, returned } }).eq('id', row.id);
+    // Several events say it at the same moment: the one that finds the row as it was read writes it down, and tells.
+    if (!known) save = save.is('metadata->>returned', null);
+    else if (!known.again) save = save.is('metadata->returned->>again', null);
+    else save = save.eq('metadata->returned->again->>id', known.again.id).eq('metadata->returned->again->>status', known.again.status);
+    const { data, error } = await save.select('id');
+    if (error) throw fail('A returned refund could not be saved.', 503, 'refund_save_pending');
+    if (!data?.length) return;
+  }
+  // Told once that it is owed; and once more if what was made in its place didn't go through either.
+  const owed = refund => !refund || unpaid(refund.status);
+  if (!owed(latest) || (known && owed(known.again))) return;
+  logger.error('A refund that had gone through was sent back by the bank', { paymentId: payment.id, refundId: one.id, amountCents: one.amountCents });
+  // eslint-disable-next-line global-require
+  await require('./adminAlerts').notifyRefundSentBack({ paymentId: payment.id, refundId: latest?.id || one.id, amountCents: one.amountCents })
+    .catch(err => logger.error('The admins were not told of a returned refund', { refundId: one.id, error: err.message }));
+}
 async function reconcile(paymentId) {
   let payment = await paymentById(paymentId);
   await verifyProvider(payment);
   const records = await localRecords(payment);
-  const receipts = (await discover(payment, records.requests)).filter(r => !alreadyRecorded(payment, r, records.receipts));
+  const found = await discover(payment, records.requests);
+  const returned = found.filter(r => cameBack(r, records.receipts));
+  const rows = await refundRows(returned);
+  const apart = new Set();
+  for (const one of returned) {
+    const again = madeAgain(one, rows, found.filter(r => !apart.has(r.id)), records.receipts);
+    await noteReturned(payment, one, rows.get(one.id), again);
+    for (const r of [one, ...again]) apart.add(r.id);
+  }
+  const receipts = found.filter(r => !apart.has(r.id) && !alreadyRecorded(payment, r, records.receipts));
   const result = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id,
     p_expected: snapshot(payment), p_receipts: receipts });
   payment = result.payment;
