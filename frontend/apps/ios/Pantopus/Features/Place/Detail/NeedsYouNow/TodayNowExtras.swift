@@ -92,6 +92,9 @@ struct TodayNowExtras {
             tabs.todayPickupLitHomeId = homeId
         case let .weekNotNow(weekId):
             Task { await model.leaveWeek(thing, act, weekId: weekId) }
+        case let .newTime(bookingId, startAt, accept):
+            let answer = BookingNewTimeAnswer(bookingId: bookingId, startAt: startAt, accept: accept)
+            Task { await model.answerNewTime(thing, act, answer) }
         }
     }
 

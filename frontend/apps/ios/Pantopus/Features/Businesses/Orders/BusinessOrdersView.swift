@@ -14,6 +14,7 @@ struct BusinessOrdersView: View {
     private enum Sheet: Identifiable {
         case decline(BusinessOrderDTO)
         case refund(BusinessOrderDTO)
+        case declineRefund(BusinessOrderDTO)
         case stock
         case settings
 
@@ -21,6 +22,7 @@ struct BusinessOrdersView: View {
             switch self {
             case let .decline(order): "decline-\(order.id)"
             case let .refund(order): "refund-\(order.id)"
+            case let .declineRefund(order): "declineRefund-\(order.id)"
             case .stock: "stock"
             case .settings: "settings"
             }
@@ -116,6 +118,8 @@ struct BusinessOrdersView: View {
             BusinessOrderDeclineSheet(order: order, viewModel: viewModel)
         case let .refund(order):
             BusinessOrderRefundSheet(order: order, viewModel: viewModel)
+        case let .declineRefund(order):
+            BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .settings:
@@ -483,6 +487,7 @@ private extension BusinessOrdersView {
             onMove: { status in Task { await viewModel.move(order, to: status) } },
             onMissed: { missed = order },
             onRefund: { sheet = .refund(order) },
+            onDeclineRefund: { sheet = .declineRefund(order) },
             missedQuestion: missedQuestion
         )
     }

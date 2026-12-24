@@ -454,6 +454,22 @@ extension NeedsYouNowModel {
         await tell(thing, act, WeekEndpoints.notNow(weekId: weekId), behind: YourWeekFlags.shared)
     }
 
+    /// "Take Monday" or "Keep Thursday". A no from the server says why, and the list is read again: the time may have
+    /// changed, or be taken.
+    func answerNewTime(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ answer: BookingNewTimeAnswer) async {
+        guard busy == nil else { return }
+        busy = "\(thing.id)|\(act.id)"
+        defer { busy = nil }
+        let outcome = await answer.send(api: api)
+        if outcome.isDone {
+            done.insert(thing.id)
+            NotificationCenter.default.post(name: .bookingsChanged, object: nil)
+        }
+        toast = ToastMessage(text: outcome.words, kind: outcome.isDone ? .success : .neutral)
+        noteMove(byPerson: true)
+        await load(.changed)
+    }
+
     /// Something changed at home on a page over Today: "Coming up at home" reads its list again.
     func homeChanged() {
         savedCount += 1

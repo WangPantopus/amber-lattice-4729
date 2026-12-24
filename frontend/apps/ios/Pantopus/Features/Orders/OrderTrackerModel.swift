@@ -26,16 +26,22 @@ final class OrderTrackerModel {
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
+    /// "Something was wrong".
+    let help: OrderHelpModel
     /// It was reviewed here: the question isn't asked again.
     private(set) var reviewed = false
     /// Open beside My orders while another segment shows: the server's word still comes in, the asking rests.
     @ObservationIgnored var isHidden = false
+    @ObservationIgnored private var reads = 0
     private let api: APIClient
 
     init(orderId: String, seed: StorefrontOrderDTO? = nil, api: APIClient = .shared) {
         self.orderId = orderId
         self.api = api
+        help = OrderHelpModel(api: api)
         state = seed.map(State.loaded) ?? .loading
+        help.onOrder = { [weak self] in self?.answered($0) }
+        help.onRead = { [weak self] in await self?.readNow() }
     }
 
     var order: StorefrontOrderDTO? {
@@ -72,12 +78,21 @@ final class OrderTrackerModel {
     }
 
     func read() async {
+        _ = await readNow()
+    }
+
+    /// A read that began before a tap was answered is out of date: it must not take the answer back.
+    @discardableResult
+    private func readNow() async -> StorefrontOrderDTO? {
+        reads += 1
+        let mine = reads
         do {
             let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.order(id: orderId), api: api)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, mine == reads else { return nil }
             show(answer.order)
+            return answer.order
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, mine == reads else { return nil }
             if failure.refusal?.status == 404 {
                 state = .gone
             } else if order == nil {
@@ -85,6 +100,14 @@ final class OrderTrackerModel {
                 state = .failed(message: failure.message(or: "Couldn't load this order."))
             }
         } catch {}
+        return nil
+    }
+
+    /// The whole order in the answer to a tap.
+    private func answered(_ new: StorefrontOrderDTO) {
+        reads += 1
+        show(new)
+        NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
     }
 
     private func show(_ new: StorefrontOrderDTO) {

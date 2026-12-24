@@ -53,6 +53,8 @@ struct NeedsYouAct: Identifiable, Equatable {
         case showPickupDays
         /// "Not now" to "Your week is ready": it doesn't come back this week.
         case weekNotNow(weekId: String)
+        /// "Take Monday" or "Keep Thursday": an answer to the time that is on the screen, and to no other.
+        case newTime(bookingId: String, startAt: String, accept: Bool)
     }
 
     let kind: Kind
@@ -67,7 +69,7 @@ struct NeedsYouAct: Identifiable, Equatable {
     /// It tells the server something, so it waits for a connection.
     var sends: Bool {
         switch kind {
-        case .markDone, .stillComing, .weekNotNow: true
+        case .markDone, .stillComing, .weekNotNow, .newTime: true
         case .open, .showPickupDays: false
         }
     }
@@ -80,6 +82,7 @@ struct NeedsYouAct: Identifiable, Equatable {
         case let .stillComing(_, coming): coming ? "coming" : "notComing"
         case .showPickupDays: "pickupDays"
         case .weekNotNow: "notNow"
+        case let .newTime(_, _, accept): accept ? "newTime.yes" : "newTime.no"
         }
     }
 }
@@ -160,6 +163,9 @@ extension NeedsYouAct {
         case "week_not_now":
             guard let weekId = action.weekId else { return nil }
             kind = .weekNotNow(weekId: weekId)
+        case "booking_new_time_yes", "booking_new_time_no":
+            guard let bookingId = action.bookingId, let startAt = action.startAt else { return nil }
+            kind = .newTime(bookingId: bookingId, startAt: startAt, accept: action.kind == "booking_new_time_yes")
         default:
             return nil
         }
@@ -232,6 +238,9 @@ struct NeedsYouLook: Equatable {
 
     private static let looks: [String: NeedsYouLook] = [
         "business_orders": business(.store),
+        "order_help": amber(.receiptText),
+        "refund_asked": business(.receiptText),
+        "refund_ask": sky(.creditCard),
         "order_ready": NeedsYouLook(.shoppingBag, Theme.Color.success, Theme.Color.successBg),
         "bill": amber(.receiptText),
         "money_request": amber(.receiptText),

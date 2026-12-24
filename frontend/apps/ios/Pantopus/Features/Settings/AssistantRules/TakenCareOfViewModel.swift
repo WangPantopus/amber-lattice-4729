@@ -212,7 +212,7 @@ final class TakenCareOfViewModel {
             if case let APIError.clientError(_, body) = error, let refusal = APIError.friendlyClientMessage(body) { words = refusal }
             toast = ToastMessage(text: words, kind: .error)
             // Answered or closed meanwhile: the row says what is so now, or its button would fail each time.
-            if kind == .takeBackAsk { await load() }
+            if kind == .takeBackAsk || kind == .takeBackRefund { await load() }
             return
         }
         await load()
@@ -228,6 +228,7 @@ final class TakenCareOfViewModel {
         case .cancelCheckBack: try await api.request(AIEndpoints.deleteFollowUp(id: id))
         case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
         case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
+        case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
         case .open: break
         }
     }

@@ -63,8 +63,25 @@ struct OrderTrackerView: View {
                 onClose: { model.reviewClosed($0, posted: false) }
             )
         }
+        .decision(helpDecision, text: helpText) { _, tap in
+            if let order = model.order { model.help.tapped(tap, on: order) }
+        }
         .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("orderTracker")
+    }
+
+    private var helpDecision: Binding<Decision?> {
+        Binding(
+            get: { model.order.flatMap(model.help.decision) },
+            set: { if $0 == nil { model.help.close() } }
+        )
+    }
+
+    /// What is being written: to the shop, or to the team.
+    private var helpText: Binding<String> {
+        @Bindable var help = model.help
+        if case .team = help.step { return $help.letter }
+        return $help.own
     }
 
     @ViewBuilder private var content: some View {
@@ -132,8 +149,11 @@ struct OrderTrackerView: View {
                     pass(order)
                     OrderSteps(status: order.status)
                     standing(order)
+                    // How a request stands comes before anything else there is to do.
+                    if let help = order.help, !help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                     finished(order)
                     buttons(order)
+                    if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                 }
                 .placeColumn(.leading, order: 0)
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -159,6 +179,14 @@ struct OrderTrackerView: View {
     @ViewBuilder
     private func receipt(_ order: StorefrontOrderDTO) -> some View {
         OrderReceiptCard(order: order.core)
+        if let paid = order.paidWith {
+            Text(paid)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 2)
+                .accessibilityIdentifier("orderTracker.paidWith")
+        }
         if order.canCancel {
             Button { asksToCancel = true } label: {
                 Text(model.isCancelling ? "Cancelling\u{2026}" : "Cancel order")
@@ -378,7 +406,7 @@ private extension OrderTrackerView {
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
             return why + OrderMoneyWords.cancelled(order)
         case .completed, .noShow, .other:
-            return nil
+            return order.receiptLine
         }
     }
 }

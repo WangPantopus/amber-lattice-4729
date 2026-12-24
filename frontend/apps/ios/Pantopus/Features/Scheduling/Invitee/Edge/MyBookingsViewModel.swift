@@ -38,6 +38,12 @@ final class MyBookingsViewModel {
     private(set) var state: State = .loading
     /// It or its bill waits to be paid: above both lists, wherever the visit is.
     private(set) var toPay: [BookingDTO] = []
+    /// A business suggested another time: answered before anything else is looked at.
+    private(set) var newTimes: [BookingDTO] = []
+    /// The answer on its way: the booking, and whether it is a yes.
+    private(set) var answeringNewTime: (id: String, accept: Bool)?
+    /// When a suggestion was answered: a second tap must not answer the next one.
+    @ObservationIgnored private var answeredAt = Date.distantPast
     private(set) var upcomingGroups: [BookingGroup] = []
     private(set) var pastGroups: [BookingGroup] = []
     var segment: Segment = .upcoming {
@@ -164,6 +170,21 @@ final class MyBookingsViewModel {
         }
     }
 
+    /// "Take Monday" or "Keep Thursday", for the time that is on the screen.
+    func answerNewTime(_ booking: BookingDTO, accept: Bool) async {
+        guard answeringNewTime == nil, Date().timeIntervalSince(answeredAt) > 0.5, let time = booking.newTime else { return }
+        answeringNewTime = (booking.id, accept)
+        let answer = BookingNewTimeAnswer(bookingId: booking.id, startAt: time.startAt, accept: accept, line: time.line)
+        let outcome = await answer.send()
+        toastMessage = outcome.words
+        if opened?.id == booking.id { opened?.changes += 1 }
+        await fetch(quietly: true)
+        answeringNewTime = nil
+        answeredAt = Date()
+        // Needs you had it too.
+        NotificationCenter.default.post(name: .moneyCardsChanged, object: nil)
+    }
+
     /// Whether the currently-selected segment has any rows.
     var hasContentForSegment: Bool {
         switch segment {
@@ -231,6 +252,7 @@ final class MyBookingsViewModel {
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
 
+        newTimes = unique.filter { $0.newTime != nil }
         toPay = unique.filter { $0.money?.waitsToBePaid == true }
         let rest = unique.filter { $0.money?.waitsToBePaid != true }
         let now = Date()
