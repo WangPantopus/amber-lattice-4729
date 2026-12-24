@@ -7,6 +7,14 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after a review of the server. No field changed; groups and words did:**
+  - **New orders** are under "Before …" only when they close within three hours. One that can wait until this evening is under "Today", until tomorrow under "Later". Before, all of them were under "Before …".
+  - **Past midnight** the time is said, not "tomorrow", for anything within three hours: "Answer by 12:10 AM", "By 12:10 AM", "It starts at 12:10 AM", and the heading "Before 1:00 AM". A task due that soon is listed even when "Coming up at home" has it, so hide it there as usual.
+  - **Rain over a plan (`plan_weather`)** ranks by its plan: today's under "Today", within three hours under "Before …", tomorrow's under "Later". It now has a `line` ("It starts at 6:30 PM"), a `deadline` and a `hide_after`: once the plan has begun it goes.
+  - **More plans are listed:** the newer kinds, online plans, businesses' plans the person runs, and plans still picking a date ("Game night · Picking a date", with no `line`). They were missing, so the answer could be `quiet` while people waited to join.
+  - **`device_time_zone`** is also used when the person's own zone couldn't be read in time, so always send it.
+  - **An item's `link`** opens the item whichever buttons it has. `still_coming` has a link to its plan and no `open` button: tapping the row opens the plan. Section 3.1 said otherwise.
+  - **Resume** also drops notices that were still waiting for quiet hours to end (section 5).
 - **December 24: the link to the screens' rules** in section 3.5 pointed at the wrong repository. Nothing else changed with it.
 - **December 24: `device_time_zone` added** to the requests in sections 3 and 4. A new account with no home or place would otherwise read its times in the server's default zone.
 - **December 24: people who wait for an answer are always under "Today"** (or higher), even when the plan is on Saturday. Only the page's order changed.
@@ -47,7 +55,7 @@ The switch can go off while the app is open. The server then answers `view=today
 | `view=today` | yes | Without it the answer is the old one, unchanged. |
 | `home_id` | when Today shows a home | The id of the home Today is showing. The server leaves out that home's tasks due tomorrow or later ("Coming up at home" has them) and adds tomorrow's bins. Leave it out for a saved address or a person with no home. An id that isn't one of theirs is ignored. |
 | `opens` | yes | What this app can open, separated by commas, from the table in 3.4. Anything else is left out by the server, so it can never lead. Without `opens` nothing is left out. |
-| `device_time_zone` | yes | The device's time zone, such as `America/New_York`. Used only for a person whose home or place Pantopus doesn't know. |
+| `device_time_zone` | yes | The device's time zone, such as `America/New_York`. Used when Pantopus doesn't know the person's home or place, or can't read it just now. |
 
 Example for a phone:
 
@@ -85,7 +93,7 @@ GET /api/ai/needs-you?view=today&home_id=5d0c0b0e-6c1f-4a55-9f0e-3a7a2f1f0b11&op
 | `line` | string or `null` | "By 7:40" |
 | `deadline` | time or `null` | When it is due or closes. |
 | `hide_after` | time or `null` | From this moment on, don't show the item, even from a saved copy. The next one leads. |
-| `link` | string or `null` | What tapping the item opens, always the link of one of its `open` actions. `null` when it has none. |
+| `link` | string or `null` | What tapping the item opens, whichever buttons it has: `still_coming` opens its plan. `null` only for `pickup_tomorrow`, whose button is the action. |
 | `subject` | object or `null` | What it is about: `{ "type": "task", "id": "…", "home_id": "…" }`, `{ "type": "plan", "id": "…" }`, … |
 | `actions` | Action[] | One or two buttons, in order. |
 
@@ -141,7 +149,7 @@ Send a name only when the app really opens it. A name the server doesn't know is
 
 ### 3.5 Every type
 
-The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber-lattice-4729/blob/docs/autopilot-first-use-and-retention/docs/product/autopilot-v2/07-ui-design-spec.md): **1** a closing window, **2** a commitment, **3** someone waiting, **4** timely, **5** optional. Anything in 3 that closes within three hours moves up to 1.
+The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber-lattice-4729/blob/docs/autopilot-first-use-and-retention/docs/product/autopilot-v2/07-ui-design-spec.md): **1** a closing window, **2** a commitment, **3** someone waiting, **4** timely, **5** optional. Anything in 3 that closes within three hours moves up to 1. Inside a group the order is the step, then the time.
 
 | `type` | Step | `title` | `subtitle` | `line` | Buttons |
 |---|---|---|---|---|---|
@@ -153,9 +161,9 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber
 | `appointment` | 2 | Appointment today at 2:30 PM | Haircut · Main Street Barbers | | See the booking |
 | `pickup_tomorrow` | 2 | Pickup is tomorrow | Garbage and recycling | | See pickup days |
 | `dispatch_job` | 2 | Gutter cleaning · Tue 9:00 AM | Camas · for Ridge Gutters | | See the job |
-| `plan_weather` | 2 | the notice's own title | the day it came | | Take a look |
+| `plan_weather` | 2 | the notice's own title | the day it came | It starts at 6:30 PM | Take a look |
 | `still_coming` | 3 | Still coming? | Saturday walk · now Sat 10:30 AM | It starts Saturday at 10:30 AM | **I'm coming**, Can't make it |
-| `plan_requests` | 3 | 2 people want to join | Saturday walk · Sat 9:00 AM | Answer by Saturday | See who asked |
+| `plan_requests` | 3 | 2 people want to join | Saturday walk · Sat 9:00 AM (or: Game night · Picking a date) | Answer by Saturday | See who asked |
 | `home_invite` | 3 | Join Alder Lane | From Priya · Until Fri, Jan 1 | | See the invitation |
 | `household_request` | 3 | Lee asked to join your home | Camas | | See the request |
 | `connection_request` | 3 | Lee wants to connect | | | See the request |
@@ -170,7 +178,7 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber
 
 Bold buttons are `filled`. Icons: use what the old list has for the same thing (`task_overdue` or `task_assigned` for `task`, `commerce_bill` for `bill` and `money_request`, `commerce_order` for `order_ready`, `business_orders`, `commerce_booking` for `appointment` and `booking_new_time`, `commerce_quote` for `quote`, `mail`, `pickup` for `pickup_tomorrow`, `nudge_card` for `suggestion`, `check_back` and `plan_weather`).
 
-**Groups:** `soon` ("Before 8:00", or "Now" when nothing in it has a time): what closes, or is due, within three hours. `today` ("Today"): due today, and everyone who waits for an answer. `later` ("Later"): the rest. Use the title in `groups`; don't hold your own.
+**Groups:** `soon` ("Before 8:00", or "Now" when nothing in it has a time): what closes, or is due, within three hours, also past midnight, and orders ready to pick up. `today` ("Today"): due today, and everyone who waits for an answer. `later` ("Later"): the rest. Use the title in `groups`; don't hold your own.
 
 ### 3.6 What moves from the apps to the server
 
@@ -723,7 +731,7 @@ Put a heading wherever `day` changes. A cursor the server can't read answers `40
 - It is kept on the server: it holds after a relaunch and on the person's other devices. Read the page when it appears and when the app comes back.
 - **What stops:** weekly plans, plans set to repeat, pickup reminders this person set for someone else, check-backs, plan alerts, and notices about these that were waiting for quiet hours to end.
 - **What doesn't:** the morning and evening briefings, suggestions, a reminder someone else at home set for this person, a lowest price on a listing, and a business's own plans. Plans already posted stay up, with their reminders and invitations. Skipping a date of a repeating plan by hand still posts the next one: the person did that.
-- **Resume sends nothing late.** The next time of everything is worked out again. A check-back that came due during the pause closes as "Not checked. You had paused."
+- **Resume sends nothing late.** The next time of everything is worked out again, and a notice about these that still waits for quiet hours to end is dropped (it stays in the inbox). A check-back that came due during the pause closes as "Not checked. You had paused."
 - **Turning something on while everything is paused:** `POST /api/ai/rules`, `PATCH /api/ai/rules/{id}` (turning on), `POST /api/ai/follow-ups` and `POST /api/ai/memory` (a plan alert) save it, and their answer has one more field, `"paused": true`. Then ask with the words in section 9: "Resume everything" sends `resume`; "Not now" leaves it on and waiting. Without a pause the field isn't there. A plan set to repeat in the plan's own form has no such field: ask when `taking_care.paused` was `true` in the last answer.
 
 ## 6. Refusals of the routes in sections 4 and 5
