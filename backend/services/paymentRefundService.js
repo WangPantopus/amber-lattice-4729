@@ -296,9 +296,10 @@ function alreadyRecorded(payment, receipt, recorded) {
 // A refund can come undone: up to 30 days after Stripe called it paid, the customer's bank may send it back, and the
 // money is in Pantopus's own Stripe balance again. What was recorded stands, and nothing is worked out again: the payee
 // gave that money back, and it is still owed to the customer, who has to get it another way. So the refund's own row
-// ("Refund".metadata.returned: { at, status, again? }) says it came back, and the admins are told.
-// Someone may repay it by hand at Stripe, as a new refund of the same amount: `again` says which and how it stands. It
-// takes the first one's place, so it is no second refund of the payee's.
+// ("Refund".metadata.returned: { at, status, again?, told? }) says it came back, and the admins are told.
+// Someone may repay it by hand at Stripe, as one new refund of the same amount: `again` says which and how it stands. It
+// takes the first one's place, so it is no second refund of the payee's. Any other amount is a refund of its own.
+const TELLING_MS = 90 * 1000;
 const unpaid = status => ['failed', 'canceled'].includes(status);
 const cameBack = (receipt, recorded) => unpaid(receipt.status)
   && recorded.some(row => row.provider_refund_id === receipt.id && row.status === 'succeeded');
@@ -308,38 +309,58 @@ async function refundRows(receipts) {
   if (error) throw fail('Refund recovery is unavailable.', 503);
   return new Map((data || []).map(row => [row.stripe_refund_id, row]));
 }
-// The refunds made by hand in place of one that came back, oldest first, up to the one that went through: a second one
-// that did is a refund of its own. None that was recorded before, or that already stands in for another.
+// The refund made by hand in place of one that came back, or null: the one noted already while it stands, else the oldest
+// that hasn't failed. Never one that was recorded before, or that already stands in for another.
 function madeAgain(one, rows, found, recorded) {
-  const others = [...rows].filter(([id]) => id !== one.id).map(([, row]) => row.metadata?.returned?.again?.id);
+  const againOf = id => rows.get(id)?.metadata?.returned?.again?.id;
+  const others = [...rows.keys()].filter(id => id !== one.id).map(againOf);
   const all = found.filter(r => !r.requestId && r.id !== one.id && r.amountCents === one.amountCents
     && Date.parse(r.createdAt) > Date.parse(one.createdAt) && !others.includes(r.id)
     && !recorded.some(row => row.provider_refund_id === r.id)).sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
-  const paid = all.findIndex(r => !unpaid(r.status));
-  return paid < 0 ? all : all.slice(0, paid + 1);
+  const noted = all.find(r => r.id === againOf(one.id));
+  if (noted && !unpaid(noted.status)) return noted;
+  return all.find(r => !unpaid(r.status)) || noted || null;
+}
+// Several events say it at the same moment: only the one that finds the note as it was read saves it, and goes on.
+async function saveReturned(row, was, returned) {
+  const save = db.from('Refund').update({ metadata: { ...row.metadata, returned } }).eq('id', row.id);
+  const { data, error } = await (was ? save.eq('metadata->returned', JSON.stringify(was)) : save.is('metadata->>returned', null)).select('id');
+  if (error) throw fail('A returned refund could not be saved.', 503, 'refund_save_pending');
+  return data.length > 0;
 }
 async function noteReturned(payment, one, row, again) {
-  const known = row?.metadata?.returned || null;
-  const latest = again.length ? { id: again.at(-1).id, status: again.at(-1).status } : null;
-  if (known && (!latest || (known.again?.id === latest.id && known.again?.status === latest.status))) return;
-  if (row) {
-    const returned = { at: known?.at || new Date().toISOString(), status: one.status, ...(latest ? { again: latest } : {}) };
-    let save = db.from('Refund').update({ metadata: { ...row.metadata, returned } }).eq('id', row.id);
-    // Several events say it at the same moment: the one that finds the row as it was read writes it down, and tells.
-    if (!known) save = save.is('metadata->>returned', null);
-    else if (!known.again) save = save.is('metadata->returned->>again', null);
-    else save = save.eq('metadata->returned->again->>id', known.again.id).eq('metadata->returned->again->>status', known.again.status);
-    const { data, error } = await save.select('id');
-    if (error) throw fail('A returned refund could not be saved.', 503, 'refund_save_pending');
-    if (!data?.length) return;
+  if (!row) {
+    logger.error('A returned refund has no row of its own', { paymentId: payment.id, refundId: one.id });
+    return;
   }
-  // Told once that it is owed; and once more if what was made in its place didn't go through either.
-  const owed = refund => !refund || unpaid(refund.status);
-  if (!owed(latest) || (known && owed(known.again))) return;
+  const latest = again && { id: again.id, status: again.status };
+  let note = row.metadata?.returned || null;
+  if (!note || (latest && (note.again?.id !== latest.id || note.again?.status !== latest.status))) {
+    const next = { ...note, at: note?.at || new Date().toISOString(), status: one.status, ...(latest ? { again: latest } : {}) };
+    if (!(await saveReturned(row, note, next))) return;
+    note = next;
+  }
+  // Told once that it is owed, and once more if what was made in its place didn't go through either. An email that
+  // couldn't be sent is tried again: by the next event, and by the recovery job (jobs/reconcilePaymentRefunds).
+  const about = latest?.id || one.id;
+  if ((latest && !unpaid(latest.status)) || note.told === about || Date.parse(note.telling_at) > Date.now() - TELLING_MS) return;
+  const telling = { ...note, telling_at: new Date().toISOString() };
+  if (!(await saveReturned(row, note, telling))) return;
   logger.error('A refund that had gone through was sent back by the bank', { paymentId: payment.id, refundId: one.id, amountCents: one.amountCents });
   // eslint-disable-next-line global-require
-  await require('./adminAlerts').notifyRefundSentBack({ paymentId: payment.id, refundId: latest?.id || one.id, amountCents: one.amountCents })
-    .catch(err => logger.error('The admins were not told of a returned refund', { refundId: one.id, error: err.message }));
+  const told = await require('./adminAlerts').notifyRefundSentBack({ paymentId: payment.id, refundId: one.id, againId: latest?.id || null, amountCents: one.amountCents })
+    .catch(() => false);
+  if (!told) logger.error('The admins were not told of a returned refund', { paymentId: payment.id, refundId: one.id });
+  const { telling_at: _over, ...rest } = telling;
+  await saveReturned(row, telling, told ? { ...rest, told: about } : rest);
+}
+// For the recovery job: the payments with a returned refund the admins haven't been told of.
+async function returnedUntold(limit = 20) {
+  const { data, error } = await db.from('Refund').select('payment_id').not('metadata->>returned', 'is', null).is('metadata->returned->>told', null)
+    .is('metadata->returned->>again', null)
+    .gte('created_at', new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()).order('created_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(`Returned refunds read failed: ${error.message}`);
+  return [...new Set((data || []).map(row => row.payment_id))];
 }
 async function reconcile(paymentId) {
   let payment = await paymentById(paymentId);
@@ -352,7 +373,8 @@ async function reconcile(paymentId) {
   for (const one of returned) {
     const again = madeAgain(one, rows, found.filter(r => !apart.has(r.id)), records.receipts);
     await noteReturned(payment, one, rows.get(one.id), again);
-    for (const r of [one, ...again]) apart.add(r.id);
+    apart.add(one.id);
+    if (again) apart.add(again.id);
   }
   const receipts = found.filter(r => !apart.has(r.id) && !alreadyRecorded(payment, r, records.receipts));
   const result = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id,
@@ -481,6 +503,6 @@ async function recoverRequest(request) {
   return create({ paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
-module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, returnedUntold, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId } };
