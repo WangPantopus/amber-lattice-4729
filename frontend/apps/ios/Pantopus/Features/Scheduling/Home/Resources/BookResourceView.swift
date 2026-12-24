@@ -93,10 +93,14 @@ struct BookResourceView: View {
         }
     }
 
+    private var submittingWords: String {
+        viewModel.resourceName.isEmpty ? "Booking" : "Booking \(viewModel.resourceName)"
+    }
+
     private var submittingOverlay: some View {
         VStack(spacing: Spacing.s2) {
             SpinningLoader(size: 26, color: Theme.Color.home)
-            Text("Booking the charger")
+            Text(submittingWords)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextStrong)
         }
@@ -106,7 +110,7 @@ struct BookResourceView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .shadow(color: Color.black.opacity(0.1), radius: 12, y: 8)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Booking the charger")
+        .accessibilityLabel(submittingWords)
     }
 
     private var reminderRow: some View {

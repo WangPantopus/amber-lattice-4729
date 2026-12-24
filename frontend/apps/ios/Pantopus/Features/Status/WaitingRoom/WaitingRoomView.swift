@@ -51,7 +51,7 @@ public struct WaitingRoomView: View {
                 HomeVerificationFrame(
                     content: content,
                     onAction: { viewModel.handleVerificationAction($0) },
-                    onDone: onBack
+                    onDone: leave
                 )
             case let .notice(notice):
                 WaitingRoomNoticeFrame(notice: notice) {

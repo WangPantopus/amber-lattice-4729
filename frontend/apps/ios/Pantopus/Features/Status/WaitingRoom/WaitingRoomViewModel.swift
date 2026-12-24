@@ -41,6 +41,8 @@ public enum WaitingRoomNav: Sendable, Hashable {
     case uploadProof(homeId: String)
     /// A12 landlord-verification wizard.
     case landlordVerification(homeId: String)
+    /// Where a declined request stands: Pantopus's review, or what the person can do next.
+    case residencyStatus(homeId: String)
     /// "This isn't my home" — the existing Leave home confirm, which
     /// owns `POST /api/homes/:id/move-out`.
     case leaveHome(homeId: String)
@@ -199,12 +201,16 @@ public final class WaitingRoomViewModel {
     /// Pending residents have denied Home access with a safe verification context.
     private func applyVerificationFallback() async throws {
         let access = try await authority.read()
+        leavesToMyHomes = access.verificationKind == nil && access.access == nil
+        if leavesToMyHomes || access.verificationKind == "residency",
+           let progress = await PersonalHomeResidencyProgress.turnedDown(homeId: homeId, api: api) {
+            phase = .verification(.turnedDown(progress))
+            return
+        }
         guard access.verificationKind != nil else {
-            leavesToMyHomes = access.access == nil
             phase = .notice(leavesToMyHomes ? WaitingRoomNotice.noClaim.leavingToMyHomes() : .noClaim)
             return
         }
-        leavesToMyHomes = false
         let options = await verificationOptions()
         phase = .verification(
             HomeVerificationContent.make(
@@ -242,6 +248,8 @@ public final class WaitingRoomViewModel {
             pendingNav = .uploadProof(homeId: homeId)
         case HomeVerificationContent.ActionKey.landlordVerification:
             pendingNav = .landlordVerification(homeId: homeId)
+        case HomeVerificationContent.ActionKey.residencyStatus:
+            pendingNav = .residencyStatus(homeId: homeId)
         case HomeVerificationContent.ActionKey.moveOut:
             pendingNav = .leaveHome(homeId: homeId)
         case HomeVerificationContent.ActionKey.requestHelp:
