@@ -48,14 +48,20 @@ async function submit(input) {
 async function read(input) { const result = await rpc('get_home_postcard_verification', identity(input)); delete result.replayed; return result; }
 async function cancel(input) { const result = await rpc('cancel_home_postcard_verification', identity(input)); delete result.replayed; return result; }
 
+// The person's dispute that waits in the Pantopus review queue at this home, or null when there is none.
+async function openDispute(homeId, actorId) {
+  const { data, error } = await db.from('AddressReviewCase').select('id').eq('home_id', homeId).eq('user_id', actorId)
+    .eq('trigger', 'probation_dispute').in('status', ['open', 'in_review']).order('created_at', { ascending: false })
+    .limit(1).maybeSingle();
+  if (error) throw failure();
+  return data?.id ? data : null;
+}
 // Home claims PR 4: someone the household said no to proved the address, so a dispute waits in the Pantopus
 // review queue (verify_home_postcard_current). The admins are emailed once per new dispute.
 function alertDispute(homeId, actorId) {
   (async () => {
-    const { data, error } = await db.from('AddressReviewCase').select('id').eq('home_id', homeId).eq('user_id', actorId)
-      .eq('trigger', 'probation_dispute').in('status', ['open', 'in_review']).order('created_at', { ascending: false })
-      .limit(1).maybeSingle();
-    if (error || !data?.id) return;
+    const data = await openDispute(homeId, actorId);
+    if (!data) return;
     const home = await db.from('Home').select('city, state').eq('id', homeId).maybeSingle();
     await require('./adminAlerts').notifyProbationDisputeToReview({ caseId: data.id, home: home?.data || null });
   })().catch(() => { /* The case is in the queue either way. */ });
@@ -145,4 +151,4 @@ async function challenge({ homeId, actorId, occupancyId }) {
   }
   return { message: 'Member access has been suspended pending review' };
 }
-module.exports = { submit, read, cancel, send, challenge, resolveDisputeCase, alertDispute, sendError: require('./homePostcardRequestService').sendError };
+module.exports = { submit, read, cancel, send, challenge, resolveDisputeCase, alertDispute, openDispute, sendError: require('./homePostcardRequestService').sendError };
