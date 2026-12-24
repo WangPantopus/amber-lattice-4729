@@ -288,7 +288,7 @@ private fun LivingPlaceFinder(
                 singleLine = true,
                 textStyle = TextStyle(color = PantopusColors.appText, fontSize = 15.sp),
                 cursorBrush = SolidColor(PantopusColors.appText),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 // The Search key puts the keyboard away, and picks the place when the words are its name.
                 keyboardActions =
                     KeyboardActions(

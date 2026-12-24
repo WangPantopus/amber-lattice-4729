@@ -314,6 +314,7 @@ struct ReinventedCirclePeoplePicker: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if showsPicked, !picked.isEmpty { ReinventedCirclePicked(picked: $picked) }
             TextField("Search your connections", text: $query)
+                .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("reinventedCircles.picker.search")
             if connections.reading == .reading || connections.reading == .idle {

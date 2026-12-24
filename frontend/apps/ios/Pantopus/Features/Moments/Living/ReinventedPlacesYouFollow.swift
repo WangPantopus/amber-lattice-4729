@@ -319,6 +319,7 @@ private struct ReinventedPlaceFinder: View {
             }
             .onChange(of: search.text) { notFound = false }
             .searchable(text: $search.text, placement: .navigationBarDrawer(displayMode: .always), prompt: "A town or a place")
+            .autocorrectionDisabled()
             .navigationTitle("Follow a place")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

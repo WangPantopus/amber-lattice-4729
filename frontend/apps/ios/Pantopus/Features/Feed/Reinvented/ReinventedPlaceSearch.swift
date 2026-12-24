@@ -180,6 +180,8 @@ struct ReinventedLensPlaces: View {
     var region: MKCoordinateRegion?
     /// Goes up with Return: the place the words name is picked, as by a tap on its row.
     var returns = 0
+    /// The businesses listed under these, by name: the phone's own answer has the same shops, with no distance or hours.
+    var businesses: [String] = []
     let onPlace: (String, CLLocationCoordinate2D, Bool) -> Void
     /// Return on words that name no place; nil where the field finds places only, and the first one found is picked.
     var onNoPlace: (() -> Void)?
@@ -196,7 +198,7 @@ struct ReinventedLensPlaces: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(found) { place in
+            ForEach(found.filter { !isListed($0) }) { place in
                 row(place)
                 Divider()
             }
@@ -224,6 +226,11 @@ struct ReinventedLensPlaces: View {
         }
         .onChange(of: returns) { goToNamed() }
         .onDisappear { finding?.cancel() }
+    }
+
+    private func isListed(_ place: ReinventedFoundPlace) -> Bool {
+        let name = SearchWords(place.completion.title)
+        return !place.isAddress && businesses.contains { name.match($0) && SearchWords($0).match(place.completion.title) }
     }
 
     /// Return: once the phone has looked the words up, the place they name.

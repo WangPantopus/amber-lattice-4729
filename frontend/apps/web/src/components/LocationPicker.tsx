@@ -443,6 +443,7 @@ export default function LocationPicker({ value, onChange, className }: Props) {
           {editingCurrentAddress ? (
             <div className="mt-1 space-y-2">
               <input
+                autoCorrect="off"
                 type="text"
                 value={editedAddress}
                 onChange={(e) => setEditedAddress(e.target.value)}

@@ -230,6 +230,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                 TextField(placeholder, text: $query)
                     .font(Theme.Font.role(.body))
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($fieldFocused)
                     .onKeyPress(.downArrow) { goToResults() }

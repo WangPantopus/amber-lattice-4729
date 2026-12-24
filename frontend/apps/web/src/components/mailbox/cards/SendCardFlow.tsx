@@ -640,6 +640,7 @@ export function ToStep({
       <div className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[#6b7280]" aria-hidden />
         <input
+          autoCorrect="off"
           id="card-search"
           type="search"
           autoFocus

@@ -226,6 +226,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                 get: { viewModel.beneficiaryQuery },
                 set: { viewModel.updateBeneficiaryQuery($0) }
             ))
+            .autocorrectionDisabled()
             .font(Theme.Font.small)
             .focused($isQueryFocused)
             .accessibilityLabel("Recipient")

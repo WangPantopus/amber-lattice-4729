@@ -90,6 +90,7 @@ struct BookingFilterSheet: View {
             TextField("Search by name or email", text: $viewModel.searchText)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appText)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
         }
         .padding(.horizontal, Spacing.s3)

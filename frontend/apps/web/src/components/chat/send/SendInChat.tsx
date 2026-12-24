@@ -110,7 +110,7 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
           <div className="px-5 pb-1 pt-4">
             <label className="relative block">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-              <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search people and groups" aria-label="Search people and groups"
+              <input autoCorrect="off" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search people and groups" aria-label="Search people and groups"
                 className="w-full rounded-xl bg-app-surface-sunken py-2.5 pl-10 pr-4 text-base text-app-text focus:outline-none focus:ring-2 focus:ring-primary-500 sm:text-sm" />
             </label>
           </div>

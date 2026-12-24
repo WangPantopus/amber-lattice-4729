@@ -88,6 +88,7 @@ export default function BusinessLookupHero() {
         }}
       >
         <input
+          autoCorrect="off"
           type="text"
           value={qInput}
           onChange={(e) => setQInput(e.target.value)}

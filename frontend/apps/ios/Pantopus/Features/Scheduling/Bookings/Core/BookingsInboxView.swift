@@ -237,6 +237,7 @@ struct BookingsInboxView: View {
                 .font(Theme.Font.small)
                 .focused($searchFocused)
                 .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Task { await viewModel.submitSearch() } }
                 .accessibilityIdentifier("scheduling.bookingsInbox.search")

@@ -214,6 +214,7 @@ struct ReinventedAtlasSearch: View {
             TextField("Search your Atlas: mushroom, sunset", text: $text)
                 .pulseFont(15)
                 .foregroundStyle(Theme.Color.appText)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { model.search(text) }
                 .accessibilityIdentifier("reinventedAtlas.search.field")

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -312,6 +313,7 @@ internal fun PublicPlacePicker(
                 placeholder = searchHint(kind),
                 label = "Search places",
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             )
             PickerMap(origin = state.origin, picked = candidate, kind = kind, onPickOnMap = { pickingOnMap = true })
             if (onSuggest != null) {

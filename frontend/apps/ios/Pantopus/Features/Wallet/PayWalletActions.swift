@@ -238,6 +238,7 @@ struct PayWalletPersonPicker: View {
                 }
             }
             .searchable(text: $search, prompt: "Search your connections")
+            .autocorrectionDisabled()
             .refreshable { await load() }
             // Under the list, so it is seen whichever person was tapped.
             .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {

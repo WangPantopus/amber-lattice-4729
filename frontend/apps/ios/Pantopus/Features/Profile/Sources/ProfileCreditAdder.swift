@@ -202,6 +202,7 @@ struct ProfileCreditAdder: View {
     private var chooser: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             TextField("A name", text: $search)
+                .autocorrectionDisabled()
                 .textInputAutocapitalization(.words)
                 .submitLabel(.done)
                 .profileEditorBox()

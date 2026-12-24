@@ -237,6 +237,7 @@ struct MailVaultShelf: View {
             TextField("Search everything you have filed", text: $viewModel.vaultQuery)
                 .font(.system(size: 15))
                 .focused($searchFocused)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Task { await viewModel.submitVaultSearch() } }
                 .accessibilityIdentifier("mailVaultSearch")

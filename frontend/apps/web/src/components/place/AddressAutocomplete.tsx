@@ -191,6 +191,7 @@ export default function AddressAutocomplete({
       >
         <MapPin size={19} strokeWidth={2} className={active ? 'text-primary-600 shrink-0' : 'text-app-text-muted shrink-0'} />
         <input
+          autoCorrect="off"
           ref={inputRef}
           type="text"
           inputMode="text"

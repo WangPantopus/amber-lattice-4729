@@ -275,6 +275,7 @@ struct ReinventedLensField: View {
                 TextField(hint, text: $suggest.text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($typing)
                     .onSubmit { pressReturn() }
@@ -324,6 +325,7 @@ struct ReinventedLensField: View {
                                 words: words,
                                 region: region,
                                 returns: returns,
+                                businesses: suggest.result?.businesses.map(\.title) ?? [],
                                 onPlace: onPlace,
                                 onNoPlace: asking(words)
                             )
