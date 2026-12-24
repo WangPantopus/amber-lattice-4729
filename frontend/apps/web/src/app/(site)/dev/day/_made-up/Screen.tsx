@@ -10,6 +10,7 @@ import { Ban, Camera, CloudOff, FileText, Lock, QrCode } from 'lucide-react';
 import { askAboutToday, AskBar } from '@/components/hub/TodayAskBar';
 import { TodayHalfSwitch } from '@/components/hub/AroundYou';
 import SkyCard from '@/components/sky/SkyCard';
+import type { TodaySkyInput } from '@/components/sky/todaySky';
 import AskThread, { type Answer } from '@/components/dayHelp/AskThread';
 import { FirstVisit, OneAnswer, WhereAreYou } from '@/components/dayHelp/FirstVisit';
 import LinkPage from '@/components/dayHelp/LinkPage';
@@ -32,9 +33,22 @@ import { useKept } from './useKept';
 
 const HOME = '/dev/day';
 const COMING = [{ id: 'bins', top: 'Mar', day: '4', title: 'Garbage and recycling', line: 'Thursday' }, { id: 'walk', top: 'Mar', day: '6', title: 'Saturday walk', line: '9:00 AM · 5 going' }, { id: 'trip', top: 'Mar', day: '9', title: 'Denver', line: 'Tuesday to Friday', href: `${HOME}/trip` }];
-interface Weather { temp: number; label: string; condition: string; hours: string[][] }
-const NOON: Weather = { temp: 60, label: 'Sunny', condition: 'clear', hours: [['Now', '60°'], ['1 PM', '61°'], ['2 PM', '61°'], ['3 PM', '60°'], ['4 PM', '58°'], ['5 PM', '55°']] };
-const MORNING: Weather = { temp: 53, label: 'Clearing', condition: 'partly', hours: [['Now', '53°'], ['8 AM', '54°'], ['9 AM', '56°'], ['10 AM', '58°'], ['11 AM', '60°'], ['Noon', '61°']] };
+interface Weather { temp: number; label: string; condition: string; hours: string[][]; at: number }
+const day = (time: string, zone = '-08:00', date = '02') => Date.parse(`2027-03-${date}T${time}:00${zone}`);
+const SUN = { sunrise: '2027-03-02T06:47', sunset: '2027-03-02T17:56' };
+const NOON: Weather = { at: day('12:00'), temp: 60, label: 'Sunny', condition: 'clear', hours: [['Now', '60°'], ['1 PM', '61°'], ['2 PM', '61°'], ['3 PM', '60°'], ['4 PM', '58°'], ['5 PM', '55°']] };
+const MORNING: Weather = { at: day('07:05'), temp: 53, label: 'Clearing', condition: 'partly', hours: [['Now', '53°'], ['8 AM', '54°'], ['9 AM', '56°'], ['10 AM', '58°'], ['11 AM', '60°'], ['Noon', '61°']] };
+const AFTERNOON: Weather = { at: day('13:00'), temp: 61, label: 'Partly sunny', condition: 'partly', hours: [['Now', '61°'], ['2 PM', '61°'], ['3 PM', '60°'], ['4 PM', '58°'], ['5 PM', '55°'], ['6 PM', '52°']] };
+
+// One object for each weather, so the picture isn't drawn afresh on every render.
+const skies = new Map<Weather, TodaySkyInput>();
+function skyOf(weather: Weather): TodaySkyInput {
+  const made = skies.get(weather) ?? { condition: weather.condition, tempF: weather.temp, timeZone: 'America/Los_Angeles', ...SUN };
+  skies.set(weather, made);
+  return made;
+}
+const DENVER_AT = day('08:02', '-07:00', '10');
+const DENVER: TodaySkyInput = { condition: 'snow', tempF: 38, timeZone: 'America/Denver', sunrise: '2027-03-10T06:18', sunset: '2027-03-10T18:03' };
 
 /** Today around whatever the screen is about. */
 function Day({ half = 'home', onHalf, needs, date = 'Tue, Mar 2', where = WHERE, sky, top, bare = false, weather = NOON, single = false, askHref = askAboutToday(null) }: {
@@ -58,7 +72,7 @@ function Day({ half = 'home', onHalf, needs, date = 'Tue, Mar 2', where = WHERE,
         <div className="space-y-4 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)] xl:items-start xl:gap-6 xl:space-y-0">
           <div className="space-y-4">
             {first ? needs : null}
-            {sky ?? <SkyCard className="rounded-2xl" at={Date.now()} temp={weather.temp} label={weather.label} chips={['High 61°', 'Low 44°']} input={{ condition: weather.condition, tempF: weather.temp, timeZone: 'America/Los_Angeles' }} />}
+            {sky ?? <SkyCard short className="rounded-2xl" at={weather.at} moment={weather.at} temp={weather.temp} label={weather.label} chips={['High 61°', 'Low 44°']} input={skyOf(weather)} />}
             {bare && half === null ? null : <AskBar href={askHref} />}
             {two || first ? null : needs}
             {bare ? null : <div className="hidden grid-cols-6 rounded-2xl border border-app-border bg-app-surface p-4 text-center xl:grid">{weather.hours.map(([hour, degrees]) => <div key={hour}><p className="text-[13px] font-semibold text-app-text-secondary">{hour}</p><p className="mt-1 text-[16px] font-bold text-app-text">{degrees}</p></div>)}</div>}
@@ -80,12 +94,13 @@ function Doing() {
 
 export default function Screen({ id }: { id: string }) {
   const router = useRouter();
-  const go = (screen: string) => router.push(`${HOME}/${screen}`);
+  // Opened by its address, "Added, with Undo" has something added; come to from anywhere but the Add button, nothing was.
+  const go = (screen: string) => { if (screen === 'week-added') setAdded(false); router.push(`${HOME}/${screen}`); };
   const [picked, setPicked] = useKept('picked', 'drip');
   const [words, setWords] = useKept<string | null>('words', null);
   const [jobs, setJobs] = useKept<ReadonlySet<string>>('jobs', new Set(houseJobs.map((job) => job.id)));
   const [skipped, setSkipped] = useKept('skipped', false);
-  const [added, setAdded] = useKept('added', false);
+  const [added, setAdded] = useKept('added', true);
   const [wrong, setWrong] = useKept('wrong', 'It wasn’t ready');
   const [typed, setTyped] = useKept<string | null>('typed', null);
   const [draft, setDraft] = useKept('draft', '');
@@ -179,18 +194,18 @@ export default function Screen({ id }: { id: string }) {
     case 'still-skip': return today(skipped ? morning : <><Needs lead={{ ...coffeeNeed(() => setSkipped(true), () => undefined), line: 'Sent. You can skip until the café accepts', buttons: coffeeNeed(() => setSkipped(true), () => undefined).buttons.slice(0, 1) }} rest={others(go).slice(0, 1)} more="1 more, next by 7:40" /><Doing /></>, { weather: MORNING });
     case 'no-notices': return today(<><Needs lead={{ ...coffeeNeed(() => undefined, () => undefined), look: LOOKS.noNotices, title: 'No coffee ordered today', subtitle: 'Notifications are off, so we couldn’t tell you first. You weren’t charged.', line: null, buttons: [{ key: 'on', label: 'Turn on notifications', filled: true, busy: false, waits: false, moves: false, href: '/app/settings/notifications' }, { key: 'now', label: 'Order it now for $6.25', filled: false, busy: false, waits: false, moves: true, onPress: () => go('sent-once') }] }} rest={[]} more={null} /><Doing /></>, { weather: MORNING });
     case 'idea': return today(lunch);
-    case 'quiet': return today(<><AllSetCard title="You’re all set." body="Enjoy your afternoon." /><Doing /></>);
+    case 'quiet': return today(<><AllSetCard title="You’re all set." body="Enjoy your afternoon." /><Doing /></>, { weather: AFTERNOON });
     case 'around': return today(<><RightNow look={LOOKS.walk} title={ideas[idea].title} lines={ideas[idea].lines} yes={{ label: 'Take me there', href: '/app/map' }} no={{ label: 'Another idea', onPress: () => setIdea((was) => 1 - was) }} /><LocalStories title="Around Camas" stories={[{ id: '1', title: 'Waterfront market opens an hour later this spring', line: 'Events · 4 replies', href: '/app/today?half=around' }, { id: '2', title: 'Mill Road repaving starts Thursday at 8', line: 'Roads & safety · 2 replies', href: '/app/today?half=around' }, { id: '3', title: 'School board picks a new start time', line: 'Kids & schools · 11 replies', href: '/app/today?half=around' }]} /></>, { half: 'around' });
     case 'loading': return today(<NeedsYouWaiting />, { bare: true, sky: <div role="status" aria-label="Loading the weather" className="min-h-[188px] animate-pulse rounded-2xl bg-app-border motion-reduce:animate-none" /> });
     case 'slow': return today(morning, { weather: MORNING, top: <AgeLine always readAt={new Date(2027, 2, 2, 6, 58).getTime()} updating /> });
     case 'today-failed': return today(<CouldNotLoad title="Couldn’t load your day" body="It may be your connection, or it may be us. Things you’ve set up, like weekday coffee, may still go ahead." trying={false} onRetry={() => go('quiet')} />, { bare: true, sky: <div className="flex min-h-[188px] items-center justify-center rounded-2xl bg-app-border"><CloudOff aria-hidden className="h-9 w-9 text-app-text-secondary" /></div> });
-    case 'part-failed': return today(<><CouldNotCheckCard heading title="We couldn’t check what needs you" body="Something may be waiting. Things you’ve set up, like weekday coffee, may still go ahead." trying={false} onRetry={() => go('quiet')} /><TaskLine count={4} /></>);
+    case 'part-failed': return today(<><CouldNotCheckCard heading title="We couldn’t check what needs you" body="Something may be waiting. Things you’ve set up, like weekday coffee, may still go ahead." trying={false} onRetry={() => go('quiet')} /><TaskLine count={4} /></>, { weather: AFTERNOON });
     case 'busy': return <PageFrame title="Needs you" note="3 before 8:00. The rest can wait." back={`${HOME}/today`} testId="made-up-busy">{busyGroups(go).map((group) => <Section key={group.title} title={group.title}><RowList>{group.needs.map((need) => <Row key={need.id} look={need.look} title={need.title} line={need.line} onOpen={need.onOpen} />)}</RowList></Section>)}</PageFrame>;
     case 'list': return list();
     case 'list-empty': return list(nothingYet);
     case 'list-loading': return <PageFrame title="Taken care of" back={HOME} testId="made-up-loading"><Section title="Coming up"><RowsWaiting rows={4} label="Loading what Pantopus is taking care of" /></Section><Section title="Done today"><RowsWaiting rows={2} label="Loading what was done" /></Section></PageFrame>;
     case 'coffee': return coffee;
-    case 'week': return week(<><ForTheHouse jobs={houseJobs} picked={jobs} onPick={(job) => setJobs((was) => { const next = new Set(was); if (!next.delete(job)) next.add(job); return next; })} onAdd={() => { setAdded(true); go('week-added'); }} whoSees="Sam will see these too." />
+    case 'week': return week(<><ForTheHouse jobs={houseJobs} picked={jobs} onPick={(job) => setJobs((was) => { const next = new Set(was); if (!next.delete(job)) next.add(job); return next; })} onAdd={() => { setAdded(true); router.push(`${HOME}/week-added`); }} whoSees="Sam will see these too." />
       <ThenOneAtATime note="These send a message, so we ask you one at a time." rows={[{ id: 'friends', look: LOOKS.people, title: '2 friends want to join Saturday', line: 'Lee and Marcus', onOpen: () => go('week-added') }, { id: 'bins', lead: <Face letter="S" tone={2} />, title: 'Ask Sam to take the bins?', line: 'You’re back late on Wednesday', onOpen: () => go('week-added') }]} /></>);
     case 'week-added': return week(<>
       {added ? <Added title={`${jobs.size} added for the house`} line={jobs.size === 1 ? 'Sam sees it too' : 'Sam sees them too'} onUndo={() => { setAdded(false); go('week'); }} /> : null}
@@ -200,7 +215,7 @@ export default function Screen({ id }: { id: string }) {
     case 'trip': return <PageFrame title="Denver" note="March 9 to 12" back={HOME} testId="made-up-trip"><Trip told="We’ve told only Sam and Priya." days={[{ id: '9', top: 'Tue', day: '9', title: 'Fly at 2:10 PM', line: 'PDX to Denver · $284' }, { id: '10', top: 'Wed', day: '10', title: 'Meeting at 10:00', line: '12-minute walk from your hotel' }, { id: '11', top: 'Thu', day: '11', title: 'Dinner with the team', line: '7:00 PM · near Union Station' }, { id: '12', top: 'Fri', day: '12', title: 'Home by 6:30 PM', line: 'Denver to PDX' }]}
       home={[{ id: 'pet', look: LOOKS.pet, title: 'Biscuit', line: 'Sam is feeding and walking' }, { id: 'packages', look: LOOKS.packages, title: 'Packages', line: 'Priya next door is picking up' }, { id: 'coffee', look: LOOKS.coffee, title: 'Weekday coffee', line: 'Off until Monday the 15th', onOpen: () => go('coffee') }]} /></PageFrame>;
     case 'away': return <Day bare half={null} date="Wed, Mar 10" where="Union Station, Denver" top={<AgeLine always offline readAt={new Date(2027, 2, 10, 8, 2).getTime()} updating={false} />}
-      sky={<SkyCard className="rounded-2xl" at={Date.now()} temp={38} label="Light snow" chips={['7:02 AM at home']} input={{ condition: 'snow', tempF: 38, timeZone: 'America/Denver' }} />}
+      sky={<SkyCard short className="rounded-2xl" at={DENVER_AT} moment={DENVER_AT} temp={38} label="Light snow" chips={['7:02 AM at home']} input={DENVER} />}
       needs={<><DayCard large look={LOOKS.walk} title="You’re free until 9:45" line="Then it’s a 12-minute walk to your 10:00." /><DayCard look={LOOKS.home} title="Home is covered" line="Sam has Biscuit. Priya has the packages." href={`${HOME}/trip`} /><TaskLine count={2} /></>} />;
     case 'ask': return ask({ kind: 'found', line: 'Here’s one that fits.', decision: { ...all.buy, nothing: undefined } });
     case 'ask-looking': return ask({ kind: 'looking', line: 'Looking for lunch near work…' });
