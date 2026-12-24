@@ -37,9 +37,41 @@ data class ProfilePageHeaderDto(
     @Json(name = "first_name") val firstName: String? = null,
     val headline: String? = null,
     @Json(name = "portrait_url") val portraitUrl: String? = null,
+    /** Their own picture for the top of the page; null draws the sky. */
+    val cover: ProfileCoverDto? = null,
     @Json(name = "seen_as") val seenAs: String? = null,
     val place: ProfilePagePlaceDto? = null,
     val rings: ProfilePageRingsDto? = null,
+)
+
+/** The picture at the top: the whole of it, and the part chosen to show there. */
+@JsonClass(generateAdapter = true)
+data class ProfileCoverDto(
+    val url: String? = null,
+    val width: Float? = null,
+    val height: Float? = null,
+    val frame: ProfileCoverFrameDto? = null,
+)
+
+/** A part of a picture, in shares of its width and height. */
+@JsonClass(generateAdapter = true)
+data class ProfileCoverFrameDto(
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+)
+
+/** `{ "cover": … }`: what setting, moving and removing it answer. */
+@JsonClass(generateAdapter = true)
+data class ProfileCoverAnswerDto(
+    val cover: ProfileCoverDto? = null,
+)
+
+/** `PUT /me/cover`. */
+@JsonClass(generateAdapter = true)
+data class ProfileCoverMoveBody(
+    val frame: ProfileCoverFrameDto,
 )
 
 @JsonClass(generateAdapter = true)

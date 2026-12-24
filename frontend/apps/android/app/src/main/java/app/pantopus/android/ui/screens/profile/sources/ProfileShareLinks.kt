@@ -277,7 +277,7 @@ internal fun ShareLinkSheet(
             }
             Column(Modifier.sourcesCard()) {
                 SourcesOverline("What it shows", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp))
-                FixedShareRow("Portrait, name and rings", "Always shown", divider = false)
+                FixedShareRow("Portrait, name, rings and picture at the top", "Always shown", divider = false)
                 shown.forEach { key ->
                     SourcesDivider()
                     val words = PART_WORDS.getValue(key)

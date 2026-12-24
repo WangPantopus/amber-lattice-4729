@@ -94,7 +94,7 @@ struct IdeaPage: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        OneIdeaView(model: model, title: model.title, onBack: { model.close() }, onRun: run, onOrder: order)
+        OneIdeaView(model: model, title: model.title, onBack: { model.close() }, onRun: run, onOrder: orderAction)
             .modifier(OrdersInstead(orders: orders, isOrdering: $isOrdering, onRun: run))
             .panelBesideOrSheet(isPresented: $asks, idealWidth: 420) { inPanel in
                 IdeaQuestionScreen(model: model, title: model.title, inPanel: inPanel) { model.closeQuestion() }
@@ -114,7 +114,14 @@ struct IdeaPage: View {
             .toolbar(.hidden, for: .navigationBar)
     }
 
+    /// Nil once suggesting an order went off for this person.
+    private var orderAction: (() -> Void)? {
+        orders.isOff ? nil : { order() }
+    }
+
     private func order() {
+        // One panel at a time.
+        if model.question != nil { model.closeQuestion() }
         model.orderInstead(in: orders)
         isOrdering = true
     }

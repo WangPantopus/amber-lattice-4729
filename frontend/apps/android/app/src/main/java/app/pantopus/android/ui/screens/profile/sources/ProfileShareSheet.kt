@@ -283,7 +283,9 @@ internal fun ProfileShareSheet(
                                     words = ABOUT_YOU,
                                     share = share,
                                     saving = s.saving,
-                                    leading = { FixedShareRow("Portrait, name and rings", "Always shown", divider = false) },
+                                    leading = {
+                                        FixedShareRow("Portrait, name, rings and picture at the top", "Always shown", divider = false)
+                                    },
                                     onToggle = model::setPart,
                                     onOpenWho = { showWho = true },
                                     onOpenCitySetting = onOpenCitySetting,

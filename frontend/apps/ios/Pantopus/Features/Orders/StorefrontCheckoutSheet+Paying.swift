@@ -242,6 +242,10 @@ extension StorefrontCheckoutSheet {
 
     /// "Your ginger bowl is $13.90 now": it was suggested at another price. The server says both.
     @ViewBuilder var priceChanged: some View {
+        if let missing {
+            StorefrontNotice(icon: .info, text: missing, tone: .warning)
+                .accessibilityIdentifier("checkout.missing")
+        }
         if let changed = model.changed {
             StorefrontNotice(
                 icon: .info,

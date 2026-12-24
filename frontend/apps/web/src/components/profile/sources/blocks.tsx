@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeftRight, CalendarDays, ChevronRight, Hammer, Mail, MessageCircle, Users } from 'lucide-react';
 import type {
   ProfileBadgeLine, ProfileBlock, ProfileCanDoBlock, ProfileCircleBlock, ProfileDoor, ProfileDoorsBlock, ProfileInCommonBlock,
@@ -512,6 +512,10 @@ function ShelfBlock({ block, ctx }: { block: ProfileShelfBlock; ctx: BlockContex
   const inks = objects.map((item) => inkOf(item.ink ?? 'said'));
   const oneInk = inks.every((ink) => ink === inks[0]) ? inks[0] : null;
   const columns = 'grid grid-cols-[repeat(5,minmax(3.5rem,1fr))] gap-1';
+  // One size for the whole shelf: small enough on a phone that its longest word stays in one piece (about 0.53 of the
+  // size a letter), from 12 px down to 10; a word still too long is hyphenated.
+  const longest = Math.max(1, ...objects.flatMap((item) => (item.caption || '').split(/\s+/).map((word) => word.length)));
+  const captionSize = `clamp(0.625rem, calc((100cqw - 1rem) / ${(5 * 0.53 * longest).toFixed(1)}), 0.75rem)`;
   return (
     <Section
       title={block.title}
@@ -520,7 +524,7 @@ function ShelfBlock({ block, ctx }: { block: ProfileShelfBlock; ctx: BlockContex
       ) : null}
     >
       <div className="-mx-5 px-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="min-w-[18.5rem]">
+        <div className="min-w-[18.5rem] [container-type:inline-size]">
           <ul className={`${columns} items-end`}>
             {objects.map((item) => (
               <li key={item.id} className="flex flex-col items-center">
@@ -529,10 +533,10 @@ function ShelfBlock({ block, ctx }: { block: ProfileShelfBlock; ctx: BlockContex
             ))}
           </ul>
           <div aria-hidden="true" className="h-[9px] rounded-[3px] bg-[#b98a5a] border-t-[3px] border-[#caa06b]" />
-          <ul className={`pt-2.5 ${columns}`} aria-hidden="true">
+          <ul className={`pt-2.5 ${columns}`} style={{ '--shelf-caption': captionSize } as CSSProperties} aria-hidden="true">
             {objects.map((item, i) => (
               <li key={item.id} className="flex flex-col items-center gap-1">
-                <LineText ink={inks[i]} className="!text-xs !leading-[0.9375rem] text-center [overflow-wrap:anywhere]">{item.caption}</LineText>
+                <LineText ink={inks[i]} className="!text-[length:var(--shelf-caption)] !leading-[0.9375rem] text-center hyphens-auto [overflow-wrap:anywhere]">{item.caption}</LineText>
                 {oneInk ? null : <span className="text-[0.6875rem] leading-4 text-app-muted">{howText(inks[i])}</span>}
               </li>
             ))}

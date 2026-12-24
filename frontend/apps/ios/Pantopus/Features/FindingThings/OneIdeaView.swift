@@ -18,7 +18,7 @@ struct OneIdeaView: View {
     let onBack: () -> Void
     let onRun: (IdeaActionDTO) -> Void
     /// "Order something to pick up", where the server says a shop nearby could take an order now.
-    var onOrder: () -> Void = {}
+    var onOrder: (() -> Void)?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -86,7 +86,7 @@ struct OneIdeaView: View {
 
     /// One quiet line under the answer.
     @ViewBuilder private var orderInstead: some View {
-        if let action = model.answer?.actions?.first(where: { $0.known == .orderInstead }) {
+        if let onOrder, let action = model.answer?.actions?.first(where: { $0.known == .orderInstead }) {
             DecisionButton(
                 act: Decision.Act(id: action.kind, title: action.label, style: .quiet, icon: .shoppingBag, isEnabled: isOnline),
                 action: onOrder
