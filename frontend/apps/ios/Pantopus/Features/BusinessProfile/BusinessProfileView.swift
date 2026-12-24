@@ -96,6 +96,10 @@ public struct BusinessProfileView: View {
         .task(id: shownBusinessId) {
             if let shownBusinessId { await following.read(businessId: shownBusinessId) }
         }
+        // Taken off Saved, or put back, in the list beside this page.
+        .hearsSaved { change in
+            Task { if await following.heard(change, businessId: shownBusinessId) { await savedStore.reload() } }
+        }
         .task(id: followableBusinessId) {
             if let followableBusinessId { await endorsing.read(businessId: followableBusinessId) }
         }

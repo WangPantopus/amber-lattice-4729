@@ -74,13 +74,13 @@ enum SavedWords {
     }
 
     static func remove(_ item: SavedItemDTO) -> String {
-        if item.following == true { return "Stop following \(item.title)" }
+        if item.following == true, item.available { return "Stop following \(item.title)" }
         if isSearch(item) { return "Delete the search \(item.title) and its alerts" }
         return item.available ? "Remove \(item.title) from Saved" : "Remove this \(item.label.lowercased()) from Saved"
     }
 
     static func removed(_ item: SavedItemDTO) -> String {
-        if item.following == true { return "You don't follow \(item.title) any more" }
+        if item.following == true, item.available { return "You don't follow \(item.title) any more" }
         return isSearch(item) ? "Search and its alerts deleted" : "Removed from Saved"
     }
 }

@@ -27,7 +27,7 @@ public struct SavedItemDTO: Decodable, Sendable, Hashable, Identifiable {
     public let kind: String
     public let itemId: String
     public let category: String
-    public let savedAt: String
+    public var savedAt: String
     /// What it is, in a word: "Task", "Field card".
     public let label: String
     public let available: Bool

@@ -24,6 +24,7 @@ struct SavedView: View {
                 viewModel.item(ofRow: row.id).flatMap(Self.beside).map { [$0] } ?? []
             }
             .hearsSaved { viewModel.heard($0) }
+            .onReceive(NotificationCenter.default.publisher(for: .savedPlacesDidChange)) { _ in viewModel.askAboutBusinesses() }
             .overlay(alignment: .bottom) { toasts }
             .onReceive(NotificationCenter.default.publisher(for: .savedOpensFieldGuide)) { _ in showsFieldGuide = true }
             .sheet(isPresented: $showsFieldGuide) {
@@ -41,6 +42,8 @@ struct SavedView: View {
         case "task": YouRoute.gigDetail(gigId: item.itemId)
         case "item": YouRoute.listingDetail(listingId: item.itemId)
         case "business": YouRoute.businessProfile(businessId: item.itemId)
+        // One with a delivery is the Mail tab's.
+        case "offer": item.deliveryId == nil ? item.businessId.map { YouRoute.businessProfile(businessId: $0) } : nil
         default: nil
         }
     }

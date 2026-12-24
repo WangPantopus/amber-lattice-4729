@@ -41,6 +41,7 @@ final class SavedViewModel: ListOfRowsDataSource {
     /// The words typed in "Find in Saved", and the read waiting for the typing to stop.
     private var words = ""
     @ObservationIgnored private var typing: Task<Void, Never>?
+    @ObservationIgnored private var asking: Task<Void, Never>?
     private var hasRead = false
     private var isReadingMore = false
     /// Goes up with every first page, so an older page's answer is dropped.
@@ -271,7 +272,7 @@ final class SavedViewModel: ListOfRowsDataSource {
             // Read again meanwhile: the list no longer has it.
             if taken[item.key] != nil { taken[item.key] = Taken(undo: answer.undo) }
             AccessibilityNotification.Announcement(SavedWords.removed(item)).post()
-            SavedChange.tell(item.kind, item.itemId, saved: false)
+            tell(item, saved: false)
         } catch {
             if taken.removeValue(forKey: item.key) != nil { count(item, by: 1) }
             problem = ToastMessage(text: "Couldn't take it off Saved. Try again.", kind: .error)
@@ -286,19 +287,59 @@ final class SavedViewModel: ListOfRowsDataSource {
         do {
             _ = try await api.request(SavedEndpoints.undo(token), as: SavedRestoredDTO.self)
             if taken.removeValue(forKey: item.key) != nil { count(item, by: 1) }
-            SavedChange.tell(item.kind, item.itemId, saved: true)
+            tell(item, saved: true)
         } catch {
             problem = ToastMessage(text: "Couldn't put it back. Save it again from its own page.", kind: .error)
         }
         draw()
     }
 
+    /// Says so to the thing's own page, and for a place or a business to the screens that show saved places.
+    private func tell(_ item: SavedItemDTO, saved: Bool) {
+        if item.kind == "place" || item.kind == "business" {
+            HomesStoreReads.savedPlacesChanged(store: ScreenStore.store(for: api))
+        }
+        SavedChange.tell(item.kind, item.itemId, saved: saved)
+    }
+
     /// Its own page saved it or took it off: the row says so in its place.
     func heard(_ change: SavedChange) {
-        guard let item = items.first(where: { $0.kind == change.kind && $0.itemId == change.id }),
+        // One not followed any more can still be here as a saved place.
+        if change.kind == "business" { askAboutBusinesses() }
+        guard change.saved || change.kind != "business",
+              let item = items.first(where: { $0.kind == change.kind && $0.itemId == change.id }),
               change.saved == (taken[item.key] != nil) else { return }
-        taken[item.key] = change.saved ? nil : Taken()
-        count(item, by: change.saved ? 1 : -1)
+        mark(item, saved: change.saved)
+        draw()
+    }
+
+    private func mark(_ item: SavedItemDTO, saved: Bool) {
+        taken[item.key] = saved ? nil : Taken()
+        count(item, by: saved ? 1 : -1)
+    }
+
+    /// A business is one row whether it is followed, saved as a place or both, so the server says what is left of each. The
+    /// rows keep their places until the list is read again.
+    func askAboutBusinesses() {
+        guard items.contains(where: { $0.kind == "business" }) else { return }
+        asking?.cancel()
+        asking = Task { [weak self, api] in
+            let endpoint = SavedEndpoints.list(category: "businesses", limit: 60, words: "")
+            guard let page = try? await api.request(endpoint, as: SavedPageDTO.self), !Task.isCancelled else { return }
+            self?.took(businesses: page)
+        }
+    }
+
+    private func took(businesses page: SavedPageDTO) {
+        let now = Dictionary(page.items.map { ($0.key, $0) }) { first, _ in first }
+        for (place, item) in items.enumerated() where item.kind == "business" && taken[item.key] == nil {
+            if var known = now[item.key] {
+                known.savedAt = item.savedAt
+                items[place] = known
+            } else if page.nextCursor == nil {
+                mark(item, saved: false)
+            }
+        }
         draw()
     }
 
