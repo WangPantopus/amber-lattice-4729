@@ -28,7 +28,7 @@ extension ChatConversationView {
             ChatAttachItem(id: "document", title: "Document") { documentImporterPresented = true },
             ChatAttachItem(id: "location", title: "Location") { Task { await viewModel.sendCurrentLocation() } }
         ]
-        return items + businessAttachItems + moneyAttachItems + sharedThingItems
+        return items + businessAttachItems + pantopusItems + moneyAttachItems
     }
 
     /// A business's chat with a customer: an invoice or a quote to them (money loop).
@@ -63,16 +63,13 @@ extension ChatConversationView {
         return items
     }
 
-    /// Launch cuts #4 (Open gigs) / #3 (Marketplace): no task or listing shares.
-    private var sharedThingItems: [ChatAttachItem] {
-        var items: [ChatAttachItem] = []
-        if LaunchFeatures.openGigs {
-            items.append(ChatAttachItem(id: "task", title: "Task") { gigPickerPresented = true })
-        }
-        if LaunchFeatures.marketplace {
-            items.append(ChatAttachItem(id: "listing", title: "Marketplace") { listingPickerPresented = true })
-        }
-        return items
+    /// Everything else in Pantopus is behind these two: the server lists it, so a new kind needs no entry here.
+    private var pantopusItems: [ChatAttachItem] {
+        guard mode == .dm else { return [] }
+        return [
+            ChatAttachItem(id: "pantopus", title: "From Pantopus") { sendItemPresented = true },
+            ChatAttachItem(id: "ask", title: "Ask for something") { askPresented = true }
+        ]
     }
 
     /// The + button's menu (`ChatComposer`).

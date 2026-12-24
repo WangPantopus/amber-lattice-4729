@@ -8,6 +8,7 @@
 //  token in an Authorization header (never in the address).
 //
 
+import AVFoundation
 import ImageIO
 import Observation
 import UIKit
@@ -99,6 +100,19 @@ enum ChatMediaURL {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         return request
+    }
+
+    /// A video read a part at a time with the person's sign-in, so it starts before all of it has come.
+    @MainActor
+    static func streamingAsset(_ url: URL) -> AVURLAsset {
+        guard isChatFile(url), let host = url.host, let token = AuthManager.shared.accessToken else { return AVURLAsset(url: url) }
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: "pantopus_access", .value: token, .domain: host, .path: "/api/chat/files"
+        ]
+        // Any value here, "FALSE" too, keeps the cookie from a plain address: a local server's.
+        if url.scheme == "https" { properties[.secure] = "TRUE" }
+        guard let cookie = HTTPCookie(properties: properties) else { return AVURLAsset(url: url) }
+        return AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: [cookie]])
     }
 
     /// Timeline tiles request the bounded image variant; opening or saving a

@@ -66,7 +66,7 @@ public final class SupportTrainDetailViewModel {
     /// up — refresh on dismissal.
     private var pendingReserveRefresh = false
 
-    private let trainId: String
+    let trainId: String
     private let api: APIClient
     /// Only safe train/slot fields enter this memory-only store.
     private let store: ScreenStore

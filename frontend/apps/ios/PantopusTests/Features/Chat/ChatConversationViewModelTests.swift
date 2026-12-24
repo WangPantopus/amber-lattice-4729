@@ -1397,9 +1397,10 @@ final class ChatConversationViewModelTests: XCTestCase {
             socket: Self.quietSocket
         )
         await vm.load()
-        await vm.sendGigOffer(
-            ChatShareGigOption(id: "gig-1", title: "Fix my fence", category: "Yard", price: 75, status: "open")
-        )
+        let card = try JSONDecoder().decode(ChatItemCardDTO.self, from: Data("""
+        {"kind":"task","id":"gig-1","available":true,"label":"Task","icon":"briefcase","title":"Fix my fence","actions":[]}
+        """.utf8))
+        await vm.sendItem(card)
         let sendRequest = try XCTUnwrap(
             URLProtocolStub.capturedRequests.first {
                 $0.url?.path == "/api/chat/messages" && $0.httpMethod == "POST"
@@ -1407,10 +1408,11 @@ final class ChatConversationViewModelTests: XCTestCase {
         )
         let bodyData = try XCTUnwrap(sendRequest.httpBodyData())
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
-        XCTAssertEqual(json["messageType"] as? String, "gig_offer")
-        let metadata = json["metadata"] as? [String: Any]
-        XCTAssertEqual(metadata?["gigId"] as? String, "gig-1")
-        XCTAssertEqual(metadata?["price"] as? Double, 75)
+        XCTAssertEqual(json["messageType"] as? String, "text")
+        // What it points to, and nothing about it.
+        let item = (json["metadata"] as? [String: Any])?["item"] as? [String: Any]
+        XCTAssertEqual(item?["kind"] as? String, "task")
+        XCTAssertEqual(item?["id"] as? String, "gig-1")
         XCTAssertEqual(json["topicId"] as? String, "t1")
     }
 }

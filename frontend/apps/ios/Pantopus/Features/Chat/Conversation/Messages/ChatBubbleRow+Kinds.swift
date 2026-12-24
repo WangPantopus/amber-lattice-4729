@@ -11,16 +11,8 @@ import SwiftUI
 
 extension ChatBubbleRow {
     @ViewBuilder var bubbleBody: some View {
-        if ChatAttachmentList.needsTypedViewer(content.attachments), content.lockedTier == nil || content.side == .outgoing {
-            bubbleContainer {
-                VStack(alignment: .leading, spacing: 8) {
-                    ChatAttachmentList(files: content.attachments, onOpenFile: onOpenAttachment)
-                    if let caption = attachmentCaption { textBody(caption) }
-                }
-            }
-        } else {
-            legacyBubbleBody
-        }
+        let media = ChatMedia(content)
+        if !isLockedIncoming, !media.items.isEmpty || !media.files.isEmpty { mediaMessage(media) } else { legacyBubbleBody }
     }
 
     var attachmentCaption: String? {
@@ -40,8 +32,8 @@ extension ChatBubbleRow {
             }
         case let .textWithImages(text, imageURLs, files):
             bubbleContainer { textWithImagesBody(text: text, imageURLs: imageURLs, files: files) }
-        case let .image(url, caption, moreURLs):
-            photoMessage(url: url, caption: caption, moreURLs: moreURLs)
+        case .image:
+            photoBubble()
         case let .attachment(filename, sizeLabel, fileURL, mimeType, caption):
             bubbleContainer {
                 attachmentBody(
@@ -65,6 +57,8 @@ extension ChatBubbleRow {
                 card: card,
                 isOutgoing: content.side == .outgoing
             ) { if !card.listingId.isEmpty { onOpenListing(card.listingId) } }
+        case let .item(item):
+            ChatItemMessageView(item: item, side: content.side)
         case let .aiReply(text, estimate, drafts):
             aiReplyBubble(text: text, estimate: estimate, drafts: drafts)
         }

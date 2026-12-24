@@ -41,6 +41,7 @@ public struct GigDetailView: View {
     @State private var newPriceToAgree: GigChangeOrderDTO?
     @State private var showPayoutPrompt = false
     @State private var showReportSheet = false
+    @State private var sendingInChat: ChatItemRef?
     @State private var showNoShowSheet = false
     @State private var reviewTarget: LeaveReviewSheetTarget?
     // Phase 5b — lifecycle completers
@@ -113,6 +114,7 @@ public struct GigDetailView: View {
             authorizationLifetime?.retire()
             stopLifetime?.retire()
         }
+        .sendsInChat($sendingInChat)
         .sheet(item: $bidSheetTarget) { target in
             EditBidSheetView(
                 target: target,
@@ -735,6 +737,9 @@ public struct GigDetailView: View {
     private var overflowItems: [ContentDetailOverflowItem] {
         guard case .loaded = viewModel.state else { return [] }
         var items = [
+            ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "gigDetail.sendInChat") {
+                sendingInChat = ChatItemRef(kind: "task", id: viewModel.gigId)
+            },
             ContentDetailOverflowItem(
                 label: "Share to feed",
                 icon: .megaphone,

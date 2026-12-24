@@ -650,10 +650,8 @@ public final class ChatConversationViewModel {
         didSet { if oldValue != queuedAttachments { scheduleDraftSave() } }
     }
 
-    public private(set) var shareableGigs: [ChatShareGigOption] = []
-    public private(set) var shareableListings: [ChatShareListingOption] = []
-    public private(set) var isLoadingShareOptions = false
-    public private(set) var shareOptionsError: String?
+    /// The room things from Pantopus go to, once the + menu has asked for it (`ChatConversationViewModel+Items`).
+    var itemRoomId: String?
     public private(set) var isSharingLocation = false
 
     /// Capability chips for the AI welcome card (tap-to-send). A thread
@@ -739,7 +737,7 @@ public final class ChatConversationViewModel {
         hasMore && oldestCursor != nil
     }
 
-    private let api: APIClient
+    let api: APIClient
     /// The thread as last seen this session, with a bounded encrypted recent
     /// copy for relaunch. Both are cleared when the account changes.
     private let store: ScreenStore
@@ -2092,7 +2090,7 @@ public final class ChatConversationViewModel {
     /// (`backend/routes/chats.js:159`), so a prefixed id fails the whole
     /// request with a 400. The `client_` prefix lives only on the local
     /// optimistic row id.
-    private static func newClientMessageId() -> String {
+    static func newClientMessageId() -> String {
         UUID().uuidString.lowercased()
     }
 
@@ -3083,113 +3081,32 @@ public final class ChatConversationViewModel {
         )
     }
 
-    public func loadShareableGigs() async {
-        isLoadingShareOptions = true
-        shareOptionsError = nil
-        defer { isLoadingShareOptions = false }
-        do {
-            let response: MyGigsResponse = try await api.request(GigsEndpoints.myGigs())
-            shareableGigs = response.gigs.map {
-                ChatShareGigOption(
-                    id: $0.id,
-                    title: $0.title,
-                    category: $0.category,
-                    price: $0.price,
-                    status: $0.status
-                )
-            }
-        } catch {
-            shareOptionsError = friendlyMessage(error)
-            shareableGigs = []
-        }
-    }
-
-    public func loadShareableListings() async {
-        isLoadingShareOptions = true
-        shareOptionsError = nil
-        defer { isLoadingShareOptions = false }
-        do {
-            let response: MyListingsResponse = try await api.request(ListingsEndpoints.myListings(limit: 100))
-            shareableListings = response.listings.compactMap { listing in
-                guard let title = listing.title, !title.isEmpty else { return nil }
-                let imageURL = listing.firstImage ?? listing.mediaUrls?.first
-                return ChatShareListingOption(
-                    id: listing.id,
-                    title: title,
-                    category: listing.category,
-                    price: listing.price,
-                    isFree: listing.isFree ?? false,
-                    condition: listing.condition,
-                    imageURL: imageURL
-                )
-            }
-        } catch {
-            shareOptionsError = friendlyMessage(error)
-            shareableListings = []
-        }
-    }
-
     public func sendCurrentLocation() async {
-        guard !isSharingLocation, !isSending else { return }
+        guard !isSharingLocation, !isSending, let place = await currentPlace() else { return }
+        await sendRichMessage(messageText: place["address"]?.stringValue ?? "", messageType: "location", metadata: place)
+    }
+
+    /// Where the person is, with a readable name; nil when it can't be read. Also answers "Where are you?".
+    func currentPlace() async -> [String: JSONValue]? {
+        guard !isSharingLocation else { return nil }
         isSharingLocation = true
         defer { isSharingLocation = false }
-        guard let coordinate = await locationProvider.requestCurrent(timeoutSeconds: 4) else { return }
+        guard let coordinate = await locationProvider.requestCurrent(timeoutSeconds: 4) else { return nil }
         var address = String(format: "%.2f, %.2f", coordinate.latitude, coordinate.longitude)
-        do {
-            let response: GeoReverseResponse = try await api.request(
-                GeoEndpoints.reverse(latitude: coordinate.latitude, longitude: coordinate.longitude)
-            )
-            let locality = response.normalized.localityLabel
-            if !locality.isEmpty { address = locality }
-        } catch {
-            // keep coordinate fallback
+        // The coordinates stand in when the place has no name.
+        if let response: GeoReverseResponse = try? await api.request(
+            GeoEndpoints.reverse(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        ), !response.normalized.localityLabel.isEmpty {
+            address = response.normalized.localityLabel
         }
-        await sendRichMessage(
-            messageText: address,
-            messageType: "location",
-            metadata: [
-                "latitude": .number(coordinate.latitude),
-                "longitude": .number(coordinate.longitude),
-                "address": .string(address)
-            ]
-        )
-    }
-
-    public func sendGigOffer(_ gig: ChatShareGigOption) async {
-        var metadata: [String: JSONValue] = [
-            "gigId": .string(gig.id),
-            "title": .string(gig.title)
+        return [
+            "latitude": .number(coordinate.latitude),
+            "longitude": .number(coordinate.longitude),
+            "address": .string(address)
         ]
-        if let category = gig.category { metadata["category"] = .string(category) }
-        if let price = gig.price { metadata["price"] = .number(price) }
-        if let status = gig.status { metadata["status"] = .string(status) }
-        await sendRichMessage(
-            messageText: gig.title,
-            messageType: "gig_offer",
-            metadata: metadata,
-            topicForPerson: ("task", gig.id, gig.title)
-        )
     }
 
-    public func sendListingOffer(_ listing: ChatShareListingOption) async {
-        var metadata: [String: JSONValue] = [
-            "listingId": .string(listing.id),
-            "title": .string(listing.title),
-            "isFree": .bool(listing.isFree)
-        ]
-        if let category = listing.category { metadata["category"] = .string(category) }
-        if let price = listing.price { metadata["price"] = .number(price) }
-        if let condition = listing.condition { metadata["condition"] = .string(condition) }
-        if let imageURL = listing.imageURL { metadata["imageUrl"] = .string(imageURL) }
-        await sendRichMessage(
-            messageText: listing.title,
-            messageType: "listing_offer",
-            metadata: metadata,
-            topicForPerson: ("listing", listing.id, listing.title)
-        )
-    }
-
-    private func sendRichMessage(
+    func sendRichMessage(
         messageText: String,
         messageType: String,
         metadata: [String: JSONValue],
@@ -4274,7 +4191,7 @@ public final class ChatConversationViewModel {
     /// created via `POST /api/chat/direct` and cached — never to a
     /// shared gig/group room surfaced by the aggregated fetch, which
     /// would misfile plain DMs and trip gig pre-bid send limits.
-    private func ensureRoomId() async throws -> String {
+    func ensureRoomId() async throws -> String {
         switch mode {
         case let .room(id):
             return id
@@ -4740,6 +4657,7 @@ public final class ChatConversationViewModel {
             return
         }
         applyUpdatedMessage(updated)
+        if updated.hasItem { ChatItemStore.shared.messageChanged(messages.first { $0.id == event.id } ?? updated) }
     }
 
     private func handleRead(_ event: ChatRealtimeRead, recoverOtherRooms: Bool = true) {
@@ -4927,8 +4845,7 @@ public final class ChatConversationViewModel {
             return selectedTopicId == nil && !topics.isEmpty
         }()
         var rows: [ChatTimelineRow] = []
-        var lastDayKey: String?
-        var lastTopicId: String?
+        var (lastDayKey, lastTopicId): (String?, String?)
         for (index, message) in combined.enumerated() {
             let dayKey = Self.dayKey(for: message.createdAt)
             if dayKey != lastDayKey {
@@ -4994,7 +4911,8 @@ public final class ChatConversationViewModel {
                     ? (aiLinksByMessageId[message.id] ?? []).filter { !$0.asksIdentity || message.id == identityAskId }
                     : [],
                 attachments: message.attachments,
-                momentQuote: ChatMomentQuote(message.moment, side: side)
+                momentQuote: ChatMomentQuote(message.moment, side: side),
+                linkedItem: ChatMessageKinds.linkedItem(in: message)
             )))
         }
         state = .loaded(rows: rows)

@@ -66,6 +66,7 @@ public struct SupportTrainDetailView: View {
     /// Confirm target for "Leave this slot" — RN gates the cancel behind
     /// an alert naming the slot (`src/app/support-trains/[id].tsx:331`).
     @State private var pendingLeave: SlotRowContent?
+    @State private var sendingInChat: ChatItemRef?
     /// Confirm target for "Mark delivered" on a slot whose day hasn't come yet.
     @State private var pendingEarlyDelivery: SlotRowContent?
     /// Sections whose "See all N" was tapped.
@@ -973,13 +974,17 @@ public struct SupportTrainDetailView: View {
             Spacer(minLength: Spacing.s0)
 
             if let onShare {
-                Button(action: onShare) {
+                Menu {
+                    SendInChatRow(ref: ChatItemRef(kind: "support_train", id: viewModel.trainId), sending: $sendingInChat)
+                    Button("Share link", systemImage: "square.and.arrow.up", action: onShare)
+                } label: {
                     Icon(.share, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
+                .sendsInChat($sendingInChat)
                 .accessibilityLabel("Share train")
                 .accessibilityIdentifier("supportTrainDetailShareButton")
             }

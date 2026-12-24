@@ -27,11 +27,37 @@ enum ChatMessageKinds {
     /// What the bubble of `message` holds. Attachments come first, whatever the message's type; a type this version
     /// doesn't know shows its words.
     static func body(for message: ChatMessageDTO) -> Body {
+        if let item = item(in: message) { return .item(item) }
         let pictures = message.metadata?.dictValue?["image_urls"]?.arrayValue?
             .compactMap { ChatMediaURL.resolve(raw: $0.stringValue) } ?? []
         if !pictures.isEmpty { return .textWithImages(text: message.messageText ?? "", imageURLs: pictures) }
         if let files = files(in: message) { return files }
         return kinds[message.messageType]?(message) ?? .text(message.messageText ?? "")
+    }
+
+    /// A thing someone sent (`metadata.item`) or asked for (`metadata.ask`), or a message that is only a Pantopus link.
+    private static func item(in message: ChatMessageDTO) -> ChatItemBubble? {
+        let meta = message.metadata?.dictValue
+        let sent = meta?["item"]?.dictValue
+        let ref = sent.flatMap { item in
+            item["kind"]?.stringValue.flatMap { kind in item["id"]?.stringValue.map { ChatItemRef(kind: kind, id: $0) } }
+        }
+        guard ref != nil || meta?["ask"]?.dictValue != nil || (linkedItem(in: message) != nil && isOnlyALink(message)) else { return nil }
+        return ChatItemBubble(messageId: message.id, ref: ref, card: message.item, words: message.messageText ?? "")
+    }
+
+    private static func isOnlyALink(_ message: ChatMessageDTO) -> Bool {
+        (message.messageText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).range(
+            of: #"^https?://\S+$"#,
+            options: .regularExpression
+        ) != nil
+    }
+
+    /// The card of a Pantopus link among a message's words, drawn under them.
+    static func linkedItem(in message: ChatMessageDTO) -> ChatItemBubble? {
+        let meta = message.metadata?.dictValue
+        guard message.item != nil || message.hasItem, meta?["item"] == nil, meta?["ask"] == nil else { return nil }
+        return ChatItemBubble(messageId: message.id, ref: nil, card: message.item, words: message.messageText ?? "")
     }
 
     private static func namedFile(_ message: ChatMessageDTO) -> Body {

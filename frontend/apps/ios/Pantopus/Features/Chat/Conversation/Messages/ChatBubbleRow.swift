@@ -57,9 +57,8 @@ struct ChatBubbleRow: View {
     let onOpenGig: @MainActor (String) -> Void
     let onOpenListing: @MainActor (String) -> Void
     let onOpenLocation: @MainActor (ChatLocationCard) -> Void
-    /// Opens the full-screen viewer over a photo message's photos at an
-    /// index.
-    let onOpenPhotos: @MainActor ([URL], Int) -> Void
+    /// Opens a message's photos and videos full screen, at an index.
+    let onOpenMedia: @MainActor ([PostMediaItem], Int) -> Void
     /// Downloads and previews a file: its stored URL, filename and MIME
     /// type.
     let onOpenAttachment: @MainActor (String?, String, String?) -> Void
@@ -115,8 +114,10 @@ struct ChatBubbleRow: View {
                 Button { onBeginSelect() } label: {
                     Text("Select")
                 }
-                Button { onEdit() } label: {
-                    Text("Edit")
+                if !isItemBody {
+                    Button { onEdit() } label: {
+                        Text("Edit")
+                    }
                 }
                 Button(role: .destructive) { onDelete() } label: {
                     Text("Delete")
@@ -127,12 +128,22 @@ struct ChatBubbleRow: View {
             }
         }
         // A reply with action cards or link buttons keeps each button its own element.
-        .accessibilityElement(children: hasAIControls ? .contain : .combine)
+        .accessibilityElement(children: hasSeveralControls ? .contain : .combine)
         .accessibilityActions {
             if let onOpenSender {
                 Button(openSenderLabel, action: onOpenSender)
             }
         }
+    }
+
+    private var isItemBody: Bool {
+        if case .item = content.body { return true }
+        return false
+    }
+
+    /// Cards, photos and files keep each thing to press its own element; plain words read as one with their time.
+    private var hasSeveralControls: Bool {
+        hasAIControls || isItemBody || content.linkedItem != nil || !content.attachments.isEmpty
     }
 
     private var hasAIControls: Bool {
@@ -155,7 +166,7 @@ struct ChatBubbleRow: View {
             caption
         case let .attachment(_, _, _, _, caption):
             caption
-        case .systemLink, .locationCard, .gigOfferCard, .listingOfferCard:
+        case .systemLink, .locationCard, .gigOfferCard, .listingOfferCard, .item:
             nil
         }
     }
@@ -209,7 +220,9 @@ struct ChatBubbleRow: View {
             // column. Rendered only once metadata resolved (no
             // skeleton; nothing on failure — the inline link stays
             // tappable either way).
-            if let url = linkPreviewURL, let metadata = LinkPreviewStore.shared.metadata(for: url) {
+            if let item = content.linkedItem, !isItemBody {
+                ChatItemMessageView(item: item, side: content.side).padding(.top, Spacing.s1)
+            } else if let url = linkPreviewURL, let metadata = LinkPreviewStore.shared.metadata(for: url) {
                 ChatLinkPreviewCard(metadata: metadata)
                     .padding(.top, Spacing.s1)
             }
@@ -236,7 +249,9 @@ struct ChatBubbleRow: View {
     /// detection lives in the view layer (A15.2), never the projection.
     /// AI replies and rich cards are excluded by the switch.
     private var linkPreviewURL: URL? {
-        switch content.body {
+        // A link to something in Pantopus has its own card.
+        guard content.linkedItem == nil else { return nil }
+        return switch content.body {
         case let .text(text):
             ChatLinkDetection.firstURL(in: text)
         case let .textWithImages(text, _, _):
@@ -301,7 +316,7 @@ struct ChatBubbleRow: View {
     private var showsIncomingAvatarSlot: Bool {
         guard content.side == .incoming else { return false }
         switch content.body {
-        case .systemLink, .locationCard, .gigOfferCard, .listingOfferCard:
+        case .systemLink, .locationCard, .gigOfferCard, .listingOfferCard, .item:
             return false
         default:
             return true

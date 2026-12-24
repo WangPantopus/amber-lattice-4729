@@ -139,7 +139,7 @@ extension ChatConversationView {
             onOpenGig: openGigDetail,
             onOpenListing: openListingDetail,
             onOpenLocation: openLocationInMaps,
-            onOpenPhotos: { urls, index in viewerPhotos = ChatPhotoViewerItem(urls: urls, startIndex: index) },
+            onOpenMedia: { items, index in viewerPhotos = ChatPhotoViewerItem(items: items, startIndex: index) },
             onOpenAttachment: { fileURL, filename, mimeType in
                 Task { await viewModel.openAttachment(fileURL: fileURL, filename: filename, mimeType: mimeType) }
             }

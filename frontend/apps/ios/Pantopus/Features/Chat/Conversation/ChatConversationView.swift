@@ -23,7 +23,7 @@ import UniformTypeIdentifiers
 /// one tapped.
 struct ChatPhotoViewerItem: Identifiable {
     let id = UUID()
-    let urls: [URL]
+    let items: [PostMediaItem]
     let startIndex: Int
 }
 
@@ -36,8 +36,8 @@ public struct ChatConversationView: View {
     @State var chatMediaPickerPresented = false
     @State var cameraPresented = false
     @State var documentImporterPresented = false
-    @State var gigPickerPresented = false
-    @State var listingPickerPresented = false
+    @State var sendItemPresented = false
+    @State var askPresented = false
     @State var upgradePromptPresented = false
     /// A15.4 — "Not now" on the upgrade-fan card hides it for the rest of
     /// this visit. There is no server-side dismissal to persist to yet.
@@ -108,6 +108,7 @@ public struct ChatConversationView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.closesChatSheet) private var closesChatSheet
     /// A Nearby Plan's chat (board A4): the plan above the messages.
     @Environment(\.chatPlanContext) var planContext
     /// Opens a screen in the app from the assistant (closing the Ask sheet first).
@@ -381,6 +382,7 @@ public struct ChatConversationView: View {
             if phase == .active {
                 ChatPerformance.signposter.emitEvent("Foreground")
                 Task { await viewModel.refresh() }
+                ChatItemStore.shared.refreshShown()
             }
         }
         .fullScreenCover(isPresented: $cameraPresented) {
@@ -389,12 +391,9 @@ public struct ChatConversationView: View {
             }
             .ignoresSafeArea()
         }
-        .sheet(isPresented: $gigPickerPresented) {
-            ChatShareGigPickerSheet(viewModel: viewModel) { gigPickerPresented = false }
-        }
-        .sheet(isPresented: $listingPickerPresented) {
-            ChatShareListingPickerSheet(viewModel: viewModel) { listingPickerPresented = false }
-        }
+        .sheet(isPresented: $sendItemPresented) { ChatSendItemSheet(viewModel: viewModel) }
+        .sheet(isPresented: $askPresented) { ChatAskSheet(viewModel: viewModel) }
+        .environment(\.chatItems, itemHandlers)
         .sheet(isPresented: $chatMediaPickerPresented) {
             PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { media, error in
                 for item in media {
@@ -511,12 +510,7 @@ public struct ChatConversationView: View {
             )
         }
         .fullScreenCover(item: $viewerPhotos) { photos in
-            MediaViewerView(
-                items: photos.urls.enumerated().map { index, url in
-                    PostMediaItem(id: "chat-photo-\(index)", kind: .image, url: url)
-                },
-                startIndex: photos.startIndex
-            )
+            MediaViewerView(items: photos.items, startIndex: photos.startIndex, sharesItems: true)
         }
         .quickLookPreview($viewModel.previewFileURL)
         .onReceive(NotificationCenter.default.publisher(for: ChatLocalStore.historyRetired)) { _ in
@@ -527,6 +521,23 @@ public struct ChatConversationView: View {
         .modifier(ChatReviewSheets(presenter: reviewing, target: viewModel.reviewTarget))
         .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
         .accessibilityIdentifier("chatConversation")
+    }
+
+    /// What the cards in this conversation do beyond opening: say where the person is, start a business's quote.
+    private var itemHandlers: ChatItemHandlers {
+        ChatItemHandlers(
+            open: { path in
+                leaveWithoutKeyboard()
+                closesChatSheet?()
+                DeepLinkRouter.shared.handle(path: path)
+            },
+            place: { [weak viewModel] in await viewModel?.currentPlace() },
+            sendQuote: viewModel.actingBusinessId.flatMap { businessId in
+                viewModel.businessCustomer
+                    .map { customer in { @MainActor in quoting.startQuote(businessId: businessId, customer: customer) } }
+            },
+            roomId: viewModel.itemRoomId
+        )
     }
 
     /// A card's Pay (or the card itself, for the payer): the existing invoice pay screen.

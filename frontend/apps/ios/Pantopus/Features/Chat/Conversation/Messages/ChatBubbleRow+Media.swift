@@ -19,56 +19,60 @@ extension ChatBubbleRow {
         return { onOpenAttachment(fileURL, filename, mimeType) }
     }
 
-    /// Photo message: the first photo ("+N" when it carries more; a tap
-    /// opens them all full screen) and its caption in a bubble below.
-    func photoMessage(url: URL?, caption: String?, moreURLs: [URL]) -> some View {
+    /// A message with something attached: its photos and videos in one group, then its files, then its words.
+    func mediaMessage(_ media: ChatMedia) -> some View {
         VStack(alignment: alignment, spacing: 2) {
-            // A photo still sending opens once it is sent.
-            if let url, !isLockedIncoming, url.scheme != ChatPhotoPreviews.scheme {
-                Button { onOpenPhotos([url] + moreURLs, 0) } label: {
-                    photoBubble(url, moreCount: moreURLs.count)
-                }
-                .buttonStyle(.plain)
-                .pointerCardHover(cornerRadius: 18)
-                .accessibilityHint("Opens the photo full screen")
-            } else {
-                photoBubble(url, moreCount: moreURLs.count)
+            if content.replyPreview != nil, attachmentCaption == nil { bubbleContainer { replyPreview } }
+            if !media.items.isEmpty {
+                ChatMediaGrid(items: media.items, onOpen: openMedia(media))
             }
-            if let caption, !isLockedIncoming {
-                bubbleContainer { captionText(caption) }
-            }
+            ForEach(media.files) { file in bubbleContainer { fileRow(file) } }
+            if let caption = attachmentCaption { bubbleContainer { textBody(caption) } }
         }
     }
 
-    func photoBubble(_ url: URL?, moreCount: Int) -> some View {
-        ZStack(alignment: .bottom) {
-            imageBody(url)
-                .frame(width: 200, height: 130)
-                .background(Theme.Color.appSurfaceSunken)
-                .overlay(alignment: .bottomTrailing) {
-                    if moreCount > 0 {
-                        Text("+\(moreCount)")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, Spacing.s2)
-                            .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.55), in: Capsule())
-                            .padding(Spacing.s2)
-                    }
+    /// Nil while the message is still on its way.
+    private func openMedia(_ media: ChatMedia) -> (@MainActor (Int) -> Void)? {
+        guard !content.id.hasPrefix("client_") else { return nil }
+        return { index in onOpenMedia(media.items.map(\.viewerItem), index) }
+    }
+
+    private func fileRow(_ file: ChatAttachmentDTO) -> some View {
+        let name = file.originalFilename ?? "Attachment"
+        let isOut = content.side == .outgoing
+        return Button { onOpenAttachment(file.fileURL, name, file.mimeType) } label: {
+            HStack(spacing: 10) {
+                Icon(.fileText, size: 19, color: isOut ? Theme.Color.appTextInverse : Theme.Color.primaryInk)
+                    .frame(width: 38, height: 38)
+                    .background(
+                        isOut ? Theme.Color.appTextInverse.opacity(0.18) : Theme.Color.primary50,
+                        in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Text(file.kindAndSize).font(.system(size: 12)).opacity(0.8)
                 }
-            if let tier = content.lockedTier, content.side == .incoming {
-                lockedPaywallOverlay(tier: tier)
+                Spacer(minLength: Spacing.s0)
             }
+            .frame(width: 220)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerHighlightsWords()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the file")
+        .accessibilityIdentifier("chatAttachmentOpen_\(file.id)")
+    }
+
+    /// A locked photo keeps its shape under the lock.
+    func photoBubble() -> some View {
+        ZStack(alignment: .bottom) {
+            PhotoBubblePlaceholder().frame(width: 200, height: 130).background(Theme.Color.appSurfaceSunken)
+            if let tier = content.lockedTier, content.side == .incoming { lockedPaywallOverlay(tier: tier) }
         }
         .clipShape(bubbleShape)
-        .overlay(
-            bubbleShape.stroke(
-                content.side == .incoming ? Theme.Color.appBorder : Color.clear,
-                lineWidth: content.side == .incoming ? 1 : 0
-            )
-        )
-        .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
-        .accessibilityLabel(moreCount > 0 ? "Photo attachment and \(moreCount) more" : "Photo attachment")
+        .overlay(bubbleShape.stroke(content.side == .incoming ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
+        .accessibilityLabel("Photo attachment")
         .accessibilityIdentifier("chatPhotoBubble_\(content.id)")
     }
 
@@ -79,33 +83,6 @@ extension ChatBubbleRow {
             .font(.system(size: 13.5))
             .multilineTextAlignment(.leading)
             .lineSpacing(4.5)
-    }
-
-    @ViewBuilder
-    func imageBody(_ url: URL?) -> some View {
-        if let url, url.scheme == ChatPhotoPreviews.scheme {
-            // Sending: the picture just picked, from memory.
-            previewOrPlaceholder(url)
-        } else if let url {
-            CachedAsyncImage(url: ChatMediaURL.thumbnail(url)) { phase in
-                switch phase {
-                case let .success(image): image.resizable().scaledToFill()
-                // A photo just sent keeps its picked preview until its copy loads.
-                default: previewOrPlaceholder(url)
-                }
-            }
-        } else {
-            PhotoBubblePlaceholder()
-        }
-    }
-
-    @ViewBuilder
-    func previewOrPlaceholder(_ url: URL) -> some View {
-        if let preview = ChatPhotoPreviews.shared.image(for: url) {
-            Image(uiImage: preview).resizable().scaledToFill()
-        } else {
-            PhotoBubblePlaceholder()
-        }
     }
 
     /// A file: its row (a tap downloads and previews it when `onOpen` is
