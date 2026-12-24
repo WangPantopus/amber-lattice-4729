@@ -10,12 +10,16 @@ type Answer = 'in' | 'cant';
 
 const BUTTON = 'flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-center text-base font-semibold aria-disabled:opacity-70';
 
-export default function StillComing({ ask, planId, onAnswered, onOver }: {
+export default function StillComing({ ask, planId, refreshing, onAnswered, onOver, onField }: {
   ask: PublicPlanStillComing; planId: string;
   /** Saved: the page is read again. */
   onAnswered: (answer: Answer) => void;
   /** The plan is over, or no longer theirs. */
   onOver: () => void;
+  /** The server needs something more from them first, such as an email once the plan is at a home. */
+  onField: (field: string, message: string) => void;
+  /** The page is being read again after an answer. */
+  refreshing: boolean;
 }) {
   const [busy, setBusy] = useState<Answer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -30,6 +34,13 @@ export default function StillComing({ ask, planId, onAnswered, onOver }: {
     heading.current?.focus();
   }, [said]);
 
+  // Read again, and still asked: the buttons work again.
+  const wasRefreshing = useRef(refreshing);
+  useEffect(() => {
+    if (wasRefreshing.current && !refreshing) setBusy(null);
+    wasRefreshing.current = refreshing;
+  }, [refreshing]);
+
   const answer = async (which: Answer) => {
     if (busy) return;
     setBusy(which);
@@ -43,6 +54,7 @@ export default function StillComing({ ask, planId, onAnswered, onOver }: {
       });
       if (response.ok) { onAnswered(which); return; }
       const why = await response.json().catch(() => null);
+      if (response.status === 422 && typeof why?.field === 'string') { onField(why.field, String(why.message ?? '')); setBusy(null); return; }
       setProblem(response.status === 429 ? 'Try again in a little while.' : typeof why?.message === 'string' ? why.message : 'Something went wrong. Please try again.');
       if (response.status === 404 || why?.error === 'ended') onOver();
     } catch {

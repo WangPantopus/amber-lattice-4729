@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { plans } from '@pantopus/api';
@@ -907,6 +907,10 @@ function GuestAnswerPage(props: GuestAnswerProps) {
   const asked = mine?.state === 'in' && !over ? forGuest?.still_coming ?? null : null;
   const [afterNo, setAfterNo] = useState<string | null>(null);
   const answered = useRef(false);
+  const [refreshing, startRefresh] = useTransition();
+  const readAgain = () => startRefresh(() => router.refresh());
+  // Someone who left no email, and whose plan is at a home now: the form asks for one.
+  const [needsEmail, setNeedsEmail] = useState(false);
   const top = useRef<HTMLDivElement>(null);
   const settling = useSettling(`${mine?.state ?? ''}|${asked?.line ?? ''}`, answered);
   const wasAsked = useRef(!!asked);
@@ -986,6 +990,7 @@ function GuestAnswerPage(props: GuestAnswerProps) {
       }
       if (res.status === 422 && data.field) {
         setErrors({ [data.field]: data.message });
+        if (hasKey && data.field === 'email') setNeedsEmail(true);
       } else if (res.status === 409 && data.error === 'email_opted_out') {
         // The address asked not to be emailed: said under the email field; the form keeps what was typed.
         setErrors({ email: typeof data.message === 'string' ? data.message : 'This address asked Pantopus not to email it. Use another one.' });
@@ -1104,8 +1109,9 @@ function GuestAnswerPage(props: GuestAnswerProps) {
     return (
       <div ref={top} tabIndex={-1} {...settling} className="flex flex-col gap-4 outline-none">
         {asked ? (
-          <StillComing ask={asked} planId={planId} onOver={() => router.refresh()}
-            onAnswered={(which) => { answered.current = true; if (which === 'cant') setAfterNo(asked.after_no); router.refresh(); }} />
+          <StillComing ask={asked} planId={planId} refreshing={refreshing} onOver={readAgain}
+            onField={(field, message) => { startChange(null); setErrors({ [field]: message }); if (field === 'email') setNeedsEmail(true); }}
+            onAnswered={(which) => { answered.current = true; if (which === 'cant') setAfterNo(asked.after_no); readAgain(); }} />
         ) : <Banner tone="green" icon={Glyph.check()} title={`You’re in, ${mine.name.split(' ')[0]}`} sub={`${people} · ${hostFirst} knows`} onChange={() => startChange(null)} />}
         {changed && !asked ? <p className="text-sm font-semibold leading-5 text-app-text-strong">{`${hostFirst} changed ${changed}.`}</p> : null}
         <section className={`${CARD} flex flex-col gap-3 px-4 py-4`} aria-labelledby="plan-title">
@@ -1206,7 +1212,7 @@ function GuestAnswerPage(props: GuestAnswerProps) {
           </div>
           {errors.adults || errors.kids ? <span className="text-sm text-app-error">{errors.adults || errors.kids}</span> : null}
         </div>
-        {emailShown && !hasKey ? (
+        {emailShown && (!hasKey || needsEmail) ? (
           <label className="flex flex-col gap-2">
             <span className={LABEL}>{emailRequired ? 'Email, for the address and one reminder' : 'Email, if you’d like a reminder'}</span>
             <input

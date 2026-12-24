@@ -24,11 +24,11 @@ export function ActionButton({ button, look, className = '' }: { button: Decisio
 export function Facts({ facts }: { facts: Fact[] }) {
   return (
     <ul className="space-y-3.5">
-      {facts.map(({ icon: Icon, title, line }) => (
+      {facts.map(({ icon: Icon, title, line, quiet = false }) => (
         <li key={title} className="flex items-start gap-3">
           <Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-text-secondary max-[260px]:hidden" />
           <span className="min-w-0">
-            <span className="block break-words text-[16px] font-semibold leading-6 text-app-text">{title}</span>
+            <span className={`block break-words text-app-text ${quiet ? 'text-[15px] leading-6' : 'text-[16px] font-semibold leading-6'}`}>{title}</span>
             {line ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
           </span>
         </li>
@@ -39,7 +39,7 @@ export function Facts({ facts }: { facts: Fact[] }) {
 
 /** The words that go out, as they go out. */
 function Words({ children }: { children: ReactNode }) {
-  return <blockquote className="break-words rounded-2xl bg-app-surface-sunken p-4 text-[16px] leading-7 text-app-text dark:bg-app-surface-raised">{children}</blockquote>;
+  return <blockquote className="whitespace-pre-line break-words rounded-2xl bg-app-surface-sunken p-4 text-[16px] leading-7 text-app-text dark:bg-app-surface-raised">{children}</blockquote>;
 }
 
 /**

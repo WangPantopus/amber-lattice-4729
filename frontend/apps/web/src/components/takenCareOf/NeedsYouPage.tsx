@@ -51,7 +51,7 @@ export default function NeedsYouPage() {
         {/* In sight wherever on the list the task was. */}
         {needs.undoing ? <div className="sticky bottom-20 z-10 mt-2 rounded-2xl shadow-lg md:bottom-6"><UndoLine title={needs.undoing.title} onUndo={needs.undo} /></div> : null}
       </div>
-      <TellGroup tell={needs.telling} onClose={needs.closeTelling} />
+      <TellGroup tell={needs.telling} onClose={needs.closeTelling} onSent={needs.told} />
     </PageFrame>
   );
 }
