@@ -32,6 +32,8 @@ interface HomeMemberRemovalTransport {
 class APIHomeMemberRemovalTransport(
     private val api: HomeMemberRemovalApi,
     private val codec: HomeMemberRemovalCodec,
+    /** The Home whose removal just finished, for the screens' stored copies. */
+    private val onFinished: (String) -> Unit = {},
 ) : HomeMemberRemovalTransport {
     override suspend fun session(scope: HomeCreationScope): String =
         checked {
@@ -88,7 +90,9 @@ class APIHomeMemberRemovalTransport(
             retireAuthentication(response.code(), row)
             check(codec.session(row["session"], draft.scope) == session)
             if (action == HomeMemberRemovalRecovery.Check) check(!row.containsKey("replayed"))
-            codec.outcome(json, draft).also { check(response.code() == (it.status ?: HttpURLConnection.HTTP_OK)) }
+            codec.outcome(json, draft)
+                .also { check(response.code() == (it.status ?: HttpURLConnection.HTTP_OK)) }
+                .also { if (it.isTerminal) onFinished(draft.request.intent.homeId) }
         }
 
     override suspend fun currentRoster(
