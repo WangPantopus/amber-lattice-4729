@@ -242,40 +242,41 @@ enum DesignedDays {
         func thing(_ title: String, _ line: String) -> WeekDTO.Day.Thing {
             WeekDTO.Day.Thing(title: title, line: line, link: nil)
         }
-        func job(_ id: String, _ number: Int, _ name: String, _ high: Int, _ title: String, _ reason: String) -> WeekDTO.Row {
+        func job(_ id: String, _ day: WeekDTO.Day, _ title: String, _ reason: String) -> WeekDTO.Row {
             WeekDTO.Row(
                 id: id,
                 title: title,
                 reason: reason,
-                date: "2027-03-0\(number)",
-                label: name,
-                high: high,
+                date: day.date,
+                label: day.label,
+                high: day.high,
                 ticked: true,
                 state: added ? "added" : "open",
                 note: nil
             )
         }
+        let days = [
+            day(1, "Mon", 52, "Sunny"),
+            day(2, "Tue", 61, "Sunny"),
+            day(3, "Wed", 57, "Partly sunny"),
+            day(4, "Thu", 49, "Rain", [thing("Garbage and recycling", "From your pickup days")]),
+            day(5, "Fri", 54, "Partly sunny", [thing("Golf?", "If a 4:00 spot opens. We\u{2019}ll ask first.")]),
+            day(6, "Sat", 51, "Rain", [thing("Walk with friends", "9:00 AM")]),
+            day(7, "Sun", 53, "Cloudy", [thing("Brunch with Dana", "11:00 AM")])
+        ]
         return WeekDTO(
             state: "ready",
             id: "week",
             title: "Your week",
             line: "March 1 to 7",
             closesAt: nil,
-            days: [
-                day(1, "Mon", 52, "Sunny"),
-                day(2, "Tue", 61, "Sunny"),
-                day(3, "Wed", 57, "Partly sunny"),
-                day(4, "Thu", 49, "Rain", [thing("Garbage and recycling", "From your pickup days")]),
-                day(5, "Fri", 54, "Partly sunny", [thing("Golf?", "If a 4:00 spot opens. We\u{2019}ll ask first.")]),
-                day(6, "Sat", 51, "Rain", [thing("Walk with friends", "9:00 AM")]),
-                day(7, "Sun", 53, "Cloudy", [thing("Brunch with Dana", "11:00 AM")])
-            ],
+            days: days,
             house: WeekDTO.House(
                 title: "For the house",
                 rows: [
-                    job("mow", 2, "Tue", 61, "Mow the front lawn", "Dry until Thursday\u{2019}s rain"),
-                    job("smoke", 3, "Wed", 57, "Test the smoke alarms", "It\u{2019}s been six months"),
-                    job("filter", 6, "Sat", 51, "Swap the furnace filter", "It\u{2019}s been three months")
+                    job("mow", days[1], "Mow the front lawn", "Dry until Thursday\u{2019}s rain"),
+                    job("smoke", days[2], "Test the smoke alarms", "It\u{2019}s been six months"),
+                    job("filter", days[5], "Swap the furnace filter", "It\u{2019}s been three months")
                 ],
                 seenBy: "Sam will see these too.",
                 added: added

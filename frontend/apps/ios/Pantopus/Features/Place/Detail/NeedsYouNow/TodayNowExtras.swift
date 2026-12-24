@@ -158,6 +158,15 @@ struct TodayNowUpdates: ViewModifier {
         tabs.todayOpensWeek && isKnown && tabs.selected == .today
     }
 
+    /// A link to "Your week", also one that came before Today knew its home or the switch.
+    private func openWeek() async {
+        guard opensWeek else { return }
+        let isSure = await YourWeekFlags.shared.isSureOn(for: account)
+        guard !Task.isCancelled else { return }
+        if isSure { page = .week }
+        tabs.todayOpensWeek = false
+    }
+
     func body(content: Content) -> some View {
         content
             .task(id: showing) {
@@ -183,14 +192,7 @@ struct TodayNowUpdates: ViewModifier {
                 if before == .week { model.homeChanged() }
                 Task { await model.load(.shown) }
             }
-            // A link to "Your week", also one that came before Today knew its home or the switch.
-            .task(id: opensWeek) {
-                guard opensWeek else { return }
-                let isSure = await YourWeekFlags.shared.isSureOn(for: account)
-                guard !Task.isCancelled else { return }
-                if isSure { page = .week }
-                tabs.todayOpensWeek = false
-            }
+            .task(id: opensWeek) { await openWeek() }
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }

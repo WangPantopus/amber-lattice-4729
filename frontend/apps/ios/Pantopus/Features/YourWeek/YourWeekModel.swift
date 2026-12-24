@@ -80,7 +80,13 @@ final class YourWeekModel {
 
     /// The last page of this session, for opening it again and offline. It is about a home and its people, so like
     /// Needs you it is never kept on the phone.
-    private static var kept: (homeId: String?, week: WeekDTO, readAt: Date)?
+    private static var kept: Kept?
+
+    private struct Kept {
+        let homeId: String?
+        let week: WeekDTO
+        let readAt: Date
+    }
 
     static func forgetKept() {
         kept = nil
@@ -239,7 +245,7 @@ extension YourWeekModel {
         readAt = Date()
         couldNotRead = false
         clock = Date()
-        Self.kept = (homeId, fresh, Date())
+        Self.kept = Kept(homeId: homeId, week: fresh, readAt: Date())
         if place != before { settle() }
         watchClosing()
     }

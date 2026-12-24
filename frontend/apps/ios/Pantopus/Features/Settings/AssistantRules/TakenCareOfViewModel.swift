@@ -179,16 +179,7 @@ final class TakenCareOfViewModel {
         busy = Self.key(control)
         defer { busy = nil }
         do {
-            switch kind {
-            case .pause: _ = try await change(id, AIRuleChangeRequest(enabled: false, extend: nil))
-            case .turnOn: asksToResume = try await change(id, AIRuleChangeRequest(enabled: true, extend: nil)).paused == true
-            case .extend: _ = try await change(id, AIRuleChangeRequest(enabled: nil, extend: true))
-            case .deleteRule: try await api.request(AIEndpoints.deleteRule(id: id))
-            case .cancelCheckBack: try await api.request(AIEndpoints.deleteFollowUp(id: id))
-            case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
-            case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
-            case .open: break
-            }
+            try await send(kind, id: id)
         } catch APIError.notFound {
             // Gone already, on another device: the page says so.
         } catch {
@@ -201,6 +192,20 @@ final class TakenCareOfViewModel {
             return
         }
         await load()
+    }
+
+    /// Each button is sent to the route it already has.
+    private func send(_ kind: AITakenCareRowDTO.Control.Kind, id: String) async throws {
+        switch kind {
+        case .pause: _ = try await change(id, AIRuleChangeRequest(enabled: false, extend: nil))
+        case .turnOn: asksToResume = try await change(id, AIRuleChangeRequest(enabled: true, extend: nil)).paused == true
+        case .extend: _ = try await change(id, AIRuleChangeRequest(enabled: nil, extend: true))
+        case .deleteRule: try await api.request(AIEndpoints.deleteRule(id: id))
+        case .cancelCheckBack: try await api.request(AIEndpoints.deleteFollowUp(id: id))
+        case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
+        case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
+        case .open: break
+        }
     }
 
     func isBusy(_ control: AITakenCareRowDTO.Control) -> Bool {
