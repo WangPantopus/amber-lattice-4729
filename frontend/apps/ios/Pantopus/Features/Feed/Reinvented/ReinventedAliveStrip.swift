@@ -56,7 +56,7 @@ struct ReinventedAliveStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: hasTallCards ? Spacing.s2 : Spacing.s3) {
                     // Your own that share later: they say when, and can be deleted before.
-                    MomentsScheduledCells()
+                    if MomentsScheduled.shared.waiting { MomentsScheduledCells() }
                     ForEach(strip.liveHere) { live in liveTile(live.moment) }
                     ForEach(strip.plansSoon) { plan in planTile(plan) }
                     ForEach(strip.people) { ring in
