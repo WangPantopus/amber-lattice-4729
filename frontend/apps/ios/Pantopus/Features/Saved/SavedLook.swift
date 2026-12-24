@@ -85,6 +85,13 @@ enum SavedWords {
     }
 }
 
+/// Saved, asked for while your profile is in front: the Profile tab's, or the one over the screen (`inCover`).
+struct SavedRequest: Equatable {
+    let id = UUID()
+    let category: String?
+    let inCover: Bool
+}
+
 /// The way to Saved from a page that just saved something.
 enum SavedDoor {
     /// Saved on one category, over the screen it is asked from.

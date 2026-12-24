@@ -703,6 +703,7 @@ public struct YouTabRoot: View {
                 }
             #endif
         }
+        .onChange(of: rootTabs?.savedRequest) { _, request in takeSavedRequest(request) }
     }
 
     /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
@@ -866,6 +867,15 @@ public struct YouTabRoot: View {
                 verified: false
             ))
         }
+    }
+
+    /// Saved, asked for from a page of this profile or by a link: over that page, or in place of the Saved on top.
+    @MainActor
+    private func takeSavedRequest(_ request: SavedRequest?) {
+        guard let request, request.inCover != isTab else { return }
+        rootTabs?.savedRequest = nil
+        if case .saved = stack.last { stack.removeLast() }
+        stack.append(.saved(category: request.category))
     }
 
     /// What a row of Saved opens: its own page on this stack where there is one, and the app's link elsewhere (a plan is
@@ -2058,6 +2068,7 @@ public struct YouTabRoot: View {
             )
         case let .saved(category):
             SavedView(category: category) { openSaved($0) }
+                .id(category)
         case let .searchTasks(words):
             GigSearchView(
                 startsWith: words,
