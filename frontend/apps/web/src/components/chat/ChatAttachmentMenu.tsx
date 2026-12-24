@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** One thing the + menu offers. */
 export interface ChatAttachEntry {
   key: string;
-  icon: string;
+  icon: ReactNode;
   label: string;
+  /** A second line under it. */
+  hint?: string;
   /** The icon's tile; a business's own entries (violet) by default. */
   color?: string;
   onSelect: () => void;
@@ -47,7 +49,7 @@ export default function ChatAttachmentMenu({ entries, disabled = false }: { entr
       </button>
 
       {open && (
-        <div className="absolute bottom-full left-0 mb-2 w-56 bg-surface rounded-xl shadow-xl border border-app overflow-hidden z-20 animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div className="absolute bottom-full left-0 mb-2 w-64 bg-surface rounded-xl shadow-xl border border-app overflow-hidden z-20 animate-in fade-in slide-in-from-bottom-2 duration-150">
           {entries.map(entry => (
             <button
               key={entry.key}
@@ -56,7 +58,8 @@ export default function ChatAttachmentMenu({ entries, disabled = false }: { entr
               className="w-full flex items-center gap-3 px-4 py-3 hover-bg-app transition-colors text-left"
             >
               <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm ${entry.color || 'bg-violet-50 text-violet-700'}`}>{entry.icon}</span>
-              <span className="text-sm font-medium text-app-text-strong">{entry.label}</span>
+              <span className="min-w-0"><span className="block text-sm font-medium text-app-text-strong">{entry.label}</span>
+                {entry.hint && <span className="block text-xs text-app-text-secondary">{entry.hint}</span>}</span>
             </button>
           ))}
         </div>

@@ -7,13 +7,17 @@
  * person who gave it.
  *
  * An entry:
- *  - `label`, `icon`: in the + menu; `cardLabel`: over the question on its card; `with`: 'person' or 'business', who it can be asked of;
+ *  - `label`, `icon`: in the + menu; `with`: 'person' or 'business', who it can be asked of; `about(name)`, `submit(name)`: what
+ *    happens when it is sent, and its button, for one that isn't plain from its fields;
+ *  - `heading(name)`, `mine`: over the question on its card, for the one asked and for the asker;
  *  - `fields`: what the asker fills in: { key, kind: text | time | home | plan, label, placeholder?, max?, optional? };
  *  - `question(fields)`: the message, in the asker's words to the other person;
  *  - `actions(ask)`: the buttons the person asked gets: { id, label, style, needs? }. `needs` names the one thing the app
  *    asks for before it sends the answer: home | location | business | time;
+ *  - `outcome(who, state)`: how it ended, `who` being "You" or a first name;
  *  - `answers`: action id → async ({ ask, input, answerer, asker }) => { state, reply?, ask? }. `state` ends it (accepted
- *    or declined) or leaves it `open`; `reply` is the answerer's message; `ask` is what changes on the question itself;
+ *    or declined) or leaves it `open`; `reply` is the answerer's message (`alone`: it says it all, with no need to quote the question);
+ *    `ask` is what changes on the question itself;
  *  - `start(context)`: a request another part of Pantopus carries out (an invitation): it runs that part's own flow and
  *    answers { item }, the thing the message shows instead of a question.
  *
@@ -31,6 +35,7 @@ function refuse(status, code, message) {
 
 const DECLINE = { id: 'decline', label: 'Not now', style: 'plain' };
 const declined = (text) => async () => ({ state: 'declined', reply: { text } });
+const does = (who) => (who === 'You' ? "don't" : "doesn't");
 
 /** "Sat, Dec 26, 10:00 AM" where the asker is, for the readable line; the card itself carries the exact time. */
 function whenText(iso, timeZone) {
@@ -68,7 +73,7 @@ const place = ({ latitude, longitude, address }) => ({
 
 const ASKS = [
   {
-    type: 'time', label: 'Suggest a time', cardLabel: 'A time to meet', icon: 'clock', with: 'person',
+    type: 'time', label: 'Suggest a time', heading: (name) => `${name} suggests a time`, mine: 'You suggested a time', icon: 'clock', with: 'person',
     fields: [
       { key: 'what', kind: 'text', label: 'What for?', placeholder: 'Coffee, a walk, picking up the ladder', max: 80 },
       { key: 'starts_at', kind: 'time', label: 'When?' },
@@ -77,35 +82,38 @@ const ASKS = [
     title: ({ what }) => what,
     actions: () => [
       { id: 'accept', label: 'Works for me', style: 'primary' },
-      { id: 'change', label: 'Another time', style: 'plain', needs: 'time' },
-      { ...DECLINE, label: "Can't" },
+      { id: 'change', label: 'Change the time', style: 'plain', needs: 'time' },
+      { ...DECLINE, label: "Can't make it" },
     ],
+    outcome: (who, state) => (state === 'accepted' ? 'Agreed' : `${who} can't make it`),
     answers: {
-      accept: async () => ({ state: 'accepted', reply: { text: 'That works for me.' } }),
+      accept: async ({ ask }) => ({ state: 'accepted', reply: { text: `${whenText(ask.starts_at, ask.time_zone)} works for me.`, alone: true } }),
       change: async ({ input, ask }) => {
         const at = futureTime(input.starts_at);
-        return { state: 'open', ask: { starts_at: at }, reply: { text: `How about ${whenText(at, input.time_zone || ask.time_zone)} instead?` } };
+        return { state: 'open', ask: { starts_at: at }, reply: { text: `How about ${whenText(at, input.time_zone || ask.time_zone)} instead?`, alone: true } };
       },
       decline: declined("Sorry, I can't make it."),
     },
   },
   {
-    type: 'help', label: 'Ask for help', cardLabel: 'Asked for help', icon: 'hand', with: 'person',
+    type: 'help', label: 'Ask for help', heading: (name) => `${name} needs help`, mine: 'You asked for help', icon: 'hand', with: 'person',
     fields: [{ key: 'what', kind: 'text', label: 'What do you need help with?', placeholder: 'Moving a couch on Saturday', max: 140 }],
     question: ({ what }) => `Can you help me with this? ${what}`,
     title: ({ what }) => what,
     actions: () => [{ id: 'accept', label: 'I can help', style: 'primary' }, { ...DECLINE, label: "Sorry, I can't" }],
+    outcome: (who, state) => (state === 'accepted' ? `${who} can help` : `${who} can't help`),
     answers: {
       accept: async () => ({ state: 'accepted', reply: { text: 'Yes, I can help.' } }),
       decline: declined("Sorry, I can't help this time."),
     },
   },
   {
-    type: 'recommendation', label: 'Ask for a recommendation', cardLabel: 'Asked for a recommendation', icon: 'store', with: 'person',
+    type: 'recommendation', label: 'Ask for a recommendation', heading: (name) => `${name} wants a recommendation`, mine: 'You asked for a recommendation', icon: 'store', with: 'person',
     fields: [{ key: 'what', kind: 'text', label: 'What are you looking for?', placeholder: 'A plumber, a good dentist', max: 80 }],
     question: ({ what }) => `Can you recommend a business? I'm looking for: ${what}`,
     title: ({ what }) => what,
     actions: () => [{ id: 'accept', label: 'Recommend one', style: 'primary', needs: 'business' }, { ...DECLINE, label: "I don't know one" }],
+    outcome: (who, state) => (state === 'accepted' ? `${who} recommended one` : `${who} ${does(who)} know one`),
     answers: {
       accept: async ({ input }) => {
         if (!UUID.test(String(input.id || ''))) throw refuse(400, 'PICK_ONE', 'Pick a business to recommend.');
@@ -115,31 +123,35 @@ const ASKS = [
     },
   },
   {
-    type: 'address', label: 'Ask for their address', cardLabel: 'Asked for an address', icon: 'home', with: 'person', fields: [],
+    type: 'address', label: 'Ask for their address', heading: (name) => `${name} asked for your address`, mine: 'You asked for an address', icon: 'home', with: 'person', fields: [],
+    about: (name) => `${name} gets "What's your address?" and chooses whether to send it.`, submit: (name) => `Ask ${name}`,
     question: () => "What's your address?",
     title: () => "What's your address?",
     actions: () => [{ id: 'accept', label: 'Send my address', style: 'primary', needs: 'home' }, DECLINE],
+    outcome: (who, state) => (state === 'accepted' ? `${who} sent it` : 'Not now'),
     answers: {
       accept: async ({ input, answerer }) => {
         const home = (await homesOf(answerer)).find((one) => String(one.id) === String(input.id));
         if (!home) throw refuse(400, 'PICK_ONE', 'Pick one of your homes.');
         return { state: 'accepted', reply: place({ latitude: home.point?.latitude, longitude: home.point?.longitude, address: home.address }) };
       },
-      decline: declined("I'd rather not share it here."),
+      decline: declined('Not now, sorry.'),
     },
   },
   {
-    type: 'location', label: 'Ask where they are', cardLabel: 'Asked where you are', icon: 'pin', with: 'person', fields: [],
+    type: 'location', label: 'Ask where they are', heading: (name) => `${name} asked where you are`, mine: 'You asked where they are', icon: 'pin', with: 'person', fields: [],
+    about: (name) => `${name} gets "Where are you?" and chooses whether to send their location, once.`, submit: (name) => `Ask ${name}`,
     question: () => 'Where are you?',
     title: () => 'Where are you?',
     actions: () => [{ id: 'accept', label: 'Send my location', style: 'primary', needs: 'location' }, DECLINE],
+    outcome: (who, state) => (state === 'accepted' ? `${who} sent it` : 'Not now'),
     answers: {
       accept: async ({ input }) => {
         const [latitude, longitude] = [Number(input.latitude), Number(input.longitude)];
         if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)) throw refuse(400, 'NO_LOCATION', "Your location couldn't be read.");
         return { state: 'accepted', reply: place({ latitude, longitude, address: input.address }) };
       },
-      decline: declined("I can't share it right now."),
+      decline: declined('Not now, sorry.'),
     },
   },
   {
@@ -152,8 +164,9 @@ const ASKS = [
     },
   },
   {
-    type: 'home_invite', label: 'Invite to your home', icon: 'home', with: 'person',
+    type: 'home_invite', label: 'Add to your household', icon: 'users', with: 'person',
     fields: [{ key: 'home', kind: 'home', label: 'Which home?' }],
+    about: (name) => `${name} gets an invitation to your household, and sees what its members see after accepting.`, submit: () => 'Send invitation',
     /** The home's own invitation, for a household member; who may invite is the home's rule. Guests have guest passes. */
     async start({ fields, asker, asked }) {
       const invitations = require('../homeInvitationService');
@@ -163,11 +176,12 @@ const ASKS = [
     },
   },
   {
-    type: 'quote', label: 'Ask for a quote', cardLabel: 'Asked for a quote', icon: 'receipt', with: 'business',
+    type: 'quote', label: 'Ask for a quote', heading: (name) => `${name} asked for a quote`, mine: 'You asked for a quote', icon: 'receipt', with: 'business',
     fields: [{ key: 'what', kind: 'text', label: 'What do you need done?', placeholder: 'Clean the gutters on a two-story house', max: 300 }],
     question: ({ what }) => `Hi! I'd like a quote for this: ${what}`,
     title: ({ what }) => what,
     actions: () => [{ id: 'quote', label: 'Send a quote', style: 'primary', needs: 'quote' }, { ...DECLINE, label: "We can't do this" }],
+    outcome: (who, state) => (state === 'accepted' ? 'Quote sent' : `${who} can't do this`),
     answers: { decline: declined("Sorry, we can't take this one.") },
     /** Answered by the quote itself: the business sent one here after the question. */
     async settled({ message }) {
@@ -202,7 +216,8 @@ function checkedFields(kind, given = {}) {
 }
 
 /** What the + menu lists for someone, without the parts only the server uses. */
-const menuFor = (whom) => ASKS.filter((ask) => ask.with === whom)
-  .map(({ type, label, icon, fields }) => ({ type, label, icon, fields }));
+const menuFor = (whom, name) => ASKS.filter((ask) => ask.with === whom).map(({ type, label, icon, fields, about, submit }) => ({
+  type, label, icon, fields, about: about ? about(name) : null, submit: submit ? submit(name) : 'Send',
+}));
 
 module.exports = { askOf: (type) => byType.get(type), checkedFields, menuFor, homesOf, refuse };
