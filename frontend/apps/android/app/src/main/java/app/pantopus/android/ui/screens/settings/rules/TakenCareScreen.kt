@@ -432,7 +432,7 @@ private fun careIcon(kind: String): PantopusIcon =
     when (kind) {
         "weekly_plan" -> PantopusIcon.Users
         "repeating_plan" -> PantopusIcon.ArrowsRepeat
-        "pickup_reminder" -> PantopusIcon.Trash2
+        "pickup_reminder", "home_ask" -> PantopusIcon.Trash2
         "check_back" -> PantopusIcon.Clock
         "plan_alert" -> PantopusIcon.Flag
         "card" -> PantopusIcon.Check
@@ -441,6 +441,6 @@ private fun careIcon(kind: String): PantopusIcon =
 
 private fun careTone(kind: String): CareTone =
     when (kind) {
-        "pickup_reminder", "plan_alert" -> CareTone.Home
+        "pickup_reminder", "home_ask", "plan_alert" -> CareTone.Home
         else -> CareTone.Sky
     }

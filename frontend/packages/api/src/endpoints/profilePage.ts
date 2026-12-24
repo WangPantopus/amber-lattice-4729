@@ -76,6 +76,12 @@ export interface ProfilePlace {
   sky?: string | null;
 }
 
+/** A part of a picture, in shares of its width and height. */
+export interface ProfileCoverFrame { x: number; y: number; width: number; height: number }
+
+/** The picture at the top of a profile: the whole of it, and the part the person chose to show there. */
+export interface ProfileCover { url: string; width: number; height: number; frame: ProfileCoverFrame }
+
 export interface ProfilePageHeader {
   user_id: string;
   username: string | null;
@@ -87,6 +93,8 @@ export interface ProfilePageHeader {
   /** Their tagline, said; null when they have none. */
   headline?: string | null;
   portrait_url?: string | null;
+  /** Their own picture for the top of the page, in the place of the sky; null draws the sky. */
+  cover?: ProfileCover | null;
   /** One short phrase for the view; null on a link. */
   seen_as?: string | null;
   /** Null unless the city reaches this viewer. */
@@ -937,6 +945,22 @@ export async function getLinkCircle(username: string, key: string): Promise<Prof
 
 export async function getLinkCirclePieces(username: string, key: string, userId: string): Promise<{ v: number; pieces: ProfilePiece[] }> {
   return get<{ v: number; pieces: ProfilePiece[] }>(`${linkBase(username, key)}/circle/${encodeURIComponent(userId)}`);
+}
+
+// ── The picture at the top of the page ──
+
+/** A new picture for the top of your page, whole, with the part to show there; the one before it is deleted. */
+export async function uploadCover(file: File, frame: ProfileCoverFrame): Promise<{ cover: ProfileCover }> {
+  return uploadFile<{ cover: ProfileCover }>('/api/upload/profile-cover', file, { frame: JSON.stringify(frame) });
+}
+
+/** Another part of the picture that is there. */
+export async function moveCover(frame: ProfileCoverFrame): Promise<{ cover: ProfileCover }> {
+  return put<{ cover: ProfileCover }>('/api/profile-page/me/cover', { frame });
+}
+
+export async function removeCover(): Promise<{ cover: null }> {
+  return del<{ cover: null }>('/api/profile-page/me/cover');
 }
 
 // ── Phase 3: the shelf (board 1, CONTRACT P3.1; under PROFILE_SOURCES, the `shelf` part) ──

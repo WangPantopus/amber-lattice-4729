@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.settings.rules
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.CareButton
@@ -56,13 +58,15 @@ fun CarePage(
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
     action: (@Composable (Modifier) -> Unit)? = null,
+    width: Dp = PAGE_WIDTH,
+    scroll: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val large = largestText
     val header: @Composable () -> Unit = { CarePageHeader(title, onBack, subtitle = subtitle, action = action) }
     val page: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxSize().verticalScroll(scroll),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // At the largest text a header that stays would leave little room for the page itself.
@@ -70,7 +74,7 @@ fun CarePage(
             Column(
                 modifier =
                     Modifier
-                        .widthIn(max = PAGE_WIDTH)
+                        .widthIn(max = width)
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),

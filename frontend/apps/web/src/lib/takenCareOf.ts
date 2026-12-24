@@ -14,6 +14,12 @@ export const TAKEN_CARE_OF_PATH = '/app/taken-care-of';
 export const NEEDS_YOU_PATH = '/app/today/needs-you';
 export const MEMORY_PATH = '/app/settings/memory';
 export const WEEK_PATH = '/app/today/week';
+/** A table asked for at a café, by its request. */
+export const TABLES_PATH = '/app/tables';
+/** Home while they are away (contract 16). The address stays in a shared computer's history, so it says nothing of that. */
+export const AWAY_PATH = '/app/at-home';
+/** The café's side of them. */
+export const cafeTablesPath = (businessId: string) => `/app/businesses/${businessId}/tables`;
 
 /** The account the switch was last on for, on this device: its Today starts on the new screen instead of changing to it. */
 export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
@@ -22,6 +28,12 @@ export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
 const FINDING_THINGS_KEPT = 'pantopus.findingThings';
 /** And for `your_week`. */
 const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
+/** And for `plan_messages`. */
+const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
+/** And for `home_while_away`: only whether the door is there, never whether they are away. */
+const HOME_AWAY_KEPT = 'pantopus.homeWhileAway';
+/** And for `table_requests`. */
+const TABLE_REQUESTS_KEPT = 'pantopus.tableRequests';
 
 function keptFor(key: string): string | null {
   try {
@@ -77,3 +89,9 @@ function useInnerSwitch(name: string, key: string, enabled: boolean): { on: bool
 export const useFindingThings = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('finding_things', FINDING_THINGS_KEPT, enabled);
 /** Your week (`your_week`). */
 export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);
+/** Asking a café for a table (`table_requests`). */
+export const useTableRequests = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('table_requests', TABLE_REQUESTS_KEPT, enabled);
+/** Telling a plan's group, and the forecast on Taken care of (`plan_messages`). */
+export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);
+/** Home while you're away (`home_while_away`). */
+export const useHomeWhileAway = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('home_while_away', HOME_AWAY_KEPT, enabled);

@@ -72,6 +72,8 @@ public struct BlockStatus: Decodable, Sendable, Hashable {
     public let meters: [BlockMeter]?
     public let invitesRemaining: Int?
     public let invitesWeeklyCap: Int?
+    /// False while invitations can't be mailed (no printer, or paused); nil on older servers.
+    public let invitesByMail: Bool?
     public let founding: BlockFounding?
 
     private enum CodingKeys: String, CodingKey {
@@ -81,6 +83,7 @@ public struct BlockStatus: Decodable, Sendable, Hashable {
         case rentReports = "rent_reports"
         case invitesRemaining = "invites_remaining"
         case invitesWeeklyCap = "invites_weekly_cap"
+        case invitesByMail = "invites_by_mail"
     }
 
     public init(
@@ -93,6 +96,7 @@ public struct BlockStatus: Decodable, Sendable, Hashable {
         meters: [BlockMeter]? = nil,
         invitesRemaining: Int? = nil,
         invitesWeeklyCap: Int? = nil,
+        invitesByMail: Bool? = nil,
         founding: BlockFounding? = nil
     ) {
         self.available = available
@@ -104,6 +108,7 @@ public struct BlockStatus: Decodable, Sendable, Hashable {
         self.meters = meters
         self.invitesRemaining = invitesRemaining
         self.invitesWeeklyCap = invitesWeeklyCap
+        self.invitesByMail = invitesByMail
         self.founding = founding
     }
 
@@ -120,7 +125,8 @@ public struct BlockStatus: Decodable, Sendable, Hashable {
             rentReports: rentReports,
             meters: meters,
             invitesRemaining: remaining,
-            invitesWeeklyCap: invitesWeeklyCap
+            invitesWeeklyCap: invitesWeeklyCap,
+            invitesByMail: invitesByMail
         )
     }
 }

@@ -23,9 +23,15 @@ const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
 const homeAsks = require('../homeAsks');
+const orderHelp = require('../businessCommerce/orderHelp');
+const { money } = require('../businessMoney/shared');
+const planTell = require('../plans/planTell');
+const tables = require('../tables');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
+// With forecast checks on the page, they stop too.
+const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('check-backs and plan alerts', 'check-backs, plan alerts and forecast checks for your plans');
 const PAUSED_ROW = 'Paused with everything else';
 const PAUSED_NOTE = 'Everything is paused. Resume to start it again.';
 const DONE_UNREAD = "We couldn't load what was done.";
@@ -62,9 +68,9 @@ async function alertsOf(userId) {
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
 async function facts(userId, now) {
-  const [paused, ruleRows, waiting, plans, alerts, asks] = await Promise.all([
+  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
-    homeAsks.mine(userId, new Date(now)),
+    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine(userId, now),
   ]);
   return {
     paused,
@@ -78,10 +84,18 @@ async function facts(userId, now) {
     alertsWhy: alerts.off,
     // Asked of someone at home, until they answer or the job is done.
     asks: asks.filter((ask) => ['asked', 'accepted'].includes(ask.state)),
+    // Asked of a shop, until it answers or the time is over.
+    refunds,
+    // Their outdoor plans whose forecast is checked, and whether this page lists those at all.
+    forecasts, checks,
+    // Asked of a café, held or set, until its day is over.
+    tables: tableRows.filter(({ state }) => TABLE_STATES.includes(state)),
   };
 }
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length;
+const TABLE_STATES = ['asked', 'held', 'other_time', 'taken'];
+
+const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date()) {
@@ -149,6 +163,12 @@ function latelyOf(kind, runs, now) {
   });
 }
 
+/** "Keep it going until June 3": the last date it would have, turned on for 12 weeks more from now (rules.js, changeRule). */
+function keepsOn(rule, now) {
+  const last = rules.extendedTo(rule.config, now.toMillis());
+  return last ? `Keep it going until ${monthDay(inZone(last, now.zoneName), now)}` : 'Keep it going 12 more weeks';
+}
+
 function weeklyRow(rule, { plan, runs, now, state }) {
   const title = clip(plan?.post?.title, 80) || 'A weekly plan';
   const ends = rule.ends_at && rules.validSlot(rule.config) ? rules.lastBy(rule.config, Date.parse(rule.ends_at)) : null;
@@ -166,7 +186,7 @@ function weeklyRow(rule, { plan, runs, now, state }) {
     lately: latelyOf(rule.kind, runs, now),
     controls: [
       ...(state === 'off' ? [control('turn_on', 'Turn on', { id: rule.id, onRow: true })]
-        : [control('pause', 'Pause', { id: rule.id }), control('extend', 'Keep it going 12 more weeks', { id: rule.id })]),
+        : [control('pause', 'Pause', { id: rule.id }), control('extend', keepsOn(rule, now), { id: rule.id })]),
       remove('delete_rule', rule.id, 'Pantopus stops posting it and forgets what it did here. Plans already posted stay up.'),
     ],
   }, { state });
@@ -256,6 +276,48 @@ function askRow(ask, { now }) {
       control('open', 'Open the chat', { link: linkFor('chat', ask.room_id) }),
     ],
   });
+}
+
+/**
+ * "Refund requested": asked of a shop (services/businessCommerce/orderHelp.js). It goes on while everything else is paused, since
+ * the shop was told when it ends.
+ */
+function refundRow({ order, request, m, name }, { now }) {
+  const until = dayAndTime(inZone(request.due_at, now.zoneName), now);
+  const amount = money(m.left);
+  return row({
+    id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: `${amount}. Waiting for ${name} until ${until}.`,
+    sentence: `You asked ${name} for your ${amount} back.`, next: `${name} can answer until ${until}`,
+    note: 'Nothing has been refunded yet. You get a message when they answer.',
+    controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), control('take_back_refund', 'Take it back', { id: order.id })],
+  });
+}
+
+/** "Table at Alder Cup" (services/tables). It goes on while everything else is paused: the café was told when it ends. */
+function tableRow({ row: request, state, view }, { now }) {
+  const { outcome } = request;
+  const at = state === 'asked' ? outcome.answer_by : state === 'taken' ? outcome.at : outcome.hold_until;
+  // By the café's clock, like everything else that is said of it.
+  const when = tables.clockOf(outcome.zone, now.toMillis()).when(at);
+  const name = view.business.name;
+  return row({
+    id: `table:${request.id}`, kind: 'table', title: `Table at ${name}`, at,
+    line: { asked: `Waiting for their answer until ${when}`, held: `They're holding it until ${when}`, other_time: `They offer another time, until ${when}`, taken: `Set for ${when}` }[state],
+    sentence: `${view.title}.`, next: view.line, note: state === 'taken' ? view.facts[view.facts.length - 1] : 'Asking is free, and you decide.',
+    controls: [control('open', 'See it', { link: `pantopus://tables/${request.id}` }),
+      ...view.actions.filter((action) => ['table_withdraw', 'table_let_go'].includes(action.kind)).map((action) => control(action.kind, action.label, { id: request.id }))],
+  });
+}
+
+/** "Saturday walk": the forecast Pantopus checks for a plan of theirs (services/plans/planTell.js). */
+function forecastRow({ plan, words }, { now, state }) {
+  const at = inZone(plan.post.event_date, now.zoneName);
+  const row1 = row({
+    id: `plan_weather:${plan.post_id}`, kind: 'plan_weather', title: words.title, at: words.at, line: words.line, sentence: words.sentence, next: `The plan starts ${dayAndTime(at, now)}`,
+    note: 'Only you see these suggestions. Nobody else is told anything.', controls: [control('open', 'Open the plan', { link: linkFor('plan', plan.post_id) })],
+  }, { state });
+  if (words.tell && state === 'on') row1.controls.push({ ...control('plan_tell_open', 'Tell the group', { id: plan.post_id }), plan_id: plan.post_id, about: 'weather' });
+  return row1;
 }
 
 // ─── What was done ─────────────────────────────────────────────────────────
@@ -386,25 +448,20 @@ async function worded(page, now) {
 const clockIn = (zone, now) => DateTime.fromJSDate(now, { zone });
 const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.next_at) || Infinity) || 0;
 
-/** GET /api/ai/taken-care-of. Throws when what is coming up can't be read; what was done may be missing (`done_problem`). */
-async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
-  const zone = await zoneFor(user.id, deviceZone);
-  const now = clockIn(zone, at);
-  const midnight = now.startOf('day').toUTC().toISO();
-  const [found, done] = await Promise.all([
-    facts(user.id, now.toMillis()),
-    Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
-      .catch((err) => {
-        logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
-        return null;
-      }),
-  ]);
+/**
+ * What Pantopus does for this person, as rows: what is coming up, soonest first, and what is off. `found` is what they are made
+ * from. Also for "Home while you're away" (services/away), which shows no forecasts and doesn't wait for them (`weather`).
+ */
+async function rowsNow(user, now, { weather = true } = {}) {
+  const found = await facts(user.id, now.toMillis());
   const both = [...found.on, ...found.off];
-  const [runs, plans, nameFor, pickups] = await Promise.all([
+  const [runs, plans, nameFor, pickups, forecasts] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
     planService.loadPlanRows(both.map((rule) => rule.config?.latest_plan_id).filter(isUuid)),
     memberNames(both),
     Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
+    // A paused one says only that.
+    Promise.all(found.forecasts.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now.toMillis(), { read: weather && !found.paused }) }))),
   ]);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
   const pickupOf = new Map(pickups);
@@ -413,7 +470,9 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     ? weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as })
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now }))].sort(byNext),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now })),
+      ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
+      ...found.tables.map((one) => tableRow(one, { now }))].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [
@@ -422,12 +481,28 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     })),
     ...found.alertsOff.map((alert) => alertRow(alert, { now, state: 'off', off: found.alertsWhy })),
   ];
+  return { found, comingUp, off };
+}
+
+/** GET /api/ai/taken-care-of. Throws when what is coming up can't be read; what was done may be missing (`done_problem`). */
+async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
+  const zone = await zoneFor(user.id, deviceZone);
+  const now = clockIn(zone, at);
+  const midnight = now.startOf('day').toUTC().toISO();
+  const [{ found, comingUp, off }, done] = await Promise.all([
+    rowsNow(user, now),
+    Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
+      .catch((err) => {
+        logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
+        return null;
+      }),
+  ]);
   const doneToday = done ? done[0].items : [];
   const hasEarlier = Boolean(done && done[1].items.length);
   return {
     as_of: iso(at),
     time_zone: zone,
-    paused: found.paused ? { since: iso(found.paused), line: PAUSED_LINE } : null,
+    paused: found.paused ? { since: iso(found.paused), line: found.checks ? PAUSED_WITH_CHECKS : PAUSED_LINE } : null,
     count: countOf(found),
     empty: Boolean(done) && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
     coming_up: comingUp,
@@ -447,4 +522,4 @@ async function earlier(user, { before = null, limit = null, deviceZone = null, n
   return { items: found.items, next_before: found.more && found.last ? cursorOf(found.last) : null };
 }
 
-module.exports = { summary, page, earlier, CursorError };
+module.exports = { summary, page, rowsNow, earlier, CursorError };

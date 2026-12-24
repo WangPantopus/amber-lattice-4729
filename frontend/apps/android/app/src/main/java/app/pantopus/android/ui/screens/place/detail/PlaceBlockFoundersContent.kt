@@ -189,8 +189,10 @@ private fun BlockFoundersCard(
                     block.meters.forEach { BlockMeterRow(it) }
                 }
             }
-            HorizontalDivider(color = PantopusColors.appBorderSubtle)
-            BlockInviteForm(block, viewModel)
+            if (block.invitesByMail) {
+                HorizontalDivider(color = PantopusColors.appBorderSubtle)
+                BlockInviteForm(block, viewModel)
+            }
             PlaceActionToastLine(viewModel)
         }
     }

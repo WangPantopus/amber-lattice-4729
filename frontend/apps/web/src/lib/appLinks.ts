@@ -1,6 +1,6 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, takenCareOfOn } from '@/lib/takenCareOf';
+import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -32,6 +32,8 @@ const FIXED: Record<string, string> = {
   'settings/payments': '/app/settings/payments',
   'settings/notifications': '/app/settings/notifications',
   notifications: '/app/notifications',
+  'mailbox/vacation': '/app/mailbox/travel',
+  chat: '/app/chat',
   assistant: ASSISTANT_PATH,
 };
 
@@ -44,6 +46,7 @@ const TAKEN_CARE_OF: Record<string, string> = {
 function pageFor(path: string, query: URLSearchParams): string | null {
   // Its item in Needs you is there only while `your_week` is on; the page itself checks both switches.
   if (path === 'week') return takenCareOfOn() ? WEEK_PATH : null;
+  if (path === 'away') return takenCareOfOn() ? AWAY_PATH : null;
   if (TAKEN_CARE_OF[path]) return takenCareOfOn() ? TAKEN_CARE_OF[path] : null;
   // Who asked to connect, or to join a home: the list's own tab.
   const requests = query.get('tab') === 'requests' ? '?tab=requests' : '';
@@ -64,6 +67,8 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   }
   m = path.match(one(`homes/(${UUID})/(dashboard|members|verify-postcard|waiting-room)`));
   if (m) return `/app/homes/${m[1]}/${m[2]}${m[2] === 'members' ? requests : ''}`;
+  m = path.match(one(`homes/(${UUID})/tasks`));
+  if (m) return `/app/homes/${m[1]}/tasks`;
   m = path.match(one(`homes/(${UUID})/tasks/(${UUID})`));
   if (m) return `/app/homes/${m[1]}/tasks/${m[2]}`;
   m = path.match(one(`posts/(${UUID})`));
@@ -91,6 +96,14 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // A business's private quote request, or the job it became (Track A).
   m = path.match(one(`business/(${UUID})/dispatch/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
+  // A table at a café (contract 15), as whoever asked sees it and as the café does.
+  m = path.match(one(`tables/(${UUID})`));
+  if (m) return `${TABLES_PATH}/${m[1]}`;
+  m = path.match(one(`business/(${UUID})/tables(?:/(${UUID}))?`));
+  if (m) return `${cafeTablesPath(m[1])}${m[2] ? `/${m[2]}` : ''}`;
+  // One order in a business's own queue.
+  m = path.match(one(`business/(${UUID})/orders/(${UUID})`));
+  if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders&order=${m[2]}`;
   // A business's public page, by its username.
   m = path.match(one('business/([a-z0-9_.-]{1,60})'));
   if (m) return `/b/${m[1]}`;

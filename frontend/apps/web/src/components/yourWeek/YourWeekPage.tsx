@@ -33,7 +33,10 @@ const QUIET_TILE = 'bg-app-surface-sunken text-app-text-secondary';
 const CLOSED_LOOK = { icon: CalendarClock, tile: QUIET_TILE };
 /** Only a week that is set, or quiet, gets the check. */
 const END_LOOK: Record<string, Look> = { paused: { icon: PauseCircle, tile: QUIET_TILE }, over: CLOSED_LOOK, early: CLOSED_LOOK };
-const FAILED = 'That didn’t work. Please try again.';
+const FAILED = 'That didn’t go through. Please try again.';
+const UNSURE = 'We couldn’t tell if that went through.';
+/** No answer, or none that says what happened: it may have gone through. */
+const isUnsure = (failure: unknown) => { const { statusCode: status, cause } = (failure ?? {}) as { statusCode?: number; cause?: unknown }; return cause !== 'partly' && (!status || status >= 500 || status === 408); };
 /** Why the server said no, in its words; anything else is a try that didn't reach it. */
 function whyNot(failure: unknown): string {
   const { statusCode: status, message, cause } = (failure ?? {}) as { statusCode?: number; message?: string; cause?: unknown };
@@ -130,7 +133,7 @@ export default function YourWeekPage() {
         void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
         void client.invalidateQueries({ queryKey: TAKEN_CARE_OF_KEY });
       }}
-      onAgain={async () => { await refetch(); }} />,
+      onAgain={async () => { const { data, isError } = await refetch(); return isError ? undefined : data; }} />,
     week.line, true,
   );
 }
@@ -141,7 +144,7 @@ function useLeave(off: boolean) {
   useEffect(() => { if (off) router.replace('/app/today'); }, [off, router]);
 }
 
-function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.Week; online: boolean; seven: boolean; beside: boolean; onWeek: (week: ai.Week) => Promise<void>; onAgain: () => Promise<void> }) {
+function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.Week; online: boolean; seven: boolean; beside: boolean; onWeek: (week: ai.Week) => Promise<void>; onAgain: () => Promise<ai.Week | undefined> }) {
   const client = useQueryClient();
   // Left unticked when the others were added: set aside, until Undo.
   const rows = (week.house?.rows ?? []).filter((row) => row.state !== 'left_out');
@@ -156,6 +159,10 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   const [busy, setBusy] = useState<string | null>(null);
   // `about`: the question it was said to, which may be gone when the page has been read again.
   const [problem, setProblem] = useState<{ at: 'house' | 'added' | 'question'; words: string; about?: ai.WeekQuestion } | null>(null);
+  /** Not known whether the last tap went through, and the page couldn't be read either: nothing else is pressed before it is. */
+  const [unsure, setUnsure] = useState<{ went: (page: ai.Week) => boolean; after: () => void; next: string; at: 'house' | 'added' | 'question'; about?: ai.WeekQuestion } | null>(null);
+  /** Somebody else had added them first. */
+  const [others, setOthers] = useState(false);
   /** Who was just asked. */
   const [asked, setAsked] = useState<string | null>(null);
   const acted = useRef(false);
@@ -166,31 +173,62 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   const [asking, setAsking] = useState<string | null>(null);
   const goTo = useRef<string | null>(null);
 
-  const run = async (name: string, at: 'house' | 'added' | 'question', act: () => Promise<ai.Week | void>, next: string, about?: ai.WeekQuestion) => {
-    if (busy || !online) return;
+  const run = async (name: string, at: 'house' | 'added' | 'question', act: () => Promise<ai.Week | void>, next: string, went: (page: ai.Week) => boolean, about?: ai.WeekQuestion, after: () => void = () => undefined) => {
+    if (busy || !online || unsure) return;
     setBusy(name);
     setProblem(null);
     setPartly(null);
     setAsked(null);
+    setOthers(false);
     acted.current = true;
     try {
       const page = await act();
       goTo.current = next;
       // Busy until the page says what is so now: what comes next is the server's to say.
       if (page) { setPartly(page.house?.added?.problem ?? null); await onWeek(page); } else await onAgain();
+      after();
     } catch (failure) {
-      setProblem({ at, words: whyNot(failure), about });
-      // It changed since, or part of it went through: the page as it is now.
       const status = (failure as { statusCode?: number } | null)?.statusCode;
-      if (at === 'question' || (status && status < 500 && status !== 429)) { goTo.current = about ? QUESTION : null; await onAgain().catch(() => undefined); }
+      if (isUnsure(failure)) {
+        // Only the answer may have been lost: what the page says now decides, before a word about failing.
+        const now = await onAgain().catch(() => undefined);
+        if (!now) setUnsure({ went, after, next, at, about });
+        else if (went(now)) { goTo.current = next; after(); } else setProblem({ at, words: FAILED, about });
+      } else {
+        setProblem({ at, words: whyNot(failure), about });
+        // It changed since, or part of it went through: the page as it is now.
+        if (at === 'question' || (status && status !== 429)) { goTo.current = about ? QUESTION : null; await onAgain().catch(() => undefined); }
+      }
     } finally {
       setBusy(null);
     }
   };
 
+  const checkAgain = async () => {
+    if (!unsure || busy) return;
+    acted.current = true;
+    setBusy('check');
+    const now = await onAgain().catch(() => undefined);
+    setBusy(null);
+    if (!now) return;
+    const { went, after, next, at, about } = unsure;
+    setUnsure(null);
+    if (went(now)) { goTo.current = next; after(); } else { goTo.current = about ? QUESTION : TITLE; setProblem({ at, words: FAILED, about }); }
+  };
+  const gone = (from: ai.WeekQuestion) => (page: ai.Week) => !page.questions.some((one) => one.id === from.id && one.title === from.title);
+
   // ── For the house ──
-  const add = () => run('add', 'house', () => ai.addToWeek(week.id as string, [...picked]), ADDED);
-  const undo = () => run('undo', 'added', () => ai.undoWeek(week.id as string, added?.id as string), TITLE);
+  const add = () => {
+    const ids = [...picked];
+    const notOpen = (page: ai.Week) => ids.every((id) => page.house?.rows.find((row) => row.id === id)?.state !== 'open');
+    const mine = (page: ai.Week) => !!page.house?.added?.line;
+    return run('add', 'house', async () => {
+      const page = await ai.addToWeek(week.id as string, ids);
+      if (!mine(page) && !page.house?.added?.problem && notOpen(page)) setOthers(true);
+      return page;
+    }, ADDED, notOpen);
+  };
+  const undo = () => run('undo', 'added', () => ai.undoWeek(week.id as string, added?.id as string), TITLE, (page) => page.house?.added?.id !== added?.id || !page.house?.added?.line);
   const jobOf = (row: ai.WeekRow): HouseJob => {
     const day = week.days.find((one) => one.date === row.date);
     return {
@@ -202,7 +240,17 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   // ── One at a time ──
   const { questions } = week;
   const listing = !beside && open.length > 0 && !added?.line && asking === null;
-  const question = questions.find((one) => one.id === asking) ?? questions[0] ?? null;
+  // "Skip for now" only goes on to the next one, and round again after the last. Nobody is told.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const question = questions.find((one) => one.id === asking && !skipped.has(one.id)) ?? questions.find((one) => !skipped.has(one.id)) ?? questions[0] ?? null;
+  const skip = () => {
+    if (!question) return;
+    acted.current = true;
+    goTo.current = QUESTION;
+    setProblem(null);
+    setAsking(asking === null ? null : question.id);
+    setSkipped((was) => { const next = new Set(was).add(question.id); return questions.every((one) => next.has(one.id)) ? new Set([question.id]) : next; });
+  };
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const person = question?.type === 'ask_home' ? question.people.find((one) => one.user_id === chosen[question.id]) ?? question.people[0] : undefined;
   const first = question?.people[0]?.name;
@@ -218,14 +266,14 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
     } finally {
       void client.invalidateQueries({ queryKey: ['plans'] });
     }
-  }, QUESTION, from);
+  }, QUESTION, gone(from), from);
   const buttonOf = (from: ai.WeekQuestion, action: ai.WeekAction): (DecisionButton & { filled: boolean }) | null => {
-    const base = { label: forPerson(action.label, first, person?.name), filled: action.style === 'filled', disabled: !online || (busy !== null && busy !== `${from.id}:${action.kind}`), working: busy === `${from.id}:${action.kind}` ? 'Sending…' : undefined };
+    const base = { label: forPerson(action.label, first, person?.name), filled: action.style === 'filled', disabled: !online || !!unsure || (busy !== null && busy !== `${from.id}:${action.kind}`), working: busy === `${from.id}:${action.kind}` ? 'Sending…' : undefined };
     switch (action.kind) {
       case 'plan_requests_accept': return { ...base, onPress: () => { void answerPlan(from, action, 'accept'); } };
       case 'plan_requests_decline': return { ...base, onPress: () => { void answerPlan(from, action, 'decline'); } };
-      case 'week_ask': return person ? { ...base, onPress: () => { void run(`${from.id}:${action.kind}`, 'question', async () => { const page = await ai.askFromWeek(week.id as string, from.id, person.user_id); setAsked(person.name); return page; }, ASKED, from); } } : null;
-      case 'week_mine': return { ...base, working: busy === `${from.id}:${action.kind}` ? 'Saving…' : undefined, onPress: () => { void run(`${from.id}:${action.kind}`, 'question', () => ai.weekMine(week.id as string, from.id), QUESTION, from); } };
+      case 'week_ask': return person ? { ...base, onPress: () => { void run(`${from.id}:${action.kind}`, 'question', async () => { return ai.askFromWeek(week.id as string, from.id, person.user_id); }, ASKED, gone(from), from, () => setAsked(person.name)); } } : null;
+      case 'week_mine': return { ...base, working: busy === `${from.id}:${action.kind}` ? 'Saving…' : undefined, onPress: () => { void run(`${from.id}:${action.kind}`, 'question', () => ai.weekMine(week.id as string, from.id), QUESTION, gone(from), from); } };
       // Somebody new, a note, a price: looked at on the plan's own page.
       case 'open': { const href = webPathForAppLink(action.link); return href ? { label: action.label, filled: base.filled, href } : null; }
       default: return null;
@@ -235,7 +283,7 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   const after = questions.length - 1;
 
   // The keyboard goes where the page goes on: what was added, then the question, then "Your week is set".
-  const step = `${week.state}|${added?.id ?? ''}|${question?.id ?? ''}|${question?.title ?? ''}|${open.length}|${asking ?? ''}|${asked ?? ''}`;
+  const step = `${unsure ? 'unsure' : ''}|${others}|${week.state}|${added?.id ?? ''}|${question?.id ?? ''}|${question?.title ?? ''}|${open.length}|${asking ?? ''}|${asked ?? ''}`;
   // "Say yes" pressed twice is one yes: the next question's buttons come under the same finger.
   const settling = useSettling(step, acted);
   useEffect(() => {
@@ -247,21 +295,23 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   }, [step]);
 
   // A source couldn't be read: said, never passed off as a quiet week.
-  const unsure = week.problem ? <p role="status" className="mb-4 px-1 text-[15px] text-app-text-secondary">{[week.problem.title, week.problem.line].filter(Boolean).join('. ').replace(/\.\. /, '. ')}</p> : null;
+  const unread = week.problem ? <p role="status" className="mb-4 px-1 text-[15px] text-app-text-secondary">{[week.problem.title, week.problem.line].filter(Boolean).join('. ').replace(/\.\. /, '. ')}</p> : null;
   // Said to a question that is gone: above what is there now, with what it was about.
   const orphan = problem?.about && problem.about.id !== question?.id ? <p role="alert" className="mb-4 px-1 text-[15px] leading-5 text-app-text" data-testid="week.problem"><span className="block text-app-text-secondary">{problem.about.title}</span><span className="font-semibold">{problem.words}</span></p> : null;
   const say = (at: string) => (problem?.at === at && !orphan ? <p role="alert" className="mt-3 text-[15px] font-semibold leading-5 text-app-text" data-testid="week.problem">{problem.words}</p> : null);
   const unsaved = added?.line ? null : partly;
-  const banner = added?.line ? <><Added headingId={ADDED} title={added.line} line={added.seen_line} problem={partly} onUndo={added.can_undo && online ? () => { void undo(); } : null} undoing={busy === 'undo'} />{problem?.at === 'added' ? <div className="-mt-4 mb-6 px-1">{say('added')}</div> : null}</> : null;
+  const banner = added?.line ? <><Added headingId={ADDED} title={added.line} line={added.seen_line} problem={partly} onUndo={added.can_undo && online && !unsure ? () => { void undo(); } : null} undoing={busy === 'undo'} />{problem?.at === 'added' ? <div className="-mt-4 mb-6 px-1">{say('added')}</div> : null}</> : null;
   const askedLine = asked ? <AskedLine headingId={ASKED} title={`${asked} has been asked`} line={`Still yours unless ${asked} says yes.`} href={TAKEN_CARE_OF_PATH} label="See it" /> : null;
   const done = !question && (!!added?.line || open.length === 0) && (!!added || rows.length > 0);
   const end = week.end ?? (done ? SET : null);
+  const alreadyThere = others ? <p role="status" className="mb-4 px-1 text-[15px] leading-6 text-app-text" data-testid="week.others">Already on the list. Someone at home added them.</p> : null;
+  const unsureLine = unsure ? <div role="alert" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-4" data-testid="week.unsure"><p className="min-w-0 flex-1 basis-52 text-[15px] font-semibold text-app-text">{UNSURE}</p><button type="button" onClick={() => { void checkAgain(); }} aria-busy={busy === 'check' || undefined} className={FILLED_BUTTON}>{busy === 'check' ? 'Checking…' : 'Check again'}</button></div> : null;
   const endCard = end ? <div><AllSetCard look={END_LOOK[week.state]} title={end.title === week.title && end.line ? end.line : end.title} body={end.title === week.title ? null : end.line} />{week.state === 'paused' ? <Link href={TAKEN_CARE_OF_PATH} className={`mt-4 w-full sm:w-auto ${FILLED_BUTTON}`}>Taken care of</Link> : null}</div> : null;
 
   const questionCard = question ? (
     <OneAtATime key={question.id} headingId={QUESTION} people={person ? [person.name] : question.people.map((one) => one.name)}
       title={forPerson(question.title, first, person?.name)} line={question.line} wordsLabel={question.message ? forPerson(question.message.label, first, person?.name) : undefined} words={question.message?.text}
-      yes={yes} no={no} after={after > 0 ? `${after} more after this` : week.questions.length === 1 ? week.questions_line : null} problem={say('question')}
+      yes={yes} no={no} after={after > 0 ? `${after} more after this` : week.questions.length === 1 ? week.questions_line : null} problem={say('question')} onSkip={questions.length > 1 ? skip : null}
       choose={question.type === 'ask_home' && question.people.length > 1 ? (
         <fieldset className="mt-4 min-w-0"><legend className="mb-1.5 px-1 text-[14px] font-semibold text-app-text-secondary">Who to ask</legend>
           <div className="flex flex-wrap gap-2">{question.people.map((one) => (
@@ -277,17 +327,17 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   const showsHouse = !!week.house && listed.length > 0;
   const houseSays = <>{unsaved ? <p role="alert" className="mt-3 text-[15px] font-semibold leading-5 text-app-text">{unsaved}</p> : null}{say('house')}</>;
   const house = showsHouse && week.house ? (
-    <ForTheHouse title={week.house.title} jobs={listed.map(jobOf)} picked={picked} onPick={pick} onAdd={() => { void add(); }} adding={busy === 'add'} off={!online || (busy !== null && busy !== 'add')} whoSees={week.house.seen_by} problem={houseSays} />
+    <ForTheHouse title={week.house.title} jobs={listed.map(jobOf)} picked={picked} onPick={pick} onAdd={() => { void add(); }} adding={busy === 'add'} off={!online || !!unsure || (busy !== null && busy !== 'add')} whoSees={week.house.seen_by} problem={houseSays} />
   ) : null;
 
   const count = picked.size;
   if (seven && week.days.length === 7) {
     return (
       <div {...settling}>
-        {unsure}{banner}{askedLine}{orphan}
+        {unread}{unsureLine}{alreadyThere}{banner}{askedLine}{orphan}
         {week.state === 'thin' && endCard ? <div className="mb-6 max-w-2xl">{endCard}</div> : null}
         {open.length ? <p className="mb-4 text-[15px] text-app-text-secondary">The ones with a box are ideas for the house. Untick one to leave it out.</p> : null}
-        <SevenDays off={!online || busy !== null} picked={picked} onPick={pick} days={week.days.map((day) => ({
+        <SevenDays off={!online || !!unsure || busy !== null} picked={picked} onPick={pick} days={week.days.map((day) => ({
           date: day.date, label: day.label, day: dayNumber(day.date), high: day.high, weather: weatherIcon(day.condition), weatherLabel: day.condition ?? '',
           // One that is on the list already is there as the household's own task.
           jobs: rows.filter((row) => row.date === day.date && !(row.state !== 'open' && day.has.some((thing) => thing.title === row.title))).map(jobOf),
@@ -296,7 +346,7 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
         {open.length ? (
           <div className="mt-5">
             <div className="flex flex-wrap items-center gap-4">
-              <button type="button" onClick={busy === 'add' ? undefined : () => { void add(); }} disabled={count === 0 || !online || (busy !== null && busy !== 'add')} aria-busy={busy === 'add' || undefined} className={`min-h-[52px] px-6 text-[17px] ${FILLED_BUTTON}`}>{busy === 'add' ? 'Adding…' : count === 0 ? 'Pick at least one' : count === 1 ? 'Add this one' : `Add these ${count}`}</button>
+              <button type="button" onClick={busy === 'add' ? undefined : () => { void add(); }} disabled={count === 0 || !online || !!unsure || (busy !== null && busy !== 'add')} aria-busy={busy === 'add' || undefined} className={`min-h-[52px] px-6 text-[17px] ${FILLED_BUTTON}`}>{busy === 'add' ? 'Adding…' : count === 0 ? 'Pick at least one' : count === 1 ? 'Add this one' : `Add these ${count}`}</button>
               {week.house?.seen_by ? <p className="text-[15px] text-app-text-secondary">{week.house.seen_by}</p> : null}
             </div>
             {houseSays}
@@ -321,7 +371,7 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   const people = listing ? list : questionCard;
   return (
     <div {...settling}>
-      {unsure}{banner}{askedLine}{orphan}
+      {unread}{unsureLine}{alreadyThere}{banner}{askedLine}{orphan}
       {/* One tree for both shapes, so the keyboard keeps its place when the window crosses from one to the other. */}
       {added?.line ? <div className="max-w-2xl">{people}{endCard}{house ? <div className="mt-6">{house}</div> : null}</div> : (
         <div className={house && people && beside ? 'grid grid-cols-2 items-start gap-6' : 'max-w-2xl'}><div className="min-w-0">{house}</div><div className="min-w-0">{people}{endCard}</div></div>

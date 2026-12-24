@@ -17,10 +17,11 @@ const { dayWords } = require('../ai/plainTimes');
 
 const MOST = 3;
 const listed = (words) => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+const onDay = (words) => (/^(today|tomorrow)$/.test(words) ? words : `on ${words}`);
 const button = (kind, label, style, more = {}) => ({ kind, label, style, ...more });
 
 /**
- * "Lee and Marcus want to join Saturday". The answer is on the row only when the person knows everyone who asks and there is
+ * "Lee and Marcus want to join “Saturday walk” on Saturday". The answer is on the row only when the person knows everyone who asks and there is
  * nothing more to say yes to: somebody new, an address that would be shared, a price or children are looked at on the plan.
  */
 async function planQuestion(user, card, now) {
@@ -39,8 +40,8 @@ async function planQuestion(user, card, now) {
   return {
     id: `plan:${card.id}`,
     type: 'plan_request',
-    title: `${shown} ${names.length === 1 ? 'wants' : 'want'} to join ${at ? dayWords(at, now) : clip(card.title, 50)}`,
-    line: plain ? `That makes ${card.going_count + seats + 1} of you.` : clip(card.title, 80),
+    title: `${shown} ${names.length === 1 ? 'wants' : 'want'} to join “${clip(card.title, 50)}”${at ? ` ${onDay(dayWords(at, now))}` : ''}`,
+    line: plain ? `That makes ${card.going_count + seats + 1} of you. ${names.length === 1 ? `${names[0]} gets` : 'They get'} a message.` : 'There is more to look at before you say yes.',
     message: null,
     // For their pictures. Who is asked what is in the actions.
     people: pending.slice(0, 5).map(({ user: person }) => ({ user_id: person.user_id, name: clip(firstNameOf(person), 30) || 'Someone', picture_url: person.avatar_url || null })),

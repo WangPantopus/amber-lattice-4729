@@ -17,6 +17,11 @@ export const WORDS = {
   offline: { title: 'You’re offline', line: 'We can’t look for something nearby right now.' },
   over: { title: 'This idea has passed', line: 'It may have closed or started by now.' },
   tryAgain: 'Try again',
+  // One order to look at (docs/product/autopilot-v2/14-ordering-contract.md, section 13).
+  anotherOrder: 'Show me something else',
+  offlineOrder: 'You’re offline, so you can’t order right now.',
+  orderOver: { title: 'The price and times may have changed', line: 'We can look again.' },
+  lookAgain: 'Look again',
 } as const;
 
 /** "Lunch nearby", by the hour here (section 6). */

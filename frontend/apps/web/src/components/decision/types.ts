@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Look } from '@/components/takenCareOf/parts';
 
 /** A fact that matters before saying yes: the time, the price, who sees it, what can't be undone. */
-export interface Fact { icon: LucideIcon; title: string; line?: string }
+export interface Fact { icon: LucideIcon; title: string; line?: string; /** Said, without the weight of the others. */ quiet?: boolean }
 
 export interface DecisionButton {
   label: string;
@@ -30,13 +30,21 @@ export interface DecisionView {
   words?: string;
   /** While the person changes them. */
   onWords?: (words: string) => void;
+  /** What is asked for, where the words are the person's own. */
+  wordsLabel?: string;
+  /** The most letters they may be. */
+  wordsMax?: number;
   /** A card's picture and words. */
   card?: { picture: ReactNode; words: string };
   facts?: Fact[];
+  /** Something to fill in that belongs to the facts (until when a table is held). */
+  extra?: ReactNode;
   /** Pick one. */
   options?: { list: Option[]; picked: string; onPick: (id: string) => void };
   /** Each one is its own next step. */
   steps?: { title: string; list: { label: string; onPress: () => void }[] };
+  /** Something under way, or why it didn't work, above the buttons. */
+  status?: ReactNode;
   /** Why the yes can't be used now. */
   warning?: string;
   /** Nothing left for them to do. */
@@ -57,4 +65,6 @@ export interface SentView {
   title: string;
   line: string;
   offer?: { title: string; line: string; yes: DecisionButton; no: DecisionButton };
+  /** Nothing more to ask: the way out. */
+  close?: DecisionButton;
 }

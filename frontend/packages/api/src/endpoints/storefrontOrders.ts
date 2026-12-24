@@ -9,7 +9,7 @@
 //  - Shapes the frozen contract leaves open are Wave D's contract addendum, sections O1 to O13.
 // ============================================================
 
-import { apiRequest, get, patch, post } from '../client';
+import { del, apiRequest, get, patch, post } from '../client';
 import type { CatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
@@ -93,6 +93,8 @@ export interface CommerceSettings {
   /** 15 to 1440. */
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: 15 | 30 | 60 | number;
+  /** "Stop getting requests like this" (tables); absent until somebody has used it. */
+  table_requests_off?: boolean;
   /** Null: no limit. */
   max_orders_per_slot?: number | null;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
@@ -107,7 +109,7 @@ export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
 export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'ordering_enabled' | 'prepaid_enabled' | 'pay_at_pickup_enabled' | 'pay_at_pickup_cap_cents' | 'default_prep_minutes'
   | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
-  | 'scheduled_pickup_enabled' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
+  | 'scheduled_pickup_enabled' | 'table_requests_off' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;
 };
@@ -123,7 +125,9 @@ export interface OrderLineInput {
 
 /** What opened the storefront. */
 export type OrderWayIn =
-  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct';
+  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct'
+  /** Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md, section 5). */
+  | 'assistant';
 
 export interface OrderInput {
   location_id?: string | null;
@@ -144,6 +148,8 @@ export interface OrderInput {
   /** A slot of `getPickupSlots`, unchanged: its `start_at` and `end_at`. Left out for an order for now. */
   scheduled_for_at?: string | null;
   pickup_window_end_at?: string | null;
+  /** Preview only: the total Pantopus showed for this very bag when it suggested it. */
+  seen_total_cents?: number;
 }
 
 export type PayAtPickupReason =
@@ -284,6 +290,10 @@ export interface OrderPreview {
   scheduled_for_at?: string | null;
   pickup_window_end_at?: string | null;
   scheduled_pickup_text?: string | null;
+  /** With `seen_total_cents`: the price moved since ("Your ginger bowl is $13.90 now"). */
+  changed?: { title: string; line: string | null } | null;
+  /** For Pantopus's own suggestion, at a business that accepts by itself: "… you can't cancel after you pay." */
+  cancel_line?: string | null;
 }
 
 // ---- An order ----
@@ -355,8 +365,31 @@ interface OrderCore {
   pickup_timezone?: string | null;
 }
 
+/** "Something was wrong" (docs/product/autopilot-v2/14-ordering-contract.md, section 7). Every word is the server's; money that is on its way back is read before any request. */
+export interface OrderHelp {
+  /** "can_ask", "support", "tell_only", "asked", "agreed", "said_no", "no_answer", "coming_back", "part_back", "on_gift_card" or "sent_back". */
+  state: string;
+  title: string | null;
+  line: string | null;
+  facts: string[];
+  /** None once nothing is left to send to the shop. `words` is null for their own. */
+  reasons: { key: string; label: string; words: string | null }[];
+  /** With "can_ask". */
+  ask: { title: string; line: string; seen_by: string; after: string } | null;
+  /** "Mill Café has your note". */
+  told_line: string | null;
+  answer_by: string | null;
+  /** What is left to do: "ask_refund", "tell_shop", "take_back_refund", and "write_to_pantopus" with what it is `about`; a client leaves out one it doesn't know. */
+  actions: { kind: string; label: string; style: string; id?: string; about?: string }[];
+}
+
 /** The buyer's own order. */
 export interface BuyerOrder extends OrderCore {
+  /** With `order_help` on: "Paid with Visa ending 4242", "Picked up at 7:42 AM · $6.25", and what can be done when something was wrong. */
+  paid_with?: string | null;
+  receipt_line?: string | null;
+  help?: OrderHelp | null;
+
   business: {
     id: string;
     name: string;
@@ -390,6 +423,19 @@ export interface QueueOrder extends OrderCore {
     past_orders_count: number;
   };
   can_refund: boolean;
+  /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
+  refund_ask?: {
+    /** "asked", "agreed", "said_no", "no_answer" or "told". */
+    state: string;
+    title: string;
+    words: string | null;
+    line: string | null;
+    note_only: boolean;
+    /** "A full refund cancels this order." */
+    refund_note?: string | null;
+    /** While it waits for an answer: "refund" with its `amount_cents`, and "decline_refund". */
+    actions: { kind: string; label: string; style: string; amount_cents?: number }[];
+  } | null;
   external_sync: { provider: string; external_order_id: string | null; error: string | null } | null;
   show_stripe_unlock_prompt: boolean;
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
@@ -488,6 +534,15 @@ export const openGuestOrder = (guestReceiptToken: string) =>
 /** Until the business accepts it. 409 ORDER_ALREADY_CLOSED (`details.current_status`). */
 export const cancelOrder = (orderId: string, guestReceiptToken?: string | null) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/cancel`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
+
+/** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
+export const askOrderHelp = (orderId: string, data: { reason: string; words: string; ask: boolean }) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
+/** Until the shop has answered. */
+export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
+/** "We can't refund this": the customer reads the note. 409 ALREADY_ANSWERED, with the order. */
+export const declineRefundAsk = (businessId: string, orderId: string, note: string | null) =>
+  post<{ order: QueueOrder }>(`${store(businessId)}/${encodeURIComponent(orderId)}/refund-ask/decline`, { note });
 
 export interface MyOrdersPage {
   orders: BuyerOrder[];

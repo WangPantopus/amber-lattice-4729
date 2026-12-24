@@ -1,7 +1,7 @@
 # Ordering with a yes each time: one order to look at, and asking for your money back
 
 **For:** the sessions that build part 3 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** agreed on December 24, 2026, with the defaults of section 16. The server is being built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 16. The server is built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** buy, ask, sending, refused, price, declined, offline-order, receipt, wrong, refund, refund-requested, refund-confirmed and book in the drawings (08), under sections 5, 7 and 14 of 07.
 
 ## Changes
@@ -15,6 +15,28 @@ Anything that changes after this page is agreed is listed here with its date and
   - **`cancel_line` stays** for the whole checkout, also when the bag is changed (section 5).
   - **Only places the checkout itself offers** are suggested (4.3).
   - **A dish that was taken off the menu** has no name any more: "That isn't available any more" (section 5).
+- **December 24, while building sections 6 to 9.** Fields that say what the page only described:
+  - **Every button is in `actions`, with its kind** (7.3, section 8): `ask_refund`, `tell_shop`, `take_back_refund`, `write_to_pantopus` for the customer, `refund` and `decline_refund` for the shop, and the two of a booking's new time. "Write to Pantopus" carries `about`, the words for the form: "Order P-1042".
+  - **`refund_ask` is missing** when nobody asked anything about an order, and for someone who may not refund. It is `null` after a request was taken back.
+  - **`refund_note`** on `refund_ask`: "A full refund cancels this order.", or `null`.
+  - **Business Home** reads `refund_asks` from the dashboard: `{ "count", "line", "order_id" }`. It is missing while nobody waits.
+  - **Two weeks after a refund** the title says "Your $6.25 was refunded" instead of "is coming back".
+  - **Each answer to a new time** carries `booking`, as My bookings shows it, also when it refuses. If the time was taken, the business is told too, and the suggestion is gone.
+  - **A request the shop can't answer any more**, because the customer's bank has the payment, or it was paid out after all, goes to `support`.
+  - **Only the person who ordered, signed in, gets these fields.** A receipt link from before the order was saved to an account doesn't.
+  - **With the switch off**, nothing is left on an order once its request was taken back.
+- **December 24, while building sections 4 and 5:**
+  - **`by` is an hour and minutes** where the person is, "12:30" (4.1).
+  - **Wanted for much later** (4.3): when it would be ready long before `by`, a pickup time close to `by` is suggested, where the shop offers them. The link then carries `pickup_at`, which the shop's page reads already. Not for a dish that needs a choice first: its link can't carry a pickup time, so it is for now.
+  - **`by_line`** in `order`: "We can't tell how long the way takes.", or `null`.
+  - **`avoid` knows families:** "shellfish" leaves out what mentions shrimp or crab, "dairy" what mentions milk or cheese. It only ever leaves out more.
+  - **A shop about to close** isn't suggested: it must still be able to accept and make it.
+  - **`look`** is `food`, or `shop` for something that isn't food. `care_line` is `null` then, unless they named something they avoid. A grocery counts as food.
+  - **`by` after midnight,** said in the evening, is tonight's: "00:00" at 6 PM.
+  - **Three are priced at a time** (4.3), until one can really be ordered. A shop that can't take this person's order at all doesn't hide the next one.
+  - **`answer_line` for a later pickup** has the time the shop really gets: "They answer within 40 minutes.", or "They answer by 11:30 PM." from an hour on.
+  - **When the time is up before every shop near them was looked at,** the answer is `503` ("We couldn't look just now"), never "nothing".
+  - **A pickup time that ends within ten minutes of being shown** isn't suggested.
 
 ---
 
@@ -101,7 +123,7 @@ Three rows in `FeatureFlag`, all off everywhere, so that each can come on withou
 |---|---|---|
 | `want` | yes | `order` |
 | `words` | no | What to look for, up to 80 letters: "soup". Without it: something to eat. |
-| `by` | no | A time today by which they want to have it |
+| `by` | no | A time today by which they want to have it, where they are: "12:30" |
 | `most_cents` | no | The most it may cost, with tax |
 | `avoid` | no | Up to five words to leave out: "shellfish" |
 
@@ -121,10 +143,11 @@ The answer of Finding things, with two additions.
 | `location` | `{ "id", "name", "address" }`. The shop's place this order is for. Its name and address are shown when the business has more than one. **Some shops are somebody's home and hide their address.** So this and the distance are made only from what the business shows to everyone (`toPublicBusinessLocation`), and `address` is `null` where it is hidden. |
 | `items` | `[{ "name": "Ginger bowl", "quantity": 1 }]` |
 | `total_cents`, `total_text` | `1240`, "$12.40" |
-| `total_note` | "With tax. You can add a tip." |
+| `total_note` | "With tax. You can add a tip." Without the first part when the shop adds no tax, without the second when it is paid at pickup. |
 | `ready_line` | "About 15 minutes once they accept" · "Pickup 12:15 to 12:30 PM" |
 | `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. |
 | `nothing_line` | "If you do nothing, nothing is ordered." |
+| `by_line` | "We can't tell how long the way takes." when there was a `by`, else `null` |
 
 and three lines that depend on how it is paid:
 
@@ -147,12 +170,14 @@ The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), the
 
 ### 4.3 What may be suggested
 
-1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
+1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now, and long enough to accept and make it. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
 2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. Distance, hours, time zone and checkout are all that place's.
 3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`.
 4. **Priced for this person** by the checkout's own rules. If the checkout would refuse it for any reason, it isn't suggested.
-5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. At most three are priced before the answer.
-6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. Or a pickup time the shop offers that ends before `by`. The answer adds: "We can't tell how long the way takes."
+5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. Three are priced at a time, until one can be ordered or the time is up.
+6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. When it would be ready more than 45 minutes before `by`, the last pickup time that ends before `by`, where the shop offers them. The answer adds: "We can't tell how long the way takes."
+
+**`by` has passed already:** "That time has passed today" · "Try a later one."
 
 **Nothing fits:** "Nothing we can order for you nearby" · "No shop near you takes orders on Pantopus for that right now." with "Change my ask", and a place to eat from Finding things as `nearest`. In most towns this will be the usual answer at first, so it has to be good.
 
@@ -212,7 +237,7 @@ A button on the order's page, once the shop has accepted the order. `help` on th
 |---|---|
 | `state` | See 7.2 |
 | `title`, `line`, `facts` | The words for that state |
-| `reasons` | The choices: `{ "key", "label", "words" }[]` |
+| `reasons` | The choices: `{ "key", "label", "words" }[]`. Empty when there is nothing left to send. `words` is `null` for the person's own. |
 | `ask` | With `can_ask`: `{ "title": "Ask for your $6.25 back?", "line": "Mill Café decides", "seen_by": "Only Mill Café sees this", "after": "We'll tell you when they answer" }`. Before pickup the `line` is "Mill Café decides. If they agree, your order is canceled." |
 | `told_line` | "Mill Café has your note" once one was sent, or `null` |
 | `answer_by` | time or `null` |
@@ -255,12 +280,21 @@ The answer is the whole order. "Take it back" is `DELETE /api/orders/{id}/help`,
 - **The time to answer is a real limit.** A shop can refund a card only until it is paid out. So a request ends an hour before that, and the screen says when. If the shop refunds in that last hour after all, the money is read first and the state is `agreed`.
 - **Paid wholly with a gift card:** there is no payout and nothing for Stripe to confirm. The shop has seven days to answer, and its yes is `on_gift_card` at once. Paid partly with one: the two amounts are named apart.
 - **A refund that fails at Stripe at once** goes back to `asked`, or to `no_answer` when the time is over. The shop is told, and can try again.
-- **A refund that is confirmed and then sent back by the bank** is not noticed today: the money code keeps the first final word. **That has to be repaired first, on its own,** or "is coming back" can stay untrue for good.
+- **A refund that is confirmed and then sent back by the bank** is noticed since December 24, by a repair of its own. The team repays it by hand, and then the state goes on to `coming_back`.
 - **"Write to Pantopus"** opens the app's own feedback form with the order's number in it. Nothing is sent before the person sends it. That form is an email to the team.
 
-### 7.3 When it can't be done
+### 7.3 The buttons
 
-Every answer that refuses carries the order as it stands, so the app shows that.
+| `kind` | Label | What the app does |
+|---|---|---|
+| `ask_refund` | "Ask for a refund" | Sends the choice with `"ask": true` |
+| `tell_shop` | "Just let them know" | Sends it with `"ask": false`. Gone once a note was sent. |
+| `take_back_refund` | "Take it back" | `DELETE …/help`. `id` is the order. |
+| `write_to_pantopus` | "Write to Pantopus" | Opens the feedback form with `about` in it: "Order P-1042" |
+
+### 7.4 When it can't be done
+
+Every answer that refuses carries the order as it stands, so the app shows that. Except `404`, `429`, and when the order can't be read.
 
 | Status | Code | When |
 |---|---|---|
@@ -268,7 +302,7 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 | 404 | | Not their order, or the switch is off |
 | 409 | `CANT_ASK_NOW` | The state isn't `can_ask` any more |
 | 409 | `ALREADY_ASKED` | From another phone. The same request again is answered as the first was. |
-| 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered |
+| 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered, or after the time ran out |
 | 429 | `RATE_LIMITED` | |
 | 503 | `HELP_UNAVAILABLE` | "That didn't send. Try again." |
 
@@ -278,17 +312,25 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 
 In Business Mode, on the order and in its list. Only for people on the team who may refund.
 
-**The order gets** `refund_ask`: `{ "state", "title": "Maya asks for $6.25 back", "words", "line": "Answer by Saturday at 6:45 AM", "note_only": false }`, or `null`.
+**The order gets** `refund_ask`: `{ "state", "title": "Maya asks for $6.25 back", "words", "line": "Answer by Saturday at 6:45 AM", "note_only": false, "refund_note", "actions" }`. It is missing or `null` when there is nothing to show.
+
+| `state` | What it says |
+|---|---|
+| `asked` | As above, with both buttons |
+| `agreed` | "The refund is going through." No buttons. |
+| `said_no` | "You said no to a refund" · "You wrote: …" |
+| `no_answer` | "Maya asked for $6.25 back" · "It wasn't answered in time." |
+| `told` | "A note from Maya", with `note_only: true` |
 
 | Button | What it sends |
 |---|---|
-| **"Refund $6.25"** | The refund the shop has today, `POST …/orders/{id}/refund`, in its own sheet. Any part may be given instead. Before pickup the sheet says: "A full refund cancels this order." |
-| **"We can't refund this"** | `POST /api/businesses/{business}/orders/{id}/refund-ask/decline`, with an optional `note` of up to 200 letters. The customer sees it. |
+| **"Refund $6.25"** (`refund`, with `amount_cents`) | The refund the shop has today, `POST …/orders/{id}/refund`, in its own sheet. Any part may be given instead. Before pickup the sheet says: "A full refund cancels this order." |
+| **"We can't refund this"** (`decline_refund`) | `POST /api/businesses/{business}/orders/{id}/refund-ask/decline`, with an optional `note` of up to 200 letters. The customer sees it. |
 
 - **Two of the team at once:** a refund wins over a no. A no after a refund was made, or after the request ended, answers `409 ALREADY_ANSWERED` with the order. Each step is one write that holds only if nothing changed since.
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
-- **Business Home** gets one more line: "1 refund asked for".
+- **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard, with `order_id` of the one that ends first).
 - The team is told once when it comes, and once more a day before it ends.
 
 ---
@@ -303,15 +345,18 @@ A business can already suggest another time for a booking, on the server. Needs 
 |---|---|
 | `title` | "Gutter cleaning, new time" |
 | `line` | "Monday, March 8 at 10:00 AM" |
-| `facts` | "Clearwater Gutters suggested it" · "It was Thursday, March 4 at 9:00 AM" · "$145, the same price" |
+| `facts` | "Clearwater Gutters suggested it" · "It was Thursday, March 4 at 9:00 AM" · "$145.00, the same price" |
 | `nothing_line` | "If you do nothing, it stays on Thursday." |
 | `start_at` | the suggested time |
+| `actions` | "Take Monday" (`booking_new_time_yes`) and "Keep Thursday" (`booking_new_time_no`), each with `booking_id` and `start_at`. On one day they name the hours; a week or more apart on the same weekday, the dates. |
 
-The buttons are "Take Monday" and "Keep Thursday": `POST /api/scheduling/my-bookings/{id}/new-time` with `{ "start_at", "accept": true }` or `false`.
+Both send `POST /api/scheduling/my-bookings/{id}/new-time` with `{ "start_at", "accept": true }` or `false`. The answer is `{ "booking" }`, as the list shows it, and a refusal carries it too. A second tap on the same yes is answered like the first.
 
 - **`409 NEW_TIME_CHANGED`:** the business has changed or withdrawn it since. The answer goes through only for the time that was on the screen. Read again.
-- **`409 TIME_TAKEN`:** someone else has it now. "That time was just taken. Your booking stays on Thursday."
-- **"Keep Thursday" tells the business.** Today a no reaches nobody.
+- **`409 TIME_TAKEN`:** someone else has it now. "That time was just taken. Your booking stays on Thursday." Or "That time can't be booked any more. …", when the business isn't open then.
+- **A suggestion goes away** when the booking is moved in any other way.
+- **"Keep Thursday" tells the business.** Today a no reaches nobody. It is told too when a yes came too late.
+- **Only for a business's bookings**, and only until either time has passed.
 - **Not said:** the weather, unless the business wrote it. "See other days" is left out, because a business suggests one time.
 
 Crew days have their own page for a new day, with the price and until when to answer. They stay as they are.

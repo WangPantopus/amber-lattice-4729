@@ -41,6 +41,7 @@ import app.pantopus.android.data.api.models.support_trains.SupportTrainsNearbyRe
 import app.pantopus.android.data.api.models.users.InviteCodeDto
 import app.pantopus.android.data.api.models.users.InviteProgressDto
 import app.pantopus.android.data.api.models.users.ProfileResponse
+import app.pantopus.android.data.api.models.week.WeekDto
 import app.pantopus.android.data.posts.FeedQuery
 
 /** Change topics (contract §8) that more than one key or repository names. */
@@ -507,6 +508,15 @@ object StoreKeys {
             "api/ai/taken-care-of",
             kind = StoreKind.NOTIFICATIONS,
             topics = setOf(StoreTopics.NOTIFICATIONS, StoreTopics.TODAY, StoreTopics.HOMES, StoreTopics.TAKEN_CARE, PlanStoreKeys.TOPIC),
+        )
+
+    /** Your week for one home (null: the server's own choice), in memory only: it names other people. */
+    fun yourWeek(homeId: String?) =
+        StoreKey<WeekDto>(
+            "api/ai/week",
+            mapOf("home_id" to homeId),
+            kind = StoreKind.NOTIFICATIONS,
+            topics = setOf(StoreTopics.TODAY, StoreTopics.HOMES, StoreTopics.TAKEN_CARE, PlanStoreKeys.TOPIC),
         )
 
     /** The viewer's own profile (contract §4 "You": fresh 10 minutes). */

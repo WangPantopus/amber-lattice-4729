@@ -14,7 +14,7 @@
 import { useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  AlarmClock, CalendarCheck, CalendarDays, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
+  AlarmClock, CalendarCheck, CalendarDays, Check, ChevronRight, CloudSun, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 import { useHydrated } from '@/hooks/useHydrated';
@@ -142,6 +142,15 @@ export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   mail: { icon: Mail, tile: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
   pickup: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
   still_coming: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  plan_weather: { icon: CloudSun, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  away_ready: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
+  away_back: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
+  table_answer: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  table_no: { icon: Store, tile: 'bg-app-surface-sunken text-app-text-secondary' },
+  table_lost: { icon: Users, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  table_request: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  plan_invite: { icon: CalendarDays, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  chat_ask: { icon: MessageSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   plan_requests: { icon: Users, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   task_overdue: { icon: AlarmClock, tile: 'bg-app-warning-bg text-app-warning' },
   task_assigned: { icon: ListChecks, tile: 'bg-app-home-bg text-app-home' },
@@ -156,6 +165,8 @@ export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   commerce_bill: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
   commerce_quote: { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   commerce_booking: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  order_help: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  refund_asked: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
   business_orders: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
 };
 export const OTHER_LOOK = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };

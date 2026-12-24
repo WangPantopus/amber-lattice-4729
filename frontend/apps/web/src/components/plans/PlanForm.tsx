@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +16,8 @@ import PlanScheduleFields, { readRepeat, readTimes } from './PlanScheduleFields'
 import PlanBusinessFields, { readBusinessFields } from './PlanBusinessFields';
 import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/components/reinvented/plan/WantToCome';
 import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
+import { askAboutTable } from '@/components/tableRequests/moves';
+import { askedStart } from '@/components/planMessages/planChange';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
 const onlineKinds: plans.Kind[] = [
@@ -157,7 +159,14 @@ function PlanEditor({
   const defaults = initial ?? again;
   const [preview, setPreview] = useState<Draft>();
   const [dealEdit, setDealEdit] = useState<{ changes: Changes; quote: DealQuote }>();
-  const gameId = useSearchParams().get('game');
+  const query = useSearchParams();
+  const gameId = query.get('game');
+  // "Change the plan" from what Pantopus suggested (contract 15, 4.1): the better time, already filled in, and as long as
+  // the plan was. Nothing changes until it is saved.
+  const [askedTime] = useState(() => {
+    const start = initial?.starts_at && initial.ends_at && !initial.dates ? askedStart(query) : null;
+    return start === null ? null : { starts_at: start, ends_at: new Date(Date.parse(start) + Date.parse(initial!.ends_at!) - Date.parse(initial!.starts_at!)).toISOString() };
+  });
   const isBusiness = !!business || !!initial?.business;
   const router = useRouter();
   const client = useQueryClient();
@@ -177,8 +186,16 @@ function PlanEditor({
   const [audience, setAudience] = useState(
     initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || webDraft?.audience || 'nearby',
   );
+  // "Find another place first" (contract 15, 6.5) opens at the list of places.
+  const [anotherPlace] = useState(() => !!initial && !initial.business && query.get('place') === '1');
+  const meeting = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (!anotherPlace) return;
+    meeting.current?.scrollIntoView({ block: 'start' });
+    meeting.current?.querySelector('select')?.focus({ preventScroll: true });
+  }, [anotherPlace]);
   const [placeMode, setPlaceMode] = useState<PlaceMode>(
-    initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
+    anotherPlace ? 'public' : initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
   );
   const [offerDates, setOfferDates] = useState(!!initial?.dates || Boolean(webDraft?.offerDates));
   const poll =
@@ -201,7 +218,7 @@ function PlanEditor({
       ends_at: new Date(end.getTime() + weeks * week).toISOString(),
     };
   });
-  const dirty = useRef(new Set<string>());
+  const dirty = useRef(new Set<string>(askedTime ? ['times'] : []));
   const [error, setError] = useState('');
   const myHomes = useQuery({
     queryKey: ['plans', 'host-homes'],
@@ -230,6 +247,7 @@ function PlanEditor({
     onSuccess: async (plan) => {
       if (webDraft?.id) clearPendingPlan(webDraft.id);
       await client.invalidateQueries({ queryKey: ['plans'] });
+      if (initial) void askAboutTable(client, plan.table_question);
       router.replace(
         detailPath(plan.id) +
           (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations' : ''),
@@ -470,6 +488,7 @@ function PlanEditor({
         )}
         <PlanScheduleFields
           initial={initial}
+          asked={askedTime}
           suggested={
             nextTime ??
             (preset?.fills.starts_at &&
@@ -518,7 +537,7 @@ function PlanEditor({
             touch={(key) => dirty.current.add(key)}
           />
         )}
-        <fieldset className="space-y-3 border-t border-app pt-4">
+        <fieldset ref={meeting} className="scroll-mt-20 space-y-3 border-t border-app pt-4">
           <legend className="font-semibold">Meeting details</legend>
           {isBusiness ? (
             <PlanBusinessFields key={kind} business={business} kind={kind} initial={initial} />

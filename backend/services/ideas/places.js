@@ -416,4 +416,4 @@ async function placesNamed(texts, point) {
   return found;
 }
 
-module.exports = { toEat, toWalk, toRead, placesNamed, BY_LISTED_HOURS };
+module.exports = { toEat, toWalk, toRead, placesNamed, BY_LISTED_HOURS, openStretch, groupAt, clockOf, GROUPS_M };

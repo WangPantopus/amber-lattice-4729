@@ -13,6 +13,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
+const { currentOccupancy } = require('../utils/homeAccessPolicy');
 const { localDisplayNames } = require('../utils/identityProfiles');
 const homeRecordService = require('./homeRecordService');
 const { firstNameOf } = require('./ai/assistantKit');
@@ -21,10 +22,13 @@ const { ORIGIN } = require('./week/quiet');
 
 const KIND = 'home_ask';
 const HOUR_MS = 60 * 60 * 1000;
-// The bins go out on the evening before pickup. An answer comes two hours earlier, and nobody is asked for it later than this.
+// The bins go out on the evening before pickup. An answer comes two hours earlier, or two days after asking when that is sooner,
+// and nobody is asked for it later than this, nor earlier than six days before: the words name only a weekday.
 const DUE_HOUR = 20;
 const ANSWER_HOUR = 18;
 const LAST_ASK_HOUR = 16;
+const ANSWER_DAYS = 2;
+const FIRST_ASK_DAYS = 6;
 // Somebody asked must have this long outside their quiet hours to answer.
 const AWAKE_MS = 2 * HOUR_MS;
 // Somebody said yes, and it holds.
@@ -58,7 +62,12 @@ async function dropTask(homeId, messageId) {
   try {
     await homeRecordService.mutate({ homeId, actorId: task.created_by, kind: 'task', action: 'delete', recordId: task.id });
   } catch (err) {
-    if (err.code !== 'HOME_RECORD_NOT_FOUND') throw err;
+    if (err.code === 'HOME_RECORD_NOT_FOUND') return;
+    if (err.statusCode !== 403 && err.statusCode !== 404) throw err;
+    // Whoever made it has left the home and may not touch it any more: it is called off, or the household would have it twice.
+    const { error } = await supabaseAdmin.from('HomeTask').update({ status: 'canceled', updated_at: new Date().toISOString() })
+      .eq('id', task.id).eq('details->>ref', String(messageId)).in('status', ['open', 'in_progress']);
+    if (error) throw new Error(`Task cancel failed: ${error.message}`);
   }
 }
 
@@ -120,8 +129,11 @@ async function awakeBetween(userId, from, to, zone) {
   return awake;
 }
 
-/** The people this person could ask at home: [{ user_id, name, picture_url }], those who have lived there longest first. */
-async function peopleToAsk(homeId, userId) {
+/**
+ * The others who live here, those who have lived there longest first: [{ user_id, name, picture_url, may_ask, may_give }]. `may_ask`:
+ * a question in a chat may go to them; `may_give`: a task may be suggested for them. Guests and helpers aren't in it.
+ */
+async function peopleAtHome(homeId, userId) {
   const homeDetailService = require('./homeDetailService');
   const { areConnected } = require('./chatItems/viewer');
   let occupants;
@@ -140,23 +152,29 @@ async function peopleToAsk(homeId, userId) {
   ]);
   if (error) throw new Error(`Household read failed: ${error.message}`);
   const bandOf = new Map((ages || []).map((row) => [String(row.user_id), row.age_band]));
-  const may = await Promise.all(others.map(async (one) => {
+  return Promise.all(others.map(async (one) => {
     const id = String(one.user_id);
-    if (!mayBeAsked(bandOf.get(id)) || blocked.has(id)) return false;
+    const person = { user_id: id, name: firstNameOf({ name: names.get(id) }), picture_url: one.avatar_url || null, may_ask: false, may_give: false };
+    if (!person.name || !mayBeAsked(bandOf.get(id)) || blocked.has(id)) return person;
     const [connected, access] = await Promise.all([areConnected(userId, id), getUserAccess(homeId, id)]);
+    person.may_give = access.hasAccess && access.permissions.includes('tasks.view');
     // Their yes makes a task of their own, so they must be able to add one.
-    return connected && access.hasAccess && access.permissions.includes('tasks.view')
-      && ['tasks.edit', 'tasks.manage'].some((permission) => access.permissions.includes(permission));
+    person.may_ask = connected && person.may_give && ['tasks.edit', 'tasks.manage'].some((permission) => access.permissions.includes(permission));
+    return person;
   }));
-  return others.filter((_, i) => may[i]).map((one) => ({
-    user_id: String(one.user_id), name: firstNameOf({ name: names.get(String(one.user_id)) }), picture_url: one.avatar_url || null,
-  })).filter((one) => one.name);
 }
 
-/** The times of a request for the bins of `pickupDate`, in the home's time zone. */
-function binTimes(pickupDate, zone) {
-  const evening = DateTime.fromISO(pickupDate, { zone }).minus({ days: 1 });
-  return { evening, due: evening.set({ hour: DUE_HOUR }), answerBy: evening.set({ hour: ANSWER_HOUR }), lastAsk: evening.set({ hour: LAST_ASK_HOUR }) };
+const faceOf = ({ user_id, name, picture_url }) => ({ user_id, name, picture_url });
+/** The people this person could ask at home: [{ user_id, name, picture_url }]. */
+const peopleToAsk = async (homeId, userId) => (await peopleAtHome(homeId, userId)).filter((one) => one.may_ask).map(faceOf);
+
+/** The times of a request for the bins of `pickupDate` made at `now`, in the home's time zone. */
+function binTimes(pickupDate, now) {
+  const evening = DateTime.fromISO(pickupDate, { zone: now.zoneName }).minus({ days: 1 });
+  return {
+    evening, due: evening.set({ hour: DUE_HOUR }), firstAsk: evening.minus({ days: FIRST_ASK_DAYS }), lastAsk: evening.set({ hour: LAST_ASK_HOUR }),
+    answerBy: DateTime.min(evening, now.startOf('day').plus({ days: ANSWER_DAYS })).set({ hour: ANSWER_HOUR }),
+  };
 }
 
 /** Their plans somewhere else that evening. One at this home, theirs or a household member's, leaves them at home. */
@@ -168,12 +186,16 @@ function plansThatEvening(plans, evening, household) {
     && Date.parse(plan.starts_at) < to.toMillis() && Date.parse(plan.ends_at || plan.starts_at) > from.toMillis());
 }
 
-/** Who lives here now, by id. */
-async function householdOf(homeId) {
-  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', homeId).eq('is_active', true).limit(50);
+/** Everyone with a place at these homes, guests and helpers too: [{ user_id, home_id, … }]. Whose access is over by then, `currentOccupancy` says. */
+async function placesAt(homeIds) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('user_id, home_id, is_active, start_at, end_at, access_start_at, access_end_at')
+    .in('home_id', homeIds).eq('is_active', true).limit(50 * homeIds.length);
   if (error) throw new Error(`Household read failed: ${error.message}`);
-  return new Set((data || []).map((row) => String(row.user_id)));
+  return data || [];
 }
+
+/** Who lives here now, by id. */
+const householdOf = async (homeId) => new Set((await placesAt([homeId])).filter((row) => currentOccupancy(row)).map((row) => String(row.user_id)));
 
 /** Who of these people is in one of these plans too, so is out that evening as well. */
 async function inPlans(plans, userIds) {
@@ -194,7 +216,7 @@ async function inPlans(plans, userIds) {
  */
 async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] }) {
   // Without a plan in the evening nothing else needs looking up, and most weeks have none.
-  if (!dates.some((date) => plansThatEvening(plans, binTimes(date, now.zoneName).evening, new Set()).length)) return null;
+  if (!dates.some((date) => plansThatEvening(plans, binTimes(date, now).evening, new Set()).length)) return null;
   const { nextHouseholdPickup } = require('./addressCalendarService');
   let found;
   try {
@@ -203,34 +225,49 @@ async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] })
     if ([403, 404].includes(err?.statusCode) || [403, 404].includes(err?.status)) return null;
     throw err;
   }
-  const zone = now.zoneName;
   const household = await householdOf(homeId);
-  const out = (date) => plansThatEvening(plans, binTimes(date, zone).evening, household);
+  const out = (date) => plansThatEvening(plans, binTimes(date, now).evening, household);
+  const inTime = (date) => { const { firstAsk, lastAsk } = binTimes(date, now); return now >= firstAsk && now < lastAsk; };
   const day = found.days.find(({ date }) => dates.includes(date) && !settled.includes(`bins:${date}`)
-    && now < binTimes(date, zone).lastAsk && out(date).length);
+    && inTime(date) && out(date).length);
   if (!day) return null;
-  const times = binTimes(day.date, zone);
   const [{ data: rules, error }, before, everyone] = await Promise.all([
     supabaseAdmin.from('AgentRule').select('id').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(1),
     asksFor(homeId, day.date), peopleToAsk(homeId, userId),
   ]);
   if (error) throw new Error(`Standing reminders read failed: ${error.message}`);
-  if (rules.length || before.some((ask) => ['asked', 'accepted', 'done'].includes(ask.state))) return null;
+  if (rules.length) return null;
+  const question = await questionFor({ userId, now, date: day.date, before, people: everyone, without: async (ids) => inPlans(out(day.date), ids) });
+  return question && { ...question, line: `You have a plan ${question.evening.hasSame(now, 'day') ? 'this evening' : `on ${question.evening.toFormat('cccc')} evening`}` };
+}
+
+/**
+ * The request for the bins of one pickup, as it would be sent now, or null: too early or too late, somebody has them or is being asked,
+ * or nobody could answer in time. **The same from wherever it is asked.** The words never tell whether the asker is at home, when
+ * they are back or why they ask (16-home-while-away-contract.md, section 5).
+ * @param {object} o
+ * @param {string} o.date      The pickup's day.
+ * @param {object[]} o.before  Everyone's requests for it (`asksFor`).
+ * @param {object[]} o.people  Whom this person could ask (`peopleToAsk`).
+ * @param {(ids: string[]) => Promise<Set<string>>} [o.without]  Of these, whom to leave out.
+ */
+async function questionFor({ userId, now, date, before, people: everyone, without = async () => new Set() }) {
+  const times = binTimes(date, now);
+  if (now < times.firstAsk || now >= times.lastAsk || before.some((ask) => ['asked', ...HAS].includes(ask.state))) return null;
   const asked = new Set(before.filter((ask) => ask.user_id === String(userId) && ask.state !== 'cancelled').map((ask) => ask.asked));
-  const alsoOut = everyone.length ? await inPlans(out(day.date), everyone.map((one) => one.user_id)) : new Set();
-  const free = everyone.filter((one) => !asked.has(one.user_id) && !alsoOut.has(one.user_id));
-  const awake = await Promise.all(free.map((one) => awakeBetween(one.user_id, now.toMillis(), times.answerBy.toMillis(), zone)));
+  const left = everyone.length ? await without(everyone.map((one) => one.user_id)) : new Set();
+  const free = everyone.filter((one) => !asked.has(one.user_id) && !left.has(one.user_id));
+  const awake = await Promise.all(free.map((one) => awakeBetween(one.user_id, now.toMillis(), times.answerBy.toMillis(), now.zoneName)));
   const people = free.filter((_, i) => awake[i] >= AWAKE_MS);
   if (!people.length) return null;
   const me = firstNameOf({ name: (await localDisplayNames([userId])).get(String(userId)) });
   if (!me) return null;
-  const today = times.evening.hasSame(now, 'day');
-  const what = JOBS.bins.what(today ? 'this evening' : `on ${times.evening.toFormat('cccc')}`);
-  const terms = `Just this once. Please answer by 6:00 PM${today ? '' : ' that day'}, or ${me} will do it.`;
+  const what = JOBS.bins.what(times.evening.hasSame(now, 'day') ? 'this evening' : `on ${times.evening.toFormat('cccc')}`);
+  const until = times.answerBy.hasSame(now, 'day') ? '' : `${times.answerBy.toFormat('cccc')} at `;
   return {
-    // The words change on the day itself, so the question does too: only what was on the screen is ever sent.
-    id: `bins:${day.date}${today ? ':today' : ''}`, job: 'bins', date: day.date, evening: times.evening, due: times.due, answerBy: times.answerBy,
-    people, title: JOBS.bins.title(people[0].name), line: `You have a plan ${today ? 'this evening' : `on ${times.evening.toFormat('cccc')} evening`}`, what, terms,
+    // The words change from day to day, so the question does too: only what was on the screen is ever sent.
+    id: `bins:${date}:${now.toISODate()}`, job: 'bins', date, evening: times.evening, due: times.due, answerBy: times.answerBy,
+    people, title: JOBS.bins.title(people[0].name), what, terms: `Just this once. Please answer by ${until}6:00 PM. After that it's back with ${me}.`,
   };
 }
 
@@ -253,6 +290,9 @@ async function withState(rows) {
   const messageOf = new Map((messages.data || []).map((message) => [message.id, message]));
   const taskFor = new Map((tasks.data || []).map((task) => [task.details.ref, task]));
   const { stateOf } = require('./chatItems');
+  const yes = sent.filter((row) => (messageOf.get(row.outcome.message_id)?.metadata?.ask || row.outcome).state === 'accepted');
+  const places = yes.length ? await placesAt([...new Set(yes.map((row) => row.home_id))]) : [];
+  const livesAt = (homeId, id) => places.some((place) => place.home_id === homeId && String(place.user_id) === id && currentOccupancy(place));
   return sent.map((row) => {
     const { outcome } = row;
     const message = messageOf.get(outcome.message_id);
@@ -266,8 +306,9 @@ async function withState(rows) {
     // A message that is gone altogether can't be answered.
     else if (state === 'asked') state = 'cancelled';
     if (state === 'accepted' && task?.status === 'done') state = 'done';
-    // They can give the task to somebody else, who then has the bins. Given to the asker, or to nobody, it is the asker's again.
-    else if (state === 'accepted' && (!holder || task.status === 'canceled' || holder === String(row.user_id))) state = 'returned';
+    // They can give the task to somebody else, who then has the bins. Given to the asker, to nobody, or held by somebody who has
+    // left the home, it is the asker's again.
+    else if (state === 'accepted' && (!holder || task.status === 'canceled' || holder === String(row.user_id) || !livesAt(row.home_id, holder))) state = 'returned';
     return {
       id: row.id, user_id: String(row.user_id), home_id: row.home_id, row, message, room_id: outcome.room_id, asked: outcome.asked, holder,
       job: outcome.job, date: outcome.date, due_at: outcome.due_at, answer_by: outcome.answer_by, state, seen: outcome.state,
@@ -276,25 +317,26 @@ async function withState(rows) {
   });
 }
 
-/** The rows of everyone's requests at this home for the bins of one day, by the people who live there: that is what is indexed. */
+/** The rows of everyone's requests at this home for the bins of one day, by the people who live there: that is what is indexed. By the day of the job, however long ago it was sent. */
 async function rowsFor(homeId, date) {
-  const household = await householdOf(homeId);
+  const dates = [].concat(date);
+  const household = dates.length ? await householdOf(homeId) : new Set();
   if (!household.size) return [];
   const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).in('user_id', [...household]).eq('kind', KIND).eq('home_id', homeId)
-    .gte('created_at', new Date(Date.now() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: true }).limit(50);
+    .in('outcome->>date', dates).order('created_at', { ascending: true }).limit(50 * dates.length);
   if (error) throw new Error(`Requests read failed: ${error.message}`);
-  return (data || []).filter((row) => row.outcome?.date === date);
+  return data || [];
 }
 
-/** Everyone's requests at this home for the bins of one day, as they stand. */
+/** Everyone's requests at this home for the bins of one day, or of several, as they stand. */
 const asksFor = async (homeId, date) => withState(await rowsFor(homeId, date));
 
 /** What this person asked for and what still matters: until the job's evening is over. */
 async function mine(userId, now = new Date()) {
   const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('user_id', userId).eq('kind', KIND)
-    .gte('created_at', new Date(now.getTime() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: false }).limit(20);
+    .gt('outcome->>due_at', now.toISOString()).order('created_at', { ascending: false }).limit(20);
   if (error) throw new Error(`Requests read failed: ${error.message}`);
-  const asks = await withState((data || []).filter((row) => Date.parse(row.outcome?.due_at) > now.getTime()));
+  const asks = await withState(data || []);
   const who = (ask) => (HAS.includes(ask.state) && ask.holder) || ask.asked;
   const names = asks.length ? await localDisplayNames(asks.flatMap((ask) => [who(ask), ask.asked])) : new Map();
   const nameOf = (id) => firstNameOf({ name: names.get(id) }) || 'They';
@@ -410,8 +452,8 @@ async function relink(row) {
   return data ? { ...row, outcome } : null;
 }
 
-/** Tells the asker the job is theirs again, once. Names nobody: it can show on a locked phone. */
-async function tellAsker(ask, { title, body }) {
+/** Tells the asker the job is theirs again, once. Names nobody: it can show on a locked phone. `once`: what it is told once for. */
+async function tellAsker(ask, { title, body, once = ask.id }) {
   const pauses = require('./ai/pauses');
   // Someone who paused everything hears nothing from Pantopus; the card and Today say it all the same.
   if (await pauses.isPaused(ask.user_id)) return;
@@ -419,10 +461,18 @@ async function tellAsker(ask, { title, body }) {
   const quiet = inQuietHours(await quietHoursOf(ask.user_id), new Date());
   await require('./notificationService').createNotification({
     userId: ask.user_id, type: KIND, title, body, icon: '🗑️', link: `/app/chat/${ask.room_id}`,
-    metadata: { home_id: ask.home_id, room_id: ask.room_id }, idempotencyKey: `${KIND}:${ask.id}`, sendPush: !quiet,
+    metadata: { home_id: ask.home_id, room_id: ask.room_id }, idempotencyKey: `${KIND}:${once}`, sendPush: !quiet,
     // One that couldn't be written is tried again by the next run.
     orThrow: true,
   });
+}
+
+/** Notes how a request stands that goes on waiting for its evening. */
+async function noteSeen(ask) {
+  if (ask.state === ask.seen) return;
+  const { error } = await supabaseAdmin.from('AgentRequest').update({ outcome: { ...ask.row.outcome, state: ask.state }, updated_at: new Date().toISOString() })
+    .eq('id', ask.id).eq('status', 'waiting');
+  if (error) throw new Error(`Request note failed: ${error.message}`);
 }
 
 async function follow(found, now) {
@@ -436,10 +486,17 @@ async function follow(found, now) {
   const stored = ask.message?.metadata?.ask?.state;
   // Once the bins should be out there is nothing left to tell: nobody is to put them out tonight.
   const late = now > Date.parse(ask.due_at);
+  const evening = now >= Date.parse(ask.due_at) - (DUE_HOUR - ANSWER_HOUR) * HOUR_MS;
   if (ask.state === 'closed') {
     // An answer given at the very last moment wins or loses as a whole.
     if (stored === 'open' && !(await chatItems.settle(ask.message, 'closed'))) return;
-    if (!late) await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.' });
+    // Until that evening somebody else can still be asked, so nothing is told before it, nor when somebody has them by then.
+    if (!evening) return noteSeen(ask);
+    // Somebody who is away, and has the page that says so, isn't told that they are theirs tonight (services/away).
+    const away = () => require('./away').awayAt(ask.user_id, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
+    if (!late && !(await asksFor(ask.home_id, ask.date)).some((other) => HAS.includes(other.state)) && !(await away())) {
+      await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.', once: `${ask.home_id}:${ask.date}:${ask.user_id}` });
+    }
   }
   if (ask.state === 'returned' && stored === 'accepted' && !late) {
     // They removed the task, which nobody told the asker: "I can't after all" sends a message, and giving it to them a notice.
@@ -487,4 +544,4 @@ async function runHomeAsks({ now = Date.now() } = {}) {
   return { open: asks.length, failed };
 }
 
-module.exports = { KIND, JOBS, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };
+module.exports = { KIND, JOBS, peopleAtHome, faceOf, questionFor, binTimes, placesAt, householdOf, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };

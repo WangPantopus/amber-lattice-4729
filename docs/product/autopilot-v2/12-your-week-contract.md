@@ -23,9 +23,18 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"The bins are out"** instead of "Sam put the bins out": we don't know who ticked it off.
   - **Sam can give his task to somebody else at home,** who then has the bins.
   - **The weather words** follow today's forecast on every row, and say nothing about the weather without one (5.1).
-  - **On the day itself the question's `id` ends in `:today`,** because its words are different. Send back the `id` that is on the screen.
+  - **The question's `id` changes when its words do.** Send back the `id` that is on the screen.
   - **Only one request at a time for a pickup,** whoever at home sends it.
   - **A week counts as passed over** only when the person was shown a job they could have added.
+- **December 24, for [home while you're away](./16-home-while-away-contract.md). No field changed; these did, for every request:**
+  - **The words to Sam:** "Just this once. Please answer by Tuesday at 6:00 PM. After that it's back with Maya." instead of "… or Maya will do it", which isn't true for someone who is away. One sentence has to fit both, or it would tell which (section 7).
+  - **The time to answer** is 6 PM two days after asking, or 6 PM on the evening of the bins if that is sooner. It can be asked from six days before that evening.
+  - **The closed card** says "This request has closed. It's back with Maya."
+  - **When nobody answered,** Needs you says so for a day, and somebody else can be asked until the evening itself. The notice "The bins are yours tonight" still comes on that evening, and not when somebody else has them by then.
+  - **The question's `id` changes every day,** as its words do: `bins:2027-03-04:2027-02-28`. Send back the `id` that is on the screen, as before.
+  - **Somebody who lives there no more:** if whoever said yes leaves the home, the bins are the asker's again, and the asker is told, as when the task is deleted.
+  - **Somebody who is away on that evening, with [home while you're away](./16-home-while-away-contract.md) switched on,** reads "Nobody has them on Wednesday" instead of "They're yours on Wednesday", in an app that has that page, and doesn't get "The bins are yours tonight".
+- **December 24, after a fresh check of the website. No field changed:** a question about somebody who wants to join names the plan, and says before "Say yes" that they get a message.
 - **December 24, from the website's session. No field changed; these did:**
   - **Two people who add at the same moment make one task.** Before, each job was made twice (5.2).
   - **Someone who may not add tasks** reads why there are no jobs, not "Nothing to add for the house."
@@ -235,8 +244,8 @@ It is there only in a week with jobs, which means two or more, and until they ar
 | Field | Type | What it is |
 |---|---|---|
 | `id`, `type` | string | `plan_request` or `ask_home` |
-| `title` | string | "Lee and Marcus want to join Saturday", "Ask Sam to take the bins?" |
-| `line` | string or `null` | "That makes 7 of you.", "You have a plan on Wednesday evening". **Only the person sees it.** |
+| `title` | string | "Lee and Marcus want to join “Saturday walk” on Saturday", "Ask Sam to take the bins?" |
+| `line` | string or `null` | "That makes 7 of you. They get a message.", "There is more to look at before you say yes.", "You have a plan on Wednesday evening". **Only the person sees it.** |
 | `message` | `{ "label": "Sam gets:", "text" }` or `null` | The exact words, for `ask_home`. |
 | `people` | `{ user_id, name, picture_url }[]` | For `ask_home`: whom to ask. The first is chosen, and another can be. For `plan_request`: who asks, up to five, only for their pictures. |
 | `actions` | Action[] | Two buttons. |
@@ -272,18 +281,18 @@ It is the only job that can be asked in this part. The next is one more line in 
 
 **It is a message from Maya in their own chat, with a card on it.** Chat already had requests that say who must answer, end in plain words and refuse a second answer. With the chat session's agreement they got one kind more, `home_job`, sent by the server only, and three things for it: a time to answer by, a yes that is one step with the task it makes, and "I can't after all" ([pull request 7036](https://github.com/WangPantopus/amber-lattice-4729/pull/7036)).
 
-**The words,** always these: "Can you put the bins out on Wednesday by 8:00 PM? Just this once. Please answer by 6:00 PM that day, or Maya will do it."
+**The words,** always these: "Can you put the bins out on Wednesday by 8:00 PM? Just this once. Please answer by Tuesday at 6:00 PM. After that it's back with Maya."
 
-Asked on the day itself: "Can you put the bins out this evening by 8:00 PM? Just this once. Please answer by 6:00 PM, or Maya will do it."
+Asked on the day itself: "Can you put the bins out this evening by 8:00 PM? Just this once. Please answer by 6:00 PM. After that it's back with Maya."
 
-The bins are due at 8 PM on the evening before pickup, and the answer two hours earlier. After 4 PM that day it can't be sent any more. `POST /api/ai/week/ask` looks at everything again before it sends: if anything changed since the page was read, the words included, nothing goes out and it answers `409 CANT_ASK_NOW`.
+The bins are due at 8 PM on the evening before pickup. The answer is due at 6 PM two days after asking, or at 6 PM on that evening if that is sooner. It can be sent from six days before that evening until 4 PM on it. `POST /api/ai/week/ask` looks at everything again before it sends: if anything changed since the page was read, the words included, nothing goes out and it answers `409 CANT_ASK_NOW`.
 
 | What happens | Maya sees | Sam sees |
 |---|---|---|
-| **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes by Wednesday at 6:00 PM." With "Take it back". | The question, "I'll do it", "Not this time" |
+| **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes by Tuesday at 6:00 PM." With "Take it back". | The question, "I'll do it", "Not this time" |
 | **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Nothing tells her to put them out that evening. On the morning of the pickup the usual "Bins out this morning if they aren't yet" still comes, unless the task is ticked off. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
 | **No** | Sam's message. Needs you, for a day: "Sam can't take the bins" · "They're yours on Wednesday". Her reminders go on as before. | "You can't this time" |
-| **No answer by 6 PM** | One notification: "The bins are yours tonight" · "Nobody answered in time. Pickup is tomorrow." In Needs you, "Pickup is tomorrow" says "Sam didn't answer". | "This request has closed. Maya will do it." The buttons are gone. |
+| **No answer in time** | Needs you, for a day: "Sam didn't answer about the bins" · "They're yours on Wednesday". She can ask somebody else. On the evening itself one notification, unless somebody has them by then: "The bins are yours tonight" · "Nobody answered in time. Pickup is tomorrow." In Needs you, "Pickup is tomorrow" says "Sam didn't answer". | "This request has closed. It's back with Maya." The buttons are gone. |
 | **Maya takes it back** | "Taken back" | "Taken back" |
 | **Sam: "I can't after all"** | Sam's message, and the same as for a no. | His task is removed. |
 | **Sam deletes his task** | One notification, unless the evening is over: "The bins are yours again". | The card says "You can't after all". |
@@ -427,11 +436,11 @@ From the server, with made-up people. The page on a Sunday evening (`days` holds
   "questions_line": "This sends a message, so we ask you first.",
   "questions": [
     {
-      "id": "bins:2027-03-04",
+      "id": "bins:2027-03-04:2027-02-28",
       "type": "ask_home",
       "title": "Ask Sam to take the bins?",
       "line": "You have a plan on Wednesday evening",
-      "message": {"label": "Sam gets:", "text": "Can you put the bins out on Wednesday by 8:00 PM? Just this once. Please answer by 6:00 PM that day, or Maya will do it."},
+      "message": {"label": "Sam gets:", "text": "Can you put the bins out on Wednesday by 8:00 PM? Just this once. Please answer by Tuesday at 6:00 PM. After that it's back with Maya."},
       "people": [
         {"user_id": "3398bb6b-31b8-407b-a129-612a4c6f199f", "name": "Sam", "picture_url": null}
       ],
@@ -452,8 +461,8 @@ A question about people who want to join, when the person knows them all:
 {
   "id": "plan:ac038a64-db2e-45ad-862f-4b915a5fe421",
   "type": "plan_request",
-  "title": "Priya wants to join Wednesday",
-  "line": "That makes 2 of you.",
+  "title": "Priya wants to join “Trivia night” on Wednesday",
+  "line": "That makes 2 of you. Priya gets a message.",
   "message": null,
   "people": [{"user_id": "2f9d8c1e-6b1a-4f0e-9a53-7c1d2b3e4f50", "name": "Priya", "picture_url": null}],
   "actions": [
@@ -509,13 +518,13 @@ On Taken care of, while Sam hasn't answered:
   "id": "home_ask:15c6cc2d-23c4-5595-8514-8b68bac89d26",
   "kind": "home_ask",
   "title": "The bins, Wednesday",
-  "line": "Waiting for Sam. Still yours unless Sam says yes by Wednesday at 6:00 PM.",
-  "next_at": "2027-03-04T02:00:00.000Z",
+  "line": "Waiting for Sam. Still yours unless Sam says yes by Tuesday at 6:00 PM.",
+  "next_at": "2027-03-03T02:00:00.000Z",
   "state": "on",
   "why": null,
   "detail": {
     "sentence": "You asked Sam to put the bins out, just this once.",
-    "next": "Sam can answer until Wednesday at 6:00 PM",
+    "next": "Sam can answer until Tuesday at 6:00 PM",
     "note": "After that the request closes and the bins are yours."
   },
   "lately": [],

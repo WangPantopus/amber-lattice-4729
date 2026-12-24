@@ -1105,6 +1105,30 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Home while you're away ───
+  // Hourly, after the travel dates are brought up to date: forgets what was kept of trips that are long over
+  // (services/away). Whatever the switch home_while_away says.
+  scheduleCron('40 * * * *', wrapJob('homeWhileAway', () => require('../services/away').tidy()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Refunds asked for on an order ───
+  // Every 5 minutes: ends the requests a shop didn't answer in time and reminds it a day before
+  // (services/businessCommerce/orderHelp.js). Whatever the switch order_help says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('orderHelp', () => require('../services/businessCommerce/orderHelp').runOrderHelp()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Tables asked for at a café ───
+  // Every 5 minutes: ends requests and holds whose time has come, and reminds the person an hour before a hold ends
+  // (services/tables). Whatever the switch table_requests says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('tables', () => require('../services/tables').runTables()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Assistant: standing pickup reminders ───
   // Hourly at :12: household members someone asked Pantopus to remind, at the member's evening
   // briefing time the evening before each pickup day the household set (services/ai/rules.js).

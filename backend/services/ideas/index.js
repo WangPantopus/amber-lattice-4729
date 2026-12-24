@@ -19,9 +19,11 @@ const { outdoors } = require('./weather');
 const { upcomingEvents } = require('./events');
 const { plansToJoin, plansOn } = require('./plans');
 const { tasksToDo } = require('./tasks');
+const { toOrder, canOrderNear, ordersOn } = require('./orders');
 
 const SWITCH = 'finding_things';
-const WANTS = ['eat', 'do', 'done', 'friends', 'around'];
+// `order` is another switch's (orders.js); the route asks for it.
+const WANTS = ['eat', 'do', 'done', 'friends', 'around', 'order'];
 const SIGNED_OUT = new Set(['eat', 'do']);
 // The whole answer takes at most four seconds. A source that hasn't answered by its time couldn't be read; the first look
 // at a new area's places takes the longest.
@@ -29,6 +31,9 @@ const ANSWER_MS = 3900;
 const SOURCE_MS = 1500;
 const PLACES_MS = 3500;
 const WEATHER_MS = 2500;
+// Whether something could be ordered nearby is only a way on: it never holds up a place to eat.
+const INSTEAD_MS = 500;
+const INSTEAD_AFTER_MS = 150;
 // A plan or an event: time to get there, and still this part of the day.
 const STARTS_FROM = { minutes: 30 };
 const STARTS_TO = { hours: 6 };
@@ -52,7 +57,7 @@ function mealHeading(now) {
 const isMealtime = (now) => { const at = minutesOf(now); return (at >= 630 && at < 840) || (at >= 1020 && at < 1200); };
 
 const HEADINGS = { do: 'Something to do', done: 'Get something done', friends: 'See friends', around: 'Right now' };
-const headingOf = (want, now) => (want === 'eat' ? mealHeading(now) : HEADINGS[want]);
+const headingOf = (want, now) => (['eat', 'order'].includes(want) ? mealHeading(now) : HEADINGS[want]);
 
 const button = (kind, label, style = 'plain', more = {}) => ({ kind, label, style, ...more });
 const TRY_ELSE = button('change', 'Try something else');
@@ -113,18 +118,42 @@ const WHY_NOT = {
   dark: "It's dark or getting dark, and nothing else is on nearby.",
 };
 
+const orderInstead = (ask) => within(INSTEAD_MS, (async () => (await ordersOn(ask.user)) && canOrderNear({ ...ask, until: Date.now() + INSTEAD_MS }))());
+
 // ─── The choices ───────────────────────────────────────────────────────────
 
 const CHOICES = {
   async eat(ask) {
+    // Late or failed, it is as if there were nothing to order.
+    const instead = ask.user ? orderInstead(ask).catch(() => false) : false;
     const { of, failed } = await readAll({ eat: [PLACES_MS, () => toEat(ask)] }, ask.until);
     if (failed.length) return { failed };
+    // The place to eat is ready: the other look gets a moment more, never its whole time.
+    const beside = instead && (await within(INSTEAD_AFTER_MS, instead).catch(() => false)) ? [button('order_instead', 'Order something to pick up')] : [];
     const { ideas, nearest, known, unread } = of.eat;
     const sure = isNight(ask.now) ? "Nothing we're sure is open right now" : "Nothing we're sure is open nearby";
     return {
       ideas, failed: unread ? ['eat'] : [], nearest: nearest?.idea || null,
-      nothing: () => say(sure, nearest?.why || (known ? null : "We don't know a place to eat within 10 miles.")), actions: [TRY_ELSE],
+      nothing: () => say(sure, nearest?.why || (known ? null : "We don't know a place to eat within 10 miles.")), actions: [...beside, TRY_ELSE], beside,
     };
+  },
+
+  /** One order to look at. A place to eat is looked for beside it: in most towns that is the answer. */
+  async order(ask) {
+    const eat = within(Math.min(PLACES_MS, Math.max(0, ask.until - Date.now())), toEat({ ...ask, shown: [] })).catch(() => null);
+    const { of, failed } = await readAll({ order: [PLACES_MS, () => toOrder(ask)] }, ask.until);
+    if (failed.length) return { failed };
+    const { ideas, more, seen, late } = of.order;
+    const nothing = () => (late ? say('That time has passed today', 'Try a later one.')
+      : say('Nothing we can order for you nearby', 'No shop near you takes orders on Pantopus for that right now.'));
+    const change = [button('change', 'Change my ask')];
+    if (ideas.length) {
+      // For a pickup time later today, the meal is that one's.
+      const at = ideas[0].starts_at ? DateTime.fromISO(ideas[0].starts_at, { zone: ask.now.zoneName }) : ask.now;
+      return { ideas, more, failed: [], nothing, actions: change, heading: ideas[0].look === 'shop' ? 'Something to pick up nearby' : mealHeading(at) };
+    }
+    const place = seen ? null : await eat;
+    return { ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: change, nothing };
   },
 
   async do(ask) {
@@ -198,11 +227,17 @@ const CHOICES = {
 
 // ─── The answer ────────────────────────────────────────────────────────────
 
+/** What was looked for, exactly as it was used, so that the next one is looked for in the same way. Null when nothing was said. */
+function askedOf({ words = null, by = null, most_cents = null, avoid = null }) {
+  return words || by || most_cents || avoid?.length ? { words, by, most_cents, avoid: avoid?.length ? avoid : null } : null;
+}
+
 const EMPTY = { near: null, idea: null, another: false, message: null, nearest: null, places: [], actions: [] };
 const NEEDS_ACCOUNT = {
   friends: say('Sign in to see plans near you', 'Plans are only for people on Pantopus.'),
   done: say('Sign in to get something done', 'Then you can use your own lists, or ask in your own words.'),
   around: say('Sign in to see what is around you'),
+  order: say('Sign in to order something', 'Your orders are kept with your account.'),
 };
 
 const whereQuestion = (want, unknown = false) => {
@@ -228,16 +263,17 @@ const couldntLook = () => ({
  * @param {string[]} [request.shown]  ids already shown
  * @param {string[]|null} [request.opens]  what the app can open; null: everything
  * @param {string|null} [request.deviceZone]
+ * @param {object} [request.order]  want `order`: { words, by, most_cents, avoid }, as the route checked it
  * @param {() => boolean} [request.takeNew]  whether the weather of one more new square may be looked up
  * @param {Date} [request.now]
  */
-async function oneIdea({ user, want, where = null, shown = [], opens = null, deviceZone = null, takeNew, now: at = new Date() }) {
+async function oneIdea({ user, want, where = null, shown = [], opens = null, deviceZone = null, order = {}, takeNew, now: at = new Date() }) {
   let zone = null;
   let place = null;
   const answer = (part) => {
     const now = DateTime.fromJSDate(at, { zone });
     metrics.countIdea(want, part.state);
-    return { as_of: at.toISOString(), time_zone: zone, want, heading: headingOf(want, now), ...EMPTY, near: place?.label ? { label: place.label, basis: place.basis } : null, ...part };
+    return { as_of: at.toISOString(), time_zone: zone, want, heading: headingOf(want, now), ...(want === 'order' ? { asked: askedOf(order) } : {}), ...EMPTY, near: place?.label ? { label: place.label, basis: place.basis } : null, ...part };
   };
   const ownZone = () => (user ? zoneFor(user.id, deviceZone) : zoneFor(null, deviceZone));
   const until = Date.now() + ANSWER_MS;
@@ -265,15 +301,17 @@ async function oneIdea({ user, want, where = null, shown = [], opens = null, dev
 
   const now = DateTime.fromJSDate(at, { zone });
   const names = opens ? new Set(opens) : null;
-  const found = await CHOICES[want]({ user, where: place, now, opens: names, takeNew, until, shown });
+  const found = await CHOICES[want]({ user, where: place, now, opens: names, takeNew, until, shown, order });
   const already = new Set(shown);
   const fitting = (found.ideas || []).filter((idea) => Date.parse(idea.hide_after) > at.getTime());
   const left = fitting.filter((idea) => !already.has(idea.id));
-  if (left.length) return answer({ state: 'idea', idea: left[0], another: left.length > 1 });
+  if (left.length) {
+    return answer({ state: 'idea', idea: left[0], another: left.length > 1 || Boolean(found.more), actions: found.beside || [], ...(found.heading ? { heading: found.heading } : {}) });
+  }
   // Nothing found while something couldn't be read is not "nothing".
   if (found.failed?.length) return answer(couldntLook());
   if (found.ask) return answer({ state: 'ask', message: found.ask, actions: [button('ask', 'Ask Pantopus', 'filled', { text: null })] });
-  if (fitting.length) return answer({ state: 'nothing', message: say("That's all we have for now", 'You have seen everything that fits right now.'), actions: found.actions });
+  if (fitting.length || found.seen) return answer({ state: 'nothing', message: say("That's all we have for now", 'You have seen everything that fits right now.'), actions: found.actions });
   return answer({ state: 'nothing', message: found.nothing(), nearest: found.nearest || null, actions: found.actions });
 }
 

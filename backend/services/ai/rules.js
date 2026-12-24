@@ -142,6 +142,8 @@ const untilLabel = (config, endsMs) => `${lastBy(config, endsMs).toFormat('ccc, 
  * A weekly plan's `ends_at`: the start of its last game by `endsMs`, the date the card's Until shows, so the
  * rules list (which shows `ends_at`) says the same day. The run posts a game that starts at or before it.
  */
+/** The last date (ms) of a weekly plan that is kept going from now, or null for one without a valid slot. */
+const extendedTo = (config, now = Date.now()) => (validSlot(config) ? lastBy(config, now + WEEKS * WEEK_MS).toMillis() : null);
 const endsAtFor = (config, endsMs) => (validSlot(config) ? lastBy(config, endsMs).toUTC().toISO() : new Date(endsMs).toISOString());
 
 /**
@@ -770,6 +772,8 @@ async function changeRule(user, id, { enabled, extend } = {}) {
   const { data, error } = await supabaseAdmin.from('AgentRule').update({ ...fields, updated_at: new Date(now).toISOString() })
     .eq('id', row.id).eq('user_id', user.id).select(RULE_FIELDS).single();
   if (error) throw new Error(`Rule change failed: ${error.message}`);
+  // On again: "Home while you're away" doesn't ask about it any more (services/away).
+  if (fields.enabled) await require('../away/store').forget(user.id, row.id).catch((err) => logger.warn('rules.away_unforgotten', { ruleId: row.id, error: err.message }));
   return { rule: (await viewsOf([data]))[0] };
 }
 
@@ -1048,6 +1052,7 @@ module.exports = {
   eveningOf,
   memberPrefs,
   lastBy,
+  extendedTo,
   validSlot,
   KINDS,
   NOTICE_AHEAD_MS,

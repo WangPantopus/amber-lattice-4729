@@ -106,7 +106,8 @@ internal fun ChatItemMessage(
             if (item.messageId.startsWith("client_")) {
                 null
             } else {
-                { action ->
+                press@{ action ->
+                    if (model.justAnswered(item.messageId)) return@press
                     model.refuse(item.messageId, null)
                     when (action.needs) {
                         null -> model.answer(item, action)

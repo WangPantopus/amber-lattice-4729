@@ -8,7 +8,11 @@
 // deletes them by cascade. A standing rule's runs (origin rule, with their
 // action steps) are its history and are kept a year (§18.2). Your week and the
 // requests sent to someone at home (docs/product/autopilot-v2/12-your-week-
-// contract.md, section 9) are kept 90 days. Runs daily.
+// contract.md, section 9) are kept 90 days. A refund asked for on an order
+// (14-ordering-contract.md, section 11) is kept a year, and a table asked for
+// (15-friends-and-plans-contract.md, section 8) 90 days after its day. What was
+// done on "Home while you're away" goes 30 days after the trip (services/away,
+// its own hourly job, since the travel dates say when that is). Runs daily.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -16,6 +20,8 @@ const logger = require('../utils/logger');
 
 const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 const RULE_RUNS_KEEP_MS = 365 * 24 * 60 * 60 * 1000;
+// 90 days after the day of the table, which is at most 30 days after it was asked for.
+const TABLES_KEEP_MS = 120 * 24 * 60 * 60 * 1000;
 const BATCH = 500;
 // A day's run stops here; the next run picks up the rest.
 const MAX_BATCHES = 40;
@@ -92,16 +98,17 @@ async function purgeRuleRuns(cutoff) {
   return removed;
 }
 
-// Your weeks and requests to someone at home older than 90 days. One still open is closed first (services/homeAsks.js).
-async function purgeWeeks(cutoff) {
+// Your weeks and requests to someone at home older than 90 days, and refunds asked for after a year. One still open is closed
+// first (services/homeAsks.js, services/businessCommerce/orderHelp.js).
+async function purgeKinds(kinds, cutoff) {
   let removed = 0;
   for (let batch = 0; batch < MAX_BATCHES; batch++) {
-    const { data, error } = await supabaseAdmin.from('AgentRequest').select('id').in('kind', ['your_week', 'house_job', 'home_ask']).neq('status', 'waiting')
+    const { data, error } = await supabaseAdmin.from('AgentRequest').select('id').in('kind', kinds).neq('status', 'waiting')
       .lt('created_at', cutoff).order('created_at', { ascending: true }).limit(BATCH);
-    if (error) throw new Error(`Old weeks read failed: ${error.message}`);
+    if (error) throw new Error(`Old requests read failed: ${error.message}`);
     if (!data || !data.length) break;
     const { error: deleteError } = await supabaseAdmin.from('AgentRequest').delete().in('id', data.map((row) => row.id)).neq('status', 'waiting');
-    if (deleteError) throw new Error(`Old weeks delete failed: ${deleteError.message}`);
+    if (deleteError) throw new Error(`Old requests delete failed: ${deleteError.message}`);
     removed += data.length;
     if (data.length < BATCH) break;
   }
@@ -113,9 +120,11 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const steps = await purgeSteps(cutoff);
   const requests = await purgeEmptyChatRequests(cutoff);
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  const weeks = await purgeWeeks(cutoff);
-  if (steps || requests || ruleRuns || weeks) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks });
-  return { steps, requests, ruleRuns, weeks };
+  const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
+  const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
+  const tables = await purgeKinds(['table_ask'], new Date(now - TABLES_KEEP_MS).toISOString());
+  if (steps || requests || ruleRuns || weeks || refunds || tables) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables });
+  return { steps, requests, ruleRuns, weeks, refunds, tables };
 }
 
 module.exports = assistantAgentPurge;

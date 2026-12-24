@@ -1,7 +1,7 @@
 # Friends, plans and a table: telling the group, a friend's page, and asking a café on Pantopus
 
 **For:** the sessions that build part 4 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** agreed on December 24, 2026, with the defaults of section 13. Not built yet; it comes after contract 14, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 13. The server is built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** tell, link-friend, ask-cafe, cafe, cafe-table and table-lost in the drawings (08), under sections 5 and 10 of 07.
 
 ## Changes
@@ -11,6 +11,27 @@ Anything that changes after this page is agreed is listed here with its date and
 - **December 24, before building it, with the session that builds the website:**
   - **`plan_tell` in `opens`** (4.2). Today's item for the weather opens the assistant, which the website can't.
   - **Shapes that were open:** the actions `plan_tell_open` and `plan_change`, a plan nobody has joined, the message's id (section 4), the person's own routes (6.3) and the café's list (6.4).
+- **December 24, while building it:**
+  - **Every button is in `actions`, with its kind:** for the person `table_ask`, `table_take`, `table_let_go`, `table_withdraw` and `table_elsewhere` (with `plan_id`, `at` and `people`, to ask another café the same); for the café `table_hold`, `table_other_time`, `table_no`, `table_take_back` and `table_stop`, each with the `answer` it sends.
+  - **Answers are `{ "request": … }`,** and a refusal with `REQUEST_MOVED_ON` carries it too. The errors of `/tell` have the shape every plan route has: `{ "error": code, "message": sentence }`.
+  - **An offered time** comes as `offered_at`. After "Take it" on it, `plan_change` is there only while the plan still says the old time.
+  - **After the host moves or cancels a plan** that has a table, the answer of that request carries `table_question` (6.3).
+  - **Business Home** reads `table_requests` from the dashboard: `{ "count", "line", "request_id" }`, missing while nobody waits.
+  - **"Stop getting requests like this"** is `table_requests_off` in the ordering settings. The key is there once somebody has used it.
+  - **When it looks dry after all,** the sheet's `text` says so. At 30% to 50%, and when the forecast can't be read, `text` is empty and the words are the host's.
+  - **`still_coming.table_line`** is the line about a table, or `null`.
+- **December 24, after a review of the server:**
+  - **`plan_tell_open` for a lost table carries `request_id`.** Send it on: `GET /api/plans/{id}/tell?about=table&request_id=…`. Without it the last one lost is meant.
+  - **A lost table leaves Needs you** once the plan meets somewhere else or another café holds a table for it. For a plan that never met at that café, the second button is "Ask somewhere else" (6.5).
+  - **`table_question` comes only after a change of the time or the place,** and names the time the café holds, also when that is another one than was asked for.
+  - **All times of a table are by the café's clock,** on every page. An end at midnight is a quarter of an hour earlier, so that it reads as the right day.
+  - **The hours after midnight** belong to the day they began on, for holidays too.
+  - **A café with several places:** the line names the one that was asked.
+  - **A café that leaves Pantopus** gives up its tables: the person is told, as when it takes one back.
+  - **"We can't hold it any more"** is gone once the time of the table has come.
+  - **A friend's page says the date too** when the plan is a week or more away: "Maya changed the walk on Saturday, March 27".
+  - **Someone who isn't on the café's team** gets `403`, as everywhere in Business Mode (6.6).
+- **December 24, for "Ask for a table" on a café's page:** `GET /api/table-requests/places?business_id=…`, signed in and never cached, answers `{ "places": [{ "id", "name", "time_zone" }] }`: the café's places this person could ask in principle (6.1). It is empty when there is none: not a place to eat, no page, requests turned off, blocked either way, their own business, or no hours known. It doesn't say which. `404 TABLE_REQUESTS_OFF` with the switch off. Whether somebody may ask is never on the public page, which is partly cached. A time somebody types is read by the place's `time_zone`.
 
 ---
 
@@ -82,7 +103,7 @@ A friend's page also needs `plans_guest_answers`. The part belongs to the simple
 | Field | Example |
 |---|---|
 | `title` | "Tell your walking group?" |
-| `line` | "Rain is likely on Saturday: a 70% chance at 9:00" |
+| `line` | "70% chance of rain on Saturday at 9:00 AM" · two of them when two things are likely: "60% chance of rain on Saturday at 9:00 AM · Up to 98°F on Saturday" |
 | `text` | "Heads up: the forecast shows a 70% chance of rain for Saturday at 9:00 AM. I'll post here if we move it." The host can change every word. |
 | `goes_to` | `{ "count": 6, "line": "Goes to 6 people in the plan's chat", "names": "Dana, Jordan, Lee, Marcus, Priya and Sam" }` |
 | `not_reached` | `{ "line": "Not to Chris, who answered without an account. Their page shows changes to the plan." }` or `null` |
@@ -139,6 +160,7 @@ For someone without an account who is in, `GET /api/public/plans/{id}` gets `sti
   "line": "Meet at Mill Café at 9:00 AM on Saturday?",
   "place": { "name": "Mill Café", "address": "221 Mill Road" },
   "group_line": "7 of you",
+  "table_line": null,
   "yes": "I'll be there",
   "no": "Can't make it",
   "after_no": "Maya will know. You can change your answer until the walk starts."
@@ -183,7 +205,7 @@ All of these:
 
 "Ask Alder Cup" is `POST /api/table-requests` with the same fields and a `client_request_id`. Pressing twice asks once. The server looks at everything again, and answers `409 CANT_ASK_NOW` when it no longer holds.
 
-**The time to answer:** two days from now, or a day before the table, whichever comes first. For a table sooner than that, half the time that is left. When the café is closed at that time, its closing time before it. **There must be at least an hour of opening time before it.** Otherwise it can't be asked: "It's too soon for a request. Try calling them."
+**The time to answer:** two days from now, or a day before the table, whichever comes first. For a table less than two days away, half the time that is left. When the café is closed at that time, its closing time before it. **There must be at least an hour of opening time before it.** Otherwise it can't be asked: "It's too soon for a request. Try calling them."
 
 `CANT_ASK_NOW` says which of 6.1 no longer holds, in one sentence the app shows.
 
@@ -206,7 +228,7 @@ All of these:
 - **When a hold ends without an answer,** both read it on the request, and the café may give the table away. That is what "until Friday at noon" means. An hour before the end the person gets one notice.
 - **After "Take it" on another time** the plan still says 9:00, and so do the friends' pages. So the answer carries "Change the plan to 10:00 AM", which opens the plan's change screen filled in. Until then the friends' page says nothing about a table (section 5).
 - **It isn't a contract, and no money moves.** The person's page says so: "This is a promise between you and Alder Cup. Nothing is charged."
-- When the plan is moved or canceled while a table waits, is held or is taken, the host is asked: "Let the table go too?" Pantopus doesn't do it by itself.
+- When the plan is moved or canceled while a table waits, is held or is taken, the host is asked: "Let the table go too?" Pantopus doesn't do it by itself, and asks only when the time or the place has changed. The answer of `PATCH /api/plans/{id}` and of `…/cancel` carries `table_question`: `{ "title", "line": "Alder Cup is holding a table for 7, Saturday at 9:00 AM.", "actions" }` with "Let it go" (`table_let_go` or `table_withdraw`, with `request_id`) and "Keep it" (`keep`). It isn't there when the table still fits the plan.
 
 **The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body. `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
 
@@ -236,9 +258,9 @@ In Business Mode. For people on the team with `orders.manage` or `bookings.manag
 
 ### 6.5 When the table falls through
 
-The host gets one notice and an item in Needs you: "Alder Cup can't hold your table" · "Your 6 friends think you're meeting there on Saturday at 9:00." The second line is there only when the plan's place is that café.
+The host gets one notice and an item in Needs you: "Alder Cup can't hold your table" · "Your 6 friends think you're meeting there on Saturday at 9:00." The second line is there only when the plan's place is that café, and has the plan's own time. Otherwise: "It was for 7, Saturday at 9:00 AM."
 
-- **"Tell them"** is `plan_tell_open` with `about: "table"`. It opens the sheet of 4.1: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
+- **"Tell them"** is `plan_tell_open` with `about: "table"`. With `request_id`, which goes along. It opens the sheet of 4.1: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
 - **"Find another place first"** is `plan_change` with `plan_id` and `place: true`. It opens the plan's change screen at its list of places.
 - "No one is told until you see the message."
 
@@ -248,7 +270,8 @@ The host gets one notice and an item in Needs you: "Alder Cup can't hold your ta
 |---|---|---|
 | 400 | `INVALID_REQUEST` | |
 | 404 | `TABLE_REQUESTS_OFF` | The switch is off for the person, and they ask for a new table |
-| 404 | | Not their request, or not their café |
+| 404 | | Not their request |
+| 403 | `not_your_business`, `not_allowed` | Not on the café's team, or not allowed to answer |
 | 409 | `CANT_ASK_NOW` | 6.1 or the time to answer no longer holds |
 | 409 | `REQUEST_MOVED_ON` | Somebody was faster, or the time is over. The answer carries the request as it stands. |
 | 429 | `RATE_LIMITED` | |

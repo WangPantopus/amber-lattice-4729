@@ -4,8 +4,8 @@
 // Which one it is, their order and every word come from the server (GET /api/ai/needs-you?view=today).
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import Link from 'next/link';
 import { Check, ChevronRight, Sparkles } from 'lucide-react';
+import Link from './OnlineLink';
 import { BUSINESS_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
 
 export interface NeedButton {
@@ -53,7 +53,7 @@ export function NeedButtons({ buttons, title, className = '', business = false }
   return (
     <div className={`flex flex-wrap gap-2.5 ${className}`}>
       {buttons.map((button) => (button.href
-        ? <Link key={button.key} href={button.href} className={buttonLook(button.filled, business, long)} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
+        ? <Link key={button.key} href={button.href} onClick={button.onPress} className={buttonLook(button.filled, business, long)} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
         : <button key={button.key} type="button" onClick={button.onPress} disabled={button.waits} className={buttonLook(button.filled, business, long)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
     </div>
   );

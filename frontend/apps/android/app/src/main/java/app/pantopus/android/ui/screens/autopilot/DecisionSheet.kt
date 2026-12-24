@@ -250,7 +250,7 @@ private fun DecisionTitle(ui: DecisionUi) =
 
 /** Exactly what the other person reads. */
 @Composable
-private fun SentWords(words: String) =
+internal fun SentWords(words: String) =
     Text(
         words,
         fontSize = 16.sp,

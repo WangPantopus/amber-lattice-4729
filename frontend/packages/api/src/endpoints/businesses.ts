@@ -280,6 +280,10 @@ export interface BusinessDashboardResponse {
   commerce_settings?: CommerceSettings | null;
   /** New orders waiting for an answer (orders.manage). */
   pending_orders_count?: number;
+  /** Tables asked for and not answered yet; absent when there are none, or this person may not answer them. */
+  table_requests?: { count: number; line: string; request_id: string | null } | null;
+  /** Customers who ask for their money back and wait; absent when there are none, or this person may not refund. */
+  refund_asks?: { count: number; line: string; order_id: string | null } | null;
   pos_connections_summary?: PosConnectionSummary[];
 }
 

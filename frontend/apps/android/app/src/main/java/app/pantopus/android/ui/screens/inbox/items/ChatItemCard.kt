@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.chats.ChatItemActionDto
 import app.pantopus.android.data.api.models.chats.ChatItemCardDto
+import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -155,6 +156,8 @@ internal fun ChatItemCard(
 @Composable
 private fun Face(card: ChatItemCardDto) {
     val small = card.kind in SMALL_PICTURES
+    // A request is read whole: its time, and what happens without an answer, are at its end.
+    val lines = if (card.kind == "ask") Int.MAX_VALUE else 2
     if (card.imageUrl != null && !small) {
         AsyncImage(
             model = card.imageUrl,
@@ -176,11 +179,11 @@ private fun Face(card: ChatItemCardDto) {
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = PantopusColors.appText,
-                    maxLines = 2,
+                    maxLines = lines,
                     overflow = TextOverflow.Ellipsis,
                 )
                 card.detail?.let {
-                    Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = lines, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -211,7 +214,7 @@ private fun Foot(card: ChatItemCardDto) {
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = ink,
-                modifier = Modifier.clip(CircleShape).background(fill).padding(horizontal = Spacing.s2, vertical = 3.dp),
+                modifier = Modifier.clip(RoundedCornerShape(Radii.lg)).background(fill).padding(horizontal = Spacing.s2, vertical = 3.dp),
             )
         }
         Spacer(Modifier.weight(1f))
@@ -235,7 +238,9 @@ private fun Buttons(
     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         first?.let { AnswerButton(it, busy, Modifier.fillMaxWidth(), onAction) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            actions.filter { it != first }.forEach { AnswerButton(it, busy, Modifier.weight(1f), onAction) }
+            // At the largest text sizes one under another, as everywhere.
+            val place = if (largestText) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            actions.filter { it != first }.forEach { AnswerButton(it, busy, place, onAction) }
         }
         problem?.let { Text(it, fontSize = 12.sp, color = PantopusColors.error) }
     }

@@ -1594,6 +1594,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     const can = (permission) => access.isOwner || (access.permissions || []).includes(permission);
     const commerce = await require('../services/businessCommerce/orders').dashboardKeys(businessId, {
       orders: can('orders.manage'),
+      bookings: can('bookings.manage'),
       settings: { manage: can('catalog.manage'), money: can('finance.manage'), pause: can('orders.manage') },
     }).catch((err) => {
       logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });

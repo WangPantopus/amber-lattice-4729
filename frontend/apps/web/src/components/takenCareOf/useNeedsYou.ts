@@ -9,19 +9,24 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
 import { DISPATCH_LOOK, NEED_LOOK, OTHER_LOOK } from '@/components/hub/TodayHouse';
+import { answerNewTime } from '@/components/scheduling/NewTime';
 import { TODAY_COMING_UP_ID, requestPickupLight } from '@/components/place/detail/pickupSaved';
-import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { sayNotToday, saidNotToday } from '@/lib/findingThings';
-import { useFindingThings } from '@/lib/takenCareOf';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
+import { planChangePath } from '@/components/planMessages/planChange';
+import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
+import { ELSEWHERE, remember } from '@/components/tableRequests/elsewhere';
+import { mayMove, moveTable } from '@/components/tableRequests/moves';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
 import type { Look } from './parts';
-import { useSettling, type Settling } from './useSettling';
+import { askFirst, useSettling, type Settling } from './useSettling';
 
 /** Section 9's words, for when the server gives none. */
 export const DID_NOT_SAVE = 'That didn’t save. Try again.';
@@ -32,7 +37,7 @@ const COULD_NOT_CHECK = {
 
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
-  'business_orders', 'order', 'invoice', 'activity', 'week', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', 'away', 'chat', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -62,7 +67,15 @@ export interface NeedsYou {
   /** Something was found, but not everything could be checked. */
   incomplete: boolean;
   elsewhere: string | null;
+  /** While away: one line about home. Theirs alone, so it is drawn here and handed to nothing else. */
+  away: ai.NeedsYouToday['away'];
+  homeClock: ai.NeedsYouToday['home_clock'];
   takingCare: { count: number; paused: boolean; line: string | null } | null;
+  /** The group being told, on the sheet over the page (contract 15, section 4). */
+  telling: Tell | null;
+  closeTelling: () => void;
+  /** The group has been told: what needs them next may lead now. */
+  told: () => void;
   /** The task that can still be undone. */
   undoing: { title: string } | null;
   undo: () => void;
@@ -75,15 +88,19 @@ export interface NeedsYou {
   updating: boolean;
   /** The kinds of things listed, so the rest of Today doesn't say them twice. */
   types: ReadonlySet<string>;
+  /** And each thing itself (a task, a bill), by its id. */
+  subjects: ReadonlySet<string>;
 }
 
 /** `homeId`: the home Today shows. `onPickupDays`: shows the pickup days; without it, Today opens on them. */
 export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void; /** Whose Today this is: "Not today" is kept for them. Without one, no idea is shown. */ account?: string | null }): NeedsYou {
   const router = useRouter();
   const client = useQueryClient();
+  /** The first item on the screen, for the line under it when a new answer would lead with another. */
+  const firstShown = useRef<string | null>(null);
   const query = useQuery({
     queryKey: [...NEEDS_YOU_KEY, homeId],
-    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS),
+    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS, firstShown.current),
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -110,6 +127,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
 
   // ── Today's idea ──
   const finding = useFindingThings(enabled).on;
+  const online = useOnlineStatus().isOnline;
   const [refused, setRefused] = useState(0);
   const ideaOf = (from: ai.NeedsYouToday | undefined): ai.Idea | null => {
     const idea = finding && from?.state === 'quiet' ? from.idea ?? null : null;
@@ -132,9 +150,15 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latest, dataUpdatedAt, homeId]);
   useEffect(() => {
-    const back = () => { if (document.visibilityState === 'visible') takeNext(); };
+    // The clock first: after a sleep, also without a connection, what has passed goes before anything is read.
+    const back = () => { if (document.visibilityState === 'visible') { setNow(Date.now()); takeNext(); } };
+    const awake = () => setNow(Date.now());
     document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
+    for (const name of ['focus', 'pageshow', 'online', 'offline']) window.addEventListener(name, awake);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      for (const name of ['focus', 'pageshow', 'online', 'offline']) window.removeEventListener(name, awake);
+    };
   }, [takeNext]);
 
   // Any notice may be about an order, a bill, a booking, a letter or a task: read again, once for several at a time.
@@ -152,6 +176,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const answer = from?.answer;
   const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
   const left = from ? stillThere(from) : [];
+  const firstId = left[0]?.id ?? null;
+  useEffect(() => { firstShown.current = firstId; }, [firstId]);
   // Wakes up when the next one's time has passed, and reads the list again.
   const idea = ideaOf(answer);
   const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)), idea?.hide_after ? Date.parse(idea.hide_after) : Infinity);
@@ -180,6 +206,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   }, [account, zone]);
 
   // ── Buttons ──
+  const [telling, setTelling] = useState<Tell | null>(null);
+  const closeTelling = useCallback(() => setTelling(null), []);
+  const told = useCallback(() => { act(); void refetch(); }, [act, refetch]);
   const [busy, setBusy] = useState<string | null>(null);
   const showPickupDays = useCallback(() => {
     if (onPickupDays) { onPickupDays(); return; }
@@ -188,7 +217,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   }, [onPickupDays, router]);
   const answerPlan = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
     if (busy) return;
-    if (!action.coming && !(await confirmStore.open({ title: 'Leave this plan and its chat?', confirmLabel: 'Leave plan', cancelLabel: 'Not now', variant: 'destructive' }))) return;
+    if (!action.coming && !(await askFirst({ title: 'Leave this plan and its chat?', confirmLabel: 'Leave plan', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setBusy(`${item.id}:${i}`);
     try {
       await plans.stillComing(action.plan_id as string, action.coming === true);
@@ -215,6 +244,32 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       setBusy(null);
     }
   };
+  // A table's answer (contract 15, 6.3). What it leaves to decide, such as moving the plan to the time the café offered, is
+  // on its own page.
+  const table = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    // An offer is refused, a held table is let go: the item's own words say which.
+    if (busy || !(await mayMove(action.kind, /^no\b/i.test(action.label)))) return;
+    setBusy(`${item.id}:${i}`);
+    const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string);
+    if (words) toast.error(words);
+    if (request) {
+      if (!words && request.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${request.id}`);
+      else if (!words) toast.success(request.title);
+      act();
+      await refetch();
+    }
+    setBusy(null);
+  };
+  // A business's new time for a booking: a yes counts only for the time that was here to read.
+  const newTime = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    if (busy) return;
+    setBusy(`${item.id}:${i}`);
+    const { done, words } = await answerNewTime(action.booking_id as string, action.start_at as string, action.kind === 'booking_new_time_yes');
+    if (!done && words) toast.info(words);
+    act();
+    await refetch();
+    setBusy(null);
+  };
   const buttonOf = (item: ai.NeedItem, action: ai.NeedAction, i: number): NeedButton[] => {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
@@ -227,6 +282,13 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
           ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
       case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
+      case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
+      case 'table_take':
+      case 'table_let_go': return action.request_id ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
+      case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
+      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
+      case 'booking_new_time_yes':
+      case 'booking_new_time_no': return action.booking_id && action.start_at ? [{ ...button, onPress: () => { void newTime(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
       default: return [];
     }
@@ -242,7 +304,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const [lead = null, ...others] = needs;
   // The app took one off itself: only how many are left is still known, not what comes next.
   const same = left.length === total ? latest : undefined;
-  const moreLine = others.length === 0 ? null : same ? same.more_line ?? answer?.more_line ?? null : `${others.length} more`;
+  // While another item stays first, the newest answer's own line leaves out the one it would lead with.
+  const kept = !!same && !!same.lead && same.lead.id !== left[0]?.id;
+  const moreLine = others.length === 0 ? null : same ? (kept ? same.more_line_kept : null) ?? same.more_line ?? answer?.more_line ?? null : `${others.length} more`;
   const state = answer?.state;
   const failed = !answer && (query.isError || (query.fetchStatus === 'paused' && !query.data));
   const problem = failed ? COULD_NOT_CHECK : state === 'partial' && !lead ? answer?.problem ?? COULD_NOT_CHECK : null;
@@ -259,7 +323,12 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     problem,
     incomplete: state === 'partial' && !!lead,
     elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
+    away: latest?.away ?? null,
+    homeClock: latest?.home_clock ?? null,
     takingCare: latest?.taking_care ?? null,
+    telling,
+    closeTelling,
+    told,
     undoing: undoing ? { title: undoing.title } : null,
     undo,
     settling,
@@ -268,5 +337,6 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     readAt: dataUpdatedAt,
     updating: query.isFetching && !!answer,
     types: new Set(left.map((item) => item.type)),
+    subjects: new Set(left.flatMap((item) => (item.subject?.id ? [item.subject.id] : []))),
   };
 }
