@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.CareButton
@@ -411,36 +410,5 @@ fun UpdatingLine(
             PantopusIconImage(PantopusIcon.WifiOff, null, size = 15.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)
         }
         Text(words, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
-    }
-}
-
-/** Made-up content, for the previews only. */
-private val PREVIEW_LEAD =
-    NeedsYouNowUi.Lead(
-        NeedsYouLeadUi(
-            id = "1",
-            type = "task_assigned",
-            icon = PantopusIcon.ListChecks,
-            tone = CareTone.Sky,
-            title = "Put out Sam's sports bag",
-            subtitle = "By the door",
-            line = "By 7:40",
-            buttons = listOf(NeedsYouButtonUi("done", "Done") {}, NeedsYouButtonUi("open", "Open") {}),
-        ),
-        NeedsYouMoreUi("2 more, next by 7:40") {},
-    )
-
-@Preview(showBackground = true, widthDp = 412, backgroundColor = 0xFFF6F7F9)
-@Preview(showBackground = true, widthDp = 412, backgroundColor = 0xFFF6F7F9, fontScale = 2f)
-@Composable
-private fun NeedsYouNowPreview() {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TodayAskBar(onAsk = {})
-        NeedsYouNow(PREVIEW_LEAD)
-        TakingCareLine("Pantopus is taking care of 3 things", {})
-        NeedsYouNow(NeedsYouNowUi.Quiet("You're all set.", "Enjoy your afternoon."))
-        NeedsYouNow(
-            NeedsYouNowUi.Unchecked(NeedsYouUncheckedUi("We couldn't check what needs you", "Something may be waiting.", "Try again", false) {}),
-        )
     }
 }

@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.CareButton
@@ -267,59 +266,4 @@ private fun LatelyRow(
         onClick = if (run.opens) ({ onOpen(run) }) else null,
         modifier = Modifier.testTag("careThing.run"),
     )
-}
-
-/** Made-up content, for the previews only. */
-private val PREVIEW =
-    TakenCareUi(
-        paused = null,
-        comingUp =
-            listOf(
-                CareRowUi("1", PantopusIcon.Trash2, CareTone.Home, "Pickup reminder for Sam", "The evening before Thursday's pickup"),
-                CareRowUi("2", PantopusIcon.Clock, CareTone.Sky, "Check back on the gutter quote", "Thursday at 9:00 AM"),
-                CareRowUi("3", PantopusIcon.Users, CareTone.Sky, "Saturday walk", "Posts again Saturday at 10:30 AM"),
-                CareRowUi("4", PantopusIcon.Flag, CareTone.Home, "Pickleball near you", "Whenever one is posted"),
-            ),
-        doneProblem = null,
-        doneToday = listOf(CareRowUi("5", PantopusIcon.Clock, CareTone.Sky, "Checked on the car service", "You got a reminder at 9:00 AM")),
-        hasEarlier = true,
-        off =
-            listOf(
-                CareRowUi(
-                    "6",
-                    PantopusIcon.Pause,
-                    CareTone.Muted,
-                    "Sunday potluck",
-                    "Stopped: nobody joined two weeks in a row",
-                    action = "Turn on",
-                ),
-            ),
-    )
-
-@Preview(showBackground = true, widthDp = 412, heightDp = 915)
-@Preview(showBackground = true, widthDp = 412, heightDp = 1600, fontScale = 2f)
-@Composable
-private fun TakenCarePreview() {
-    CarePage("Taken care of", onBack = {}, action = { PauseAllButton("Pause all", {}, it) }) {
-        TakenCareList(PREVIEW, TakenCareActions({}, {}, {}, {}))
-    }
-}
-
-@Preview(showBackground = true, widthDp = 412, heightDp = 915)
-@Composable
-private fun CareThingPreview() {
-    CarePage("Saturday walk", onBack = {}) {
-        CareThingContent(
-            CareThingUi(
-                title = "Saturday walk",
-                sentence = "Post “Saturday walk” again every Saturday, 9:00 to 10:30 AM, at Riverfront Park, until May 22.",
-                nextTitle = "Next: this Saturday at 10:30 AM",
-                nextWords = "Once this week's walk has ended, next week's goes up. People nearby will see it.",
-                controls = listOf(CareControlUi("pause", "Pause"), CareControlUi("delete", "Delete")),
-                lately = listOf(CareRowUi("r1", PantopusIcon.Users, CareTone.Sky, "February 27", "Posted · 6 came")),
-            ),
-            onControl = {},
-            onOpenRun = {},
-        )
-    }
 }
