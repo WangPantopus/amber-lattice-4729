@@ -1902,7 +1902,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
               {showOwnerOnly && (
                 <div className="flex flex-col gap-7 pb-4">
                   <MonthLine />
-                  <AccountSection />
+                  <AccountSection saved />
                 </div>
               )}
             </div>
