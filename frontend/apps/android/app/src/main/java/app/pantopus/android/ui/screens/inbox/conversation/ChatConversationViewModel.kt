@@ -61,6 +61,7 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.sharein.ShareInRequest
+import app.pantopus.android.ui.screens.calls.ChatCallLine
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -4706,6 +4707,9 @@ class ChatConversationViewModel
         /** A server-written message: its quote or money card, or else its own line. */
         private fun systemRowOf(message: ChatMessageDto): ChatTimelineRow {
             quoteCards.cardOf(message)?.let { return ChatTimelineRow.QuoteCard(message.id, it) }
+            ChatCallLine.of(message.resolvedType, message.metadata)?.let {
+                return ChatTimelineRow.VoiceCall(message.id, it, isMine = message.userId == messageIdentityId, time = stampLabel(message))
+            }
             val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, message.resolvedText)
             return ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy))
         }

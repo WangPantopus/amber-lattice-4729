@@ -7,14 +7,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.core.notifications.LiveCards
@@ -56,6 +61,8 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.guidance.GuidanceDebug
 import app.pantopus.android.ui.navigation.PantopusNavHost
+import app.pantopus.android.ui.screens.calls.CallBar
+import app.pantopus.android.ui.screens.calls.CallManager
 import app.pantopus.android.ui.screens.feed.reinvented.after.PostcardWidgetSync
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
@@ -149,6 +156,9 @@ class MainActivity : FragmentActivity() {
     /** The guidance cards' record: app opens (a cold start, or a return after 30 minutes) and the seen cards. */
     @Inject lateinit var guidance: GuidanceRepository
 
+    /** Voice calls ring and go on whatever screen is open. */
+    @Inject lateinit var callManager: CallManager
+
     /**
      * App-wide [ToastController]. Survives configuration changes via the
      * Activity instance. Feature view-models can grab the same instance
@@ -184,6 +194,7 @@ class MainActivity : FragmentActivity() {
         publicScheduling.start()
         postcardWidget.start()
         guidance.start()
+        callManager.start()
         observeAppLockPrivacyHold()
         lifecycleScope.launch {
             authRepository.state.collect { state ->
@@ -231,7 +242,8 @@ class MainActivity : FragmentActivity() {
                 // The app is always light: paint the band it leaves so a dark system
                 // theme's window background never sits behind dark status-bar icons.
                 // A tap or a scroll outside the text box puts the keyboard away, on every screen.
-                Box(
+                val call = callManager.showing.collectAsStateWithLifecycle().value
+                Column(
                     modifier =
                         Modifier
                             .closesKeyboardOnTapOrScroll()
@@ -241,8 +253,13 @@ class MainActivity : FragmentActivity() {
                             .windowInsetsPadding(WindowInsets.displayCutout)
                             .clipToBounds(),
                 ) {
-                    PantopusNavHost()
-                    ToastHost(controller = toastController)
+                    CallBar()
+                    // Under a call's bar the pages start below it, so it never lies over a Back or Close button.
+                    val belowBar = if (call?.hasBar == true) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+                    Box(Modifier.fillMaxWidth().weight(1f).then(belowBar)) {
+                        PantopusNavHost()
+                        ToastHost(controller = toastController)
+                    }
                 }
             }
         }

@@ -515,6 +515,8 @@ fun ChatConversationScreen(
                         onOpenProfile = profileTapFor(args.mode, conversationMode, onOpenProfile),
                         momentsUserId =
                             (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
+                        callUserId =
+                            (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
                         onNewAiChat = viewModel::startNewAiConversation,
                         onDeleteAiChat = { showAiDeleteConfirm = true },
                         isDeletingAiChat = isDeletingAi,

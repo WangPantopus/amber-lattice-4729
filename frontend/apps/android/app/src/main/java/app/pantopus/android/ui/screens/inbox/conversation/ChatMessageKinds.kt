@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.inbox.conversation
 import androidx.compose.runtime.Composable
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
 import app.pantopus.android.data.api.models.chats.resolvedText
+import app.pantopus.android.ui.screens.calls.ChatCallLineRow
 import app.pantopus.android.ui.screens.inbox.items.ChatItemMessage
 
 /**
@@ -24,6 +25,7 @@ internal fun ChatTimelineRowView(
         is ChatTimelineRow.TopicDivider -> TopicDividerRow(label = row.label)
         is ChatTimelineRow.BroadcastReference -> BroadcastReferenceCard(reference = row.reference)
         is ChatTimelineRow.SystemNote -> SystemNoteRow(text = row.text)
+        is ChatTimelineRow.VoiceCall -> ChatCallLineRow(row.messageId, row.line, row.isMine, row.time)
         is ChatTimelineRow.MoneyCard ->
             ChatMoneyCardRow(row.model, moneyCardActions, footer = reviewPrompt.footerFor(row.model.card.invoiceId))
         is ChatTimelineRow.QuoteCard ->
