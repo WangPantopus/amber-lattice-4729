@@ -28,7 +28,7 @@ struct NeedsYouLead: View {
             Button(action: onOpen) {
                 HStack(alignment: .top, spacing: 14) {
                     if !typeSize.isAccessibilitySize {
-                        NeedsYouPicture(kind: thing.kind, size: 46)
+                        NeedsYouPicture(look: thing.picture, size: 46)
                     }
                     NeedsYouWords(thing: thing, large: true, isNamedAbove: isNamedAbove)
                         // One line of words stands level with the middle of the picture.
@@ -137,7 +137,7 @@ struct NeedsYouRow: View {
         Button(action: onOpen) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 if !typeSize.isAccessibilitySize {
-                    NeedsYouPicture(kind: thing.kind, size: 38)
+                    NeedsYouPicture(look: thing.picture, size: 38)
                 }
                 NeedsYouWords(thing: thing, large: false)
                 Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
@@ -192,11 +192,10 @@ struct NeedsYouWords: View {
 }
 
 struct NeedsYouPicture: View {
-    let kind: String
+    let look: NeedsYouLook
     let size: CGFloat
 
     var body: some View {
-        let look = NeedsYouLook.of(kind)
         RoundedRectangle(cornerRadius: size > 40 ? 13 : 11, style: .continuous)
             .fill(look.background)
             .frame(width: size, height: size)

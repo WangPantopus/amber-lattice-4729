@@ -21,6 +21,18 @@ enum DesignedWeather {
         }
     }
 
+    /// The pictures show a morning or a midday sky, whatever the hour is now.
+    static func calendar(_ sky: DesignedDay.Sky) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let now = calendar.dateComponents([.hour, .minute], from: Date())
+        let wanted = sky == .morning ? 7 * 60 + 15 : 12 * 60 + 15
+        let minutes = wanted - (now.hour ?? 0) * 60 - (now.minute ?? 0)
+        let offset = minutes < -12 * 60 ? minutes + 24 * 60 : minutes
+        calendar.timeZone = TimeZone(secondsFromGMT: offset * 60) ?? .autoupdatingCurrent
+        return calendar
+    }
+
     private static func make(
         _ now: Double, _ code: WeatherConditionCode, _ label: String, _ high: Double, _ low: Double
     ) -> PlaceWeatherData {
@@ -47,8 +59,16 @@ enum DesignedDays {
         subtitle: "Mill Caf\u{E9} \u{00B7} $6.25",
         line: "We\u{2019}ll order it unless you skip by 7:25",
         group: "Before 8:00",
-        acts: [act("Skip today"), act("Change")]
+        acts: [act("Skip today"), act("Change")],
+        look: DesignedDecisions.coffee
     )
+
+    /// The same coffee as a row: "Skip by 7:25".
+    private static let coffeeRow: NeedsYouThing = {
+        var row = coffeeThing
+        row.line = "Skip by 7:25"
+        return row
+    }()
 
     private static func act(_ label: String, isMain: Bool = false) -> NeedsYouAct {
         NeedsYouAct(kind: .open(link: "designed"), label: label, isMain: isMain)
@@ -72,10 +92,10 @@ enum DesignedDays {
         standing: .items,
         things: [
             thing("orders", "business_orders", "2 new orders at Chen Ceramics", "Waiting 4 minutes", "Before 8:00"),
-            coffeeThing,
+            coffeeRow,
             thing("bag", "task", "Put out Sam\u{2019}s sports bag", "By the door by 7:40", "Before 8:00"),
             thing("friends", "plan_requests", "2 friends want to join Saturday", "Lee and Marcus", "Today"),
-            thing("gutter", "dispatch_changed", "New day for the gutter crew", "Monday, March 8 \u{00B7} $145", "Today"),
+            thing("gutter", "dispatch_quotes", "New day for the gutter crew", "Monday, March 8 \u{00B7} $145", "Today"),
             thing("water", "bill", "Water bill", "$61.20, due today", "Today")
         ],
         moreLine: "5 more, next by 7:25",
@@ -240,9 +260,10 @@ enum DesignedDays {
                 YourWeek.Ask(
                     id: "join",
                     faces: [
-                        YourWeek.Ask.Face(initial: "L", tint: Theme.Color.primaryInk, background: Theme.Color.primary50),
-                        YourWeek.Ask.Face(initial: "M", tint: Theme.Color.warningStrong, background: Theme.Color.warningBg)
+                        YourWeek.Ask.Face(initial: "L", tint: Theme.Color.primaryInk, background: Theme.Color.primary100),
+                        YourWeek.Ask.Face(initial: "M", tint: Theme.Color.warningStrong, background: Theme.Color.warmAmberBg)
                     ],
+                    look: DesignedDecisions.people,
                     shortTitle: "2 friends want to join Saturday",
                     shortLine: "Lee and Marcus",
                     title: "Lee and Marcus want to join Saturday",

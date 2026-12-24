@@ -72,15 +72,36 @@ struct QuietSky: View {
             ZStack {
                 LinearGradient(colors: [sky.top.color, sky.mid.color, sky.bottom.color], startPoint: .top, endPoint: .bottom)
                 Circle()
+                    .fill(RadialGradient(
+                        colors: [Theme.Color.warningLight.opacity(0.7), Theme.Color.warningLight.opacity(0)],
+                        center: .center,
+                        startRadius: 14,
+                        endRadius: 52
+                    ))
+                    .frame(width: 104, height: 104)
+                    .position(x: size.width * 0.62, y: size.height * 0.24)
+                Circle()
                     .fill(Theme.Color.warningLight)
                     .frame(width: 34, height: 34)
                     .position(x: size.width * 0.62, y: size.height * 0.24)
+                cloud.opacity(0.35).position(x: size.width * 0.42, y: size.height * 0.14)
+                cloud.position(x: size.width * 0.81, y: size.height * 0.2)
                 hill(size, top: 0.74, lift: 0.1).fill(Theme.Color.home.opacity(0.55))
                 hill(size, top: 0.86, lift: 0.05).fill(Theme.Color.home)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .accessibilityHidden(true)
+    }
+
+    private var cloud: some View {
+        ZStack(alignment: .bottom) {
+            Capsule().frame(width: 50, height: 16)
+            Circle().frame(width: 24, height: 24).offset(x: 3, y: -4)
+            Circle().frame(width: 16, height: 16).offset(x: -11, y: -4)
+        }
+        .foregroundStyle(Theme.Color.appTextInverse)
+        .compositingGroup()
     }
 
     private func hill(_ size: CGSize, top: CGFloat, lift: CGFloat) -> Path {
@@ -128,27 +149,10 @@ struct OneAnswerView: View {
             TakenCareTopBar(title: answer.heading, subtitle: answer.near, onBack: onBack)
             ScrollView {
                 WideColumns {
-                    map
+                    OneAnswerMap(answer: answer, isAlone: true)
                         .placeColumn(.leading, order: 0)
-                    PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                        VStack(alignment: .leading, spacing: Spacing.s1) {
-                            Text(answer.title)
-                                .scaledFont(21, weight: .bold)
-                                .foregroundStyle(Theme.Color.appText)
-                                .accessibilityAddTraits(.isHeader)
-                            Text(answer.line)
-                                .scaledFont(16)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .padding(.bottom, Spacing.s2)
-                            DecisionButton(act: Decision.Act(id: "yes", title: answer.yes), action: onYes)
-                            DecisionButton(act: Decision.Act(id: "another", title: answer.another, style: .quiet), action: onAnother)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 18)
-                        .padding(.bottom, Spacing.s3)
-                    }
-                    .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    OneAnswerCard(answer: answer, onYes: onYes, onAnother: onAnother)
+                        .placeColumn(.trailing, order: 1)
                 }
                 .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
@@ -158,6 +162,54 @@ struct OneAnswerView: View {
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("oneAnswer.screen")
+    }
+}
+
+/// Its words and buttons, under the map in one card on a phone; beside the map where two columns fit.
+private struct OneAnswerCard: View {
+    let answer: OneAnswer
+    let onYes: () -> Void
+    let onAnother: () -> Void
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s0) {
+            OneAnswerMap(answer: answer, isAlone: false)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(answer.title)
+                    .scaledFont(21, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                Text(answer.line)
+                    .scaledFont(16)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.bottom, Spacing.s2)
+                DecisionButton(act: Decision.Act(id: "yes", title: answer.yes), action: onYes)
+                DecisionButton(act: Decision.Act(id: "another", title: answer.another, style: .quiet), action: onAnother)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, 18)
+            .padding(.bottom, Spacing.s3)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+    }
+}
+
+/// The place on a map: alone in its column where there are two, else the top of the card. Only one of the two draws.
+private struct OneAnswerMap: View {
+    let answer: OneAnswer
+    let isAlone: Bool
+    @Environment(\.wideColumnsSplit) private var isSplit
+
+    var body: some View {
+        if isAlone == isSplit {
+            let shape = RoundedRectangle(cornerRadius: isAlone ? Radii.xl : 0, style: .continuous)
+            map
+                .frame(height: 320)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(isAlone ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
+                .accessibilityLabel("Map of \(answer.title)")
+        }
     }
 
     private var map: some View {
@@ -174,9 +226,5 @@ struct OneAnswerView: View {
                 }
             }
         }
-        .frame(height: 320)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-        .accessibilityLabel("Map of \(answer.title)")
     }
 }

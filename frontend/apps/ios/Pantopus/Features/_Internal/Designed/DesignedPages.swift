@@ -254,6 +254,7 @@ struct DesignedAskView: View {
 struct DesignedCafeHome: View {
     @State var decision: Decision?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let quick: [(icon: PantopusIcon, title: String)] = [
         (.creditCard, "Take payment"), (.circleSlash, "Mark sold out"), (.fileText, "Send invoice"), (.camera, "Post a Moment")
@@ -270,6 +271,9 @@ struct DesignedCafeHome: View {
                     Text("Open for orders").scaledFont(14, weight: .semibold).foregroundStyle(Theme.Color.business)
                 }
                 Spacer(minLength: 0)
+                Icon(.messageCircle, size: 21, color: Theme.Color.appText)
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
             }
             .padding(Spacing.s2)
             .background(Theme.Color.businessBg)
@@ -297,7 +301,7 @@ struct DesignedCafeHome: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 14) {
-                        NeedsYouPicture(kind: "business_orders", size: 46)
+                        NeedsYouPicture(look: .of("business_orders"), size: 46)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("2 new orders").scaledFont(19, weight: .semibold).foregroundStyle(Theme.Color.appText)
                             Text("The oldest has waited 4 minutes").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
@@ -328,7 +332,11 @@ struct DesignedCafeHome: View {
     }
 
     private var tiles: some View {
-        FittingColumns(minimum: 150, most: 2, spacing: 10) {
+        // Two by two on a phone as well; one under the other at the largest text sizes.
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2),
+            spacing: 10
+        ) {
             ForEach(Self.quick, id: \.title) { item in
                 VStack(alignment: .leading, spacing: 10) {
                     Icon(item.icon, size: 21, color: Theme.Color.business)

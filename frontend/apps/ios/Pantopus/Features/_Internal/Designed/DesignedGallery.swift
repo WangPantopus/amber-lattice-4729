@@ -226,17 +226,21 @@ private struct DesignedFirstVisit: View {
     @State private var shows = false
 
     var body: some View {
-        FirstVisitView(choices: DesignedDays.firstVisit, onChoose: { _ in decision = DesignedDecisions.whereAreYou }, onAsk: {})
-            .decision($decision) { _, _ in
-                decision = nil
-                shows = true
-            }
-            .navigationDestination(isPresented: $shows) {
-                OneAnswerView(answer: DesignedDays.answer, onBack: { shows = false }, onYes: {}, onAnother: {})
-                    .readableColumn()
-                    .toolbar(.hidden, for: .navigationBar)
-            }
-            .onAppear { if asksWhere { decision = DesignedDecisions.whereAreYou } }
+        VStack(spacing: 0) {
+            DesignedHeader(place: "No address yet")
+            FirstVisitView(choices: DesignedDays.firstVisit, onChoose: { _ in decision = DesignedDecisions.whereAreYou }, onAsk: {})
+        }
+        .background(Theme.Color.appBg)
+        .decision($decision) { _, _ in
+            decision = nil
+            shows = true
+        }
+        .navigationDestination(isPresented: $shows) {
+            OneAnswerView(answer: DesignedDays.answer, onBack: { shows = false }, onYes: {}, onAnother: {})
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .onAppear { if asksWhere { decision = DesignedDecisions.whereAreYou } }
     }
 }
 

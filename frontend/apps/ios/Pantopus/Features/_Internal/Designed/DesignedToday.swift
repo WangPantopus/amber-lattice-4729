@@ -57,7 +57,7 @@ struct DesignedTodayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            DesignedHeader(place: day.place, date: day.date, half: day.middle == .away ? nil : day.around ? .around : .home)
             ScrollView {
                 if day.around { around } else { home }
             }
@@ -74,48 +74,28 @@ struct DesignedTodayView: View {
         }
     }
 
-    // MARK: The top
-
-    private var header: some View {
-        VStack(spacing: Spacing.s2) {
-            HStack(alignment: .top) {
-                Icon(.menu, size: 22, color: Theme.Color.appText).frame(width: 40, height: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                        Text("Today").scaledFont(22, weight: .bold).foregroundStyle(Theme.Color.appText)
-                        Text(day.date).scaledFont(14, weight: .semibold).foregroundStyle(Theme.Color.appTextMuted)
-                    }
-                    Text(day.place).scaledFont(13, weight: .medium).foregroundStyle(Theme.Color.appTextMuted)
-                }
-                Spacer(minLength: 0)
-                Icon(.search, size: 21, color: Theme.Color.appText).frame(width: 40, height: 40)
-                Icon(.plus, size: 19, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.Color.primarySolid, in: Circle())
-                    .frame(width: 40, height: 40)
-                Icon(.messageCircle, size: 21, color: Theme.Color.appText).frame(width: 40, height: 40)
-            }
-            .padding(.horizontal, Spacing.s2)
-            TodayHalfSwitch(half: .constant(day.around ? .around : .home))
-                .padding(.horizontal, Spacing.s4)
-        }
-        .padding(.vertical, Spacing.s2)
-        .accessibilityHidden(true)
-    }
-
     // MARK: At home
 
     private var home: some View {
         PlaceColumns(groupsOnPhones: true) {
             if let age = day.age {
-                TodayAgeLine(words: age, isUpdating: day.isUpdating).placeColumn(.leading, order: 0)
+                Group {
+                    if day.middle == .away {
+                        DecisionNote(note: Decision.Note(words: age, tone: .warning, icon: .wifiOff))
+                    } else {
+                        TodayAgeLine(words: age, isUpdating: day.isUpdating)
+                    }
+                }
+                .placeColumn(.leading, order: 0)
             }
             if typeSize.isAccessibilitySize {
                 middle.placeColumn(.leading, order: 1)
             }
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 sky
-                TodayAskBar { toast = ToastMessage(text: "Ask Pantopus opens here.") }
+                if day.middle != .away {
+                    TodayAskBar { toast = ToastMessage(text: "Ask Pantopus opens here.") }
+                }
             }
             .padding(.top, Spacing.s3)
             .placeColumn(.leading, order: 2, trimsTop: Spacing.s3)
@@ -137,7 +117,7 @@ struct DesignedTodayView: View {
 
     @ViewBuilder private var sky: some View {
         if let weather = DesignedWeather.data(day.sky) {
-            TodaySkyHero(data: weather, sun: nil)
+            TodaySkyHero(data: weather, sun: nil, calendar: DesignedWeather.calendar(day.sky))
         } else if day.sky == .broken {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
@@ -172,9 +152,7 @@ struct DesignedTodayView: View {
                 RightNowCard(
                     idea: idea,
                     isOpenBeside: decision?.id == "lunch" && WideLayout.isBigScreen,
-                    onYes: {
-                    decision = DesignedDecisions.lunch
-                },
+                    onYes: { decision = DesignedDecisions.lunch },
                     onNo: { ideas += 1 }
                 )
             case .loading:
@@ -239,7 +217,8 @@ struct DesignedTodayView: View {
                         id: "free",
                         kind: "plan_alert",
                         title: "You\u{2019}re free until 9:45",
-                        subtitle: "Then it\u{2019}s a 12-minute walk to your 10:00."
+                        subtitle: "Then it\u{2019}s a 12-minute walk to your 10:00.",
+                        look: NeedsYouLook(.navigation, Theme.Color.home, Theme.Color.homeBg)
                     ),
                     onOpen: {},
                     onAct: { _ in }
@@ -321,6 +300,42 @@ private struct DesignedCouldNotLoad: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 18)
         }
+    }
+}
+
+/// Today's own header, drawn for the pictures: it opens nothing here.
+struct DesignedHeader: View {
+    let place: String
+    var date = "Tue, Mar 2"
+    var half: TodayHalf?
+
+    var body: some View {
+        VStack(spacing: Spacing.s2) {
+            HStack(alignment: .top) {
+                Icon(.menu, size: 22, color: Theme.Color.appText).frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                        Text("Today").scaledFont(22, weight: .bold).foregroundStyle(Theme.Color.appText)
+                        Text(date).scaledFont(14, weight: .semibold).foregroundStyle(Theme.Color.appTextMuted)
+                    }
+                    Text(place).scaledFont(13, weight: .medium).foregroundStyle(Theme.Color.appTextMuted)
+                }
+                Spacer(minLength: 0)
+                Icon(.search, size: 21, color: Theme.Color.appText).frame(width: 40, height: 40)
+                Icon(.plus, size: 19, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.Color.primarySolid, in: Circle())
+                    .frame(width: 40, height: 40)
+                Icon(.messageCircle, size: 21, color: Theme.Color.appText).frame(width: 40, height: 40)
+            }
+            .padding(.horizontal, Spacing.s2)
+            if let half {
+                TodayHalfSwitch(half: .constant(half))
+                    .padding(.horizontal, Spacing.s4)
+            }
+        }
+        .padding(.vertical, Spacing.s2)
+        .accessibilityHidden(true)
     }
 }
 

@@ -51,7 +51,10 @@ struct DecisionView: View {
     // MARK: What it is
 
     private var heading: some View {
-        HStack(alignment: .top, spacing: 14) {
+        let layout = decision.isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        return layout {
             if let look = decision.look, !isLargest {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(look.background)
@@ -268,9 +271,12 @@ struct DecisionView: View {
     private func button(_ act: Decision.Act) -> some View {
         // At the largest sizes the second choice has an edge too, so it reads as a button among large words.
         DecisionButton(act: isLargest && act.style == .quiet ? act.outlined : act, side: decision.side) {
+            // Its colors say that it rests, so it isn't dimmed as a disabled button is.
+            guard !decision.isBusy, act.isEnabled else { return }
             onTap(.act(act.id, choice: choice))
         }
-        .disabled(decision.isBusy || !act.isEnabled)
+        .accessibilityRespondsToUserInteraction(!decision.isBusy && act.isEnabled)
+        .allowsHitTesting(!(decision.isBusy || !act.isEnabled))
     }
 
     @ViewBuilder private var ifNothing: some View {

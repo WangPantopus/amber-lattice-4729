@@ -44,7 +44,7 @@ private struct DecisionPresenter: ViewModifier {
             )
             .onChange(of: decision, initial: true) { before, now in
                 guard let now else { return }
-                if before?.id != now.id { choice = now.choices.first?.id }
+                if last == nil || before?.id != now.id { choice = now.choices.first?.id }
                 last = now
             }
     }

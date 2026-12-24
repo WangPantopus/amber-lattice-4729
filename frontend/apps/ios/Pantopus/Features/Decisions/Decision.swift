@@ -110,6 +110,8 @@ struct Decision: Identifiable, Equatable {
     var side = Side.person
     /// It says what just happened: a round picture over centered words.
     var isCentered = false
+    /// It asks for something of the person's: its picture stands over the words, which take the whole width.
+    var isStacked = false
 
     /// Shown while the act is on its way, in place of the second choice.
     var isBusy: Bool {

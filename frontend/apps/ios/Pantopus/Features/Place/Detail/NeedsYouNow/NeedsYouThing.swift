@@ -27,6 +27,13 @@ struct NeedsYouThing: Identifiable, Equatable {
     /// What a tap on it opens.
     var link: String?
     var task: TaskRef?
+    /// A picture of its own, where its kind doesn't say enough.
+    var look: NeedsYouLook?
+
+    /// Its picture.
+    @MainActor var picture: NeedsYouLook {
+        look ?? .of(kind)
+    }
 
     /// A household task: it opens over Today, and "Coming up at home" leaves it out.
     struct TaskRef: Hashable {

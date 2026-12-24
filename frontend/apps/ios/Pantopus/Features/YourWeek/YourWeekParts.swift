@@ -120,7 +120,7 @@ struct YourWeekPicture: View {
     let size: CGFloat
 
     var body: some View {
-        if ask.faces.isEmpty, let look = ask.look {
+        if ask.faces.isEmpty || size <= 40, let look = ask.look {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(look.background)
                 .frame(width: size, height: size)

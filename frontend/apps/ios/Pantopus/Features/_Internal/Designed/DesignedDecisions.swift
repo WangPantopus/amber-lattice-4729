@@ -12,8 +12,8 @@
 import SwiftUI
 
 enum DesignedDecisions {
-    static let food = NeedsYouLook(.utensils, Theme.Color.warning, Theme.Color.warningBg)
-    static let coffee = NeedsYouLook(.coffee, Theme.Color.warning, Theme.Color.warningBg)
+    static let food = NeedsYouLook(.utensils, Theme.Color.warning, Theme.Color.warmAmberBg)
+    static let coffee = NeedsYouLook(.coffee, Theme.Color.warning, Theme.Color.warmAmberBg)
     static let people = NeedsYouLook(.users, Theme.Color.primaryInk, Theme.Color.primary100)
     static let work = NeedsYouLook(.wrench, Theme.Color.primaryInk, Theme.Color.primary100)
     static let shop = NeedsYouLook(.store, Theme.Color.business, Theme.Color.businessBg)
@@ -161,7 +161,7 @@ enum DesignedDecisions {
         title: "A birthday card for Mom",
         subtitle: "Should arrive by March 12",
         card: Decision.Card(
-            design: "birthday-01",
+            design: "christmas-2026-07",
             words: "Happy birthday, Mom. We can\u{2019}t wait to see you.\nLove, Maya and Sam"
         ),
         facts: [
@@ -250,7 +250,8 @@ enum DesignedDecisions {
             Decision.Act(id: "connect", title: "Connect my calendar"),
             Decision.Act(id: "close", title: "Not now", style: .quiet)
         ],
-        ifNothing: "Lunch still works without it."
+        ifNothing: "Lunch still works without it.",
+        isStacked: true
     )
 }
 

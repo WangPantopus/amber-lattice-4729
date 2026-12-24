@@ -86,36 +86,42 @@ struct RegularThingView: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(thing.lately) { time in
                     if time.id != thing.lately.first?.id { PlaceRowDivider() }
-                    Button { onTap(.open(time.id)) } label: {
-                        HStack(spacing: Spacing.s3) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(time.title)
-                                    .scaledFont(15, weight: .semibold)
-                                    .foregroundStyle(Theme.Color.appText)
-                                Text(time.line)
-                                    .scaledFont(14)
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            if time.opens {
-                                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .padding(.vertical, Spacing.s3)
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
-                        .pointerTextRowHover()
+                    if time.opens {
+                        Button { onTap(.open(time.id)) } label: { row(time).pointerTextRowHover() }
+                            .buttonStyle(.plain)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("regularThing.time")
+                    } else {
+                        row(time)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("regularThing.time")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!time.opens)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("regularThing.time")
                 }
             }
         }
         .padding(.top, Spacing.s1)
+    }
+
+    private func row(_ time: RegularThing.Time) -> some View {
+        HStack(spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(time.title)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Text(time.line)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if time.opens {
+                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, Spacing.s3)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 }
 
