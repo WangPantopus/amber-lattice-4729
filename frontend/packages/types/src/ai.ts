@@ -689,6 +689,8 @@ export interface UserNotificationPreferences {
   moments_enabled?: boolean;
   /** "How was your visit?" a day after paying a business (absent from older servers). */
   review_reminders_enabled?: boolean;
+  /** Suggestions from Pantopus; null until the person has chosen. */
+  suggestions_enabled?: boolean | null;
   home_reminders_enabled: boolean;
   quiet_hours_start_local: string | null;
   quiet_hours_end_local: string | null;
