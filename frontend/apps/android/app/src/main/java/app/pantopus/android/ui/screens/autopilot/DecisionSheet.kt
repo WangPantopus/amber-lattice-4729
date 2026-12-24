@@ -166,7 +166,8 @@ private fun DecisionBottomSheet(
         modifier = (if (takesKeyboard) Modifier.sheetKeyboardRules() else Modifier).testTag("decision.sheet"),
     ) {
         Column(
-            modifier = Modifier
+            modifier =
+                Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .imePadding()

@@ -71,6 +71,7 @@ import app.pantopus.android.ui.theme.Spacing
 /** The pickup pass: the code to show at the counter, where the order stands, and what can be done about it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList") // its ways out, and the four things it is made of
 fun OrderTrackerScreen(
     onBack: () -> Unit,
     onOpenChat: (BusinessChat) -> Unit,
@@ -451,26 +452,7 @@ private fun ReceiptCard(order: BuyerOrderDto) {
         }
         order.customerNote?.takeIf { it.isNotBlank() }?.let { Text("Note: $it", color = palette.textSecondary, fontSize = 13.sp) }
         HorizontalDivider(color = palette.borderSubtle)
-        Column {
-            CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
-            if (order.discountCents > 0) {
-                CommerceAmountRow(
-                    if (order.loyaltyRewardApplied == true) "Loyalty reward" else "Coupon",
-                    order.discountText ?: MoneyText.money(-order.discountCents),
-                    good = true,
-                )
-            }
-            if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
-            if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
-            CommerceAmountRow("Total", order.total, total = true)
-            GiftCardShare(order)
-            val sentBack = order.refund
-            if (sentBack != null) {
-                sentBack.lines.forEach { CommerceAmountRow(it.label, it.text, good = it.key == "refunded") }
-            } else if ((order.refundedCents ?: 0) > 0) {
-                CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
-            }
-        }
+        Amounts(order)
         // While the card about the refund stands above, it says the same.
         order.refund?.note?.takeIf { order.help == null }?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
         listOfNotNull(order.paidWith, order.receiptLine).forEach {
@@ -478,6 +460,29 @@ private fun ReceiptCard(order: BuyerOrderDto) {
         }
     }
 }
+
+@Composable
+private fun Amounts(order: BuyerOrderDto) =
+    Column {
+        CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
+        if (order.discountCents > 0) {
+            CommerceAmountRow(
+                if (order.loyaltyRewardApplied == true) "Loyalty reward" else "Coupon",
+                order.discountText ?: MoneyText.money(-order.discountCents),
+                good = true,
+            )
+        }
+        if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
+        if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
+        CommerceAmountRow("Total", order.total, total = true)
+        GiftCardShare(order)
+        val sentBack = order.refund
+        if (sentBack != null) {
+            sentBack.lines.forEach { CommerceAmountRow(it.label, it.text, good = it.key == "refunded") }
+        } else if ((order.refundedCents ?: 0) > 0) {
+            CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
+        }
+    }
 
 /** The part a gift card paid, and what the buyer's card did; nothing without one. */
 @Composable

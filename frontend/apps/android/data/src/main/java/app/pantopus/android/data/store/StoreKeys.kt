@@ -509,7 +509,11 @@ object StoreKeys {
             kind = StoreKind.NOTIFICATIONS,
             topics =
                 setOf(
-                    StoreTopics.NOTIFICATIONS, StoreTopics.TODAY, StoreTopics.HOMES, StoreTopics.TAKEN_CARE, StoreTopics.ORDERS,
+                    StoreTopics.NOTIFICATIONS,
+                    StoreTopics.TODAY,
+                    StoreTopics.HOMES,
+                    StoreTopics.TAKEN_CARE,
+                    StoreTopics.ORDERS,
                     PlanStoreKeys.TOPIC,
                 ),
         )
