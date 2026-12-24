@@ -446,6 +446,9 @@ class MembersListViewModel
             }
         }
 
+        /** Leaving is the member removing themselves: the removal review then speaks to them. */
+        fun isSelf(userId: String): Boolean = userId == currentUserId
+
         /** "I moved out": the viewer's own reviewed leave, the same as "Remove from home" on their row. */
         fun leaveHome() {
             currentUserId?.let(::requestRemoval)

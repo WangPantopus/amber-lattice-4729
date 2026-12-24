@@ -203,6 +203,10 @@ public final class WaitingRoomViewModel {
         let access = try await authority.read()
         guard access.verificationKind != nil else {
             leavesToMyHomes = access.access == nil
+            if leavesToMyHomes, let progress = await PersonalHomeResidencyProgress.turnedDown(homeId: homeId, api: api) {
+                phase = .verification(.make(status: .suspendedChallenged, mailAvailable: progress.mailAvailable == true))
+                return
+            }
             phase = .notice(leavesToMyHomes ? WaitingRoomNotice.noClaim.leavingToMyHomes() : .noClaim)
             return
         }

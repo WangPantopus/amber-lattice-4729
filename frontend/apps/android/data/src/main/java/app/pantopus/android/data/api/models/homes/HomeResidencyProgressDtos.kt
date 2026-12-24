@@ -65,6 +65,9 @@ data class PersonalHomeResidencyProgress(
     /** Proof by mail ends probation, and it's the way back after a no (Pantopus reviews it then, again if needed). */
     val verifiesOnProbation: Boolean get() = probation in setOf("active", "ended", "declined")
 
+    /** Someone in the household said they don't live here, and their access is off. */
+    val wasTurnedDown: Boolean get() = probation in setOf("ended", "review", "declined")
+
     /** The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again. */
     val canProveAfterDecline: Boolean get() = nextStep == "resubmit" && probation == null && mailAvailable
 

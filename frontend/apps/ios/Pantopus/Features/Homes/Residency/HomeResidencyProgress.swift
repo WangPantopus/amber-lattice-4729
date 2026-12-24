@@ -149,6 +149,12 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
         nextStep == .addressVerification && request == nil
     }
 
+    /// Someone in the household said they don't live here, and their access is off.
+    var wasTurnedDown: Bool {
+        guard let probation else { return false }
+        return probation != .active
+    }
+
     /// The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again.
     var canProveAfterDecline: Bool {
         nextStep == .resubmit && probation == nil && mailAvailable == true
@@ -197,6 +203,19 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
         case .ownershipVerification: "Continue your ownership claim to see which steps are left."
         case .unavailable: "This Home isn't accepting changes right now. Your request is still saved."
         }
+    }
+}
+
+extension PersonalHomeResidencyProgress {
+    /// The person's own residency status, when someone in the household said they don't live here; nil otherwise, or when
+    /// it can't be read. Their Home access answer says only that they have none.
+    @MainActor
+    static func turnedDown(homeId: String, api: APIClient) async -> PersonalHomeResidencyProgress? {
+        let progress: PersonalHomeResidencyProgress? = try? await api.request(Endpoint(
+            method: .get, path: "/api/homes/\(homeId)/my-residency", cachePolicy: .reloadIgnoringLocalCacheData
+        ))
+        guard let progress, progress.matches(homeId.lowercased()), progress.wasTurnedDown else { return nil }
+        return progress
     }
 }
 

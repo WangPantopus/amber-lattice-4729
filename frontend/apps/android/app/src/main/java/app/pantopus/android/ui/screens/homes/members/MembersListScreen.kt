@@ -111,7 +111,7 @@ fun MembersListScreen(
             }
             is MembersListEvent.ConfirmRemove -> {
                 viewModel.retireForRemovalRecovery()
-                removeTarget = HomeMemberRemovalTarget(viewModel.homeId, event.userId)
+                removeTarget = HomeMemberRemovalTarget(viewModel.homeId, event.userId, self = viewModel.isSelf(event.userId))
                 viewModel.acknowledgeEvent()
             }
             is MembersListEvent.ConfirmApproveRequest -> {

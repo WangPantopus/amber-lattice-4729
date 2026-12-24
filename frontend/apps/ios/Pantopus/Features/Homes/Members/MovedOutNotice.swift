@@ -96,8 +96,9 @@ struct MovedOutDialogs: ViewModifier {
             }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
+                    // Above the invite button.
                     ToastView(message: toast)
-                        .padding(.bottom, Spacing.s10)
+                        .padding(.bottom, Spacing.s16 + Spacing.s5)
                         .dismissToast(after: toast) { viewModel.toast = nil }
                 }
             }

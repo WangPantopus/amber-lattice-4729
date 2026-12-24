@@ -6,9 +6,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
+import app.pantopus.android.data.api.models.homes.PersonalHomeResidencyProgress
 import app.pantopus.android.data.api.models.tenant.TenantHomeStatusResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.homes.HomeResidencyProgressRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.tenant.TenantRepository
 import app.pantopus.android.ui.screens.homes.HomeDashboardAccessFactory
@@ -98,6 +100,7 @@ class WaitingRoomViewModel
         accessFactory: HomeDashboardAccessFactory,
         savedStateHandle: SavedStateHandle,
         private val tenantRepo: TenantRepository,
+        private val residency: HomeResidencyProgressRepository,
     ) : ViewModel() {
         val homeId: String =
             requireNotNull(savedStateHandle[WAITING_ROOM_HOME_ID_KEY]) {
@@ -345,6 +348,17 @@ class WaitingRoomViewModel
                 }
             if (access.currentVerificationKind() == null) {
                 _leavesToMyHomes.value = access.sharedAccess() == null
+                val progress = if (_leavesToMyHomes.value) turnedDownProgress() else null
+                if (progress != null) {
+                    _phase.value =
+                        WaitingRoomPhase.Verification(
+                            HomeVerificationContent.make(
+                                status = HomeVerificationStatus.SuspendedChallenged,
+                                mailAvailable = progress.mailAvailable,
+                            ),
+                        )
+                    return
+                }
                 _phase.value =
                     WaitingRoomPhase.Notice(
                         if (_leavesToMyHomes.value) WaitingRoomNotice.NoClaim.leavingToMyHomes() else WaitingRoomNotice.NoClaim,
@@ -362,6 +376,13 @@ class WaitingRoomViewModel
                     ),
                 )
         }
+
+        /**
+         * The person's own residency status, when someone in the household said they don't live here. Their Home access
+         * answer says only that they have none.
+         */
+        private suspend fun turnedDownProgress(): PersonalHomeResidencyProgress? =
+            (residency.progress(homeId) as? NetworkResult.Success)?.data?.takeIf { it.wasTurnedDown }
 
         private suspend fun verificationOptions(): TenantHomeStatusResponse? =
             (tenantRepo.homeStatus(homeId) as? NetworkResult.Success)?.data?.takeIf { it.matches(homeId) }
