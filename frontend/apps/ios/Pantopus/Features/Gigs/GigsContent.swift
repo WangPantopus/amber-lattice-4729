@@ -26,6 +26,8 @@ public struct GigCardContent: Identifiable, Sendable, Hashable {
     public let distanceLabel: String?
     /// Amber "URGENT" chip next to the category badge.
     public let isUrgent: Bool
+    /// The poster set the price: the pill counts offers, not bids.
+    public let hasPostersPrice: Bool
 
     public init(
         id: String,
@@ -36,7 +38,8 @@ public struct GigCardContent: Identifiable, Sendable, Hashable {
         price: String,
         bidCount: Int?,
         distanceLabel: String?,
-        isUrgent: Bool = false
+        isUrgent: Bool = false,
+        hasPostersPrice: Bool = false
     ) {
         self.id = id
         self.category = category
@@ -47,6 +50,7 @@ public struct GigCardContent: Identifiable, Sendable, Hashable {
         self.bidCount = bidCount
         self.distanceLabel = distanceLabel
         self.isUrgent = isUrgent
+        self.hasPostersPrice = hasPostersPrice
     }
 }
 

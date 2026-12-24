@@ -36,6 +36,10 @@ public struct GigDetailView: View {
     @State private var completionPrompt: GigCompletionConfirmation?
     /// Bid whose pending counter-offer the poster is about to withdraw.
     @State private var withdrawCounterCandidate: GigBidDTO?
+    // Set prices — naming a price, and the poster's yes to a new one
+    @State private var namedPrice: GigNamedPrice?
+    @State private var newPriceToAgree: GigChangeOrderDTO?
+    @State private var showPayoutPrompt = false
     @State private var showReportSheet = false
     @State private var showNoShowSheet = false
     @State private var reviewTarget: LeaveReviewSheetTarget?
@@ -78,6 +82,7 @@ public struct GigDetailView: View {
             onBack: onBack,
             onPrimaryAction: { presentPrimaryAction() },
             onSecondaryAction: { openChat() },
+            onQuietAction: { namedPrice = .suggestion },
             onRetry: { Task { await viewModel.load() } },
             onOpenCounterparty: onOpenProfile,
             onMessageCounterparty: { openChat() },
@@ -126,7 +131,7 @@ public struct GigDetailView: View {
                     if ok {
                         bidSheetTarget = nil
                         toast = ToastMessage(
-                            text: target.isEditing ? "Bid updated." : "Bid submitted.",
+                            text: target.isEditing ? "Bid updated." : target.isQuote ? "Quote sent." : "Bid submitted.",
                             kind: .success
                         )
                     }
@@ -177,8 +182,19 @@ public struct GigDetailView: View {
                 viewModel.stopRecovery.refresh()
                 Task { await viewModel.refreshAfterRefund() }
             },
-            content: { target in GigStopView(model: target) }
+            content: { target in
+                GigStopView(model: target, reason: target.openingReason, hasPostersPrice: viewModel.hasPostersPrice)
+            }
         )
+        .modifier(GigSetPriceSheets(
+            viewModel: viewModel,
+            namedPrice: $namedPrice,
+            newPriceToAgree: $newPriceToAgree,
+            showPayoutPrompt: $showPayoutPrompt,
+            payoutMessage: bidFailure.message,
+            toast: $toast,
+            onAgree: agreeToNewPrice
+        ))
         .modifier(GigLifecycleSheets(
             viewModel: viewModel,
             counterTarget: $counterTarget,
@@ -205,17 +221,17 @@ public struct GigDetailView: View {
             Text(prompt.message)
         }
         .confirmationDialog(
-            "Reject this bid?",
+            isSetPrice ? "Pass on this offer?" : "Reject this bid?",
             isPresented: Binding(
                 get: { rejectCandidate != nil },
                 set: { if !$0 { rejectCandidate = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Reject bid", role: .destructive) { confirmReject() }
-            Button("Keep bid", role: .cancel) { rejectCandidate = nil }
+            Button(isSetPrice ? "Pass" : "Reject bid", role: .destructive) { confirmReject() }
+            Button(isSetPrice ? "Keep it" : "Keep bid", role: .cancel) { rejectCandidate = nil }
         } message: {
-            Text("The bidder is notified and can't be selected afterwards.")
+            Text(isSetPrice ? "We'll tell them." : "The bidder is notified and can't be selected afterwards.")
         }
         // RN copy verbatim (`OffersPanel.tsx:178`).
         .confirmationDialog(
@@ -305,7 +321,8 @@ public struct GigDetailView: View {
                     rankings: viewModel.offerRankings,
                     readError: viewModel.ownerBidsReadError,
                     onRetry: { Task { await viewModel.retryOwnerBids() } },
-                    isRefreshing: viewModel.ownerBidsRefreshing
+                    isRefreshing: viewModel.ownerBidsRefreshing,
+                    style: viewModel.priceStyle
                 )
             }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).
@@ -323,9 +340,14 @@ public struct GigDetailView: View {
                     }
                 }
             }
-            // Bidder side — "Your bid" with Update / Withdraw and, while a
+            // Bidder side — on a set price, where the viewer's offer stands;
+            // elsewhere "Your bid" with Update / Withdraw and, while a
             // counter-offer is live, Accept / Decline.
-            if viewModel.showViewerBidPanel, LaunchFeatures.openGigs {
+            if let note = viewModel.viewerOfferNote, LaunchFeatures.openGigs {
+                GigViewerOfferPanel(viewModel: viewModel, note: note) { message, isError in
+                    toast = ToastMessage(text: message, kind: isError ? .error : .success)
+                }
+            } else if viewModel.showViewerBidPanel, LaunchFeatures.openGigs {
                 GigViewerBidPanel(
                     viewModel: viewModel,
                     onEditBid: { presentUpdateBidSheet() },
@@ -333,6 +355,9 @@ public struct GigDetailView: View {
                         toast = ToastMessage(text: message, kind: isError ? .error : .success)
                     }
                 )
+            }
+            if let note = viewModel.needNowNote {
+                GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
             }
             if let phase = viewModel.activePhase, viewModel.showActivePanel {
                 GigActiveTaskPanel(
@@ -358,9 +383,25 @@ public struct GigDetailView: View {
                     onRemindWorker: { Task { await remindWorker() } }
                 )
             }
+            if let stage = viewModel.newPriceStage {
+                GigNewPriceCard(
+                    viewModel: viewModel,
+                    stage: stage,
+                    onAsk: { namedPrice = .newTotal },
+                    onTakeBack: { order in
+                        Task { await runToasting(success: "You took it back.") { await viewModel.withdrawChangeOrder(orderId: order.id) } }
+                    },
+                    onLeave: { presentStop(.workerRelease, reason: .biggerThanDescribed) },
+                    onAgree: { newPriceToAgree = $0 },
+                    onKeep: { order in
+                        let kept = "You're keeping it at \(GigOwnerBidsPanel.amountLabel(viewModel.rawGig?.price ?? 0))."
+                        Task { await runToasting(success: kept) { await viewModel.rejectChangeOrder(orderId: order.id) } }
+                    }
+                )
+            }
             if viewModel.showChangesSection {
                 GigChangesCard(
-                    orders: viewModel.changeOrders,
+                    orders: viewModel.listedChangeOrders,
                     inFlightOrderId: viewModel.changeOrderActionInFlight,
                     priceChangeUnavailableReason: viewModel.priceChangeUnavailableReason,
                     isOwnOrder: { viewModel.isOwnChangeOrder($0) },
@@ -506,8 +547,9 @@ public struct GigDetailView: View {
         if stopTarget == nil { viewModel.stopRecovery.refresh() }
     }
 
-    private func presentStop(_ action: GigStopAction) {
+    private func presentStop(_ action: GigStopAction, reason: GigStopReason = .changedPlans) {
         stopLifetime = viewModel.makeStopViewModel(action: action)
+        stopLifetime?.openingReason = reason
         stopTarget = stopLifetime
         if stopTarget == nil { toast = ToastMessage(text: "Reopen this task in your current session to continue.", kind: .error) }
     }
@@ -521,10 +563,28 @@ public struct GigDetailView: View {
         }
     }
 
+    private var isSetPrice: Bool {
+        viewModel.priceStyle == .setPrice
+    }
+
     private func acceptBid(_ bid: GigBidDTO) async {
-        switch await viewModel.acceptBid(bidId: bid.id) {
+        await showOutcome(viewModel.acceptBid(bidId: bid.id), picked: bid.bidder?.resolvedDisplayName)
+    }
+
+    /// The poster's yes to a new price: the first amount goes back, then the usual accept and payment step.
+    private func agreeToNewPrice(_ order: GigChangeOrderDTO) {
+        Task {
+            guard let outcome = await viewModel.agreeToNewPrice(orderId: order.id) else { return }
+            showOutcome(outcome, picked: order.requester?.resolvedDisplayName)
+        }
+    }
+
+    private func showOutcome(_ outcome: GigDetailViewModel.BidAcceptOutcome, picked name: String?) {
+        switch outcome {
         case .accepted:
-            toast = ToastMessage(text: "Bid accepted — task assigned.", kind: .success)
+            toast = ToastMessage(
+                text: viewModel.hasPostersPrice ? "You picked \(name ?? "them")." : "Bid accepted — task assigned.", kind: .success
+            )
         case .canceled:
             toast = ToastMessage(text: "Payment canceled.", kind: .error)
         case let .failed(message):
@@ -535,7 +595,10 @@ public struct GigDetailView: View {
     private func cancelBidPayment(_ bid: GigBidDTO) async {
         switch await viewModel.cancelBidAcceptance(bidId: bid.id) {
         case .canceled: toast = ToastMessage(text: "Payment setup canceled.", kind: .success)
-        case .accepted: toast = ToastMessage(text: "Bid acceptance already confirmed.", kind: .success)
+        case .accepted:
+            toast = ToastMessage(
+                text: viewModel.hasPostersPrice ? "They're already picked." : "Bid acceptance already confirmed.", kind: .success
+            )
         case let .failed(message): toast = ToastMessage(text: message, kind: .error)
         }
     }
@@ -565,7 +628,8 @@ public struct GigDetailView: View {
     private func confirmReject() {
         guard let bid = rejectCandidate else { return }
         rejectCandidate = nil
-        Task { await runToasting(success: "Bid rejected.") { await viewModel.rejectBid(bidId: bid.id) } }
+        let done = isSetPrice ? "You passed on their offer." : "Bid rejected."
+        Task { await runToasting(success: done) { await viewModel.rejectBid(bidId: bid.id) } }
     }
 
     private func confirmWithdrawCounter() {
@@ -856,10 +920,10 @@ public struct GigDetailView: View {
     /// Dock primary routes to: the tip sheet when the poster can tip a
     /// completed gig (Block 3D); the Delivery Proof sheet for the assigned
     /// worker on an in-progress task; instant accept on `instant_accept`
-    /// open gigs; the *update*-bid sheet when the viewer already bid;
-    /// otherwise the place-bid sheet.
+    /// open gigs; a yes to a set price; the *update*-bid sheet when the
+    /// viewer already bid; otherwise the place-bid sheet.
     private func presentPrimaryAction() {
-        guard case let .loaded(content) = viewModel.state, content.dock.primary.enabled else { return }
+        guard case let .loaded(content) = viewModel.displayState, content.dock.primary.enabled else { return }
         if viewModel.canTip {
             tipCustomAmountText = ""
             showTipSheet = true
@@ -868,11 +932,38 @@ public struct GigDetailView: View {
         } else if viewModel.canStartTask {
             startTask()
         } else if viewModel.canInstantAccept {
-            Task { await runToasting(success: "You're on the task — it's yours.") { await viewModel.instantAccept() } }
+            acceptNow()
+        } else if isSetPrice {
+            sayYes()
         } else if viewModel.viewerCanEditBid {
             presentUpdateBidSheet()
         } else {
             presentBidSheet()
+        }
+    }
+
+    /// Need now: the first person who accepts has it, and reads whether the money is held.
+    private func acceptNow() {
+        Task {
+            if let error = await viewModel.instantAccept() {
+                toast = ToastMessage(text: error, kind: .error)
+            } else {
+                toast = ToastMessage(text: viewModel.needNowNote ?? "You're on the task — it's yours.", kind: .success)
+            }
+        }
+    }
+
+    /// "I'll do it for $40".
+    private func sayYes() {
+        bidFailure.clear()
+        Task {
+            if await viewModel.makeOffer(failure: bidFailure) {
+                toast = ToastMessage(text: viewModel.viewerOfferNote ?? "We told them.", kind: .success)
+            } else if bidFailure.needsPayoutSetup {
+                showPayoutPrompt = true
+            } else if let message = bidFailure.message {
+                toast = ToastMessage(text: message, kind: .error)
+            }
         }
     }
 
@@ -882,7 +973,8 @@ public struct GigDetailView: View {
             id: "new-bid-\(gig.id)",
             gigId: gig.id,
             gigTitle: gig.title,
-            bidId: nil
+            bidId: nil,
+            isQuote: viewModel.priceStyle == .quotes
         )
     }
 

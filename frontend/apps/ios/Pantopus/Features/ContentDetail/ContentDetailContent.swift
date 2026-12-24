@@ -212,13 +212,20 @@ public struct ContentDetailDockButton: Sendable, Hashable {
 }
 
 /// Sticky dock CTA. `secondary == nil` → primary spans full width.
+/// `quiet` is a plain text button under the row, for the lesser choice.
 public struct ContentDetailDock: Sendable, Hashable {
     public let secondary: ContentDetailDockButton?
     public let primary: ContentDetailDockButton
+    public let quiet: ContentDetailDockButton?
 
-    public init(secondary: ContentDetailDockButton? = nil, primary: ContentDetailDockButton) {
+    public init(
+        secondary: ContentDetailDockButton? = nil,
+        primary: ContentDetailDockButton,
+        quiet: ContentDetailDockButton? = nil
+    ) {
         self.secondary = secondary
         self.primary = primary
+        self.quiet = quiet
     }
 }
 
@@ -257,6 +264,21 @@ public struct ContentDetailContent: Sendable, Hashable {
         self.modules = modules
         self.trustCapsules = trustCapsules
         self.dock = dock
+    }
+
+    /// The same page over another dock.
+    func replacing(dock: ContentDetailDock) -> ContentDetailContent {
+        ContentDetailContent(
+            kind: kind,
+            cover: cover,
+            statusPill: statusPill,
+            hero: hero,
+            statStrip: statStrip,
+            counterparty: counterparty,
+            modules: modules,
+            trustCapsules: trustCapsules,
+            dock: dock
+        )
     }
 }
 

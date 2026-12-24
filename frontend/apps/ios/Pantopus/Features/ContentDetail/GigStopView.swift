@@ -2,9 +2,15 @@ import SwiftUI
 
 struct GigStopView: View {
     @State var model: GigStopViewModel
-    @State private var reason = GigStopReason.changedPlans
+    @State var reason = GigStopReason.changedPlans
+    /// The poster set this task's price, so there is no bidding to reopen.
+    var hasPostersPrice = false
     @State private var confirming = false
     @Environment(\.dismiss) private var dismiss
+
+    private var actionLabel: String {
+        hasPostersPrice && model.displayedAction == .reopenBidding ? "Replace worker" : model.displayedAction.label
+    }
 
     var body: some View {
         NavigationStack {
@@ -15,7 +21,7 @@ struct GigStopView: View {
                     Text(model.message).accessibilityIdentifier("gigStop.sessionChanged")
                 }
             }
-            .navigationTitle(model.displayedAction.label)
+            .navigationTitle(actionLabel)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -27,8 +33,8 @@ struct GigStopView: View {
             .task { await model.checkStatus() }
             .onDisappear { model.retire() }
             .onChange(of: model.maySubmit) { _, allowed in if !allowed { confirming = false } }
-            .confirmationDialog(model.displayedAction.label + "?", isPresented: $confirming, titleVisibility: .visible) {
-                Button(model.displayedAction.label, role: .destructive) { Task { await model.submit(reason: reason) } }
+            .confirmationDialog(actionLabel + "?", isPresented: $confirming, titleVisibility: .visible) {
+                Button(actionLabel, role: .destructive) { Task { await model.submit(reason: reason) } }
                 Button("Keep task", role: .cancel) {}
             } message: { Text(model.message) }
         }
@@ -59,9 +65,15 @@ struct GigStopView: View {
         if model.maySubmit {
             Section {
                 Picker("Reason", selection: $reason) {
-                    ForEach(GigStopReason.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(GigStopReason.choices(for: model.displayedAction, hasPostersPrice: hasPostersPrice), id: \.self) {
+                        Text($0.label).tag($0)
+                    }
                 }
-                Button(model.displayedAction.label, role: .destructive) { confirming = true }
+                if reason == .biggerThanDescribed {
+                    Text("They'll be told it was bigger than described. This leaves no mark against you.")
+                        .accessibilityIdentifier("gigStop.biggerThanDescribed")
+                }
+                Button(actionLabel, role: .destructive) { confirming = true }
                     .accessibilityIdentifier("gigStop.submit")
             }
         }

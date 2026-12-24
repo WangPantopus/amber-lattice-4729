@@ -15,9 +15,17 @@ import Foundation
 /// viewer has not bid on this gig.
 public struct GigMyBidResponse: Decodable, Sendable {
     public let bid: BidDTO?
+    /// The viewer has already named another price on this task, in any offer: one each.
+    public let priceSuggested: Bool?
 
-    public init(bid: BidDTO?) {
+    enum CodingKeys: String, CodingKey {
+        case bid
+        case priceSuggested = "price_suggested"
+    }
+
+    public init(bid: BidDTO?, priceSuggested: Bool? = nil) {
         self.bid = bid
+        self.priceSuggested = priceSuggested
     }
 }
 

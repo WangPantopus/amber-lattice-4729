@@ -28,6 +28,8 @@ public struct EditBidSheetTarget: Identifiable, Sendable, Hashable {
     public let initialMessage: String?
     public let initialProposedTime: String?
     public let initialTerms: String?
+    /// The task asks for quotes.
+    public let isQuote: Bool
 
     public init(
         id: String,
@@ -37,7 +39,8 @@ public struct EditBidSheetTarget: Identifiable, Sendable, Hashable {
         initialAmount: Double? = nil,
         initialMessage: String? = nil,
         initialProposedTime: String? = nil,
-        initialTerms: String? = nil
+        initialTerms: String? = nil,
+        isQuote: Bool = false
     ) {
         self.id = id
         self.gigId = gigId
@@ -47,6 +50,7 @@ public struct EditBidSheetTarget: Identifiable, Sendable, Hashable {
         self.initialMessage = initialMessage
         self.initialProposedTime = initialProposedTime
         self.initialTerms = initialTerms
+        self.isQuote = isQuote
     }
 
     /// True when the sheet is editing an existing bid (vs placing new).
@@ -184,7 +188,7 @@ public struct EditBidSheetView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(target.isEditing ? "Edit bid" : "Place a bid")
+            Text(target.isEditing ? "Edit bid" : target.isQuote ? "Send a quote" : "Place a bid")
                 .pantopusTextStyle(.h3)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -284,7 +288,7 @@ public struct EditBidSheetView: View {
                         ProgressView()
                             .tint(Theme.Color.appTextInverse)
                     } else {
-                        Text(target.isEditing ? "Save bid" : "Submit bid")
+                        Text(target.isEditing ? "Save bid" : target.isQuote ? "Send a quote" : "Submit bid")
                             .pantopusTextStyle(.body)
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.appTextInverse)

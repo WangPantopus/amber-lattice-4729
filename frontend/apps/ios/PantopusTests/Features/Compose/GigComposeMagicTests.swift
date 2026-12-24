@@ -104,12 +104,10 @@ final class GigComposeMagicTests: XCTestCase {
         XCTAssertEqual(vm.currentStep, .fillGaps)
         XCTAssertEqual(vm.form.title, "Mount TV on living room wall")
         XCTAssertEqual(vm.form.description, "Mount a 55-inch TV on drywall, cables hidden if possible.")
-        XCTAssertEqual(vm.form.budgetType, .fixed)
-        XCTAssertEqual(vm.form.budgetMin, "120", "budget_fixed wins the min field for fixed pay.")
-        XCTAssertEqual(vm.form.budgetMax, "150", "budget_range.max fills the optional ceiling.")
+        XCTAssertEqual(vm.form.pricing.price, "120", "The price they described fills the price; the range never does.")
         XCTAssertEqual(vm.form.scheduleType, .oneTime, "Backend \"scheduled\" cleanly maps to one-time.")
         XCTAssertEqual(vm.form.tags, ["indoor", "tv-mount"])
-        XCTAssertEqual(vm.form.estimatedHours, "2", "estimated_hours prefills the effort field.")
+        XCTAssertEqual(vm.form.pricing.length, .twoHours, "estimated_hours prefills how long.")
         XCTAssertEqual(vm.form.logisticsDetails?.workerCount, 1, "Draft module objects ride into the form.")
         XCTAssertEqual(vm.form.logisticsDetails?.stairsInfo, "none")
     }
@@ -119,13 +117,13 @@ final class GigComposeMagicTests: XCTestCase {
         let text = "Need someone to mount my TV this weekend"
         let vm = makeVM(GigComposeFormState(describeText: text))
         await vm.parseDescribe(text)
-        // User typed a title and picked open-to-offers before advancing.
+        // User typed a title and picked quotes before advancing.
         vm.setTitle("My own title for this")
-        vm.selectBudgetType(.offers)
+        vm.setPricing(GigPriceChoice(style: .quotes))
         await vm.advanceForTesting()
         XCTAssertEqual(vm.form.title, "My own title for this", "Prefill must not stomp user input.")
-        XCTAssertEqual(vm.form.budgetType, .offers, "User's offers pick survives the draft's fixed pay type.")
-        XCTAssertEqual(vm.form.budgetMin, "", "No draft numbers bleed into a user-chosen budget type.")
+        XCTAssertEqual(vm.form.pricing.style, .quotes, "User's quotes pick survives the draft's fixed pay type.")
+        XCTAssertEqual(vm.form.pricing.price, "", "No draft numbers bleed into a user-chosen way.")
         XCTAssertEqual(
             vm.form.description,
             "Mount a 55-inch TV on drywall, cables hidden if possible.",
@@ -304,38 +302,22 @@ final class GigComposeMagicTests: XCTestCase {
         XCTAssertNil(vm.form.scheduleType, "One-time clears the recurring/flexible leftover so When re-prompts.")
     }
 
-    // MARK: - Backend engagement-mode inference
+    // MARK: - Who names the price
 
-    func testInferEngagementModeRules() {
-        XCTAssertEqual(
-            GigComposeViewModel.inferEngagementMode(archetype: "pro_service_quote", scheduleType: "asap", isUrgent: true),
-            .quotes,
-            "Pro-quote archetype always wins."
-        )
-        XCTAssertEqual(
-            GigComposeViewModel.inferEngagementMode(archetype: "quick_help", scheduleType: "asap", isUrgent: false),
-            .instantAccept
-        )
-        XCTAssertEqual(
-            GigComposeViewModel.inferEngagementMode(archetype: "home_service", scheduleType: "scheduled", isUrgent: true),
-            .instantAccept,
-            "Urgent (non-pro) tasks instant-accept."
-        )
-        XCTAssertEqual(
-            GigComposeViewModel.inferEngagementMode(archetype: "home_service", scheduleType: "scheduled", isUrgent: false),
-            .curatedOffers
-        )
-        XCTAssertEqual(
-            GigComposeViewModel.inferEngagementMode(archetype: nil, scheduleType: nil, isUrgent: false),
-            .curatedOffers
-        )
+    func testFirstPriceStyleFollowsTheKindOfWork() {
+        XCTAssertEqual(makeVM().priceStyle, .setPrice, "Set a price is selected first.")
+        XCTAssertEqual(makeVM(GigComposeFormState(category: .handyman, isUrgent: true)).priceStyle, .setPrice)
+        XCTAssertEqual(makeVM(GigComposeFormState(category: .plumbing)).priceStyle, .quotes, "Licensed work gets quotes.")
+        XCTAssertEqual(makeVM(GigComposeFormState(taskArchetype: "pro_service_quote")).priceStyle, .quotes)
     }
 
-    func testEffectiveEngagementModeHonorsOverride() {
-        let vm = makeVM()
-        XCTAssertEqual(vm.effectiveEngagementMode, .curatedOffers, "Default inference with no archetype.")
-        vm.selectEngagementOverride(.quotes)
-        XCTAssertEqual(vm.effectiveEngagementMode, .quotes, "Explicit override wins over inference.")
+    func testChosenPriceStyleWins() {
+        let vm = makeVM(GigComposeFormState(category: .plumbing))
+        vm.setPricing(GigPriceChoice(style: .needNow))
+        XCTAssertEqual(vm.priceStyle, .needNow)
+        vm.updateForm { $0.beneficiaryUserId = "biz-1" }
+        XCTAssertFalse(vm.priceStyles.contains(.needNow), "A business's cards can't be read here.")
+        XCTAssertEqual(vm.priceStyle, .quotes)
     }
 
     // MARK: - Live module prompts
@@ -347,13 +329,10 @@ final class GigComposeMagicTests: XCTestCase {
                 detectedArchetype: .handyman,
                 category: .handyman,
                 photoIds: [],
-                budgetType: .fixed,
-                budgetMin: "80",
-                budgetMax: "120",
+                pricing: GigPriceChoice(length: .twoHours, style: .setPrice, price: "80"),
                 scheduleType: .oneTime,
                 scheduledStartISO: future,
-                locationMode: .yourAddress,
-                estimatedHours: "2"
+                locationMode: .yourAddress
             )
         )
         let prompts = vm.modulePrompts
@@ -361,9 +340,9 @@ final class GigComposeMagicTests: XCTestCase {
         XCTAssertEqual(prompts.map(\.key), [.when, .location, .effort, .photos, .budget])
         XCTAssertEqual(prompts.filter(\.isFilled).count, 4, "Everything but Photos is filled.")
         XCTAssertEqual(prompts.first { !$0.isFilled }?.key, .photos)
-        XCTAssertEqual(prompts.first { !$0.isFilled }?.value, "Recommended for better bids")
-        XCTAssertEqual(prompts.first { $0.key == .effort }?.value, "~2 hours")
-        XCTAssertEqual(prompts.first { $0.key == .budget }?.value, "$80–120")
+        XCTAssertEqual(prompts.first { !$0.isFilled }?.value, "Recommended for better offers")
+        XCTAssertEqual(prompts.first { $0.key == .effort }?.value, "2 hours")
+        XCTAssertEqual(prompts.first { $0.key == .budget }?.value, "$80")
         XCTAssertEqual(prompts.first { $0.key == .location }?.value, "Your saved address")
     }
 

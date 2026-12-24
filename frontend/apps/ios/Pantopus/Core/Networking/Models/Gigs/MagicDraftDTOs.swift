@@ -373,6 +373,8 @@ public struct MagicPostBody: Encodable, Sendable {
     public let sourceFlow: String
     /// "instant_accept" | "curated_offers" | "quotes"
     public let engagementMode: String?
+    /// The saved card a Need now price is held on once someone accepts.
+    public let holdPaymentMethodId: String?
     /// "in_person" | "drop_off" | "remote" | "hybrid"
     public let taskFormat: String?
     public let aiConfidence: Double?
@@ -385,6 +387,7 @@ public struct MagicPostBody: Encodable, Sendable {
         beneficiaryUserId: String? = nil,
         sourceFlow: String,
         engagementMode: String?,
+        holdPaymentMethodId: String? = nil,
         taskFormat: String? = nil,
         aiConfidence: Double? = nil,
         aiDraftJson: MagicDraftDTO? = nil
@@ -395,6 +398,7 @@ public struct MagicPostBody: Encodable, Sendable {
         self.beneficiaryUserId = beneficiaryUserId
         self.sourceFlow = sourceFlow
         self.engagementMode = engagementMode
+        self.holdPaymentMethodId = holdPaymentMethodId
         self.taskFormat = taskFormat
         self.aiConfidence = aiConfidence
         self.aiDraftJson = aiDraftJson
@@ -405,6 +409,7 @@ public struct MagicPostBody: Encodable, Sendable {
         case beneficiaryUserId = "beneficiary_user_id"
         case sourceFlow = "source_flow"
         case engagementMode = "engagement_mode"
+        case holdPaymentMethodId = "hold_payment_method_id"
         case taskFormat = "task_format"
         case aiConfidence = "ai_confidence"
         case aiDraftJson = "ai_draft_json"
@@ -420,6 +425,7 @@ public struct MagicPostBody: Encodable, Sendable {
         try container.encode(beneficiaryUserId, forKey: .beneficiaryUserId)
         try container.encode(sourceFlow, forKey: .sourceFlow)
         try container.encodeIfPresent(engagementMode, forKey: .engagementMode)
+        try container.encodeIfPresent(holdPaymentMethodId, forKey: .holdPaymentMethodId)
         try container.encodeIfPresent(taskFormat, forKey: .taskFormat)
         try container.encodeIfPresent(aiConfidence, forKey: .aiConfidence)
         try container.encodeIfPresent(aiDraftJson, forKey: .aiDraftJson)

@@ -114,7 +114,6 @@ enum GigMagicPostBuilder {
     /// per-step validation gates).
     static func body(
         from form: GigComposeFormState,
-        fallbackScheduleType: String? = nil,
         privacyLevel: String = "exact_after_accept",
         aiConfidence: Double? = nil,
         aiDraft: MagicDraftDTO? = nil
@@ -125,14 +124,8 @@ enum GigMagicPostBuilder {
               title.count <= GigComposeLimits.titleMax,
               description.count >= GigComposeLimits.descriptionMin
         else { return nil }
-        guard let budgetType = form.budgetType else { return nil }
-        let budgetMin = Double(form.budgetMin) ?? 0
-        switch budgetType {
-        case .fixed, .hourly:
-            guard budgetMin > 0 else { return nil }
-        case .offers:
-            break
-        }
+        guard let style = form.pricing.style, priceStyles(for: form).contains(style),
+              form.pricing.isComplete(for: style) else { return nil }
         // One-time needs its date; aPlace needs a complete address.
         if form.scheduleType == .oneTime, form.scheduledStartISO == nil { return nil }
         if form.locationMode == .aPlace, !form.placeAddress.isComplete { return nil }
@@ -158,10 +151,10 @@ enum GigMagicPostBuilder {
             description: description,
             category: form.category?.backendLabel,
             tags: form.tags.isEmpty ? nil : form.tags,
-            payType: budgetType.wireValue,
-            budgetFixed: budgetType == .fixed ? budgetMin : nil,
-            hourlyRate: budgetType == .hourly ? budgetMin : nil,
-            estimatedHours: Double(form.estimatedHours),
+            payType: style.payType,
+            budgetFixed: style.hasPostersPrice ? form.pricing.amount : nil,
+            hourlyRate: nil,
+            estimatedHours: form.pricing.length?.hours,
             scheduleType: wireSchedule,
             timeWindowStart: form.scheduleType == .oneTime ? form.scheduledStartISO : nil,
             // E.1's optional deadline rides as the window's end.
@@ -201,25 +194,26 @@ enum GigMagicPostBuilder {
             // user id posts on the business's behalf.
             beneficiaryUserId: form.beneficiaryUserId,
             sourceFlow: form.composeMode == .magic ? "magic" : "classic",
-            engagementMode: engagementMode(for: form, fallbackScheduleType: fallbackScheduleType).rawValue,
+            engagementMode: style.engagementMode,
+            holdPaymentMethodId: style == .needNow ? form.pricing.cardId : nil,
             taskFormat: isVirtual ? "remote" : nil,
             aiConfidence: form.composeMode == .magic ? aiConfidence : nil,
             aiDraftJson: form.composeMode == .magic ? aiDraft : nil
         )
     }
 
-    /// The engagement mode the post carries — user override first,
-    /// archetype/schedule/urgency inference otherwise.
-    static func engagementMode(
-        for form: GigComposeFormState,
-        fallbackScheduleType: String? = nil
-    ) -> GigEngagementMode {
-        if let override = form.engagementOverride { return override }
-        return GigComposeViewModel.inferEngagementMode(
-            archetype: form.taskArchetype,
-            scheduleType: form.scheduleType?.wireValue ?? fallbackScheduleType,
-            isUrgent: form.isUrgent
-        )
+    /// The ways this task can be posted. A Need now price is held on a card of
+    /// whoever the task belongs to, and a business's cards can't be read here,
+    /// so a task posted for a business has no Need now.
+    static func priceStyles(for form: GigComposeFormState) -> [GigPriceStyle] {
+        GigPriceStyle.choices.filter { $0 != .needNow || form.beneficiaryUserId == nil }
+    }
+
+    /// The way that applies: the poster's choice, else quotes for licensed work and a set price for the rest.
+    static func priceStyle(for form: GigComposeFormState) -> GigPriceStyle {
+        if let chosen = form.pricing.style, priceStyles(for: form).contains(chosen) { return chosen }
+        let licensed = form.category?.isLicensedWork == true || form.taskArchetype == "pro_service_quote"
+        return licensed ? .quotes : .setPrice
     }
 
     /// Which archetype module field group applies — parsed archetype
@@ -294,5 +288,10 @@ extension GigComposeCategory {
              .paintingPro, .flooring: .proService
         case .other: nil
         }
+    }
+
+    /// Work that takes a licence, where each helper names a price first.
+    var isLicensedWork: Bool {
+        moduleGroup == .proService
     }
 }

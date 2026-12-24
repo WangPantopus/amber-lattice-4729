@@ -87,9 +87,7 @@ final class GigComposeViewModelTests: XCTestCase {
             title: "Hang 3 shelves in the living room",
             description: "Need three IKEA Lack shelves mounted on drywall. I have studs marked.",
             photoIds: [],
-            budgetType: .fixed,
-            budgetMin: "60",
-            budgetMax: "",
+            pricing: GigPriceChoice(style: .setPrice, price: "60"),
             scheduleType: .oneTime,
             scheduledStartISO: future,
             locationMode: .yourAddress,
@@ -242,35 +240,39 @@ final class GigComposeViewModelTests: XCTestCase {
         XCTAssertTrue(vm.chrome.primaryCTAEnabled)
     }
 
-    // MARK: - Step 3 — Budget validation
+    // MARK: - Step 3 — Price validation
 
-    func testBudgetOffersEnablesContinueWithoutNumbers() {
+    func testQuotesEnableContinueWithoutPrice() {
         var seed = filledAtFillGaps()
         seed.step = GigComposeStep.budget.rawValue
         let vm = makeVM(initialState: seed)
+        XCTAssertEqual(vm.priceStyle, .setPrice, "Set a price is selected first.")
         XCTAssertFalse(vm.chrome.primaryCTAEnabled)
-        vm.selectBudgetType(.offers)
-        XCTAssertTrue(vm.chrome.primaryCTAEnabled, "Open-to-bids must not require a numeric min.")
+        vm.setPricing(GigPriceChoice(style: .quotes))
+        XCTAssertTrue(vm.chrome.primaryCTAEnabled, "Quotes must not require a price.")
     }
 
-    func testBudgetFixedRequiresPositiveMin() {
+    func testSetPriceRequiresPositivePrice() {
         var seed = filledAtFillGaps()
         seed.step = GigComposeStep.budget.rawValue
         let vm = makeVM(initialState: seed)
-        vm.selectBudgetType(.fixed)
         XCTAssertFalse(vm.chrome.primaryCTAEnabled)
-        vm.setBudgetMin("0")
+        vm.setPricing(GigPriceChoice(price: "0"))
         XCTAssertFalse(vm.chrome.primaryCTAEnabled)
-        vm.setBudgetMin("25")
+        vm.setPricing(GigPriceChoice(price: "25"))
+        XCTAssertTrue(vm.chrome.primaryCTAEnabled)
+        vm.setPricing(GigPriceChoice(style: .needNow, price: "25"))
+        XCTAssertFalse(vm.chrome.primaryCTAEnabled, "Need now waits for a card.")
+        vm.setPricing(GigPriceChoice(style: .needNow, price: "25", cardId: "pm-1"))
         XCTAssertTrue(vm.chrome.primaryCTAEnabled)
     }
 
-    func testBudgetSanitizerStripsNonDigits() {
+    func testPriceSanitizerStripsNonDigits() {
         let vm = makeVM()
-        vm.setBudgetMin("$1,234.50abc")
-        XCTAssertEqual(vm.form.budgetMin, "1234.50")
-        vm.setBudgetMin("12.3.4")
-        XCTAssertEqual(vm.form.budgetMin, "12.34", "Only one decimal point survives sanitisation.")
+        vm.setPricing(GigPriceChoice(price: "$1,234.50abc"))
+        XCTAssertEqual(vm.form.pricing.price, "1234.50")
+        vm.setPricing(GigPriceChoice(price: "12.3.4"))
+        XCTAssertEqual(vm.form.pricing.price, "12.34", "Only one decimal point survives sanitisation.")
     }
 
     // MARK: - Step 4 — Review chrome + magic-post body
@@ -285,6 +287,7 @@ final class GigComposeViewModelTests: XCTestCase {
         XCTAssertEqual(body?.draft.title, "Hang 3 shelves in the living room")
         XCTAssertEqual(body?.draft.payType, "fixed")
         XCTAssertEqual(body?.draft.budgetFixed, 60)
+        XCTAssertEqual(body?.engagementMode, "curated_offers")
         XCTAssertEqual(body?.draft.scheduleType, "scheduled")
         XCTAssertEqual(body?.draft.category, "Handyman", "Category rides as the backend's spelled label.")
         XCTAssertEqual(body?.location?.mode, "home")
@@ -333,7 +336,7 @@ final class GigComposeViewModelTests: XCTestCase {
         vm.setDescription("Need three IKEA Lack shelves mounted on drywall.")
         await vm.advanceForTesting()
         XCTAssertEqual(vm.currentStep, .budget)
-        vm.selectBudgetType(.offers)
+        vm.setPricing(GigPriceChoice(style: .quotes))
         await vm.advanceForTesting()
         XCTAssertEqual(vm.currentStep, .review)
     }
@@ -596,7 +599,7 @@ final class GigComposeViewModelTests: XCTestCase {
         vm.handleModulePromptTap(.effort)
         XCTAssertEqual(vm.activePickerSheet, .effort)
         vm.handleModulePromptTap(.budget)
-        XCTAssertEqual(vm.currentStep, .budget, "Budget row jumps straight to the Budget & mode step.")
+        XCTAssertEqual(vm.currentStep, .budget, "Price row jumps straight to the price step.")
     }
 
     func testUrgencyAndDeadlineCountTowardDirty() {
@@ -606,36 +609,29 @@ final class GigComposeViewModelTests: XCTestCase {
         XCTAssertTrue(vm.chrome.dirty, "Setting urgent must trigger the discard confirm.")
     }
 
-    // MARK: - G. Price benchmark (budget step)
+    // MARK: - G. Typical range (price step)
 
     private static let benchmarkJSON = """
     {"benchmark":{
       "low":40,"median":60,"high":120,
-      "basis":"Based on 18 completed handyman tasks",
-      "comparable_count":18,"category":"handyman"
+      "basis":"18 completed fixed-price Handyman tasks within 15 miles",
+      "comparable_count":18,"category":"Handyman","source":"local","duration_hours":2
     }}
     """
 
-    private func budgetStepState() -> GigComposeFormState {
-        GigComposeFormState(
+    func testRangeIsAskedForTheTasksPlaceAndLength() async {
+        SequencedURLProtocol.sequence = [.status(200, body: Self.benchmarkJSON)]
+        let vm = makeVM(initialState: GigComposeFormState(
             step: GigComposeStep.budget.rawValue,
             category: .handyman,
-            title: "Hang 3 shelves in the living room",
-            description: "Need three IKEA Lack shelves mounted on drywall.",
-            photoIds: [],
             locationMode: .aPlace,
             placeAddress: GigComposePlaceAddress(latitude: 21.3069, longitude: -157.8583)
-        )
-    }
-
-    func testBenchmarkFetchPopulatesHintWithGeoScope() async {
-        SequencedURLProtocol.sequence = [.status(200, body: Self.benchmarkJSON)]
-        let vm = makeVM(initialState: budgetStepState())
-        await vm.loadPriceBenchmark()
-        XCTAssertEqual(vm.priceBenchmark?.low, 40)
-        XCTAssertEqual(vm.priceBenchmark?.median, 60)
-        XCTAssertEqual(vm.priceBenchmark?.high, 120)
-        XCTAssertEqual(vm.priceBenchmark?.basis, "Based on 18 completed handyman tasks")
+        ))
+        let job = vm.priceJob
+        await vm.priceStep.loadRange(category: job.category, length: .twoHours, latitude: job.latitude, longitude: job.longitude)
+        XCTAssertEqual(vm.priceStep.range?.low, 40)
+        XCTAssertEqual(vm.priceStep.range?.high, 120)
+        XCTAssertEqual(vm.priceStep.range?.source, "local")
         let url = SequencedURLProtocol.capturedRequests.last?.url
         XCTAssertEqual(url?.path, "/api/gigs/price-benchmark")
         let components = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
@@ -644,56 +640,35 @@ final class GigComposeViewModelTests: XCTestCase {
             query[item.name] = item.value
         }
         XCTAssertEqual(query["category"], "handyman")
-        XCTAssertEqual(query["lat"], "21.3069", "The task address geo-scopes the benchmark.")
+        XCTAssertEqual(query["duration_hours"], "2.0")
+        XCTAssertEqual(query["lat"], "21.3069", "The task address geo-scopes the range.")
         XCTAssertEqual(query["lng"], "-157.8583")
     }
 
-    func testBenchmarkHiddenWhenNoComparables() async {
-        let zero = """
-        {"benchmark":{"low":20,"median":50,"high":90,"basis":"Estimated average","comparable_count":0,"category":"handyman"}}
-        """
-        SequencedURLProtocol.sequence = [.status(200, body: zero)]
-        let vm = makeVM(initialState: budgetStepState())
-        await vm.loadPriceBenchmark()
-        XCTAssertNil(vm.priceBenchmark, "comparable_count == 0 hides the hint.")
-    }
-
-    func testBenchmarkHiddenWhenBenchmarkNull() async {
+    func testRangeHiddenWhenBenchmarkNull() async {
         SequencedURLProtocol.sequence = [.status(200, body: #"{"benchmark":null}"#)]
-        let vm = makeVM(initialState: budgetStepState())
-        await vm.loadPriceBenchmark()
-        XCTAssertNil(vm.priceBenchmark)
-    }
-
-    func testBenchmarkFailureIsSilent() async {
-        SequencedURLProtocol.sequence = [.status(500, body: "{}")]
-        let vm = makeVM(initialState: budgetStepState())
-        await vm.loadPriceBenchmark()
-        XCTAssertNil(vm.priceBenchmark)
-        XCTAssertNil(vm.errorMessage, "A failed benchmark fetch never surfaces an error.")
-    }
-
-    func testBenchmarkSkippedWithoutCategory() async {
         let vm = makeVM()
-        await vm.loadPriceBenchmark()
-        XCTAssertNil(vm.priceBenchmark)
+        await vm.priceStep.loadRange(category: "handyman", length: .oneHour, latitude: nil, longitude: nil)
+        XCTAssertNil(vm.priceStep.range)
+    }
+
+    func testRangeFailureIsSilent() async {
+        SequencedURLProtocol.sequence = [.status(500, body: "{}")]
+        let vm = makeVM()
+        await vm.priceStep.loadRange(category: "handyman", length: .oneHour, latitude: nil, longitude: nil)
+        XCTAssertNil(vm.priceStep.range)
+        XCTAssertNil(vm.errorMessage, "A failed range fetch never surfaces an error.")
+    }
+
+    func testRangeSkippedWithoutCategoryOrLength() async {
+        let vm = makeVM()
+        await vm.priceStep.loadRange(category: nil, length: .oneHour, latitude: nil, longitude: nil)
+        await vm.priceStep.loadRange(category: "handyman", length: .notSure, latitude: nil, longitude: nil)
+        XCTAssertNil(vm.priceStep.range)
         XCTAssertTrue(
             SequencedURLProtocol.capturedRequests.isEmpty,
-            "No category → no benchmark roundtrip."
+            "No kind of work or no length → no range roundtrip."
         )
-    }
-
-    func testBenchmarkRefreshesOnBudgetEntry() async {
-        SequencedURLProtocol.sequence = Array(repeating: .status(200, body: Self.benchmarkJSON), count: 2)
-        let vm = makeVM(initialState: budgetStepState())
-        await vm.loadPriceBenchmark()
-        await vm.loadPriceBenchmark()
-        XCTAssertEqual(
-            SequencedURLProtocol.capturedRequests.count,
-            2,
-            "Re-entering the budget step refreshes comparisons for the current task address."
-        )
-        XCTAssertNotNil(vm.priceBenchmark)
     }
 
     // MARK: - P6c. Offline draft queue
