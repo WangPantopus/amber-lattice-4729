@@ -20,7 +20,7 @@ const RecipientPicker = dynamic(() => import('@/components/business/money/Recipi
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
 /** What waits for an answer, counted. Bookings and quotes come after the page has drawn: [reading] until they are in, [failed] when one couldn't be read. */
-export interface BusinessWaiting { orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
+export interface BusinessWaiting { /** Money asked back, in the server's words (contract 14). */ refunds?: { count: number; line: string; order_id: string | null } | null; orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
 
 /** What a tile opens over Home. */
 type Sheet = 'counter' | 'which' | 'quote' | 'moment' | null;
@@ -72,6 +72,7 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
   const lines = [
     waiting.orders > 0 && opens('orders') && { key: 'orders', urgent: true, text: counted(waiting.orders, 'new order waiting', 'new orders waiting'), open: () => go('orders') },
     waiting.bookings > 0 && opens('bookings') && { key: 'bookings', urgent: false, text: counted(waiting.bookings, 'booking request', 'booking requests'), open: () => go('bookings', '&view=pending') },
+    waiting.refunds && waiting.refunds.count > 0 && opens('orders') && { key: 'refunds', urgent: false, text: waiting.refunds.line, open: () => go('orders', waiting.refunds?.order_id ? `&order=${waiting.refunds.order_id}` : '') },
     waiting.quotes > 0 && opens('quotes') && { key: 'quotes', urgent: false, text: counted(waiting.quotes, 'quote asked', 'quotes asked'), open: () => go('quotes') },
   ].filter(Boolean) as { key: string; urgent: boolean; text: string; open: () => void }[];
 

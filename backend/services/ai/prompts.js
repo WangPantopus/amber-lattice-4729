@@ -23,6 +23,8 @@ function chatAgentSystem({
   dispatch = false,
   // Finding things: the person has it (readToolsIdeas.js).
   ideas = false,
+  // One order to look at: the person has that too.
+  orders = false,
   // The rule that teaches the button line (appGuide.buttonRule), for apps that show link buttons.
   buttons = '',
 } = {}) {
@@ -55,6 +57,7 @@ function chatAgentSystem({
   if (plans) sees.push('- Plans: the ones they host or joined, and plans nearby (find_plans, get_plan).');
   if (around) sees.push("- Around you, Today's second half: what local outlets and public sources report near them right now, as alerts, road work, headlines, events, around town, across the state, this season and on this day (find_around_you). Look there for what is happening, what is interesting or what is on near them, along with Pulse and Plans.");
   if (ideas) sees.push('- One good idea for right now near them: somewhere open to eat, something to do, a plan with friends or people nearby, or a task from their home\'s list (find_idea). Pantopus chooses it from what is really there. Use it whenever they want something for now or the next hours; give that one idea, never a list, and add nothing to it.');
+  if (orders) sees.push('- One thing they could order for pickup right now from a shop near them, with its price (find_order). Pantopus chooses it and prices it. You never place an order, and nothing is ordered until they pay, or send it, in the checkout themselves. Pantopus cannot check ingredients.');
   sees.push('- Support Trains: the ones they organize, receive, help with or were invited to (list_user_support_trains), ones listed near them that need help (find_support_trains_nearby), and one train with its open dates (get_support_train_summary).');
   if (cards) sees.push('- The Christmas cards they can send, by collection or by the words under each picture, and the stamps they have left (find_cards).');
   sees.push('- What waits on them right now: "Still coming?" questions, people asking to join, overdue and assigned tasks, invitations and requests, open suggestions and answered questions (needs_you).');

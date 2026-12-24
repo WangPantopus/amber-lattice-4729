@@ -30,6 +30,8 @@ export interface DecisionView {
   words?: string;
   /** While the person changes them. */
   onWords?: (words: string) => void;
+  /** What is asked for, where the words are the person's own. */
+  wordsLabel?: string;
   /** The most letters they may be. */
   wordsMax?: number;
   /** A card's picture and words. */
@@ -39,6 +41,8 @@ export interface DecisionView {
   options?: { list: Option[]; picked: string; onPick: (id: string) => void };
   /** Each one is its own next step. */
   steps?: { title: string; list: { label: string; onPress: () => void }[] };
+  /** Something under way, or why it didn't work, above the buttons. */
+  status?: ReactNode;
   /** Why the yes can't be used now. */
   warning?: string;
   /** Nothing left for them to do. */

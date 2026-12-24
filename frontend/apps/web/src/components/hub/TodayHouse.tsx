@@ -157,6 +157,8 @@ export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   commerce_bill: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
   commerce_quote: { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   commerce_booking: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  order_help: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  refund_asked: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
   business_orders: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
 };
 export const OTHER_LOOK = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };

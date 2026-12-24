@@ -797,6 +797,11 @@ export function getMyPackages(owner?: SchedulingOwnerRef) {
 
 // ─── My bookings (customer) ─────────────────────────────────
 
+/** Takes, or doesn't, the new time that was on the screen. 409 NEW_TIME_CHANGED (it was changed or withdrawn) | TIME_TAKEN. */
+export function answerNewTime(id: string, startAt: string, accept: boolean) {
+  return post(`${BASE}/my-bookings/${encodeURIComponent(id)}/new-time`, { start_at: startAt, accept });
+}
+
 export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
 }

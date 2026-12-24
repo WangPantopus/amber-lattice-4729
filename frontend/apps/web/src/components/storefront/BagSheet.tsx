@@ -69,7 +69,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
-  const { offerDeliveryId, wayIn, pickup } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null };
+  const { offerDeliveryId, wayIn, pickup, seenCents } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
   // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
@@ -157,7 +157,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ...(giftCard && mode === 'prepaid' ? (giftCard.id ? { gift_card_id: giftCard.id } : { gift_card_code: giftCard.code }) : {}),
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
   }), [locationId, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
-  const wanted = JSON.stringify(input);
+  // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
+  const seen = wayIn === 'assistant' && wrong.length === 0 ? seenCents : null;
+  const wanted = JSON.stringify(seen === null ? input : { ...input, seen_total_cents: seen });
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
     queryKey: ['storefront', 'preview', businessId, signedIn, asked],
@@ -349,6 +351,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
+  // Before the button it is about, in the bag and again beside the card.
+  const cancelLine = wayIn === 'assistant' && priced?.cancel_line
+    ? <p className="mb-2 text-center text-sm font-semibold text-app-text" data-testid="bag-cancel-line">{priced.cancel_line}</p> : null;
+
   if (paying) {
     const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     return (
@@ -361,6 +367,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
             Your card is authorized now and charged only when {businessName} accepts. If it can’t take the order, the hold is released.
           </p>
+          {cancelLine}
           <PayWithStripe
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
             payLabel={`Authorize ${paying.totalText} and place order`}
@@ -425,6 +432,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       ) : (
         <>
           {said}
+          {cancelLine}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
             {busy ? 'One moment…' : button}
@@ -445,6 +453,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="space-y-5">
+          {seen !== null && priced?.changed ? (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="bag-price-changed">
+              <p className="font-semibold">{priced.changed.title}</p>
+              {priced.changed.line ? <p className="mt-0.5">{priced.changed.line}</p> : null}
+            </div>
+          ) : null}
           <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
             {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && open.open) && (

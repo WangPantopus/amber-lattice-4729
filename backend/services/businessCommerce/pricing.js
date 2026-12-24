@@ -31,7 +31,9 @@ const TIP_FLOOR_MAX = 2000;
 // 'mcp_agent': an outside AI assistant found the business through Pantopus's MCP server (backend/mcp) and handed the
 // buyer a checkout link.
 const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business_moment', 'pulse_reply', 'mail_coupon', 'mcp_agent']);
-const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct']);
+// 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
+// until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
+const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

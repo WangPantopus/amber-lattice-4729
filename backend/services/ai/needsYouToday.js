@@ -383,17 +383,19 @@ const BINS_BACK = {
   declined: (name) => `${name} can't this time`, returned: (name) => `${name} can't after all`, closed: (name) => `${name} didn't answer`,
 };
 
-/** "Sam can't take the bins": for a day, and only until the pickup itself is tomorrow's item. */
+/** "Sam can't take the bins", or didn't answer: for a day, and only until the pickup itself is tomorrow's item. */
 async function binsBackItems(read) {
   const asks = await homeAsks.mine(read.userId, read.now.toJSDate());
   return asks.flatMap((ask) => {
-    if (!['declined', 'returned'].includes(ask.state) || !ask.answered_at) return [];
+    const silent = ask.state === 'closed';
+    const ended = silent ? ask.answer_by : ask.answered_at;
+    if (!['declined', 'returned', 'closed'].includes(ask.state) || !ended) return [];
     const evening = inZone(ask.due_at, read.timeZone);
-    const until = DateTime.min(inZone(ask.answered_at, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
+    const until = DateTime.min(inZone(ended, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
     if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
     const day = dayWords(evening, read.now);
     return [{
-      id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: `${ask.name} can't take the bins`,
+      id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: silent ? `${ask.name} didn't answer about the bins` : `${ask.name} can't take the bins`,
       subtitle: `They're yours ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
       subject: { type: 'home', id: ask.home_id }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
     }];

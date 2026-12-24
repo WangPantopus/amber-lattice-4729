@@ -62,7 +62,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
         </div>
       </div>
       {view.onWords ? (
-        <label className="block"><span className="sr-only">The message</span>
+        <label className="block"><span className={view.wordsLabel ? 'mb-1.5 block text-[16px] font-semibold text-app-text' : 'sr-only'}>{view.wordsLabel ?? 'The message'}</span>
           {/* It opens because the person asked to change it. */}
           <textarea autoFocus rows={4} maxLength={view.wordsMax} value={view.words ?? ''} onChange={(event) => view.onWords?.(event.target.value)} className={`w-full resize-y rounded-2xl border border-app-border-strong bg-app-surface p-4 text-[16px] leading-7 text-app-text ${FOCUS}`} /></label>
       ) : view.words ? <Words>{view.words}</Words> : null}
@@ -106,6 +106,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
         <p role="status" className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-[15px] font-semibold leading-6 text-app-warning"><TriangleAlert aria-hidden className="mt-0.5 h-5 w-5 shrink-0" />{view.warning}</p>
       ) : null}
       {view.good ? <p className="rounded-xl border border-green-200 bg-app-success-bg p-4 text-[16px] font-semibold text-app-text">{view.good}</p> : null}
+      {view.status}
       {nothingFirst ? nothing : null}
       <p role="status" className="sr-only">{yes?.working ?? ''}</p>
       {yes || view.others?.length || nothing ? (
