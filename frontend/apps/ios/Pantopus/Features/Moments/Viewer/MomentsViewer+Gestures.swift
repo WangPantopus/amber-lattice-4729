@@ -255,6 +255,8 @@ extension MomentsViewer {
     private var copyLinkButton: some View {
         if let moment = model.moment, moment.state == .live,
            let link = URL(string: "https://pantopus.com/app/moments/\(moment.id)") {
+            Button("Send in a chat") { sendingInChat = ChatItemRef(kind: "moment", id: moment.id) }
+                .accessibilityIdentifier("moments.menu.sendInChat")
             Button("Copy link") {
                 UIPasteboard.general.url = link
                 model.show(.init(text: "Moment link copied"))

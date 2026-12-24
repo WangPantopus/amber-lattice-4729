@@ -44,6 +44,8 @@ struct MomentsTextCardEditor: View {
                 }
             }
         }
+        // Read, or on with the words: what was said over them has gone.
+        .onChange(of: model.text) { _, _ in model.error = nil }
         .mailClosesOnEscape(perform: onClose)
     }
 
@@ -75,10 +77,7 @@ struct MomentsTextCardEditor: View {
                 .accessibilityLabel("Your text")
                 .accessibilityIdentifier("moments.textCard.field")
                 Spacer(minLength: Spacing.s4)
-                Text("\(model.text.count) / \(MomentsComposerModel.textLimit)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.78))
-                    .accessibilityIdentifier("moments.textCard.count")
+                counter
                 swatches
                     .padding(.top, 14)
                     .padding(.bottom, focused ? Spacing.s4 : Spacing.s3)

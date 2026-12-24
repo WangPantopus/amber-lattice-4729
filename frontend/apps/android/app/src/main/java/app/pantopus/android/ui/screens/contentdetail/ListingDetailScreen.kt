@@ -38,11 +38,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
@@ -127,24 +129,18 @@ fun ListingDetailScreen(
     }
 
     // Owner-only overflow: "Edit listing" surfaces here so the dock can
-    // stay clean ("Message" + "View offers"). Buyers see no overflow.
+    // stay clean ("Message" + "View offers").
     val overflowItems =
-        if (onEditListing != null && viewModel.isOwnedByMe()) {
-            val listing = viewModel.listingSnapshot()
-            if (listing != null) {
-                listOf(
-                    ContentDetailOverflowItem(
-                        label = "Edit listing",
-                        testTag = "listingDetailEditListing",
-                        onClick = { onEditListing(listing) },
-                    ),
-                )
-            } else {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
+        viewModel.listingSnapshot()?.let { listing ->
+            listOfNotNull(
+                ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
+                    SendInChat.open("listing", listing.id)
+                }.takeIf { LaunchFeatures.marketplace },
+                onEditListing?.takeIf { viewModel.isOwnedByMe() }?.let { edit ->
+                    ContentDetailOverflowItem(label = "Edit listing", testTag = "listingDetailEditListing", onClick = { edit(listing) })
+                },
+            )
+        }.orEmpty()
 
     ContentDetailShell(
         state = state,

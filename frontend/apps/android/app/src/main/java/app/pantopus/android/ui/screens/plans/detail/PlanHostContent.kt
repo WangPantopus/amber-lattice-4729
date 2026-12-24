@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.inbox.items.ShareMenu
 import app.pantopus.android.ui.screens.plans.LocalPlanOpenProfile
 import app.pantopus.android.ui.screens.plans.bring.PlanBringClaimed
 import app.pantopus.android.ui.screens.plans.bring.PlanBringHostCard
@@ -184,7 +185,15 @@ internal fun ColumnScope.PlanHostBody(
                 GhostButton(title = "Message guests", onClick = onMessageGuests, modifier = Modifier.weight(1f))
             }
             // No Share for a private plan: the Invite row above invites each person (Plans step 1).
-            if (!plan.isPrivate) GhostButton(title = "Share", onClick = { context.sharePlan(plan) }, modifier = Modifier.weight(1f))
+            if (!plan.isPrivate) {
+                Box(Modifier.weight(1f)) {
+                    ShareMenu(
+                        "plan",
+                        plan.id,
+                        { context.sharePlan(plan) },
+                    ) { GhostButton(title = "Share", onClick = it, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
         }
         Column {
             PlanTextButton(title = changeTitle(plan), onClick = onChange, enabled = !busy)

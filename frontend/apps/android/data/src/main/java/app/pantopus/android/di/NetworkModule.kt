@@ -42,6 +42,7 @@ import app.pantopus.android.data.api.models.posts.PostCommentDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
 import app.pantopus.android.data.api.net.ApiOrigin
 import app.pantopus.android.data.api.net.ApiOriginHeaderGuard
+import app.pantopus.android.data.api.net.OwnChangesInterceptor
 import app.pantopus.android.data.api.net.PlansBizInterceptor
 import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
@@ -74,6 +75,7 @@ import app.pantopus.android.data.api.services.BusinessesApi
 import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.CatalogImportApi
 import app.pantopus.android.data.api.services.ChatApi
+import app.pantopus.android.data.api.services.ChatItemApi
 import app.pantopus.android.data.api.services.ConnectApi
 import app.pantopus.android.data.api.services.ConnectionsApi
 import app.pantopus.android.data.api.services.DispatchApi
@@ -195,6 +197,7 @@ import app.pantopus.android.data.auth.DeviceIdentityInterceptor
 import app.pantopus.android.data.auth.StepUpInterceptor
 import app.pantopus.android.data.auth.TokenAuthenticator
 import app.pantopus.android.data.chats.ChatMediaInterceptor
+import app.pantopus.android.data.store.ScreenStore
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.adapters.Rfc3339DateJsonAdapter
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -210,6 +213,7 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import javax.inject.Named
+import javax.inject.Provider
 import javax.inject.Singleton
 
 private const val CONNECT_TIMEOUT_SECONDS = 15L
@@ -343,6 +347,7 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // one per interceptor
     fun provideOkHttpClient(
         authInterceptor: AuthInterceptor,
         deviceIdentityInterceptor: DeviceIdentityInterceptor,
@@ -351,6 +356,7 @@ object NetworkModule {
         retryInterceptor: RetryInterceptor,
         dpopReplayGuard: DPoPReplayGuard,
         chatMediaInterceptor: ChatMediaInterceptor,
+        screenStore: Provider<ScreenStore>,
     ): OkHttpClient {
         val logging = SafeHttpLoggingInterceptor(enabled = BuildConfig.DEBUG)
         val apiOrigin = ApiOrigin()
@@ -366,6 +372,8 @@ object NetworkModule {
             .addInterceptor(PlansBizInterceptor(apiOrigin))
             // X-Pantopus-Profile-Parts on the profile page: the parts this build draws (the rest come as `notice` rows).
             .addInterceptor(ProfilePartsInterceptor(apiOrigin))
+            // An order, bill, booking or letter changed on this phone: the lists that name it are read again.
+            .addInterceptor(OwnChangesInterceptor(apiOrigin, screenStore))
             // X-Client-Platform + X-Device-Id on every API request (both clients).
             // This client also loads Coil images; other hosts get neither header nor the bearer.
             .addInterceptor(deviceIdentityInterceptor)
@@ -821,6 +829,9 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideChatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
+
+    @Provides @Singleton
+    fun provideChatItemApi(retrofit: Retrofit): ChatItemApi = retrofit.create(ChatItemApi::class.java)
 
     @Provides @Singleton
     fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)

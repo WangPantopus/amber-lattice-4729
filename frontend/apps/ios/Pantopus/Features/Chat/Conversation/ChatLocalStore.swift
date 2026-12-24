@@ -11,8 +11,9 @@ final class ChatLocalStore: @unchecked Sendable {
     static let historyLifetime: TimeInterval = 7 * 24 * 3600
     /// A thread's saved messages. 2: each names its sender's photo (`avatarUrl`); a thread saved before that has
     /// none, so it is read from the server again instead of showing everyone's initials for a week. 3: a reply to
-    /// a Moment names it (`moment`), for the quote above it.
-    static let historySchema = 3
+    /// a Moment names it (`moment`), for the quote above it. 4: a message about something in Pantopus brings its card
+    /// (`item`), and a photo or video its size.
+    static let historySchema = 4
     /// The saved conversation list. 2: a row whose last message replied to a Moment names it (`last_message_moment`).
     static let inboxSchema = 2
     static let historyRetired = Notification.Name("pantopus.chatHistoryRetired")

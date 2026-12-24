@@ -12,6 +12,7 @@ public struct PulsePostDetailView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var viewModel: PulsePostDetailViewModel
     @State private var showsShareSheet = false
+    @State private var sendingInChat: ChatItemRef?
     @State private var shareSessionId: String?
     @State private var showsReportDialog = false
     @State private var showsDeleteConfirm = false
@@ -103,6 +104,7 @@ public struct PulsePostDetailView: View {
                 }
                 Button("Cancel", role: .cancel) { commentPendingDelete = nil }
             }
+            .sendsInChat($sendingInChat)
             // On an iPad the button that asked for it opens it (`shareDialogs`).
             .sheet(isPresented: WideLayout.isPad ? .constant(false) : $showsShareSheet) { shareSheet }
             .sheet(isPresented: $showsOfferRequests) {
@@ -270,7 +272,7 @@ extension PulsePostDetailView {
             isSendingComment: viewModel.isSendingComment,
             replyingToName: viewModel.replyTarget?.authorName,
             topBarAction: overflowAction,
-            topBarSecondaryAction: viewModel.canSharePost ? shareAction : nil,
+            topBarSecondaryAction: viewModel.canSendInChat ? shareAction : nil,
             scrollPlace: viewModel.scrollPlace,
             returnsToComposer: viewModel.returnsToComposer,
             onComposerFocusChange: { [viewModel] focused in viewModel.isComposing = focused },
@@ -546,6 +548,7 @@ extension PulsePostDetailView {
                 .accessibilityIdentifier("pulseConversationWhy")
         }
         if viewModel.conversation != nil {
+            SendInChatRow(ref: ChatItemRef(kind: "post", id: viewModel.postId), sending: $sendingInChat)
             if viewModel.canShareConversation {
                 Button("Share post", action: requestShare)
                     .disabled(viewModel.isPreparingShare)
@@ -735,13 +738,22 @@ extension PulsePostDetailView {
         ContentDetailTopBarAction(
             icon: .share,
             accessibilityLabel: "Share post",
-            dialogs: shareDialogs
-        ) { Task { @MainActor in requestShare() } }
+            dialogs: shareDialogs,
+            menu: { AnyView(shareChoices) },
+            handler: {}
+        )
+    }
+
+    @ViewBuilder private var shareChoices: some View {
+        SendInChatRow(ref: ChatItemRef(kind: "post", id: viewModel.postId), sending: $sendingInChat)
+        if viewModel.canSharePost {
+            Button("Share link", systemImage: "square.and.arrow.up", action: requestShare)
+        }
     }
 
     private var canPollReplies: Bool {
         isVisible && scenePhase == .active && !showsFollowSettings && !showsReadScopeConfirm && !showsWhy
-            && !showsOfferRequests && !showsShareSheet && privateMessage == nil
+            && !showsOfferRequests && !showsShareSheet && sendingInChat == nil && privateMessage == nil
     }
 
     /// `reportPostSchema` reasons (`backend/routes/posts.js:339`).

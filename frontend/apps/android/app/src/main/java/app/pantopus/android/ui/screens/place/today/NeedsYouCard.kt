@@ -274,7 +274,7 @@ private fun NeedsYouRow(line: NeedsYouLine) {
     }
 }
 
-private fun needsYouIcon(type: String): PantopusIcon = dispatchIcon(type) ?: homeIcon(type)
+internal fun needsYouIcon(type: String): PantopusIcon = dispatchIcon(type) ?: homeIcon(type)
 
 private fun homeIcon(type: String): PantopusIcon =
     when (type) {

@@ -2163,6 +2163,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The reader's own that share later: "Shares 6:40 PM" whole, on two lines. */
+.rp-alive-later span:last-child {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
 
 /* ── My Atlas ── */
 .rp-atlas {

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.plans.PlanFormat
 import app.pantopus.android.data.plans.isOnline
+import app.pantopus.android.ui.screens.inbox.items.ShareMenu
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
 import app.pantopus.android.ui.screens.plans.components.PlanScopeChip
 import app.pantopus.android.ui.screens.plans.planGlass
@@ -80,7 +81,8 @@ fun PlanPageScaffold(
     scope: String? = null,
     /** The scope chip's glyph: a lock, or a map pin for a business's address. */
     scopeIcon: PantopusIcon = PantopusIcon.Lock,
-    onShare: (() -> Unit)? = null,
+    // The plan's id and what shares its link; null while it isn't shared.
+    share: Pair<String, () -> Unit>? = null,
     menu: List<PlanMenuItem> = emptyList(),
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     /** Ask Pantopus about this plan (AI assistant phase 1); null hides the button. */
@@ -118,7 +120,7 @@ fun PlanPageScaffold(
                     content = content,
                 )
             }
-            PlanPageTopButtons(onBack = onBack, onShare = onShare, menu = menu, onAsk = onAsk, save = save)
+            PlanPageTopButtons(onBack = onBack, share = share, menu = menu, onAsk = onAsk, save = save)
         }
         if (footer != null) PlanFooter(content = footer)
     }
@@ -182,7 +184,7 @@ data class PlanSave(
 @Composable
 private fun PlanPageTopButtons(
     onBack: () -> Unit,
-    onShare: (() -> Unit)?,
+    share: Pair<String, () -> Unit>?,
     menu: List<PlanMenuItem>,
     onAsk: (() -> Unit)? = null,
     save: PlanSave? = null,
@@ -215,7 +217,9 @@ private fun PlanPageTopButtons(
                     iconTint = if (save.isSaved) PantopusColors.primary600 else PantopusColors.appTextMuted,
                 )
             }
-            if (onShare != null) PlanRoundButton(icon = PantopusIcon.Share, label = "Share", onClick = onShare)
+            share?.let { (planId, onShareLink) ->
+                ShareMenu("plan", planId, onShareLink) { PlanRoundButton(icon = PantopusIcon.Share, label = "Share", onClick = it) }
+            }
             if (menu.isNotEmpty()) PlanMoreMenu(menu)
         }
     }

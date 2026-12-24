@@ -759,10 +759,9 @@ public final class AppLockWindowPresenter {
         seals.hideAll()
     }
 
-    /// Typing ends under a cover on an iPad and the Duo: a window over the page doesn't take the keyboard from the text box
-    /// under it. What was typed stays in the box.
+    /// Typing ends under a cover: a window over the page doesn't take the keyboard from the text box under it. What was
+    /// typed stays in the box.
     static func endTyping(in scene: UIWindowScene?) {
-        guard WideLayout.mayBeBigScreen else { return }
         scene?.windows.forEach { $0.endEditing(true) }
     }
 

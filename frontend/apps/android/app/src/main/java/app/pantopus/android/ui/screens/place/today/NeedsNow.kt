@@ -1,0 +1,375 @@
+package app.pantopus.android.ui.screens.place.today
+
+import android.os.SystemClock
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.ai.AITakenCareRepository
+import app.pantopus.android.data.api.models.ai.AINeedsActionDto
+import app.pantopus.android.data.api.models.ai.AINeedsTodayItemDto
+import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
+import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.data.api.models.homes.UpdateHomeTaskRequest
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.homes.HomeTasksRepository
+import app.pantopus.android.data.plans.PlansRepository
+import app.pantopus.android.data.takencare.TakenCareFeature
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** "That didn't save. Try again." (contract section 9). */
+internal const val NEEDS_NOT_SAVED = "That didn't save. Try again."
+
+/** What the simpler Today shows of Needs you, on Today and on the page behind "2 more". */
+data class NeedsNowState(
+    /** The answer on show. It stays while the person looks at it (contract section 3.7); null before the first one. */
+    val answer: AINeedsTodayResponse? = null,
+    /** "2 more, next by 7:40" from the newest answer, whatever is on show. */
+    val moreLine: String? = null,
+    val takingCare: AITakingCareLineDto? = null,
+    /** When the newest answer came (wall clock). */
+    val fetchedAt: Long = 0L,
+    val refreshing: Boolean = false,
+    /** The last read failed. */
+    val failed: Boolean = false,
+    /** Items this app took away itself: done, or past their time. */
+    val hidden: Set<String> = emptySet(),
+    /** The task just marked done, while Undo is offered. */
+    val undo: String? = null,
+    /** The item and the button that is working. */
+    val busy: String? = null,
+    val message: String? = null,
+    /** Needs you asked for the pickup days: Today opens its calendar once. */
+    val pickupDaysAsked: Boolean = false,
+    /** Items past their `hide_after` are measured against this. */
+    val now: Long = 0L,
+) {
+    /** What still stands, in the server's order. */
+    val items: List<AINeedsTodayItemDto>
+        get() = answer?.let { listOfNotNull(it.lead) + it.more }.orEmpty().filterNot { it.id in hidden || it.isOver(now) }
+
+    /** This app took something away since the answer, so the server's own counts no longer fit. */
+    val tookAway: Boolean get() = answer?.let { listOfNotNull(it.lead).size + it.more.size != items.size } == true
+
+    /** Tasks shown here: "Coming up at home" leaves them out. The one just marked done stays out of both. */
+    val taskIds: Set<String>
+        get() =
+            answer?.let {
+                listOfNotNull(it.lead) + it.more
+            }.orEmpty().filter { it.subject?.type == "task" }.mapNotNull { it.subject?.id }.toSet()
+}
+
+private fun String.epochMs(): Long? = runCatching { Instant.parse(this).toEpochMilli() }.getOrNull()
+
+private fun AINeedsTodayItemDto.isOver(now: Long): Boolean = hideAfter?.epochMs()?.let { it <= now } == true
+
+/**
+ * Needs you, one thing at a time (`taken_care_of`; docs/product/autopilot-v2/10-first-part-contract.md, section 3). One
+ * for the app: Today and the page behind "2 more" show the same list, and a task marked done on one is gone on the other.
+ *
+ * - **Nothing moves under the person's eyes.** A new answer with another lead waits until Today next appears, a pull, or
+ *   something the person did; until then only "2 more" follows it.
+ * - **Done waits for its Undo.** The server hears of it when the five seconds end or the person leaves the page or the
+ *   app, since hearing of it notifies whoever made the task.
+ */
+@Singleton
+@Suppress("TooManyFunctions") // reading, the three actions and what each screen reports
+class NeedsNow
+    @Inject
+    constructor(
+        private val repo: AITakenCareRepository,
+        private val tasks: HomeTasksRepository,
+        private val plans: PlansRepository,
+        private val feature: TakenCareFeature,
+        auth: AuthRepository,
+    ) {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val _state = MutableStateFlow(NeedsNowState())
+        val state: StateFlow<NeedsNowState> = _state.asStateFlow()
+
+        private class PendingDone(
+            val item: String,
+            val homeId: String,
+            val taskId: String,
+            val timer: Job,
+        )
+
+        private var pending: PendingDone? = null
+        private var homeId: String? = null
+        private var reading: Job? = null
+        private var overTimer: Job? = null
+
+        /** The time the switch turned on ([TakenCareFeature.turns]) that the newest answer belongs to. */
+        private var turnRead = 0
+
+        /** The next answer may change what leads: the page has just appeared, was pulled, or the person did something. */
+        private var mayMove = true
+
+        /** When what is on show last changed: a tap that was already on its way then does nothing ([justChanged]). */
+        private var changedAt = 0L
+
+        private fun changed() {
+            changedAt = SystemClock.uptimeMillis()
+        }
+
+        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS
+
+        /** Another account's things never show, nor wait to be sent as this one's. */
+        private var account = 0
+
+        init {
+            scope.launch {
+                auth.state.map { (it as? AuthRepository.State.SignedIn)?.user?.id }.distinctUntilChanged().collect {
+                    account++
+                    pending?.timer?.cancel()
+                    pending = null
+                    reading?.cancel()
+                    overTimer?.cancel()
+                    homeId = null
+                    mayMove = true
+                    _state.value = NeedsNowState()
+                }
+            }
+        }
+
+        /** The home Today shows (null: a saved address, or none). Another home starts from its own answer. */
+        fun showHome(id: String?) {
+            if (id == homeId) return
+            homeId = id
+            mayMove = true
+            // The other home's read would only be set aside, and would keep this home's from starting.
+            reading?.cancel()
+            val copy = repo.needsTodayCopy(id, OPENS)
+            _state.update { it.copy(answer = null, moreLine = null, fetchedAt = 0L, refreshing = false, failed = false) }
+            copy.data?.let { take(it, copy.fetchedAt) }
+        }
+
+        /** Today, or the page, has just appeared: the newest list, and what leads may change. */
+        fun appeared() {
+            mayMove = true
+            read(force = false)
+        }
+
+        /** Something changed while the page is on show: read again, without moving what leads. */
+        fun recheck() = read(force = false)
+
+        fun pull() {
+            mayMove = true
+            read(force = true)
+        }
+
+        private fun read(force: Boolean) {
+            if (reading?.isActive == true) {
+                if (!force) return
+                reading?.cancel()
+            }
+            val home = homeId
+            val asked = account
+            _state.update { it.copy(refreshing = true) }
+            reading =
+                scope.launch {
+                    // Just switched on: the copy kept may be the old list's, from before.
+                    val turn = feature.turns
+                    var stored = repo.needsToday(home, OPENS, force || turn != turnRead)
+                    // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
+                    if (stored.data == null && stored.failure == null) stored = repo.needsToday(home, OPENS, force = true)
+                    if (asked != account || home != homeId) return@launch
+                    val data = stored.data
+                    if (data != null && data.view == null) {
+                        feature.serverSaysOff()
+                        return@launch
+                    }
+                    if (data != null) turnRead = turn
+                    _state.update { it.copy(refreshing = false, failed = stored.failure != null) }
+                    if (data != null) take(data, stored.fetchedAt)
+                }
+        }
+
+        /** The newest answer: on show at once when it may move, or when it changes nothing the person is reading. */
+        private fun take(
+            data: AINeedsTodayResponse,
+            fetchedAt: Long,
+        ) {
+            val now = System.currentTimeMillis()
+            val shownBefore = _state.value.takeIf { it.answer != null }?.items?.map { it.id }
+            _state.update { before ->
+                // A task sent as done leaves the server's list; until its answer says so it stays hidden here.
+                val hidden = before.hidden.filterTo(mutableSetOf()) { it == pending?.item || it in sent }
+                val listed = (listOfNotNull(data.lead) + data.more).map { it.id }.toSet()
+                val shown = before.copy(now = now).items.firstOrNull()?.id
+                val next = (listOfNotNull(data.lead) + data.more).firstOrNull { it.id !in hidden && !it.isOver(now) }?.id
+                val moves = mayMove || shown == null || shown == next
+                sent.retainAll(listed)
+                before.copy(
+                    answer = if (moves) data else before.answer,
+                    hidden = if (moves) hidden.filterTo(mutableSetOf()) { it in listed } else before.hidden,
+                    moreLine = data.moreLine,
+                    takingCare = data.takingCare,
+                    fetchedAt = fetchedAt,
+                    now = now,
+                )
+            }
+            if (shownBefore != null && shownBefore != _state.value.items.map { it.id }) changed()
+            mayMove = false
+            watchTheClock()
+        }
+
+        /** Tasks the server has been told are done, until its list no longer has them. */
+        private val sent = mutableSetOf<String>()
+
+        /** An item whose time has passed goes by itself, at that moment. */
+        private fun watchTheClock() {
+            overTimer?.cancel()
+            val now = System.currentTimeMillis()
+            val next = _state.value.copy(now = now).items.mapNotNull { it.hideAfter?.epochMs() }.minOrNull() ?: return
+            overTimer =
+                scope.launch {
+                    delay((next - now).coerceAtLeast(0) + 1)
+                    _state.update { it.copy(now = System.currentTimeMillis()) }
+                    changed()
+                    watchTheClock()
+                    recheck()
+                }
+        }
+
+        // ---- what the person does ----
+
+        /** Marked done: gone at once, with Undo for [undoMillis]; only then does the server hear of it. */
+        fun done(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+            undoMillis: Long,
+        ) {
+            val home = action.homeId ?: return
+            val task = action.taskId ?: return
+            // A second tap before the page has drawn: this one is done already, and its Undo stands.
+            if (item.id in _state.value.hidden) return
+            sendPending()
+            val timer =
+                scope.launch {
+                    delay(undoMillis)
+                    sendPending()
+                }
+            pending = PendingDone(item.id, home, task, timer)
+            _state.update { it.copy(hidden = it.hidden + item.id, undo = item.id, message = null) }
+            changed()
+        }
+
+        /** Nothing was sent, so nothing is taken back: the item stands where it was. */
+        fun undo() {
+            val done = pending ?: return
+            done.timer.cancel()
+            pending = null
+            _state.update { it.copy(hidden = it.hidden - done.item, undo = null) }
+            changed()
+        }
+
+        /** The person left the page or the app: a task marked done is done. */
+        fun leftPage() = sendPending()
+
+        private fun sendPending() {
+            val done = pending ?: return
+            done.timer.cancel()
+            pending = null
+            sent += done.item
+            val asked = account
+            _state.update { it.copy(undo = null) }
+            scope.launch {
+                val result = tasks.updateHomeTask(done.homeId, done.taskId, UpdateHomeTaskRequest(status = "done"))
+                if (asked != account) return@launch
+                if (result is NetworkResult.Failure) {
+                    sent -= done.item
+                    _state.update { it.copy(hidden = it.hidden - done.item, message = NEEDS_NOT_SAVED) }
+                    changed()
+                }
+                mayMove = true
+                read(force = true)
+            }
+        }
+
+        /** "I'm coming" or, once confirmed, "Can't make it". */
+        fun stillComing(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+        ) {
+            val plan = action.planId ?: return
+            val coming = action.coming ?: return
+            if (_state.value.busy != null || item.id in _state.value.hidden) return
+            val asked = account
+            _state.update { it.copy(busy = busyKey(item, action), message = null) }
+            changed()
+            scope.launch {
+                val result = plans.stillComing(plan, coming)
+                if (asked != account) return@launch
+                val failed = result is NetworkResult.Failure
+                _state.update { it.copy(busy = null, message = if (failed) NEEDS_NOT_SAVED else null) }
+                if (failed) return@launch
+                sent += item.id
+                _state.update { it.copy(hidden = it.hidden + item.id) }
+                changed()
+                mayMove = true
+                read(force = true)
+            }
+        }
+
+        fun askPickupDays() = _state.update { it.copy(pickupDaysAsked = true) }
+
+        fun pickupDaysShown() = _state.update { it.copy(pickupDaysAsked = false) }
+
+        fun messageShown() = _state.update { it.copy(message = null) }
+
+        companion object {
+            /** How long the page takes no taps after a change. */
+            const val REST_MS = 500L
+
+            /** Which button is working, for its own item only. */
+            fun busyKey(
+                item: AINeedsTodayItemDto,
+                action: AINeedsActionDto,
+            ): String = "${item.id}|${action.kind}|${action.coming}"
+
+            private const val ID = "00000000-0000-4000-8000-000000000000"
+
+            /** Each name the server knows, with a link of its kind (contract section 3.4). */
+            private val LINKS =
+                listOf(
+                    "plan" to "pantopus://plans/$ID",
+                    "plan_requests" to "pantopus://plans/$ID/requests",
+                    "task" to "pantopus://homes/$ID/tasks/$ID",
+                    "home_members" to "pantopus://homes/$ID/members?tab=requests",
+                    "notifications" to "pantopus://notifications",
+                    "connections" to "pantopus://connections?tab=requests",
+                    "assistant" to "pantopus://assistant?nudge=$ID",
+                    "post" to "pantopus://posts/$ID",
+                    "dispatch" to "pantopus://dispatch/$ID",
+                    "business_dispatch" to "pantopus://business/$ID/dispatch/$ID",
+                    "business_orders" to "pantopus://businesses/$ID/orders",
+                    "order" to "pantopus://order/$ID",
+                    "invoice" to "pantopus://invoice/$ID",
+                    "activity" to "pantopus://activity?tab=active",
+                    "mailbox" to "pantopus://mailbox",
+                )
+
+            /** What this build really opens, by its own router: nothing it can't open may lead. */
+            val OPENS: String by lazy {
+                (
+                    LINKS.filter {
+                            (_, link) ->
+                        DeepLinkRouter.opensInApp(link)
+                    }.map { it.first } + "pickup_days"
+                ).joinToString(",")
+            }
+        }
+    }

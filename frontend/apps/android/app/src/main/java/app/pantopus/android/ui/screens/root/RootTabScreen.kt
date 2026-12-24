@@ -667,7 +667,6 @@ import app.pantopus.android.ui.screens.settings.legal.LegalIndexScreen
 import app.pantopus.android.ui.screens.settings.memory.MemorySettingsScreen
 import app.pantopus.android.ui.screens.settings.password.PasswordChangeScreen
 import app.pantopus.android.ui.screens.settings.payments.PaymentsScreen
-import app.pantopus.android.ui.screens.settings.rules.RulesSettingsScreen
 import app.pantopus.android.ui.screens.settings.security.DevicesScreen
 import app.pantopus.android.ui.screens.settings.storage.StorageDataScreen
 import app.pantopus.android.ui.screens.settings.verification.VerificationCenterScreen
@@ -707,6 +706,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
 import app.pantopus.android.ui.screens.scheduling.packages.PackagesListScreen as SchedulingPackagesListScreen
+
+/** For [TakenCarePages]: What Pantopus remembers, and Ask Pantopus about today, at the addresses below. */
+internal fun settingsMemoryRoute(): String = ChildRoutes.SETTINGS_MEMORY
+
+internal fun askAboutTodayRoute(): String = ChildRoutes.askPantopus(AIScreenContext.today(null))
+
+/** The address of what [to] opens, for a link that opens over the page it was tapped on (null: the router's own way). */
+internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
+    when (to) {
+        is DeepLinkRouter.Destination.Assistant ->
+            ChildRoutes.assistantThread(
+                to.nudgeId,
+                to.conversationId,
+            ).takeIf { to.starter == null && to.compose == null && to.surface == null }
+        is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
+        DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        else -> null
+    }
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
@@ -2383,7 +2400,7 @@ private object ChildRoutes {
     const val SETTINGS_MEMORY = "settings/memory"
 
     /** Settings → Privacy → What Pantopus does for you (AI assistant phase 3 contract §18.5). */
-    const val SETTINGS_RULES = "settings/rules"
+    const val SETTINGS_RULES = TakenCarePages.LIST
 
     /** "Ways I can help" (Track A 2B): the person's own private helping settings. */
     const val SETTINGS_WAYS_I_CAN_HELP = "settings/ways-i-can-help"
@@ -4369,6 +4386,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Today and a business's Home show the counts: read again when the person comes back to one of them.
     val onCounts = topRoute == PantopusRoute.Today.path || topRoute == ChildRoutes.BIZ_HOME
     LaunchedEffect(onCounts) { if (onCounts) navSimple.returned(currentBusinessIds) }
+    // The simpler Today (`taken_care_of`, founder 2026-12-24): off, everything below is as it was.
+    val takenCare = rememberTakenCareHost(navController, menuOpen = navDrawerState.targetValue == DrawerValue.Open)
     var createOpen by rememberSaveable { mutableStateOf(false) }
     val openShop: () -> Unit = { navController.navigate(ChildRoutes.ORDER_BOOK_SHOP) { launchSingleTop = true } }
     val createAskEntry = remember(navController) { CreateAskEntry(openShop = openShop, openCreate = { createOpen = true }) }
@@ -4660,6 +4679,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         homes = switcherState.homes.size.takeIf { switcherState.homesLoaded && !switcherState.homeInReview },
                         businesses = switcherState.businesses.size.takeIf { switcherState.businessesLoaded },
                         supportTrainActive = supportTrainActive,
+                        // Its row shows while the switch is on; the number only above zero, and not while paused.
+                        takenCare = takenCare.menuCount,
                     ),
                 ownerChip = ownerChip,
                 activeNow = activeNow,
@@ -4691,7 +4712,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 },
             topBar = {
                 val route = backStackEntry?.destination?.route
-                if (!online && route in SAVED_PAGE_OFFLINE_STRIP_ROUTES) {
+                // The simpler Today says it itself, with the time its page is from.
+                if (!online && route in SAVED_PAGE_OFFLINE_STRIP_ROUTES && !takenCare.saysOffline(route)) {
                     OfflineBannerHost(isOffline = true, modifier = Modifier.statusBarsPadding()) { }
                 }
             },
@@ -4865,6 +4887,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 liveRows = liveRows,
                                 liveRowsKnown = liveRowsKnown,
                             ),
+                        simpler = takenCare.today,
                         onOpenMenu = openMenu,
                         skyShare = skyShare,
                         // The Christmas countdown's button: the card flow on the Mail tab.
@@ -8851,9 +8874,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.SETTINGS_MEMORY) {
                     MemorySettingsScreen(onBack = { navController.popBackStack() })
                 }
-                composable(ChildRoutes.SETTINGS_RULES) {
-                    RulesSettingsScreen(onBack = { navController.popBackStack() })
-                }
+                takenCarePages(navController, takenCare)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
                     arguments = listOf(optionalStringNavArg(SellItemViewModel.HOME_ID_KEY)),
@@ -11277,6 +11298,7 @@ private fun routeForDrawer(
     when (destination) {
         // "To pay": the received list, retitled (money loop, Dec 3).
         NavigationDrawerDestination.ToPay -> ChildRoutes.RECEIVED_INVOICES
+        NavigationDrawerDestination.TakenCareOf -> ChildRoutes.SETTINGS_RULES
         NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
         NavigationDrawerDestination.MyOrders -> ChildRoutes.MY_ORDERS
         NavigationDrawerDestination.PickupOrders -> ChildRoutes.PICKUP_ORDERS

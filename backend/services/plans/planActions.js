@@ -1803,7 +1803,10 @@ async function decide(user, postId, requestId, action, body = {}, { io = null } 
 
   if (action === 'accept') {
     if (request.status === 'accepted') return requestResult(postId, viewer, null).then((r) => ({ ...r, request: { id: request.id, status: 'accepted' } }));
-    if (!['pending', 'waitlisted'].includes(request.status)) fail(409, 'not_waiting', 'This person is no longer waiting.');
+    // Blocked since the list was read: they aren't in it any more, and can't be let in from an old one.
+    if (!['pending', 'waitlisted'].includes(request.status) || viewer.blockedUserIds.has(String(request.user_id))) {
+      fail(409, 'not_waiting', 'This person is no longer waiting.');
+    }
     if (state === 'ended' || state === 'cancelled') fail(409, 'ended', 'This plan is over.');
     if (plan.place_kind === 'home' && body.confirm_shares_address !== true) {
       const { count } = await supabaseAdmin.from('PlanRequest').select('id', { count: 'exact', head: true })

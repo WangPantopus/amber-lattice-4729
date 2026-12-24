@@ -267,7 +267,7 @@ private fun secondaryText(isOutgoing: Boolean) =
 // "in_progress" → "In Progress", as web (CSS capitalize) and iOS (`capitalized`) show it.
 private fun statusLabel(raw: String): String = raw.split('_', ' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
 
-private fun listingCategoryLabel(raw: String): String =
+internal fun listingCategoryLabel(raw: String): String =
     ListingCategory.from(raw)?.label ?: raw.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
 private fun conditionLabel(raw: String): String =
