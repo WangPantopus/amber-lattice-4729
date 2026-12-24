@@ -660,7 +660,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
       return;
     }
     const meant = suggestedFor === words
-      ? placeMeant(words, liveSuggestions.filter((s) => s.kind === 'address' || s.kind === 'place'), (s) => ({ title: s.title, address: s.kind === 'address' })) : undefined;
+      ? placeMeant(words, liveSuggestions.filter((s) => s.kind === 'address' || s.kind === 'place'), (s) => ({ title: s.title, region: s.subtitle, address: s.kind === 'address' })) : undefined;
     if (meant) pickSuggestion(meant);
     else submit();
   };

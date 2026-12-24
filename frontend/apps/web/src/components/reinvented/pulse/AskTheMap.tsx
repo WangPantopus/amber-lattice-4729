@@ -465,7 +465,10 @@ export default function AskTheMap({
       kind: p.is_address ? 'address' : 'place',
     }));
   const address = readsAsAddress(words);
-  const readPlace = (p: FoundPlace) => ({ title: placesOnly ? p.label.split(',')[0] : unified?.places.find((u) => u.label === p.label)?.title || p.label, address: p.kind === 'address' });
+  const readPlace = (p: FoundPlace) => {
+    const [title, ...region] = p.label.split(',');
+    return { title, region: region.join(','), address: p.kind === 'address' };
+  };
   /** The words Return was pressed on before their places were here: gone to, or asked, once they are. */
   const [entered, setEntered] = useState<string | null>(null);
   function enter() {
