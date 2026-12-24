@@ -377,6 +377,8 @@ export interface IdeaOrder {
   total_text: string;
   total_note: string | null;
   ready_line: string | null;
+  /** "We can't tell how long the way takes.", with a time they said they want it by. */
+  by_line?: string | null;
   pay_line: string | null;
   answer_line: string | null;
   cancel_line: string | null;

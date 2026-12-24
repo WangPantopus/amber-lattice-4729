@@ -19,7 +19,7 @@ import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import type { Ideas, Trouble } from './useIdeas';
 
 const LOOK_OF: Record<string, Look> = {
-  food: LOOKS.food, coffee: LOOKS.coffee, park: { ...LOOKS.walk, icon: TreePine }, trail: LOOKS.walk, home: LOOKS.home, people: LOOKS.people,
+  food: LOOKS.food, shop: { ...LOOKS.food, icon: ShoppingBag }, coffee: LOOKS.coffee, park: { ...LOOKS.walk, icon: TreePine }, trail: LOOKS.walk, home: LOOKS.home, people: LOOKS.people,
   library: { ...LOOKS.people, icon: BookOpen }, event: { ...LOOKS.people, icon: CalendarDays },
 };
 export const ideaLook = (look: string): Look => LOOK_OF[look] ?? { ...LOOKS.people, icon: MapPin };

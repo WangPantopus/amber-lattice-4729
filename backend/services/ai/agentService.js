@@ -58,7 +58,8 @@ const { MAIL_TOOL_NAMES } = require('./readToolsMail');
 const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
-const { IDEA_TOOL_NAMES } = require('./readToolsIdeas');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME } = require('./readToolsIdeas');
+const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
 const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
@@ -93,7 +94,7 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
-  cardDrafts = false, dispatch = false, ideas = false,
+  cardDrafts = false, dispatch = false, ideas = false, orders = false,
 } = {}) {
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
@@ -128,6 +129,8 @@ function launchScopedChatTools({
       // Around you follows the backend's AROUND_YOU switch, as Today's second half does.
       if (AROUND_TOOL_NAMES.has(tool.name)) return aroundYouEnabled();
       // One good idea for right now follows the person's `finding_things` switch.
+      // One order to look at is another switch's, `suggest_orders`, beside it.
+      if (tool.name === ORDER_TOOL_NAME) return ideas && orders;
       if (IDEA_TOOL_NAMES.has(tool.name)) return ideas;
       // A Moment, a letter and a Christmas card go to apps whose composers open them (`cards` lists "moment",
       // "letter", "christmas_card"), with the lookups they need (composeDrafts.js).
@@ -166,7 +169,7 @@ function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
   letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
-  ideas = false,
+  ideas = false, orders = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -194,6 +197,7 @@ function launchScopedChatInstructions({
     cards: cardsOn(),
     dispatch,
     ideas,
+    orders: ideas && orders,
     ...draftsFor,
     buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, cardSheet }) : '',
     guide: appGuide({
@@ -269,6 +273,7 @@ const TOOL_STATUS = {
   find_recommendations: 'Looking at what people near you recommend…',
   find_around_you: 'Looking at what’s around you…',
   find_idea: 'Looking nearby…',
+  find_order: 'Looking nearby…',
   get_place_facts: 'Checking your home…',
   get_saved_place_facts: 'Checking your saved place…',
   get_today: 'Checking today…',
@@ -539,6 +544,7 @@ async function streamChat({
   // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
   const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
   const ideasRead = isFeatureEnabled('finding_things', viewer).catch(() => false);
+  const ordersRead = ordersOn(viewer);
 
   // Pantopus's context, the screen they asked from and the photos are read while the conversation loads.
   const contextRead = buildChatContext(userId).catch((err) => {
@@ -647,6 +653,9 @@ async function streamChat({
     // Finding things: the person has it, and whether this app shows the idea as a card.
     ideasEnabled: await ideasRead,
     ideaCard: shown.has('idea'),
+    // One order to look at (services/ideas/orders.js), the same way.
+    ordersEnabled: (await ideasRead) && (await ordersRead),
+    orderCard: shown.has('order'),
   };
   if (images?.length && photos.length === 0) {
     // Answering without the photo or PDF would only confuse: say it couldn't be opened.
@@ -716,6 +725,7 @@ async function streamChat({
     // Real-world dispatch: the person has it and this app shows its cards.
     dispatch: toolContext.dispatchEnabled,
     ideas: toolContext.ideasEnabled,
+    ...(toolContext.ordersEnabled ? { orders: true } : {}),
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);

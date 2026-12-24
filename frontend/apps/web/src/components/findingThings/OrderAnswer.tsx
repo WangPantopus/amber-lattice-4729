@@ -29,7 +29,7 @@ function factsOf(idea: Idea): Fact[] {
     ...(several ? fact(ShoppingBag, order.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')) : []),
     ...fact(CreditCard, order.total_text, order.total_note),
     ...(order.pay_line ? fact(Store, order.pay_line) : []),
-    ...fact(Clock, order.ready_line),
+    ...fact(Clock, order.ready_line, order.by_line),
     ...fact(Store, order.answer_line, order.cancel_line),
     ...(place ? fact(MapPin, place.name !== order.business.name ? place.name : null, place.address) : []),
     ...fact(Info, order.care_line),
