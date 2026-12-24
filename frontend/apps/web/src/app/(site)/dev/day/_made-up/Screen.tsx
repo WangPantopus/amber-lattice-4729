@@ -15,6 +15,7 @@ import AskThread, { type Answer } from '@/components/dayHelp/AskThread';
 import { FirstVisit, OneAnswer, WhereAreYou } from '@/components/dayHelp/FirstVisit';
 import LinkPage from '@/components/dayHelp/LinkPage';
 import { LOOKS } from '@/components/dayHelp/looks';
+import { FIELDS } from '@/components/dayHelp/pictures';
 import RegularThing from '@/components/dayHelp/RegularThing';
 import { DayCard, LocalStories, RightNow } from '@/components/dayHelp/RightNow';
 import Trip, { DatedRows } from '@/components/dayHelp/Trip';
@@ -28,7 +29,7 @@ import { TheList } from '@/components/takenCareOf/TakenCareOf';
 import { useShortWindow, useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
 import { GROUPS } from './captions';
 import { behind, busyGroups, choices, coffeeNeed, decisions, houseJobs, linkView, nothingYet, others, sent, takenCareOf, WHERE, type LinkAnswer } from './day';
-import { FIELDS, LOOP } from './pictures';
+import { LOOP } from './pictures';
 import { useKept } from './useKept';
 
 const HOME = '/dev/day';
@@ -189,7 +190,7 @@ export default function Screen({ id }: { id: string }) {
 
   switch (id) {
     case 'first-visit': return firstVisit;
-    case 'answer': return <PageFrame title="Something to do" note="Near Waterfront Way, Vancouver" back={`${HOME}/first-visit`} testId="made-up-answer"><OneAnswer map={LOOP} name={idea ? 'Mill Pond path' : 'Riverfront loop'} line={idea ? 'A 25-minute walk. Free. It starts 6 minutes away.' : 'An 18-minute walk. Free. It starts 4 minutes away.'} go={{ label: 'Take me there', href: '/app/map' }} another={{ label: 'Another idea', onPress: () => setIdea((was) => 1 - was) }} /></PageFrame>;
+    case 'answer': return <PageFrame title="Something to do" note="Near Waterfront Way, Vancouver" back={`${HOME}/first-visit`} testId="made-up-answer"><OneAnswer picture={LOOP} name={idea ? 'Mill Pond path' : 'Riverfront loop'} line={idea ? 'A 25-minute walk. Free. It starts 6 minutes away.' : 'An 18-minute walk. Free. It starts 4 minutes away.'} go={[{ label: 'Take me there', href: '/app/map' }]} another={{ label: 'Another idea', onPress: () => setIdea((was) => 1 - was) }} /></PageFrame>;
     case 'today': return today(morning, { weather: MORNING });
     case 'still-skip': return today(skipped ? morning : <><Needs lead={{ ...coffeeNeed(() => setSkipped(true), () => undefined), line: 'Sent. You can skip until the café accepts', buttons: coffeeNeed(() => setSkipped(true), () => undefined).buttons.slice(0, 1) }} rest={others(go).slice(0, 1)} more="1 more, next by 7:40" /><Doing /></>, { weather: MORNING });
     case 'no-notices': return today(<><Needs lead={{ ...coffeeNeed(() => undefined, () => undefined), look: LOOKS.noNotices, title: 'No coffee ordered today', subtitle: 'Notifications are off, so we couldn’t tell you first. You weren’t charged.', line: null, buttons: [{ key: 'on', label: 'Turn on notifications', filled: true, busy: false, waits: false, moves: false, href: '/app/settings/notifications' }, { key: 'now', label: 'Order it now for $6.25', filled: false, busy: false, waits: false, moves: true, onPress: () => go('sent-once') }] }} rest={[]} more={null} /><Doing /></>, { weather: MORNING });

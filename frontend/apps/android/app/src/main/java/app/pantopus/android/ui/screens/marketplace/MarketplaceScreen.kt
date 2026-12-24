@@ -84,6 +84,8 @@ fun MarketplaceScreen(
     onOpenListing: (String) -> Unit = {},
     onCompose: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    /** A saved search's words, searched for as the page opens. */
+    startsWith: String? = null,
     viewModel: MarketplaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -94,7 +96,14 @@ fun MarketplaceScreen(
 
     // Re-fires when popping back from the compose wizard or a listing
     // detail — refresh so a just-posted listing appears (iOS onAppear).
-    LaunchedEffect(Unit) { viewModel.load() }
+    LaunchedEffect(Unit) {
+        if (!startsWith.isNullOrBlank() && viewModel.searchText.value.isBlank()) {
+            viewModel.setSearchText(startsWith)
+            viewModel.submitSearch()
+        } else {
+            viewModel.load()
+        }
+    }
 
     val pullState = rememberPullRefreshState(refreshing = isRefreshing, onRefresh = viewModel::refresh)
     // Cold first load shimmers the whole chrome (A08 loading frame);

@@ -226,7 +226,7 @@ function normalizeHourly(fh) {
  */
 function normalizeDaily(fd) {
   if (!fd?.days) return [];
-  return fd.days.slice(0, 7).map((d) => {
+  return fd.days.slice(0, 8).map((d) => {
     const cond = mapCondition(d.conditionCode);
     return {
       date: d.forecastStart ? d.forecastStart.slice(0, 10) : '',

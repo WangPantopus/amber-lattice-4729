@@ -1,0 +1,457 @@
+package app.pantopus.android.ui.screens.autopilot
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareCard
+import app.pantopus.android.ui.components.CareRowDivider
+import app.pantopus.android.ui.components.CareTile
+import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.components.LocalHostedInTab
+import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+
+/*
+ * The one sheet for every decision (docs/product/autopilot-v2/07-ui-design-spec.md, section 5), always in one order: what
+ * it is, the exact words or picture when something is sent, two or three facts, one filled button that names the act and
+ * the amount, one quiet second choice, and what happens if the person does nothing.
+ */
+
+/** A thing that is certain: the time, the total and card, who sees it, what can't be undone. */
+data class DecisionFact(
+    val icon: PantopusIcon,
+    val title: String,
+    val words: String? = null,
+)
+
+data class DecisionButton(
+    val label: String,
+    val key: String,
+    /** At work: "Sending to Pier Kitchen…". */
+    val busy: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+data class DecisionUi(
+    val icon: PantopusIcon,
+    val tone: CareTone,
+    val title: String,
+    val subtitle: String? = null,
+    /** The exact words that go out. */
+    val message: String? = null,
+    /** A question over [choices], each its own way on: "Was something wrong?". */
+    val question: String? = null,
+    val choices: List<DecisionButton> = emptyList(),
+    val facts: List<DecisionFact> = emptyList(),
+    /** Good news in green: "You don't need to do anything." */
+    val reassurance: String? = null,
+    /** An amber note over a button that can't be pressed: "You're offline, so you can't order right now." */
+    val warning: DecisionFact? = null,
+    /** "Yes, do it"; null where there is nothing to agree to. */
+    val primary: DecisionButton? = null,
+    /** An outlined button in the first one's place: an "OK", or a way to say something was wrong. */
+    val outlined: DecisionButton? = null,
+    /** One quiet second choice; two for a business, which can offer another time or say it can't. */
+    val quiet: List<DecisionButton> = emptyList(),
+    /** What happens if the person does nothing. */
+    val ifNothing: String? = null,
+    /** A business decides in violet. */
+    val business: Boolean = false,
+)
+
+/**
+ * [ui] as a sheet from the bottom; at the largest text sizes a full page, where the facts, the price and "if you do
+ * nothing" all stand before the button, so nobody reaches it without passing them.
+ */
+@Composable
+fun DecisionSheet(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+    onClose: () -> Unit,
+    /** The picture of what is sent: a card's front and words. */
+    picture: (@Composable () -> Unit)? = null,
+) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
+    if (largestText) {
+        DecisionFullPage(onClose) { DecisionPage(ui, onButton, onClose, picture) }
+    } else {
+        DecisionBottomSheet(ui, onButton, onClose, picture)
+    }
+}
+
+/** The app's own sheet, as tall as the screen and without corners or a handle: it reaches behind the clock and the bottom bar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DecisionFullPage(
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = Dp.Unspecified,
+        shape = RectangleShape,
+        containerColor = PantopusColors.appSurface,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    ) { content() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DecisionBottomSheet(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+    onClose: () -> Unit,
+    picture: (@Composable () -> Unit)?,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+        modifier = Modifier.testTag("decision.sheet"),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            DecisionContent(ui, onButton, picture)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.DecisionContent(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+    picture: (@Composable () -> Unit)?,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+        CareTile(ui.icon, ui.tone, size = 52.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            DecisionTitle(ui)
+            ui.subtitle?.let { Text(it, fontSize = 16.sp, lineHeight = 21.sp, color = PantopusColors.appTextSecondary) }
+        }
+    }
+    picture?.invoke()
+    ui.message?.let { SentWords(it) }
+    DecisionQuestion(ui, onButton)
+    DecisionFacts(ui)
+    DecisionNotes(ui)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        DecisionButtons(ui, onButton)
+        ui.ifNothing?.let { IfNothing(it, TextAlign.Center) }
+    }
+}
+
+/** The largest text sizes: words before pictures, and the button last. */
+@Composable
+private fun DecisionPage(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+    onClose: () -> Unit,
+    picture: (@Composable () -> Unit)?,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(PantopusColors.appSurface)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .testTag("decision.page"),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(PantopusColors.appSurfaceSunken)
+                        .clickable(role = Role.Button, onClick = onClose)
+                        .testTag("decision.close"),
+                contentAlignment = Alignment.Center,
+            ) { PantopusIconImage(PantopusIcon.X, "Close", size = 22.dp, tint = PantopusColors.appText) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            DecisionTitle(ui)
+            ui.subtitle?.let { Text(it, fontSize = 17.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary) }
+        }
+        picture?.invoke()
+        ui.message?.let { SentWords(it) }
+        DecisionQuestion(ui, onButton)
+        DecisionFacts(ui)
+        DecisionNotes(ui)
+        ui.ifNothing?.let { IfNothing(it, TextAlign.Start) }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DecisionButtons(ui, onButton)
+        }
+    }
+}
+
+@Composable
+private fun DecisionTitle(ui: DecisionUi) =
+    Text(
+        ui.title,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp,
+        color = PantopusColors.appText,
+        modifier = Modifier.semantics { heading() }.testTag("decision.title"),
+    )
+
+/** Exactly what the other person reads. */
+@Composable
+private fun SentWords(words: String) =
+    Text(
+        words,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        color = PantopusColors.appText,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(16.dp)
+                .testTag("decision.message"),
+    )
+
+@Composable
+private fun DecisionQuestion(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+) {
+    ui.question?.let {
+        Text(it, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+    }
+    if (ui.choices.isEmpty()) return
+    CareCard {
+        ui.choices.forEachIndexed { index, choice ->
+            if (index > 0) CareRowDivider(startsAtWords = false)
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onButton(choice) }
+                        .heightIn(min = 50.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("decision.${choice.key}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    choice.label,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                    modifier = Modifier.weight(1f),
+                )
+                PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DecisionFacts(ui: DecisionUi) {
+    if (ui.facts.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ui.facts.forEach { fact -> FactRow(fact) }
+    }
+}
+
+@Composable
+fun FactRow(fact: DecisionFact) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+        if (!largestText) {
+            PantopusIconImage(
+                fact.icon,
+                null,
+                modifier = Modifier.padding(top = 2.dp),
+                size = 19.dp,
+                strokeWidth = 2f,
+                tint = PantopusColors.appTextSecondary,
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(fact.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            fact.words?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
+        }
+    }
+}
+
+@Composable
+private fun DecisionNotes(ui: DecisionUi) {
+    ui.reassurance?.let {
+        val shape = RoundedCornerShape(16.dp)
+        Text(
+            it,
+            fontSize = 16.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(PantopusColors.successBg)
+                    .border(1.dp, PantopusColors.successLight, shape)
+                    .padding(16.dp),
+        )
+    }
+    ui.warning?.let { WarningNote(it) }
+}
+
+/** What stands in the way, in amber, with a sign as well as a color. */
+@Composable
+fun WarningNote(
+    fact: DecisionFact,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PantopusColors.warmAmberSoft)
+                .border(1.dp, PantopusColors.warmAmberBorder, shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PantopusIconImage(fact.icon, null, size = 19.dp, strokeWidth = 2f, tint = PantopusColors.warning)
+        Text(
+            fact.title,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.warning,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DecisionButtons(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+) {
+    ui.primary?.let { button ->
+        CareButton(
+            button.label,
+            { onButton(button) },
+            Modifier.fillMaxWidth().testTag("decision.${button.key}"),
+            kind = CareButtonKind.Filled,
+            enabled = button.enabled,
+            busy = button.busy,
+        )
+    }
+    ui.outlined?.let { button ->
+        CareButton(
+            button.label,
+            { onButton(button) },
+            Modifier.fillMaxWidth().testTag("decision.${button.key}"),
+            kind = CareButtonKind.Outlined,
+            enabled = button.enabled,
+        )
+    }
+    if (ui.quiet.size > 1 && !largestText) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.weight(1f)) }
+        }
+    } else {
+        ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.fillMaxWidth()) }
+    }
+}
+
+/** The second choice: words alone, never as loud as the first. */
+@Composable
+fun QuietChoice(
+    button: DecisionButton,
+    onButton: (DecisionButton) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(role = Role.Button) { onButton(button) }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .testTag("decision.${button.key}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            button.label,
+            fontSize = 16.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appTextSecondary,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun IfNothing(
+    words: String,
+    align: TextAlign,
+) = Text(
+    words,
+    fontSize = 14.sp,
+    lineHeight = 19.sp,
+    color = PantopusColors.appTextSecondary,
+    textAlign = align,
+    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("decision.ifNothing"),
+)

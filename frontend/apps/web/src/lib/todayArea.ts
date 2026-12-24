@@ -35,9 +35,10 @@ export const AREA_REREAD_MS = 60 * 60 * 1000;
 const areaKey = (userId: string) => `pantopus_today_area:${userId}`;
 const CHANGED = 'pantopus:today-area';
 
-/** To 2 decimal places, on the device, before a point is sent or kept. */
-export function roundCoordinate(value: number): number {
-  return Math.round(value * 100) / 100;
+/** To 2 decimal places (or `decimals`), on the device, before a point is sent or kept. */
+export function roundCoordinate(value: number, decimals = 2): number {
+  const scale = 10 ** decimals;
+  return Math.round(value * scale) / scale;
 }
 
 function parseArea(raw: string | null): KeptArea | null {
@@ -129,10 +130,10 @@ export function areaTodayQuery(userId: string | null | undefined, area: Pick<Kep
 }
 
 /**
- * A fix from this browser, rounded here to 2 decimal places. Asks for permission only if the browser never asked;
+ * A fix from this browser, rounded here to 2 decimal places (or `decimals`). Asks for permission only if the browser never asked;
  * rejects when location is refused, off or unavailable.
  */
-export function readRoundedLocation(): Promise<{ latitude: number; longitude: number }> {
+export function readRoundedLocation(decimals = 2): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Location is unavailable'));
@@ -140,7 +141,7 @@ export function readRoundedLocation(): Promise<{ latitude: number; longitude: nu
     }
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const point = { latitude: roundCoordinate(position.coords.latitude), longitude: roundCoordinate(position.coords.longitude) };
+        const point = { latitude: roundCoordinate(position.coords.latitude, decimals), longitude: roundCoordinate(position.coords.longitude, decimals) };
         // 0,0 is what a browser without a fix reports, not a place.
         if (point.latitude === 0 && point.longitude === 0) reject(new Error('Location is unavailable'));
         else resolve(point);
