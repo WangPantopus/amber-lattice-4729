@@ -281,10 +281,11 @@ const v1 = {
 
 /**
  * "Needs you" rows for a person's items (the assistant adds them as a source): an offer to approve, a hold to pay, a
- * handoff or a return to confirm. Never throws; [] with the switch off.
+ * handoff or a return to confirm. [] with the switch off. A failed read is [] too, unless the caller must tell the two
+ * apart (`orThrow`).
  * @returns {Promise<Array<{ kind, dispatch_id, title, due_at }>>}
  */
-async function needsYouFor(user) {
+async function needsYouFor(user, { orThrow = false } = {}) {
   try {
     if (!(await flag.enabledFor(user))) return [];
     const out = [];
@@ -310,6 +311,7 @@ async function needsYouFor(user) {
     return out;
   } catch (err) {
     logger.warn('dispatch.goods.needs_you_unread', { error: err.message });
+    if (orThrow) throw err;
     return [];
   }
 }

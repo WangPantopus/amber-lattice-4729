@@ -959,7 +959,9 @@ const PREFERENCE_TIME_FIELDS = [
   'quiet_hours_end_local',
 ];
 
-function withHhmmTimes(prefs) {
+// `autopilot_paused_at` ("Pause all" on Taken care of) is told by GET /api/ai/taken-care-of, never here: installed apps
+// see the row they always did.
+function withHhmmTimes({ autopilot_paused_at: _pausedAt, ...prefs }) {
   const out = { ...prefs };
   for (const key of PREFERENCE_TIME_FIELDS) {
     if (typeof out[key] === 'string') out[key] = out[key].slice(0, 5);

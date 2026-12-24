@@ -307,11 +307,11 @@ function pickupScheduleVersion(rules, homeId) {
  * The address calendar for a home.
  * @returns {Promise<{upcoming: object[], next: object|null, needs_pickup_day: boolean, pickup_version: string, window_days: number, rule_count: number}>}
  */
-async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS, rules: suppliedRules = null, countyReads = null } = {}) {
+async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS, rules: suppliedRules = null, countyReads = null, county: withCounty = true } = {}) {
   const today = localToday(home, now);
   const end = isoDate(new Date(noonUtc(today).getTime() + windowDays * 86400000));
   // The home's own rules and its county rules don't depend on each other.
-  const [base, county] = await Promise.all([suppliedRules || loadRules(home), countyRulesFor(home, countyReads)]);
+  const [base, county] = await Promise.all([suppliedRules || loadRules(home), withCounty ? countyRulesFor(home, countyReads) : []]);
   const baseIds = new Set(base.map((r) => r.id));
   const loaded = [...base, ...county.filter((r) => !baseIds.has(r.id))];
   const hasHouseholdPickup = loaded.some((r) => r.scope_type === 'home' && PICKUP_KINDS.has(r.kind));
@@ -405,6 +405,24 @@ function generalPickupWords(entry) {
 async function composeForHomeId(homeId, { userId, ...options } = {}) {
   const { home, rules } = await getPickupContext(homeId, userId);
   return composeForHome(home, { ...options, rules });
+}
+
+/**
+ * The next pickup day the household set itself, holiday moves included: { date, kinds, days_until }, or null when none
+ * comes within `windowDays`, or the household set no days. A city's or county's general schedule never counts, so the
+ * county isn't looked up. Reads as the person: a home that refuses them throws (403 or 404), as composeForHomeId does.
+ * @returns {Promise<{ pickup: { date: string, kinds: string[], days_until: number }|null, timeZone: string, set: boolean }>}
+ */
+async function nextHouseholdPickup(homeId, { userId, now = new Date(), windowDays = 35 }) {
+  const { home, rules } = await getPickupContext(homeId, userId);
+  const calendar = await composeForHome(home, { now, windowDays, rules, county: false });
+  const days = calendar.upcoming.filter((event) => event.scope === 'home' && PICKUP_KINDS.has(event.kind) && event.days_until >= 1);
+  const next = days[0] || null;
+  return {
+    pickup: next ? { date: next.date, days_until: next.days_until, kinds: [...PICKUP_KINDS].filter((kind) => days.some((e) => e.date === next.date && e.kind === kind)) } : null,
+    timeZone: resolveHomeTimezone(home),
+    set: calendar.needs_pickup_day === false,
+  };
 }
 
 // ── Resident override: "my pickup day is Thursday" ──────────
@@ -597,7 +615,7 @@ async function clearPickupDay(home, userId, expectedVersion = null) {
 module.exports = {
   composeForHome,
   getPickupContext,
-  composeForHomeId,
+  composeForHomeId, nextHouseholdPickup,
   setPickupDay,
   setPickupSchedule,
   clearPickupDay,
