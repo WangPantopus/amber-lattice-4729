@@ -1,5 +1,6 @@
 package app.pantopus.android.data.realtime
 
+import android.os.SystemClock
 import app.pantopus.android.data.BuildConfig
 import app.pantopus.android.data.api.net.UtcTimestamps
 import app.pantopus.android.data.auth.AuthRepository
@@ -33,6 +34,7 @@ import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlin.random.Random
 
 /**
  * Socket.IO client wrapper.
@@ -93,6 +95,12 @@ class SocketManager
         private var backgrounded = false
         private var backgroundDisconnectJob: Job? = null
         private var pausedInBackground = false
+        private var leftAt = 0L
+
+        // A voice call rings or goes on: the socket stays up with the app away ([setHeldForCall]). The app is away until its
+        // screen first shows: a call's push may start it without one.
+        private var heldForCall = false
+        private var appAway = true
 
         // At most one auth refresh until a socket actually authenticates, so a
         // rejected replacement token cannot spin an unbounded refresh/reconnect loop.
@@ -151,6 +159,9 @@ class SocketManager
          */
         fun backgrounded() {
             synchronized(stateLock) {
+                appAway = true
+                if (heldForCall) return
+                if (leftAt == 0L) leftAt = SystemClock.elapsedRealtime()
                 backgrounded = true
                 authRecoveryJob?.cancel()
                 authRecoveryJob = null
@@ -171,15 +182,41 @@ class SocketManager
             }
         }
 
+        /**
+         * A voice call needs the socket with the app away too, also in an app its push has just started: held, it isn't
+         * paused there and may connect. Let go, it is as if the app went away now.
+         */
+        fun setHeldForCall(held: Boolean) {
+            val (wasPaused, isAway) =
+                synchronized(stateLock) {
+                    if (heldForCall == held) return
+                    heldForCall = held
+                    backgrounded to appAway
+                }
+            if (held && wasPaused) resume()
+            if (!held && isAway) backgrounded()
+        }
+
         /** Resume the socket when the app returns to the foreground. */
         fun foregrounded() {
+            synchronized(stateLock) { appAway = false }
+            resume()
+        }
+
+        private fun resume() {
             var pausedSocket: Socket? = null
             val tokenForFreshSocket =
                 synchronized(stateLock) {
                     backgrounded = false
                     backgroundDisconnectJob?.cancel()
                     backgroundDisconnectJob = null
-                    val wasPaused = pausedInBackground
+                    // The pause below waits on a timer that stands still while the phone sleeps, so a socket can come back
+                    // reading "connected" long after its connection died. After longer than two pings away, it is opened again.
+                    val away = if (leftAt == 0L) 0L else SystemClock.elapsedRealtime() - leftAt
+                    leftAt = 0L
+                    val slept = away > STALE_AFTER_MS
+                    if (slept && !pausedInBackground) socket?.disconnect()
+                    val wasPaused = pausedInBackground || slept
                     pausedInBackground = false
                     attemptedAuthRecovery = false
                     transientRecoveryRetries = 0
@@ -391,7 +428,12 @@ class SocketManager
                 stopForRevocation(reason = message, emitRevokedSignal = true, generation = generation)
                 return
             }
-            if (REFRESHABLE_AUTH_ERROR_MARKERS.none { lower.contains(it) }) return
+            if (REFRESHABLE_AUTH_ERROR_MARKERS.none { lower.contains(it) }) {
+                // The server answered but couldn't check the sign-in just now. socket.io doesn't try again by itself after
+                // a refused handshake: a moment's trouble there ended live updates until the app was opened again.
+                if (lower.contains("unavailable")) retryRefusedHandshake(generation)
+                return
+            }
             val staleToken =
                 synchronized(stateLock) {
                     val canRecover =
@@ -415,6 +457,14 @@ class SocketManager
                 } else {
                     job.cancel()
                 }
+            }
+        }
+
+        private fun retryRefusedHandshake(generation: Long) {
+            scope.launch {
+                delay(Random.nextLong(REFUSED_RETRY_MIN_MS, REFUSED_RETRY_MAX_MS))
+                val current = synchronized(stateLock) { connectionGeneration == generation && !stoppedForRevocation && !backgrounded }
+                if (current) reconnectNow()
             }
         }
 
@@ -513,6 +563,9 @@ class SocketManager
             private const val RECONNECTION_DELAY_MAX_MS = 5_000L
             private const val TRANSIENT_RECOVERY_BACKOFF_MS = 10_000L
             private const val BACKGROUND_GRACE_MS = 30_000L
+            private const val STALE_AFTER_MS = 20_000L
+            private const val REFUSED_RETRY_MIN_MS = 1_500L
+            private const val REFUSED_RETRY_MAX_MS = 4_000L
             private const val MAX_TRANSIENT_RECOVERY_RETRIES = 3
 
             /**

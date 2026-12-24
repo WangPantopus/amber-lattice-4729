@@ -177,6 +177,11 @@ internal class SourcesFrameSlots(
      * owner always has a Work tab; null for anyone else.
      */
     val workStart: (@Composable () -> Unit)? = null,
+    /**
+     * The owner's own Record: what they saved (`SavedRecordCard`), after the chart and before the record's lines. With it
+     * the owner always has a Record tab; null for anyone else.
+     */
+    val recordSaved: (@Composable () -> Unit)? = null,
     /** Share this page; null leaves it out. (The top bar carries it; Work and Record keep that bar.) */
     val onShare: (() -> Unit)?,
     val onBack: () -> Unit,
@@ -224,7 +229,8 @@ internal fun ProfileSourcesFrame(
     covered: Boolean = false,
 ) {
     val ownerWork = slots.workEnd != null || slots.workStart != null
-    val tabs = remember(page.tabs, ownerWork) { tabsWithOwnerWork(page, ownerWork) }
+    val ownerRecord = slots.recordSaved != null
+    val tabs = remember(page.tabs, ownerWork, ownerRecord) { tabsWithOwnerRecord(page, tabsWithOwnerWork(page, ownerWork), ownerRecord) }
     val tab = tabs.firstOrNull { it.key == selectedTab } ?: tabs.firstOrNull()
     val first = tab == null || tab == tabs.firstOrNull()
     val scroll = rememberScrollState()
@@ -324,6 +330,19 @@ internal fun ProfileSourcesFrame(
 }
 
 private const val WORK_TAB = "work"
+private const val RECORD_TAB = "record"
+
+/** The same, plus an empty Record tab at the end for an owner whose page has none yet: what they saved is there. */
+private fun tabsWithOwnerRecord(
+    page: ProfilePage,
+    tabs: List<ProfilePageTab>,
+    ownerRecord: Boolean,
+): List<ProfilePageTab> =
+    if (!ownerRecord || page.tabs.isEmpty() || tabs.any { it.key == RECORD_TAB }) {
+        tabs
+    } else {
+        tabs + ProfilePageTab(RECORD_TAB, "Record", emptyList())
+    }
 
 /** The server's tabs, plus an empty Work tab right after the first one for an owner whose page has none yet. */
 private fun tabsWithOwnerWork(
@@ -408,7 +427,12 @@ private fun TabBody(
             SourcesBlocks(blocks = parts.after, page = page, actions = actions, slots = slots)
         } else if (tab != null) {
             if (tab.key == WORK_TAB) slots.workStart?.invoke()
-            SourcesBlocks(blocks = tab.blocks, page = page, actions = actions, slots = slots, month = month)
+            val saved = slots.recordSaved.takeIf { tab.key == RECORD_TAB }
+            // What the owner saved comes after the chart, before the record's lines.
+            val (opening, rest) = tab.blocks.partition { saved != null && it is ProfileBlock.RecordChart }
+            SourcesBlocks(blocks = opening, page = page, actions = actions, slots = slots, month = month)
+            saved?.invoke()
+            SourcesBlocks(blocks = rest, page = page, actions = actions, slots = slots, month = month)
             if (tab.key == WORK_TAB) slots.workEnd?.invoke()
             // Board 12 ends the record with how to read its lines.
             if (tab.blocks.any { it is ProfileBlock.RecordChart }) HowToReadLines(firstName = page.header.firstName)

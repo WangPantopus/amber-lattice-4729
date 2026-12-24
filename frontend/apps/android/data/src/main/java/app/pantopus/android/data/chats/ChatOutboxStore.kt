@@ -43,6 +43,9 @@ data class ChatOutboxAttachment(
     val mimeType: String,
     val size: Int,
     val encryptionScope: String? = null,
+    /** A video's still, kept with it so a retry sends the very same bytes: its file's id and size. */
+    val posterId: String? = null,
+    val posterSize: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)
@@ -154,7 +157,9 @@ class ChatOutboxStore
                     // the draft folder's scope, which the queued metadata records.
                     Triple(input, id, file.takeIf { known != null && draftFolder != null && it.isFile })
                 }
-            val needed = sources.filter { it.third == null }.sumOf { it.first.bytes.size.toLong() }
+            val needed =
+                sources.filter { it.third == null }.sumOf { it.first.bytes.size.toLong() } +
+                    files.sumOf { (it.poster?.size ?: 0).toLong() }
             val held = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             check(needed <= MAX_BYTES && held + needed <= MAX_BYTES) {
                 "Unsent attachments have filled the device queue. Send or remove some before adding more."
@@ -162,7 +167,13 @@ class ChatOutboxStore
             val written = mutableListOf<File>()
             var committed = false
             try {
-                val attachments = sources.map { (input, id, reused) -> stage(input, id, reused, staging, destination, written) }
+                val attachments =
+                    sources.map { (input, id, reused) ->
+                        val saved = stage(input, id, reused, staging, destination, written)
+                        val poster = input.poster ?: return@map saved
+                        val still = stage(UploadFile("", "", poster), UUID.randomUUID().toString(), null, staging, destination, written)
+                        saved.copy(posterId = still.id, posterSize = still.size)
+                    }
                 val saved = entry.copy(attachments = attachments)
                 val metadata = File(destination, "message.enc")
                 val encrypted = cipher.encrypt(adapter.toJson(saved).toByteArray(), scope(metadata))
@@ -174,7 +185,10 @@ class ChatOutboxStore
                 // outgoing metadata; the authenticated original scope of a reused draft file remains in the metadata.
                 Files.move(staging.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
                 committed = true
-                val kept = attachments.mapTo(mutableSetOf("message.enc")) { "${it.id}.enc" }
+                val kept =
+                    attachments.flatMapTo(mutableSetOf("message.enc")) { item ->
+                        listOfNotNull(item.id, item.posterId).map { "$it.enc" }
+                    }
                 destination.listFiles().orEmpty().filter { it.name !in kept }.forEach { it.deleteRecursively() }
                 return saved
             } finally {
@@ -232,7 +246,13 @@ class ChatOutboxStore
                         override fun writeTo(sink: BufferedSink) =
                             writeDecryptedAttachment(file, attachment.size, sink.outputStream(), attachment.encryptionScope ?: scope(file))
                     }
-                UploadFile(attachment.filename, attachment.mimeType, streamingBody = body)
+                val poster =
+                    attachment.posterId?.let { id ->
+                        val still = File(entryFolder(entry), "${UUID.fromString(id)}.enc")
+                        ByteArrayOutputStream(attachment.posterSize).also { writeDecryptedAttachment(still, attachment.posterSize, it) }
+                            .toByteArray()
+                    }
+                UploadFile(attachment.filename, attachment.mimeType, streamingBody = body, poster = poster)
             }
 
         /** One queued attachment's original bytes, decrypted in memory to show it on this phone. */
@@ -416,7 +436,9 @@ class ChatOutboxStore
             const val MAX_MESSAGES = 200
             const val MAX_DRAFTS = 20
             const val MAX_DRAFT_METADATA_BYTES = 128 * 1024
-            const val MAX_BYTES = 100L * 1024 * 1024
+
+            // Drafts and waiting messages together: one message may hold what the server takes at once (250 MB).
+            const val MAX_BYTES = 260L * 1024 * 1024
             const val CHUNK_BYTES = 1024 * 1024
             const val MAX_CHUNK_BYTES = CHUNK_BYTES + 64
         }

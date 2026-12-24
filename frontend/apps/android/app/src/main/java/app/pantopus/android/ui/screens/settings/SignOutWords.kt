@@ -11,8 +11,18 @@ import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSheetViewModel
  * back the cards made on it, and they go with the rest.
  */
 @Composable
-fun signOutWords(cards: CardSheetViewModel = hiltViewModel()): String {
+fun signOutWords(
+    cards: CardSheetViewModel = hiltViewModel(),
+    unsent: UnsentMessagesViewModel = hiltViewModel(),
+): String {
     val made by cards.made.collectAsStateWithLifecycle()
+    val waiting by unsent.waiting.collectAsStateWithLifecycle()
+    val messages =
+        when (waiting.size) {
+            0 -> ""
+            1 -> "A message hasn't been sent yet. Signing out deletes it. "
+            else -> "${waiting.size} messages haven't been sent yet. Signing out deletes them. "
+        }
     val kept = if (made > 0) " The cards you made here keep working, but you can't take one back after that." else ""
-    return "You'll need to sign in again to use your account. Signing out removes what Pantopus saved on this phone.$kept"
+    return "${messages}You'll need to sign in again to use your account. Signing out removes what Pantopus saved on this phone.$kept"
 }

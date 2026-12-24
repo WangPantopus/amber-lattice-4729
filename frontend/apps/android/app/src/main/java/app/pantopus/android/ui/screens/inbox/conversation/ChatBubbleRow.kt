@@ -45,6 +45,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -70,6 +71,8 @@ internal fun BubbleRow(
     onOpenAttachment: ((ChatBubbleBody.Attachment) -> Unit)? = null,
     // A room's sender's profile, from their name and photo; null while selecting and in one-to-one threads.
     onOpenSender: (() -> Unit)? = null,
+    // How much of each waiting message's files has left, by client id.
+    uploadProgress: StateFlow<Map<String, Float>>? = null,
 ) {
     val isOut = content.side == ChatMessageSide.Outgoing
     // A15.2 link bubbles: first http(s) URL in a plain text body drives
@@ -233,7 +236,7 @@ internal fun BubbleRow(
                 PaidSupportFooter(tier = content.sentSupportTier, contentId = content.id)
             }
             if (content.stamp != null) {
-                StampRow(content = content, onRetry = onRetry)
+                StampRow(content = content, onRetry = onRetry, uploadProgress = uploadProgress)
             }
         }
         if (!isOut) {

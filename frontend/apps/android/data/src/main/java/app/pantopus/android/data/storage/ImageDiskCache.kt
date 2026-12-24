@@ -43,9 +43,12 @@ class ImageDiskCache private constructor(
             val chatFile = url != null && ApiOrigin().matches(url) && CHAT_FILE_PATH.matches(url.encodedPath)
             val request =
                 if (chatFile) {
+                    // Never on disk in the open. A preview stays in memory while the app is open (sign-out clears it), so
+                    // scrolling back doesn't fetch every photo again; an original doesn't.
+                    val preview = url?.queryParameter("variant") == "thumbnail"
                     chain.request.newBuilder()
                         .diskCachePolicy(CachePolicy.DISABLED)
-                        .memoryCachePolicy(CachePolicy.DISABLED)
+                        .memoryCachePolicy(if (preview) chain.request.memoryCachePolicy else CachePolicy.DISABLED)
                         .build()
                 } else {
                     chain.request
