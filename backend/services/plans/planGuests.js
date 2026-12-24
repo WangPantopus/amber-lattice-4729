@@ -354,12 +354,12 @@ async function stillComingFor(plan, row, hostFirst) {
   ]);
   const { adults, kids } = headcountOf(plan, requests, rows.get(plan.post_id) || []);
   const noun = planNotify.noun(plan);
-  const day = planTell.dateOf(plan).toFormat('cccc');
+  const { day, far } = planTell.dayOf(plan);
   const at = planTell.dateOf(plan).toFormat('h:mm a');
   const online = rules.isOnline(plan);
   return {
     still_coming: {
-      title: `${hostFirst} changed ${day}'s ${noun}`,
+      title: far ? `${hostFirst} changed the ${noun} on ${day}` : `${hostFirst} changed ${day}'s ${noun}`,
       line: online ? `Join online at ${at} on ${day}?` : `Meet at ${place.name} at ${at} on ${day}?`,
       place: online ? null : { name: place.name, address: place.address },
       // The host too.

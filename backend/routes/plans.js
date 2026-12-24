@@ -68,11 +68,12 @@ const planTellLimiter = rateLimit({
 });
 
 /** A plan that was moved or canceled while a café holds a table for it asks its host about that too (services/tables). */
-async function withTable(req, answer) {
-  const table = await require('../services/tables').questionAfter(req.user.id, req.params.id).catch((err) => {
-    logger.warn('plans.table_unread', { planId: req.params.id, error: err.message });
-    return null;
-  });
+async function withTable(req, change) {
+  const tables = require('../services/tables');
+  const unread = (err) => { logger.warn('plans.table_unread', { planId: req.params.id, error: err.message }); return null; };
+  const before = await tables.beforeChange(req.user.id, req.params.id).catch(unread);
+  const answer = await change();
+  const table = before ? await tables.questionAfter(req.user.id, req.params.id, before).catch(unread) : null;
   return table ? { ...answer, table_question: table } : answer;
 }
 
@@ -355,7 +356,7 @@ router.post('/', contentCreationLimiter, async (req, res) => {
 // 30 minutes or changing the place asks everyone who's in "Still coming?".
 router.patch('/:id', async (req, res) => {
   try {
-    return res.json(await withTable(req, await planActions.editPlan(req.user, req.params.id, body(req), { io: req.app.get('io') })));
+    return res.json(await withTable(req, () => planActions.editPlan(req.user, req.params.id, body(req), { io: req.app.get('io') })));
   } catch (err) {
     return serverError(res, err, 'edit', req);
   }
@@ -364,7 +365,7 @@ router.patch('/:id', async (req, res) => {
 // POST /api/plans/:id/cancel { note }
 router.post('/:id/cancel', async (req, res) => {
   try {
-    return res.json(await withTable(req, await planActions.cancelPlan(req.user, req.params.id, body(req))));
+    return res.json(await withTable(req, () => planActions.cancelPlan(req.user, req.params.id, body(req))));
   } catch (err) {
     return serverError(res, err, 'cancel', req);
   }
@@ -498,7 +499,7 @@ router.get('/:id/tell', planTellLimiter, async (req, res) => {
   try {
     const about = ['weather', 'table'].includes(req.query.about) ? req.query.about : null;
     if (!about) return fail(res, 400, 'INVALID_REQUEST', 'Say what it is about.');
-    return res.json(await planTell.sheet(req.user, req.params.id, about));
+    return res.json(await planTell.sheet(req.user, req.params.id, about, { requestId: typeof req.query.request_id === 'string' ? req.query.request_id.toLowerCase() : null }));
   } catch (err) {
     return err.statusCode ? fail(res, err.statusCode, err.code, err.message) : serverError(res, err, 'tell', req);
   }

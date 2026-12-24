@@ -20,6 +20,17 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"Stop getting requests like this"** is `table_requests_off` in the ordering settings. The key is there once somebody has used it.
   - **When it looks dry after all,** the sheet's `text` says so. At 30% to 50%, and when the forecast can't be read, `text` is empty and the words are the host's.
   - **`still_coming.table_line`** is the line about a table, or `null`.
+- **December 24, after a review of the server:**
+  - **`plan_tell_open` for a lost table carries `request_id`.** Send it on: `GET /api/plans/{id}/tell?about=table&request_id=…`. Without it the last one lost is meant.
+  - **A lost table leaves Needs you** once the plan meets somewhere else or another café holds a table for it. For a plan that never met at that café, the second button is "Ask somewhere else" (6.5).
+  - **`table_question` comes only after a change of the time or the place,** and names the time the café holds, also when that is another one than was asked for.
+  - **All times of a table are by the café's clock,** on every page. An end at midnight is a quarter of an hour earlier, so that it reads as the right day.
+  - **The hours after midnight** belong to the day they began on, for holidays too.
+  - **A café with several places:** the line names the one that was asked.
+  - **A café that leaves Pantopus** gives up its tables: the person is told, as when it takes one back.
+  - **"We can't hold it any more"** is gone once the time of the table has come.
+  - **A friend's page says the date too** when the plan is a week or more away: "Maya changed the walk on Saturday, March 27".
+  - **Someone who isn't on the café's team** gets `403`, as everywhere in Business Mode (6.6).
 
 ---
 
@@ -216,7 +227,7 @@ All of these:
 - **When a hold ends without an answer,** both read it on the request, and the café may give the table away. That is what "until Friday at noon" means. An hour before the end the person gets one notice.
 - **After "Take it" on another time** the plan still says 9:00, and so do the friends' pages. So the answer carries "Change the plan to 10:00 AM", which opens the plan's change screen filled in. Until then the friends' page says nothing about a table (section 5).
 - **It isn't a contract, and no money moves.** The person's page says so: "This is a promise between you and Alder Cup. Nothing is charged."
-- When the plan is moved or canceled while a table waits, is held or is taken, the host is asked: "Let the table go too?" Pantopus doesn't do it by itself. The answer of `PATCH /api/plans/{id}` and of `…/cancel` carries `table_question`: `{ "title", "line": "Alder Cup is holding a table for 7, Saturday at 9:00 AM.", "actions" }` with "Let it go" (`table_let_go` or `table_withdraw`, with `request_id`) and "Keep it" (`keep`). It isn't there when the table still fits the plan.
+- When the plan is moved or canceled while a table waits, is held or is taken, the host is asked: "Let the table go too?" Pantopus doesn't do it by itself, and asks only when the time or the place has changed. The answer of `PATCH /api/plans/{id}` and of `…/cancel` carries `table_question`: `{ "title", "line": "Alder Cup is holding a table for 7, Saturday at 9:00 AM.", "actions" }` with "Let it go" (`table_let_go` or `table_withdraw`, with `request_id`) and "Keep it" (`keep`). It isn't there when the table still fits the plan.
 
 **The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body. `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
 
@@ -246,9 +257,9 @@ In Business Mode. For people on the team with `orders.manage` or `bookings.manag
 
 ### 6.5 When the table falls through
 
-The host gets one notice and an item in Needs you: "Alder Cup can't hold your table" · "Your 6 friends think you're meeting there on Saturday at 9:00." The second line is there only when the plan's place is that café.
+The host gets one notice and an item in Needs you: "Alder Cup can't hold your table" · "Your 6 friends think you're meeting there on Saturday at 9:00." The second line is there only when the plan's place is that café, and has the plan's own time. Otherwise: "It was for 7, Saturday at 9:00 AM."
 
-- **"Tell them"** is `plan_tell_open` with `about: "table"`. It opens the sheet of 4.1: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
+- **"Tell them"** is `plan_tell_open` with `about: "table"`. With `request_id`, which goes along. It opens the sheet of 4.1: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
 - **"Find another place first"** is `plan_change` with `plan_id` and `place: true`. It opens the plan's change screen at its list of places.
 - "No one is told until you see the message."
 
@@ -258,7 +269,8 @@ The host gets one notice and an item in Needs you: "Alder Cup can't hold your ta
 |---|---|---|
 | 400 | `INVALID_REQUEST` | |
 | 404 | `TABLE_REQUESTS_OFF` | The switch is off for the person, and they ask for a new table |
-| 404 | | Not their request, or not their café |
+| 404 | | Not their request |
+| 403 | `not_your_business`, `not_allowed` | Not on the café's team, or not allowed to answer |
 | 409 | `CANT_ASK_NOW` | 6.1 or the time to answer no longer holds |
 | 409 | `REQUEST_MOVED_ON` | Somebody was faster, or the time is over. The answer carries the request as it stands. |
 | 429 | `RATE_LIMITED` | |

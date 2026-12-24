@@ -267,16 +267,15 @@ const TABLE_ITEMS = { held: 'table_answer', other_time: 'table_answer', said_no:
 
 /** What a café answered about a table: a hold until it ends, a no for a day, and one that fell through until its day. */
 async function tableItems(read) {
-  return (await tables.mine(read.userId, read.now.toMillis())).flatMap(({ row, state, view }) => {
+  return (await tables.mine(read.userId, read.now.toMillis())).flatMap(({ row, state, view, settled }) => {
     const type = TABLE_ITEMS[state];
-    // One that fell through waits only while the plan still counts on it.
-    if (!type || (state === 'fell_through' && row.outcome.plan_id && !view.actions.some((action) => action.kind === 'plan_tell_open'))) return [];
+    if (!type || settled) return [];
     const link = `pantopus://tables/${row.id}`;
     const ends = type === 'table_answer' ? inZone(row.outcome.hold_until, read.timeZone) : null;
     const until = ends || (type === 'table_no' ? inZone(row.closed_at || row.outcome.answer_by, read.timeZone).plus({ days: 1 }) : inZone(row.outcome.at, read.timeZone));
     return [{
       id: `${type}:${row.id}`, type, step: type === 'table_lost' ? STEP.commitment : STEP.waiting, closes: type === 'table_answer', title: view.title,
-      subtitle: type === 'table_answer' ? view.facts[0].replace(' Do you want it?', '') : view.line, line: ends ? `Answer by ${byWords(ends, read.now)}` : null,
+      subtitle: type === 'table_answer' ? view.facts[0].replace(' Do you want it?', '') : view.line, line: ends ? `Answer by ${byWords(ends.setZone(row.outcome.zone), read.now.setZone(row.outcome.zone))}` : null,
       deadline: ends, hideAfter: until, today: type === 'table_lost', link, subject: { type: 'table', id: row.id },
       actions: [...view.actions.filter((action) => action.kind !== 'table_elsewhere' || type === 'table_no'), open('See it', link)],
     }];
@@ -300,7 +299,7 @@ async function tableRequestItems(read) {
     const link = `pantopus://business/${seat.id}/tables${rows.length === 1 ? `/${rows[0].id}` : ''}`;
     return {
       id: `table_request:${seat.id}`, type: 'table_request', step: STEP.waiting, closes: true, title: tables.countWords(rows, read.now.toMillis()), subtitle: seat.name,
-      line: `Answer by ${byWords(until, read.now)}`, deadline: until, hideAfter: inZone(rows[rows.length - 1].outcome.answer_by, read.timeZone), link,
+      line: `Answer by ${byWords(until.setZone(rows[0].outcome.zone), read.now.setZone(rows[0].outcome.zone))}`, deadline: until, hideAfter: inZone(rows[rows.length - 1].outcome.answer_by, read.timeZone), link,
       subject: { type: 'business', id: seat.id }, actions: [open(rows.length === 1 ? 'See the request' : 'See the requests', link)],
     };
   });

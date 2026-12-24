@@ -70,12 +70,16 @@ async function cafeOf(businessId) {
 
 /** The times it is open in [from, to), by its own hours; a holiday counts only when it set hours for that day. */
 function openTimes(hours, from, to) {
-  return openWindows(hours, from, to).filter(({ start }) => {
+  // From the day before: the hours after midnight belong to the day they began on, and so does its holiday.
+  return openWindows(hours, from - DAY_MS, to).filter(({ start }) => {
     const day = DateTime.fromMillis(start, { zone: hours.timezone });
     const special = hours.special.get(day.toISODate());
     return !(holidayOn(day)?.everyone && !(special && special.open_time && special.close_time));
-  });
+  }).map(({ start, end }) => ({ start: Math.max(start, from), end })).filter(({ start, end }) => end > start);
 }
+
+/** A time that ends at midnight reads as the day after, so it ends a quarter of an hour before. */
+const beforeMidnight = (ms, zone) => (+DateTime.fromMillis(ms, { zone }).startOf('day') === ms ? ms - STEP_MS : ms);
 
 /**
  * Until when the café may answer: two days from now or a day before the table, whichever comes first; for a table sooner than
@@ -87,41 +91,57 @@ function answerBy(hours, at, now) {
   const open = openTimes(hours, now, wanted);
   const last = open[open.length - 1];
   if (!last) return null;
-  const by = floorTo(last.end, STEP_MS);
+  const by = beforeMidnight(floorTo(last.end, STEP_MS), hours.timezone);
   const time = open.reduce((sum, { start, end }) => sum + Math.max(0, Math.min(end, by) - start), 0);
   return time >= LEAST_OPEN_MS ? by : null;
 }
 
 /** The end of a hold the café is offered: a day before the table, or when that is too soon, halfway there. */
-function holdUntil(at, now) {
+function holdUntil(at, now, zone) {
   const dayBefore = at - DAY_MS;
   const until = floorTo(dayBefore >= now + 3 * HOUR_MS ? dayBefore : now + (at - now) / 2, 2 * STEP_MS);
-  return Math.min(at, Math.max(until, Math.ceil((now + LEAST_HOLD_MS) / STEP_MS) * STEP_MS));
+  return Math.min(at, Math.max(beforeMidnight(until, zone), Math.ceil((now + LEAST_HOLD_MS) / STEP_MS) * STEP_MS));
 }
 
 // ─── Whether it can be asked ───────────────────────────────────────────────
 
 /** What the app sent, checked for shape: { businessId, locationId, at, people, planId }. */
 function asked(input) {
-  const businessId = String(input.business_id || '');
-  const locationId = input.location_id ? String(input.location_id) : null;
-  const planId = input.plan_id ? String(input.plan_id) : null;
+  const businessId = String(input.business_id || '').toLowerCase();
+  const locationId = input.location_id ? String(input.location_id).toLowerCase() : null;
+  const planId = input.plan_id ? String(input.plan_id).toLowerCase() : null;
   const at = typeof input.at === 'string' && input.at.length <= 40 ? Date.parse(input.at) : NaN;
   const people = Number(input.people);
   if (!UUID.test(businessId) || (locationId && !UUID.test(locationId)) || (planId && !UUID.test(planId)) || !Number.isFinite(at) || !Number.isSafeInteger(people)) throw invalid();
   return { businessId, locationId, at, people, planId };
 }
 
+/** What this person asked for that still counts: open requests, and all of the last day. */
+const askedLately = (userId, now) => store.read(store.rows().eq('user_id', userId).or(`status.eq.waiting,created_at.gte.${new Date(now - DAY_MS).toISOString()}`).limit(100));
+/** The oldest requests waiting at a café, as many as it may have. */
+const waitingThere = (cafeId) => store.read(store.rows().eq('status', 'waiting').eq('subject->>id', cafeId).eq('outcome->>state', 'asked')
+  .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(MOST.atOneCafe));
+
+/** Which limit one more request would go over, in a sentence, or null. */
+function overLimit(mine, waiting, { name, cafeId, at, zone, now }) {
+  const active = mine.filter((row) => ACTIVE.includes(stateAt(row, now)));
+  const day = (value) => DateTime.fromMillis(new Date(value).getTime(), { zone }).toISODate();
+  if (active.some((row) => row.subject.id === cafeId && day(row.outcome.at) === day(at))) return `You already asked ${name} for a table that day.`;
+  if (active.filter((row) => row.outcome.state === 'asked').length >= MOST.waiting) return `You have ${MOST.waiting} requests waiting. Wait for an answer, or take one back.`;
+  if (mine.filter((row) => Date.parse(row.created_at) > now - DAY_MS).length >= MOST.aDay) return "You've asked for a few tables today. Try again tomorrow.";
+  return waiting.length >= MOST.atOneCafe ? `${name} has many requests right now. Try calling them.` : null;
+}
+
 /** Everything section 6.1 asks, in the order a person can act on it. Throws CANT_ASK_NOW with one sentence. */
-async function check(user, wanted, now, { except = null } = {}) {
-  const [cafe, blocked, before] = await Promise.all([
-    cafeOf(wanted.businessId), require('../blockService').isBlocked(user.id, wanted.businessId),
-    store.read(store.rows().eq('user_id', user.id).or(`status.eq.waiting,created_at.gte.${new Date(now - DAY_MS).toISOString()}`).limit(100)),
+async function check(user, wanted, now) {
+  const [cafe, blocked, mine] = await Promise.all([
+    cafeOf(wanted.businessId), require('../blockService').isBlocked(user.id, wanted.businessId), askedLately(user.id, now),
   ]);
   // Blocked either way, not published, or not a place to eat: it says no more than that.
   if (!cafe || blocked || !cafe.published || !cafe.food) throw cant("This place can't be asked for a table here.");
   const { name } = cafe;
-  if (await shared.isBusinessInsider(cafe.id, user.id)) throw cant('This is your own business.');
+  // Its own error speaks of a payment.
+  if (await shared.isBusinessInsider(cafe.id, user.id).catch((err) => { throw new Error(err.message); })) throw cant('This is your own business.');
   if (cafe.off) throw cant(`${name} doesn't take requests for tables here.`);
   const place = wanted.locationId ? cafe.locations.find((one) => one.id === wanted.locationId) : cafe.locations.length === 1 ? cafe.locations[0] : cafe.locations.find((one) => one.main);
   if (!place) throw cant(cafe.locations.length ? 'Choose which one to ask.' : "This place can't be asked for a table here.");
@@ -132,16 +152,9 @@ async function check(user, wanted, now, { except = null } = {}) {
   if (!hours || hours.location_id !== place.id || !hours.timezone) throw cant(`We don't know ${name}'s hours, so it can't be asked here. Try calling them.`);
   if (!openTimes(hours, wanted.at, wanted.at + MINUTE_MS).length) throw cant(`${name} isn't open then, as far as we know.`);
   const by = answerBy(hours, wanted.at, now);
-  if (!by) throw cant("It's too soon for a request. Try calling them.");
-  const mine = before.filter((row) => row.id !== except);
-  const active = mine.filter((row) => ACTIVE.includes(stateAt(row, now)));
-  const day = (at) => DateTime.fromMillis(new Date(at).getTime(), { zone: hours.timezone }).toISODate();
-  if (active.some((row) => row.subject.id === cafe.id && day(row.outcome.at) === day(wanted.at))) throw cant(`You already asked ${name} for a table that day.`);
-  if (active.filter((row) => row.outcome.state === 'asked').length >= MOST.waiting) throw cant(`You have ${MOST.waiting} requests waiting. Wait for an answer, or take one back.`);
-  if (mine.filter((row) => Date.parse(row.created_at) > now - DAY_MS).length >= MOST.aDay) throw cant("You've asked for a few tables today. Try again tomorrow.");
-  const { count, error } = await supabaseAdmin.from('AgentRequest').select('id', { count: 'exact', head: true }).eq('kind', KIND).eq('status', 'waiting').eq('subject->>id', cafe.id).eq('outcome->>state', 'asked');
-  if (error) throw new Error(`Table requests read failed: ${error.message}`);
-  if (count >= MOST.atOneCafe) throw cant(`${name} has many requests right now. Try calling them.`);
+  if (!by) throw cant(wanted.at - now >= TO_ANSWER_MS ? `${name} is closed until shortly before that, so nobody could answer in time. Try calling them.` : "It's too soon for a request. Try calling them.");
+  const over = overLimit(mine, await waitingThere(cafe.id), { name, cafeId: cafe.id, at: wanted.at, zone: hours.timezone, now });
+  if (over) throw cant(over);
   if (wanted.planId) await require('../plans/planTell').hostedPlan(user.id, wanted.planId).catch(() => { throw invalid(); });
   return { cafe, place, zone: hours.timezone, by };
 }
@@ -175,8 +188,17 @@ async function ask(user, input, now = Date.now()) {
   }).select(store.FIELDS);
   if (error?.code === '23505') return store.byId(id);
   if (error) throw new Error(`Table request save failed: ${error.message}`);
-  await tell(await teamOf(cafe.id), { type: 'table_request', title: 'Someone asks for a table', body: `For ${wanted.people} people. Open Pantopus to answer.`, row: data[0], key: 'asked', cafe: true });
-  return data[0];
+  // Several sent at the same moment didn't see each other above: whatever came after the limit goes again, before anybody is told.
+  const [row] = data;
+  const earlier = (one) => Date.parse(one.created_at) - Date.parse(row.created_at) || (one.id < row.id ? -1 : 1);
+  const [mine, waiting] = await Promise.all([askedLately(user.id, now), waitingThere(cafe.id)]);
+  const over = overLimit(mine.filter((one) => one.id !== row.id && earlier(one) < 0), waiting.filter((one) => one.id !== row.id && earlier(one) < 0), { name: cafe.name, cafeId: cafe.id, at: wanted.at, zone, now });
+  if (over) {
+    await store.read(supabaseAdmin.from('AgentRequest').delete().eq('id', row.id).eq('status', 'waiting').select('id'));
+    throw cant(over);
+  }
+  await tell(await teamOf(cafe.id), { type: 'table_request', title: 'Someone asks for a table', body: `For ${wanted.people} people. Open Pantopus to answer.`, row, key: 'asked', cafe: true });
+  return row;
 }
 
 // ─── What follows ──────────────────────────────────────────────────────────
@@ -233,11 +255,13 @@ async function answer(businessId, id, actor, input, { mayStop }, now = Date.now(
     return stop(businessId, found, actor, now);
   }
   const time = (value) => { const ms = typeof value === 'string' && value.length <= 40 ? Date.parse(value) : NaN; if (!Number.isFinite(ms)) throw invalid('Choose a time.'); return ms; };
-  const done = await stepOn(found, (row, state) => {
+  const done = await stepOn(found, async (row, state) => {
     const { outcome } = row;
     const by = { answered_at: new Date(now).toISOString(), answered_by: actor };
     if (said === 'take_back') {
-      if (['held', 'taken'].includes(state)) return { state: 'fell_through', ...by };
+      // Once its time has come there is nothing left to hold.
+      if (Date.parse(outcome.at) <= now) throw movedOn(row);
+      if (['held', 'taken'].includes(state)) return { state: 'fell_through', ...by, plan_there: await wasThere(row) };
       // Another time nobody has said yes to yet: without it, the answer is a no.
       if (state === 'other_time') return { state: 'said_no', ...by };
       throw movedOn(row);
@@ -249,7 +273,7 @@ async function answer(businessId, id, actor, input, { mayStop }, now = Date.now(
       const sameDay = DateTime.fromMillis(at, { zone: outcome.zone }).hasSame(DateTime.fromISO(outcome.at, { zone: outcome.zone }), 'day');
       if (!sameDay || at <= now + LEAST_HOLD_MS || at === Date.parse(outcome.at)) throw invalid('Choose another time on the same day.');
     }
-    const until = input.until === undefined || input.until === null ? holdUntil(at, now) : time(input.until);
+    const until = input.until === undefined || input.until === null ? holdUntil(at, now, outcome.zone) : time(input.until);
     if (until < now + LEAST_HOLD_MS - MINUTE_MS || until > at) throw invalid('Hold it for at least an hour, and no later than the table itself.');
     return { state: said === 'hold' ? 'held' : 'other_time', hold_until: new Date(until).toISOString(), ...(said === 'other_time' ? { offered: new Date(at).toISOString() } : {}), ...by };
   }, now);
@@ -308,14 +332,20 @@ async function namesFor(rows) {
 const isThere = (plan, { name, point }) => plan.place_kind === 'public' && Boolean(point) && namesAgree(plan.place_name || '', name)
   && metersBetween({ latitude: Number(plan.place_latitude), longitude: Number(plan.place_longitude) }, point) <= SAME_PLACE_M;
 
-/** The person's plan a table was asked for, while it goes on at that café: { id, starts_at, friends }, else null. */
+/** The person's plan a table was asked for, while it goes on: { id, starts_at, there, friends }, else null. `there`: it is at that café. */
 async function planOf(row, names) {
   if (!row.outcome.plan_id) return null;
   const [plan] = await planService.loadPlanRows([row.outcome.plan_id]);
-  if (!plan || plan.status !== 'open' || !isThere(plan, names)) return null;
+  if (!plan || plan.status !== 'open') return null;
   const [requests, guests] = await Promise.all([require('../plans/planActions').activeRequests(plan.post_id), require('../plans/planGuests').guestRows([plan.post_id])]);
   const friends = requests.filter((one) => one.status === 'accepted').length + (guests.get(plan.post_id) || []).filter((one) => one.status === 'accepted' && !one.needs_host_ok).length;
-  return { id: plan.post_id, starts_at: plan.post.event_date, friends };
+  return { id: plan.post_id, starts_at: plan.post.event_date, there: isThere(plan, names), friends };
+}
+
+/** Whether the plan was at this café when its table was lost: once it is somewhere else, the loss has been dealt with. */
+async function wasThere(row) {
+  const plan = await planOf(row, (await namesFor([row])).get(row.id));
+  return plan?.there === true;
 }
 
 /** One request as the person who asked reads it. */
@@ -330,7 +360,7 @@ async function viewsForCafe(rows, { may = {}, now = Date.now() } = {}) {
   if (!rows.length) return [];
   const [names, people] = await Promise.all([namesFor(rows), shared.personNames(rows.map((row) => row.user_id))]);
   return rows.map((row) => words.forCafe(row, {
-    state: stateAt(row, now), firstName: people.get(String(row.user_id))?.first || 'A customer', place: names.get(row.id).place, hold: new Date(holdUntil(Date.parse(row.outcome.at), now)).toISOString(), may, now,
+    state: stateAt(row, now), firstName: people.get(String(row.user_id))?.first || 'A customer', place: names.get(row.id).place, hold: new Date(holdUntil(Date.parse(row.outcome.at), now, row.outcome.zone)).toISOString(), may, now,
   })).filter(Boolean);
 }
 
@@ -356,19 +386,32 @@ function countWords(rows, now = Date.now()) {
   return `A table for ${outcome.people} ${words.clockOf(outcome.zone, now).onDay(outcome.at)}?`;
 }
 
-/** Everything of this person's that still matters, as they read it: [{ row, state, view }]. */
+/** Whether a table that fell through has another in its stead: a newer one for the same plan, or without one for the same day. */
+const replaced = (row, rows, now) => rows.some((one) => Date.parse(one.created_at) > Date.parse(row.created_at) && [...HELD, 'taken'].includes(stateAt(one, now))
+  && (one.outcome.plan_id || null) === (row.outcome.plan_id || null) && (row.outcome.plan_id || one.outcome.at.slice(0, 10) === row.outcome.at.slice(0, 10)));
+
+/** Everything of this person's that still matters, as they read it: [{ row, state, view, settled }]. `settled`: a lost table that has been dealt with. */
 async function mine(userId, now = Date.now()) {
   const rows = await store.mine(userId, now);
-  return Promise.all(rows.map(async (row) => ({ row, state: stateAt(row, now), view: await viewForPerson(row, now) })));
+  return Promise.all(rows.map(async (row) => {
+    const state = stateAt(row, now);
+    const names = (await namesFor([row])).get(row.id);
+    const plan = ['taken', 'fell_through'].includes(state) ? await planOf(row, names) : null;
+    return {
+      row, state, view: words.forPerson(row, { state, ...names, plan, now }),
+      settled: state === 'fell_through' && (replaced(row, rows, now) || (row.outcome.plan_there === true && !plan?.there)),
+    };
+  }));
 }
 
 // ─── A plan and its table ──────────────────────────────────────────────────
 
 const forPlan = async (hostId, planId) => store.read(store.rows().eq('user_id', hostId).eq('status', 'waiting').eq('outcome->>plan_id', planId).order('created_at', { ascending: false }).limit(5));
 
-/** For the sheet that tells the group (plans/planTell.js): the table of this plan that fell through, in words, or null. */
-async function lostFor(userId, plan, now = Date.now()) {
-  const row = (await forPlan(userId, plan.post_id)).find((one) => stateAt(one, now) === 'fell_through');
+/** For the sheet that tells the group (plans/planTell.js): the table of this plan that fell through (`requestId`, or the last), in words, or null. */
+async function lostFor(userId, plan, requestId = null, now = Date.now()) {
+  const rows = await forPlan(userId, plan.post_id);
+  const row = rows.find((one) => stateAt(one, now) === 'fell_through' && (!requestId || one.id === requestId) && !replaced(one, rows, now));
   if (!row) return null;
   const { name } = (await namesFor([row])).get(row.id);
   const say = words.clockOf(row.outcome.zone, now);
@@ -383,16 +426,32 @@ async function heldLine(plan, now = Date.now()) {
   return isThere(plan, names) ? `${names.name} is holding a table.` : null;
 }
 
-/** After the host moved or canceled a plan: whether its table should go too. Null when there is none, or it still fits. */
-async function questionAfter(hostId, planId, now = Date.now()) {
+/** The table of this plan that is asked for, held or set, or null. */
+const activeFor = async (hostId, planId, now) => (await forPlan(hostId, planId)).find((one) => ACTIVE.includes(stateAt(one, now))) || null;
+const spotOf = (plan) => [Date.parse(plan.post.event_date), plan.place_kind, plan.place_name, plan.place_latitude, plan.place_longitude].join('|');
+
+/** Before the host changes a plan that has a table: its time and place, for `questionAfter`. Null without a table, or when it can't be read. */
+async function beforeChange(hostId, planId, now = Date.now()) {
+  if (!UUID.test(String(planId)) || !(await activeFor(hostId, String(planId).toLowerCase(), now))) return null;
   const [plan] = await planService.loadPlanRows([planId]);
-  const row = (await forPlan(hostId, planId)).find((one) => ACTIVE.includes(stateAt(one, now)));
-  if (!plan || !row) return null;
+  return plan ? spotOf(plan) : null;
+}
+
+/**
+ * After the host moved or canceled a plan: whether its table should go too. Null when there is none, or it still fits. `before`:
+ * what `beforeChange` said; a change of something else asks nothing.
+ */
+async function questionAfter(hostId, planId, before, now = Date.now()) {
+  const row = await activeFor(hostId, String(planId).toLowerCase(), now);
+  const [plan] = row ? await planService.loadPlanRows([planId]) : [];
+  if (!plan || (plan.status === 'open' && before === spotOf(plan))) return null;
   const names = (await namesFor([row])).get(row.id);
-  if (plan.status === 'open' && Date.parse(plan.post.event_date) === Date.parse(row.outcome.at) && isThere(plan, names)) return null;
   const state = stateAt(row, now);
+  // One they offered at another time is held for that one.
+  const at = state === 'other_time' ? row.outcome.offered : row.outcome.at;
+  if (plan.status === 'open' && Date.parse(plan.post.event_date) === Date.parse(at) && isThere(plan, names)) return null;
   const say = words.clockOf(row.outcome.zone, now);
-  const what = `for ${row.outcome.people}, ${say.when(row.outcome.at)}`;
+  const what = `for ${row.outcome.people}, ${say.when(at)}`;
   return {
     title: 'Let the table go too?', line: state === 'asked' ? `You asked ${names.name} for a table ${what}.` : `${names.name} is holding a table ${what}.`,
     actions: [{ kind: state === 'asked' ? 'table_withdraw' : 'table_let_go', label: 'Let it go', style: 'filled', request_id: row.id }, { kind: 'keep', label: 'Keep it', style: 'plain', request_id: row.id }],
@@ -407,6 +466,12 @@ async function follow(row, now) {
   if (state !== outcome.state) {
     const saved = await move(row, { state }, now);
     if (saved && state === 'let_go') await freed(saved);
+    return;
+  }
+  // A café that has left Pantopus holds nothing, and can't say so itself.
+  if (ACTIVE.includes(state) && !(await cafeOf(row.subject.id))) {
+    const saved = await move(row, { state: ['held', 'taken'].includes(state) ? 'fell_through' : 'said_no', answered_at: new Date(now).toISOString() }, now);
+    if (saved) await tellPerson(saved, 'gone');
     return;
   }
   if (HELD.includes(state) && !outcome.reminded_at && Date.parse(outcome.hold_until) - now <= REMIND_MS && Date.parse(outcome.hold_until) - Date.parse(outcome.answered_at) > 2 * REMIND_MS) {
@@ -432,7 +497,7 @@ async function runTables({ now = Date.now() } = {}) {
 }
 
 module.exports = {
-  KIND, PERMISSIONS, isOn, preview, ask, act, answer, ofPerson, viewForPerson, viewsForCafe, listForCafe, waitingAt, countWords, mine, lostFor, heldLine, questionAfter, runTables, stateAt,
+  KIND, PERMISSIONS, isOn, preview, ask, act, answer, ofPerson, viewForPerson, viewsForCafe, listForCafe, waitingAt, countWords, mine, lostFor, heldLine, beforeChange, questionAfter, runTables, stateAt, clockOf: words.clockOf,
   // For the checks of this module alone.
   _internals: { answerBy, holdUntil, openTimes },
 };

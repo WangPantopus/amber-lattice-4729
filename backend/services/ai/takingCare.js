@@ -291,7 +291,8 @@ function refundRow({ order, request, m, name }, { now }) {
 function tableRow({ row: request, state, view }, { now }) {
   const { outcome } = request;
   const at = state === 'asked' ? outcome.answer_by : state === 'taken' ? outcome.at : outcome.hold_until;
-  const when = dayAndTime(inZone(at, now.zoneName), now);
+  // By the café's clock, like everything else that is said of it.
+  const when = tables.clockOf(outcome.zone, now.toMillis()).when(at);
   const name = view.business.name;
   return row({
     id: `table:${request.id}`, kind: 'table', title: `Table at ${name}`, at,

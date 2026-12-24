@@ -18,6 +18,7 @@ const { localDisplayNames } = require('../../utils/identityProfiles');
 const { firstNameOf, clip } = require('../ai/assistantKit');
 const { listText, capitalized } = require('../ai/nudges/words');
 const { within } = require('../ideas/words');
+const { daysFrom } = require('../ai/plainTimes');
 const planService = require('./planService');
 const planNotify = require('./planNotifications');
 const rules = require('./planRules');
@@ -79,6 +80,8 @@ async function forecastFor(plan, now = Date.now()) {
     return { state: 'likely', present, facts: weather().factsOf(found, { guests: true }), better, line: likely(found, when, when.split(' at ')[0]).slice(0, 2).join(' · ') };
   }
   const chance = found.rainChance;
+  // A forecast that says nothing of rain is no dry one.
+  if (chance == null) return { ...none, state: 'unread', line: "We couldn't check the forecast just now." };
   return { ...none, state: 'dry', line: chance >= 30 ? `${chance}% chance of ${found.snow ? 'snow' : 'rain'} ${onDay(when)}` : `It looks dry for ${when}` };
 }
 
@@ -120,12 +123,12 @@ const groupWords = (plan) => {
 
 /**
  * GET /api/plans/{id}/tell. Throws { statusCode, code, message }.
- * @param {'weather'|'table'} about  `table`: a table that fell through (services/tables)
+ * @param {'weather'|'table'} about  `table`: a table that fell through (services/tables), `requestId` naming which
  */
-async function sheet(user, planId, about, now = Date.now()) {
+async function sheet(user, planId, about, { requestId = null, now = Date.now() } = {}) {
   const plan = await hostedPlan(user.id, planId);
   if (!(await isOn(user.id)) && about !== 'table') throw fail(404, 'NOT_FOUND', "This plan isn't available.");
-  const lost = about === 'table' ? await require('../tables').lostFor(user.id, plan) : null;
+  const lost = about === 'table' ? await require('../tables').lostFor(user.id, plan, requestId, now) : null;
   if (about === 'table' && !lost) throw fail(404, 'NOT_FOUND', 'There is no table to tell them about.');
   if (chatIsOver(plan, now)) throw fail(409, 'CHAT_CLOSED', 'This plan is over, so its chat is closed.');
   const [members, outside, said] = await Promise.all([inChat(plan), outsideChat(plan), about === 'weather' ? weatherWords(plan, now) : lost]);
@@ -191,11 +194,26 @@ async function watchedWords(plan, now = Date.now(), { read = true } = {}) {
   };
 }
 
-/** Of these hosts, those whose forecast checks stop with Pause all: the ones whose page lists them. */
+/**
+ * Of these hosts, those whose forecast checks stop with Pause all: the ones whose page lists them. Everybody else's go on whatever
+ * happens here; when it can't be read who has paused, only the hosts it would hold for are left out of this round.
+ */
 async function pausedHosts(hostIds) {
-  const paused = await require('../ai/pauses').pausedAmong(hostIds);
-  const on = await Promise.all([...paused].map(isOn));
-  return new Set([...paused].filter((_, i) => on[i]));
+  const ids = [...new Set(hostIds.map(String))];
+  const paused = new Set();
+  for (let i = 0; i < ids.length; i += 100) {
+    const these = ids.slice(i, i + 100);
+    // eslint-disable-next-line no-await-in-loop -- three rounds at most
+    const on = await Promise.all(these.map(isOn));
+    const some = these.filter((_, k) => on[k]);
+    // eslint-disable-next-line no-await-in-loop
+    const found = await require('../ai/pauses').pausedAmong(some).catch((err) => {
+      logger.warn('plan_tell.pauses_unread', { hosts: some.length, error: err.message });
+      return some;
+    });
+    for (const id of found) paused.add(id);
+  }
+  return paused;
 }
 
 /** The count for a message drafted in Ask Pantopus: the people in the chat, without the host. Null with the switch off. */
@@ -206,4 +224,12 @@ async function chatCount(userId, plan) {
   return (data || []).length;
 }
 
-module.exports = { SWITCH, isOn, sheet, forecastFor, watched, watchedWords, pausedHosts, chatCount, hostedPlan, whenOf, onDay, dateOf: (plan) => DateTime.fromISO(plan.post.event_date, { zone: rules.timezoneForPlan(plan) }) };
+const dateOf = (plan) => DateTime.fromISO(plan.post.event_date, { zone: rules.timezoneForPlan(plan) });
+/** A plan's day where it is: { day, far }, "Saturday", and with its date from a week away on. */
+function dayOf(plan, now = Date.now()) {
+  const at = dateOf(plan);
+  const far = daysFrom(at, DateTime.fromMillis(now, { zone: at.zone })) > 6;
+  return { day: at.toFormat(far ? 'cccc, LLLL d' : 'cccc'), far };
+}
+
+module.exports = { SWITCH, isOn, sheet, forecastFor, watched, watchedWords, pausedHosts, chatCount, hostedPlan, whenOf, onDay, dateOf, dayOf };

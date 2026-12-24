@@ -229,13 +229,15 @@ async function patch(businessUserId, body, perms) {
   if (keys.includes('pause_minutes')) {
     next.pause_orders_until = pauseEnd(body.pause_minutes, await shared.businessTimeZone(businessUserId));
   }
-  if (next.sms_alert_enabled && !next.sms_alert_phone_e164) {
+  // Turning requests for tables off has nothing to do with how orders are paid or announced.
+  const orders = keys.some((key) => key !== 'table_requests_off');
+  if (orders && next.sms_alert_enabled && !next.sms_alert_phone_e164) {
     throw invalid(keys.includes('sms_alert_phone_e164') ? 'sms_alert_phone_e164' : 'sms_alert_enabled', 'Add the phone number to text first.');
   }
   if (next.ordering_enabled && !before.ordering_enabled) {
     if (!profile.is_published) throw invalid('ordering_enabled', 'Publish your page before taking orders.');
   }
-  if (next.ordering_enabled && !((next.prepaid_enabled && payoutReady) || next.pay_at_pickup_enabled)) {
+  if (orders && next.ordering_enabled && !((next.prepaid_enabled && payoutReady) || next.pay_at_pickup_enabled)) {
     const field = keys.find((key) => ['ordering_enabled', 'pay_at_pickup_enabled', 'prepaid_enabled'].includes(key)) || 'ordering_enabled';
     throw invalid(field, payoutReady ? 'Keep card payments or pay at pickup on to take orders.'
       : 'Keep pay at pickup on to take orders, or finish setting up payouts for card payments.');
