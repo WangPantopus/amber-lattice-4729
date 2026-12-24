@@ -133,8 +133,9 @@ One page, no tabs:
 
 - **Coming up:** what happens next, in time order, with the next step in each row.
 - **Done today:** short receipts. "Earlier" opens the rest.
-- Two quiet rows at the end: **What Pantopus remembers** and **What Pantopus can use**.
-- **Pause all** at the top. It says what stops ("Nothing new will be ordered or booked") and leaves other people's promises alone.
+- **Off:** only when something is off. Each row says why ("Stopped: nobody joined two weeks in a row") and has "Turn on".
+- Two quiet rows at the end: **What Pantopus remembers** and **What Pantopus can use**. The second one appears once there is something to show, such as a calendar.
+- **Pause all** at the top. It says what stops and what doesn't ("Your briefings stay on"), and leaves other people's promises alone. Resuming never sends anything late.
 
 **What Pantopus remembers** lists plain facts such as "No shellfish" or "Keep weeknights free after 6", with when the person said so. Each can be changed or forgotten. "Forget everything" asks first and says what goes on: "Forget all 4? Weekday coffee keeps going until you stop it."
 
