@@ -1,215 +1,229 @@
-# Pantopus · Simplified Multi-Device UI & Interaction Design Spec
+# Pantopus: the screens, and the rules they follow
 
-> **Status:** Complete UI/UX Design Spec (Companion to [01-behavior-and-quietness-spec.md](./01-behavior-and-quietness-spec.md) and [02-technical-contract.md](./02-technical-contract.md))  
-> **Interactive All-Device Visual Sketches:** Open [08-ui-sketches-all-devices.html](./08-ui-sketches-all-devices.html) locally in any browser (works 100% offline; switch between iPhone, iPhone Duo Hinge, iPad/Tablet, Android, and Desktop Web, toggle Light/Dark, 100%–150% Dynamic Type, and Offline mode).  
-> **Grounded in Pantopus's live UI code:** [`AddressTodayTabView.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/AddressTodayTabView.swift), [`TodayNeedsYou.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/TodayNeedsYou.swift), [`TodayQuickStrip.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/TodayQuickStrip.swift), [`TodayAroundYouColumns.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/TodayAroundYouColumns.swift), [`Color.kt`](../../../frontend/apps/android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt), [`TodayQuickStrip.tsx`](../../../frontend/apps/web/src/components/hub/TodayQuickStrip.tsx), and [Navigation Simplification](../nav-simplification/README.md).
+**Status:** the founder's direction of December 23 and 24, 2026. Nothing here is built. Open [the screens](./08-ui-sketches-all-devices.html) in any browser; they work offline, and the first page is a phone you can tap through.
 
----
+Read this with [what people should experience](./01-behavior-and-quietness-spec.md) and [the contracts](./02-technical-contract.md). Where an older prototype shows a different screen, this page wins.
 
-## 1. Overarching Design Principle
+## 1. The goal
 
-> **As Pantopus learns more about someone, the amount of work that person has to do should steadily decrease.**
+> As Pantopus learns more about someone, the amount of work that person has to do should steadily decrease.
 
-- **Day one:** Discover something genuinely useful in under 30 seconds — with zero account, home, calendar, or configuration required.
-- **Week one:** Pantopus remembers confirmed preferences and stops asking the same questions twice.
-- **Month one:** Pantopus anticipates routines and prepares decisions quietly in the background.
-- **Month six:** Pantopus handles everyday responsibilities within clear user boundaries — and the interface feels **calmer**, not busier, as capability grows.
+The app is large. Someone using it should never have to know that. A first-time visitor and a person with twenty standing orders both see one thing at a time, in plain words.
 
-People should never have to understand how sophisticated the assistant is to benefit from it.
+## 2. Seven rules
 
----
+1. **One thing at a time.** Today shows the one thing that matters most. Everything else waits behind one line: "2 more, next by 7:40".
+2. **One sheet for every decision,** always in the same order (section 5).
+3. **One list for everything Pantopus is doing:** "Taken care of".
+4. **Doing nothing is always explained.** Each decision says what happens if the person ignores it. When silence spends money, that sentence is on the card itself, not a tap away.
+5. **A filled button means "yes, do it".** Where doing nothing is the normal choice, as with a standing coffee order, there is no filled button.
+6. **No setup.** Pantopus asks for a permission, a place or a habit at the moment it helps, and works without it.
+7. **Say it as a neighbor would.** No product names, no status labels, no internal words.
 
-## 2. Customer-Facing Vocabulary (Zero Internal Jargon)
+## 3. Words
 
-Internal architecture names stay in specs and code. User-facing screens across iOS, Android, Web, notifications, and public links use **plain everyday English only**:
-
-| Internal concept | What the person sees |
+| Internal name | What the person sees |
 |---|---|
-| Pantopus Autopilot | **My Assistant** |
-| Living Radar | **Around you** |
-| Continuous Missions / Watches | **On it** |
-| My Ideal Life | **My Life** |
-| Opt-In Life Keys | **Permissions** |
-| Veto Window | **Skip before 7:25** *(always the actual local time)* |
-| Agent execution history | **Handled** |
-| Business Twin | **Business assistant** |
-| Autonomous delegation | **Handle this for me** |
-| Home Away Mode | **While I'm away** |
-| `terms_digest` / `offer_model` / `mandate` | *Never shown — state concrete terms, deadlines, and limits in plain sentences* |
+| Autopilot, watches, missions, agent history | **Taken care of**, with "Coming up" and "Done today" inside |
+| The count of active watches | "Pantopus is taking care of 4 things" |
+| Goals, routines, My Ideal Life | **What Pantopus remembers** |
+| Life keys, source permissions | **What Pantopus can use** |
+| Veto window | "We'll order it unless you skip by 7:25" |
+| Weekly batch / outward review | "For the house" / "Then, one at a time" |
+| Home away mode | "Home while you're away", inside the trip |
+| Delegation, mandate, rule | "Every weekday?" and then a plain sentence |
+| `terms_digest`, `mandate`, `attempt`, `offer_model` | Never shown |
 
----
+"Taken care of" is the working name. It must not overclaim: something still being searched for says so ("Under $60. We'll ask first.").
 
-## 3. Product-Wide Design Rules (All Platforms)
+"What Pantopus remembers" and "What Pantopus does for you" already exist under Settings. Extend those pages. Don't build a second assistant area beside them.
 
-| Rule | Standard |
+## 4. Today
+
+From top to bottom: the header, `At home | Around you`, the sky, **one Ask bar**, **Needs you**, and one line, "Pantopus is taking care of 4 things". The rest of the page (hours, plans, "Coming up at home", the ballot) stays as it is.
+
+### The Ask bar
+
+One bar replaces the four quick buttons (decided by the founder on December 24). Its words are **"What would make today better?"** Tapping it opens Ask Pantopus.
+
+| Old button | Where it is now |
 |---|---|
-| **Primary action** | One clear primary action per decision |
-| **Secondary action** | One visible secondary action whenever possible (rest inside `More` or `Details & why`) |
-| **Today** | One spotlight and one compact status strip — never stacked assistant dashboards |
-| **Navigation** | Zero new bottom tabs for the assistant; preserve existing `Today · Place · Mail · Pulse · Plans · Profile` and Business Mode `Home · Orders · Catalog · Money · Customers` |
-| **Permissions** | Requested in context only when the benefit is immediately visible |
-| **Onboarding** | First useful local result before any signup, home setup, or configuration |
-| **Repetition** | Remember confirmed preferences; never ask again once confirmed |
-| **Explanations** | Plain language up front with `Details & why` collapsed one tap away |
-| **Recovery** | Effortless inline `Undo`, in-place `Change this` / `Something went wrong`, or clear next step |
-| **Accessibility** | Full Light & Dark mode, 100%–150%+ Dynamic Type without clipping, screen-reader landmarks/labels, `≥ 44 pt` / `48 dp` touch targets, never rely on color alone for deadlines |
-| **Loading** | Preserve last-known useful content while refreshing (never flash empty/blank states) |
-| **Offline** | Show last-known view with amber `Offline · Last saved view` banner; disable unconfirmed commits and clearly state *"The original plan still applies"* |
-| **Completion** | Brief confirmation followed immediately by the next relevant state (or calm silence) |
-| **Empty states** | Zero artificial tasks, zero empty promotional boxes — *"You're all set. Enjoy your afternoon."* |
+| Ask Pantopus | The bar |
+| Order & Book | The search button at the top of Today, which already opens the same page |
+| Post | The + at the top of Today, which already opens the same sheet |
+| Pay | Side menu, Pay & Wallet. This is one tap more than before. |
 
----
+It changes `TodayQuickStrip` on iOS, Android and the web. Update `backend/services/ai/appGuide.js` in the same pull request, so the assistant gives the right directions; older app versions keep the four buttons and their own directions.
 
-## 4. Simplifying `Today` Inside Pantopus's Real Chrome
+### Needs you
 
-Pantopus's existing `Today` already carries the header (`☰` · date/place · `🔍 · + · 💬`), the `At home | Around you` switch, the living Sky/House hero, the 4-pill `TodayQuickStrip` (`Ask Pantopus · Order & Book · Pay · Post`), `Needs you`, `Your day` brief, hourly strip, Plans, Agenda, Conditions, and Ballot.
+One item, large, with its buttons. The rest open as a page sorted by when: "Before 8:00", then "Today". Nothing urgent may be hidden, so items rank in this order:
 
-**Instead of adding new cards**, the assistant upgrades the single existing `Needs you` slot directly beneath `TodayQuickStrip` into one calm, adaptive block with **three distinct states** (plus the truly quiet state):
+1. An immediate consequence or a closing window: a new business order, a pickup that is ready, a coffee that can still be skipped, an offer about to end.
+2. A commitment that needs attention: the sports bag by 7:40, a bill due today, rain over a confirmed plan.
+3. Someone waiting for an answer.
+4. A timely idea: lunch in a 45-minute gap.
+5. An optional suggestion: "Your week is ready".
 
-### 4.1 Five-Tier Spotlight Priority + Escape Hatch
-Pantopus's existing [`TodayNeedsYou.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/TodayNeedsYou.swift) already surfaces live business orders, ready pickups, bills, quotes, mail, and household responsibilities. Nothing urgent can ever be buried.
+Never swap the item while the person is reading it. A timely idea is titled "Right now", because it doesn't need them.
 
-Every eligible item ranks in strict priority order:
-1. **Immediate consequence or expiring pre-submit skip window** *(e.g. new business order waiting, pickup ready at counter, `Skip before 7:25 AM` coffee, expiring contractor offer)*
-2. **Existing commitment needing attention** *(e.g. Sam needs the sports bag by 7:40 AM, unpaid bill due today, rain threatening a confirmed plan)*
-3. **Someone waiting for your response** *(e.g. two friends waiting to join Saturday, Sam's handoff question, merchant counter-offer)*
-4. **Time-sensitive personal opportunity** *(e.g. "45 minutes before your next meeting · Thai lunch ready in 10", Friday golf opening matching a goal)*
-5. **Optional suggestion** *(e.g. `Your week is ready`, free nearby walk)*
+With nothing to do, the card says **"You're all set. Enjoy your afternoon."** No filler and no suggestions to fill the space.
 
-**Escape hatch rule:**
-- Show **exactly one Spotlight row** at the top.
-- When additional items compete, show a single compact pill underneath: **`2 more need you · next by 7:40`** (showing the count and nearest other deadline).
-- **Never rotate or replace the spotlight automatically while the person is reading it.**
+### Around you
 
-### 4.2 Compact Status Pill Strip (One Line Only)
-Directly beneath the Spotlight row sits one horizontal pill strip showing **only nonzero items**:
-- `N more need you` *(only when > 1 item needs attention)*
-- `On it · N` *(active background watches / routines)*
-- `Handled · N` *(today's receipts, skips, and completed actions — with 1-tap `Undo` and `Something went wrong`)*
-- `Your week` *(only while the weekly review is active, Sunday through Wednesday)*
+One pick at the top ("Right now"), with "Take me there" and "Another idea", then the local news as today. No row of categories to choose from.
 
-### 4.3 Contextual 2-Pill + `More` Chooser (And True Quiet)
-When nothing urgent needs attention:
-- **Contextual moment:** Show **one concise sentence** (e.g. *"You have 45 minutes before your next meeting."*) plus **2 context-aware pills + `More`** — stable for the entire session so buttons never jump under the user's thumb:
-  - **Morning:** `Coffee` · `On my way` · `More`
-  - **Lunchtime:** `Lunch` · `Free time` · `More`
-  - **Friday afternoon:** `Golf` · `Friends` · `More`
-  - **Saturday morning:** `Explore` · `Family` · `More`
-  - **Traveling:** `Nearby` · `Eat` · `More`
-- **Direct personal opportunity (once learned):** Replace the generic chooser with one specific, immediately useful card: *"You have 45 minutes before your next meeting. Pier Kitchen is six minutes away and can have lunch ready in ten."* `[Review lunch] [Something else]`
-- **Truly quiet state:** When time is protected or nothing helpful fits, show simply: **`You're all set. Enjoy your afternoon.`** Zero artificial tasks, zero empty containers. Discovery stays one tap away in `Around you` or `Ask Pantopus`.
+### The first visit
 
----
+The same question, large, with four choices: Lunch nearby, Something to do, Get something done, See friends. Below them, "Or say it in your own words".
 
-## 5. Universal Interaction Language (3 Questions × 3 Presentation Modes)
+- Show no weather and no place until the person has said where they are.
+- Ask "Where are you?" only when the answer needs it, with "Use my location" and "Type a place". Say what happens to it: "Used for this answer, then forgotten."
+- Give one answer, not a list. "Another idea" gives the next.
+- Don't offer to repeat it before they have tried it. Repeating needs the place kept, so ask for both together, afterwards.
 
-Every decision across Pantopus answers the exact same **three questions** in plain words:
-1. **What's happening?** *(title, place, time, total, and who sees it)*
-2. **What happens if I leave it alone?** *(explicit silence default — e.g. "Nothing ordered or charged" or "Orders at 7:30 AM · charged on acceptance")*
-3. **What can I do right now?** *(1 primary button + 1 secondary button, with `Details & why` collapsed below)*
+## 5. The one sheet
 
-Match the **presentation weight** to the stakes so simple actions stay fast and big commitments get breathing room:
+Every decision uses the same sheet, in this order:
 
-| Situation | Presentation Mode | Examples |
-|---|---|---|
-| **Simple, reversible action** | **Inline action + Undo** *(no sheet!)* | Mark a household task done (`Undo` bar appears cleanly), skip a single suggestion, save a free walk privately |
-| **Decision requiring review** | **Three-part bottom sheet** *(phone)* / **trailing pane** *(Duo/iPad/Web)* | Pre-submit coffee skip (`Skip before 7:25`), Pier Kitchen lunch order (\$12.40), Café 9 AM hold, Crew Day \$145 quote, Mom's \$4 printed card, Sam's bins handoff |
-| **Complex planning or high-stakes commitment** | **Full screen** *(phone)* / **spacious detail pane** *(Duo/iPad/Web)* | `Your week` (8-day review + batch), `While I'm away` multi-provider trip (\$1,840+), `My Assistant` control hub, `Resume automation` terms review |
+1. What it is, and where or when.
+2. The exact words or picture, when something is sent.
+3. Two or three facts: the time, the total and card, who sees it, what can't be undone.
+4. One filled button that names the act and the amount: "Order for $12.40", "Send to 6 people", "Book Monday for $145".
+5. One quiet second choice.
+6. What happens if they do nothing.
 
-Price, recipients, cancellation consequences, and irreversible effects are **always visible before confirmation**.
+Something small and reversible, such as ticking off a chore, has no sheet. It happens at once, with Undo.
 
----
+| Decision | What its sheet must say |
+|---|---|
+| Buying | When it is ready, the total, the card, and that it can't be canceled once accepted |
+| Telling people | The exact words, how many people, where it goes, and what silence does to the plan and to any table being held |
+| Booking help | The new day, the price, when they pay, until when they can cancel, and what they must do themselves |
+| Sending a card | The picture and words, the full address, the price, and until when it can be stopped |
+| Asking a café | Exactly what the café sees: "your first name and group size (7)" |
 
-## 6. Almost-Invisible `My Assistant` & In-Context Learning
+### What other people see
 
-`My Assistant` lives cleanly in the existing Personal side menu (`☰`) and the header icon of `Ask Pantopus`. It has **three simple tabs only**:
-1. **Active** — Everything Pantopus is currently doing or watching, grouped cleanly (`Morning`, `Home`, `Weekends`, `People & travel`) with one prominent **`Pause all`** switch at the top (explicitly stating which open orders/bookings remain untouched).
-2. **My Life** — Plain-English goals (*Play golf twice a month*, *Keep weeknights free after 6*, *Lunch under \$15*) and saved regular places (`Home`, `Work`, `Denver trip`).
-3. **Permissions** — The 7 opt-in permissions (`Calendar`, `Contacts`, `Photos`, `Forwarding`, `Wallet`, `Location`, `Household`) plus spending limits, each showing plain-English status (`Off`, `Busy times only`, `Selected dates only`). Restoring revoked spending permissions always opens a read-only **Resume review** before reactivating rules.
+- **A message to someone else never says where the person is, when they will be home, or why they are asking.** Sam gets "Can you put the bins out on Wednesday? By 8:00, just this once. Please answer by 6:00. After that, Maya will do it." The reason stays on Maya's own screen.
+- The words are shown before they go, every time.
+- A café's page shows only what the sheet listed: first name, group size, day and time.
+- A business that isn't on Pantopus is asked only when it has agreed to be contacted ([contract, section 5](./02-technical-contract.md)). Without that, offer to call or open its page instead.
+- "Held" is used only when the business tapped a button that says it is holding something, with an end time.
 
-**Design goal:** Most users rarely need to visit `My Assistant` because Pantopus teaches rules **naturally at the moment of success**:
-- After ordering lunch or coffee: *"Check again tomorrow at 11:30?"* `[Check tomorrow] [No thanks]`
-- After several successful weekday coffees: *"Want me to have this ready on weekday mornings?"* `[Set it up] [No thanks]`
-- After saving a golf outing: *"Keep an eye out for Friday afternoon openings?"* `[Yes] [Just this time]`
-- After protecting an evening twice: *"Keep weeknights free after 6?"* `[Remember this] [No thanks]`
+## 6. Making it regular
 
----
+Pantopus asks "Every weekday?" only after the person has said yes several times, right after a yes. The question carries all its terms: "We'd order it at 7:30 unless you skip by 7:25. Up to $7 a day, until March 31." There is always an amount and an end date.
 
-## 7. First-Class Correction & Recovery Experience
+A regular thing is one sentence the person can edit, not a form:
 
-Every suggestion, active routine, and `Handled` receipt exposes effortless in-place correction — **zero hunting through settings**:
+> Order an **oat cortado** from **Mill Café** for **7:42 pickup** on **weekdays**, until **March 31**. Never more than **$7 a day**.
 
-- **`Not today`** — Skips this occurrence only; leaves future rules untouched.
-- **`Change this`** — Opens an immediate inline picker (e.g., *"That isn't my usual coffee"* → pick Oat cortado / Drip coffee / Iced latte → choose **`Just today`** or **`Remember as my usual`**) and explicitly states whether an already-submitted order is affected (`Nothing sent yet — updated for 7:30` vs. `Today's order #27 was already accepted; change applies starting tomorrow`).
-- **`Stop suggesting this`** — Mutes that specific kind immediately without disabling `Today` or `Your week`.
-- **`Something went wrong`** — Logs the user's report truthfully without fabricating financial facts (*"You reported this to us · Payment status: \$6.25 hold awaiting confirmation from your bank — we'll keep checking"*), shows last check / next check, and provides direct next steps (`Contact café`, `Request refund`, `I handled this`).
+Tapping a bold word changes it. Under it: the next time, "Skip tomorrow", "Pause", "Stop for good", and what happened lately.
 
----
+**Keep the three times apart.** Skip by 7:25, ordered at 7:30, pickup at 7:42. Never write a bare "at 7:42" beside an order.
 
-## 8. Unified Notification & Lock-Screen Privacy Spec
+"Change" opens the choices and two buttons, "Just today" and "Every weekday". It says what is ordered if they leave without choosing.
 
-Pantopus's existing storefront notifications ([`orderEvents.js`](../../../backend/services/businessCommerce/orderEvents.js): `order_accepted`, `order_ready`, `order_completed`), morning/evening briefings, household reminders, and assistant alerts coordinate through **one unified policy**:
+## 7. Taken care of
 
-1. **One notification per meaningful event** — Update an existing notification in place rather than stacking 5 alerts for one coffee. Example calm morning update:
-   > **Pantopus · 7:40 AM**  
-   > **Your coffee is ready at Mill Café.** Your first meeting starts at 9, and you're on schedule.
-2. **Pre-submit actionable alert (when a delegated rule runs):**
-   > **Pantopus · 7:00 AM**  
-   > **Ordering your oat cortado (\$6.25) at 7:30.** Tap to skip before 7:25.  
-   > `[Skip today]`  `[Change drink]`
-3. **Zero noise:** No push for routine background preparation, no promotional nudges disguised as assistance, no redundant completion pings when the user already completed an action in-app.
-4. **Lock-screen privacy:** Conceal sensitive details (dollar totals, personal addresses, recipient names, medical/financial items) when the device is locked or privacy previews are set to compact (*"Pantopus · 1 morning update ready"*).
-5. **Protected time respected everywhere** — Never break a quiet evening or `Keep it open` window with an optional suggestion.
+One page, no tabs:
 
----
+- **Coming up:** what happens next, in time order, with the next step in each row.
+- **Done today:** short receipts. "Earlier" opens the rest.
+- Two quiet rows at the end: **What Pantopus remembers** and **What Pantopus can use**.
+- **Pause all** at the top. It says what stops ("Nothing new will be ordered or booked") and leaves other people's promises alone.
 
-## 9. Adaptive Multi-Device Architecture (All 5 Form Factors)
+**What Pantopus remembers** lists plain facts such as "No shellfish" or "Keep weeknights free after 6", with when the person said so. Each can be changed or forgotten.
 
-Built directly on Pantopus's existing [`TodayAroundYouColumns.swift`](../../../frontend/apps/ios/Pantopus/Features/Place/Detail/TodayAroundYouColumns.swift) (`readingWidth = 560 pt`, `minimumPage = 360 pt`, `PlaceHinge`) and Jetpack Compose adaptive window classes:
+### When something goes wrong
 
-| Form Factor | Layout Pattern | Key Continuity & Ergonomics Rules |
-|---|---|---|
-| **iPhone** (`375–430 pt`) | Single column (`Today` + real header & bottom bar); inline Undo for simple tasks; 3-part bottom sheet for review; pushed screen for `Your week` / `My Assistant` / trips | `≥ 44 pt` tap targets; full Dynamic Type wrapping up to AX5; quick strip fits 4 pills cleanly from `390 pt` |
-| **iPhone Duo** *(Folded / Upright / Open Sideways)* | **Folded / Upright:** Single centered column (`max 560 pt`). **Open Sideways (`hinge != nil`):** Two distinct pages separated cleanly across the hinge (`leadingWidth = hinge.minX`, `trailingX = hinge.maxX`) — **zero UI crosses the hinge**. Left = `Today`; Right = active detail (`Your week`, Review sheet, `On it`, Correction, or `Around you` pick). | Folding or rotating preserves the open decision, unsaved edits, and scroll position via `TodayScreenSpace`. Selecting a new item swaps the single trailing pane (never stacks panels). |
-| **iPad & Android Tablet / Foldable** | Adaptive two-pane split targeting `~380–410 pt` leading column + `~560–600+ pt` trailing detail pane (fluidly adapting to smaller Split View / Stage Manager windows, collapsing cleanly below `720 pt`) | Wider screens give the **current task more room** (e.g. full 8-day `Your week`, multi-provider trip timeline, side-by-side comparison) — **never** duplicate dashboards or fill empty space with noise. |
-| **Android Phone** (`360–412 dp`) | Material 3 Compose parity using `PantopusColors` (`primary600`, `home`, `business`, `warmAmber`), tonal pills, bottom sheets, and bottom snackbar `Undo` | `≥ 48 dp` touch targets; edge-to-edge system bar insets; exact copy parity with iOS |
-| **Desktop & Mobile Web** | **Desktop (`≥ 1024 px`):** Existing Pantopus left sidebar untouched (`Place · Today · Pulse · Plans · Mail · Messages`); main canvas splits `Today` + persistent right **Focus Panel** (`Your week`, active Review, `On it`, Correction). **Mobile Web (`< 768 px`):** Matches iPhone/Android parity. | Deep links (`/app/week`, `/app/assistant`, `/ask/:token`, `/m/reply/:token`) work cleanly on first paint; zero modal overload on desktop |
+A receipt opens first, with one button, "Something was wrong". The choices fit the thing: it wasn't ready, wrong drink, wrong amount, something else.
 
----
+Money is described by what is known, never by what is hoped:
 
-## 10. Equally Simple `Business assistant` (Inside Business Mode)
+| What is true | What the screen says |
+|---|---|
+| The person told us | "Ask for your $6.25 back? Mill Café decides." |
+| They asked for a refund | **"Refund requested. Waiting for Mill Café to answer."** Coffee orders wait until this is settled. |
+| Stripe has confirmed the refund | **"Your $6.25 is coming back."** A bank can take a few days to show it. Coffee starts again. |
 
-Inside Pantopus's existing violet-header **Business Mode** (`Home · Orders · Catalog · Money · Customers` — zero new tabs, zero extra admin software):
+Two things to build for this:
 
-- **Top of Business Home (Overnight Digest Card):**
-  > **Good morning, Alex.**  
-  > 12 orders prepared overnight. Two tables filled from cancellations. **One request needs your decision.**  
-  > `[Review request]`  `[See overnight summary]`
-- **In-Context Rule Learning (Zero Configuration Forms):**
-  - After Alex manually approves filling a last-minute cancellation twice: *"Would you like me to offer unfilled tables at 10% off during the final hour?"* `[Set limits]` `[No thanks]` — owner sets exact floor price, hours, and stop date in 3 taps.
-- **Zero-Pitch Public Merchant Reply (`/m/reply/:token`):** For unclaimed or non-app local businesses — one active clock, party size & window, 3 big buttons (`Offer 9:00 AM` · `Another time` · `Can't take it`), optional `Don't send requests` quiet button, and a polite claim link *only after* a real customer confirms.
+- Holding new orders while a refund is only requested needs its own server rule. The foundation SQL counts a payment against the limit while its state is `none`, `pending_verification` or `authorized`; a coffee already paid for isn't in that group.
+- "Coming back" needs Stripe's confirmation, not the café's answer or the person's report.
 
----
+## 8. Your week
 
-## 11. The 10 Core Screens & 5 Critical Stress-Test Scenarios
+Ready on Sunday at 5:00 PM, usable through Wednesday. It arrives as one item in Needs you.
 
-All 10 core screens and all 5 stress-test scenarios are interactive inside [08-ui-sketches-all-devices.html](./08-ui-sketches-all-devices.html) across every device form factor:
+- **For the house:** up to five private, reversible jobs, already ticked, each with its day and reason. One button, "Add these 3". Say before the tap that the household will see them. Undo afterwards.
+- **Then, one at a time:** up to three things that send a message. Each is its own card with its exact words.
+- The same job never appears twice, for example as a chore and as a question for Sam.
 
-### 10 Core Screens
-1. **`Today`** (Busy morning · Proactive lunch · Truly quiet · First visit — inside real Pantopus chrome)
-2. **`Around you`** (Contextual `2 + More` by time of day + 1 timed pick + free alternative above headlines)
-3. **`Universal 3-Part Action Sheet`** (Inline + Undo · 3-Part Bottom Sheet across 4 variants · Full-Screen / Detail Pane for trips)
-4. **`Correction & Recovery`** (`Not today` · `Change this` · `Stop suggesting` · `Something went wrong`)
-5. **`Your Week`** (8-day weather strip with `—` fallback · reversible batch + per-item Undo · separate outward reviews)
-6. **`On it & Handled`** (Next actor · clock · `"What happened?"` 7-truth receipt · single-guest `Retry Jordan` / `Contact Jordan`)
-7. **`My Assistant`** (`Active` + `Pause all` · `My Life` · `Permissions` + read-only `Resume review`)
-8. **`While I'm away`** (Dual-timezone Denver/Camas view · home coverage without absence exposure · preserved credits)
-9. **`Public Links`** (`/ask/:token` Sam's zero-account handoff & `/m/reply/:token` zero-pitch merchant reply)
-10. **`Business Assistant & Lock Screen`** (Business Mode morning digest + in-context rule learning + unified folded Lock-Screen notifications & privacy preview)
+## 9. Trips
 
-### 5 Stress-Test Scenarios (Anti-Complexity Gate)
-1. **The Overwhelmed User** — 12 competing items across 3 businesses, 2 households, and an upcoming trip. Proves `Today` stays at **1 spotlight + `11 more need you`** with clean priority grouping on tap.
-2. **The Disappointed User** — Café declined, contractor canceled, and a \$6.25 hold is still pending verification. Proves calm, honest recovery with zero blame or confusion.
-3. **The Completely New User** — No account, no home, no permissions, no connected services. Proves instant local value in 10 seconds.
-4. **The Experienced 6-Month User** — 20 standing instructions and 6 months of history. Proves `My Assistant` stays legible in 3 seconds with clean category grouping and safe `Pause all`.
-5. **The Traveling Offline User** — Different timezone (MT vs. PT), unfamiliar city, offline connectivity, and home responsibilities continuing safely. Proves zero broken buttons, zero fabricated inventory, and safe offline locking.
+A trip is a plan, in the Plans tab. It ends with **Home while you're away**: who has the dog, who has the packages, what is off until when. Say who has been told ("We've told only Sam and Priya"), not who knows.
+
+While away, Today shows the place they are in, one line for home, and the time at home. Offline, a banner says how old the page is, and nothing that needs the network can be confirmed.
+
+## 10. Links and businesses
+
+**Links work without an account** and ask one question with two or three buttons. A request states its deadline and what happens after it: "Please answer by 6:00. After that, Maya will do it." An answer from a link shows that someone with the link said yes. It doesn't prove who.
+
+**A business** gets the same card and the same sheet in its own Home, in violet. Waiting orders come before questions about Saturday. A business can always say "We can't" and "Stop getting requests like this".
+
+## 11. Notifications
+
+One notification for one thing, updated in place:
+
+- 7:00: "We'll order your coffee at 7:30. Oat cortado, Mill Café, pickup 7:42. Skip by 7:25 if you don't want it." with "Skip today" and "Change".
+- 7:42: "Your coffee is ready."
+
+Leave amounts, addresses and other people's names off the lock screen. No push for background work, ideas, or something the person has just done in the app. Quiet hours and protected time win over every suggestion.
+
+## 12. Every size
+
+Use the shared helpers and widths in the [iOS guide](../../../frontend/apps/ios/CLAUDE.md), "Big screens". No screen makes its own device check.
+
+| Where | What changes |
+|---|---|
+| **iPhone** | One column. Decisions are a sheet from the bottom. |
+| **Duo, closed** (466 × 678) | The iPhone's screens with a shorter sky, beside the system's side strip. |
+| **Duo, open sideways** (951 × 669) | Two pages, nothing across the fold. A decision takes the right page instead of covering the left. |
+| **Duo, open upright** (669 × 951) | One comfortable column. Needs you starts below the fold line. |
+| **iPad, from 700 pt** | A list with the opened item beside it. |
+| **iPad, from 738 pt** | Today in two columns: the day on the left, what needs them on the right. |
+| **iPad, from 1,024 pt** | The side menu stays open as a sidebar, and Your week is seven days across. |
+| **Android** | The same screens, words and order, with Android's own bar and touch sizes. |
+| **Web** | Today in two columns. "Taken care of" goes inside the sidebar's **Activity** group. Nothing else in the sidebar moves. |
+
+Folding, turning or resizing keeps the open decision, what was typed and the scroll position. On big screens the extra room shows more of the current task. It never adds a dashboard.
+
+## 13. Navigation
+
+No new tabs, on the phone or in Business Mode. The side menu gains one row, "Taken care of", first in Activity. Every other entry keeps its place.
+
+## 14. For every screen
+
+- Buttons at least 44 pt (48 dp on Android). Text at least 4.5:1 against its background.
+- Text grows to the largest sizes without being cut. Color is never the only sign of a deadline.
+- While something loads, keep what was there. While offline, say how old it is.
+- After an act, a short confirmation, then the next thing or nothing.
+
+## 15. The screens
+
+[The screens](./08-ui-sketches-all-devices.html) show all of this with made-up people:
+
+- **Try it:** a phone to tap through, from 7:05 AM to Sunday evening.
+- **iPhone:** the first visit, Today on a busy and a quiet day, each kind of decision, Taken care of, a refund from start to end, the week, a trip, asking, a permission and the menu.
+- **Duo, iPad, Android and web.**
+- **Other people:** the neighbor's, friend's and café's links, the café's own Home, and the lock screen.
+
+**Not drawn yet:** dark mode, the largest text sizes, loading and error states, an iPad in Split View and a half-folded Duo. They are part of building each screen, not optional.
+
+## 16. Before building a screen
+
+Show it to someone who hasn't seen it and ask two things: "What happens if you do nothing?" and "Who will see this?" If they hesitate, change the words.
+
+Then check it against the busiest and quietest cases: twelve things waiting across two businesses; nothing at all; a café that says no while a payment is unsettled; no account and no address; and another time zone with no signal.

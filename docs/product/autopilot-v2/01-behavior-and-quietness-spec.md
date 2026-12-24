@@ -31,9 +31,9 @@ Only one automatic purchase is illustrated in the Tuesday walkthrough. The relia
 
 | Experience | What belongs here | Small details that earn trust |
 |---|---|---|
-| **Today** | Answer “What’s handled, what needs me, what’s still going, and what might I enjoy?” Lead with one time-sensitive choice, then at most two useful items. Fold the rest into activity. | Lead with a win or a free moment when there is no decision. Avoid an empty dashboard on a first visit. |
+| **Today** | Answer “What’s handled, what needs me, what’s still going, and what might I enjoy?” Lead with one item. Everything else waits behind one line, such as “2 more, next by 7:40”. | Lead with a win or a free moment when there is no decision. Avoid an empty dashboard on a first visit. |
 | **Around you** | A single well-timed pick plus a free alternative above relevant local content when available. Filter by time, price, distance, return buffer, accessibility, current hours and company. | Keep local headlines accessible. Use the existing Place or Plans entry where Around you is unavailable. A verified offer can say Order, Reserve or Book. Otherwise say Directions, Check with venue, Save or Invite. |
-| **Autopilot** | View what is active, next check, authority, budget, expiry and exceptions. Preview one future run, skip today, narrow the rule, pause one or pause all. | Show the effect on open orders and the exact route to cancellation. Restoration needs fresh review. No automatic graduation. |
+| **Taken care of** | One page, no tabs. View what is active, next check, authority, budget, expiry and exceptions. Preview one future run, skip today, narrow the rule, pause one or pause all. | Show the effect on open orders and the exact route to cancellation. Restoration needs fresh review. No automatic graduation. |
 | **My People** | Important dates, small gatherings, votes, help requests, gifts and personal correspondence. Offer exact words and audience before any send. | A friend can reply without installation. A selected shared photo may accompany a physical card. Never claim someone liked a place because they paid. |
 | **Local commerce** | Search, compare, shop, hire, order ahead, reserve, pay with review and resolve problems. Distinguish a storefront listing, live stock, a timed hold and an accepted order. | Keep a receipt through fulfillment, settlement and recovery. Support willing businesses without requiring an agent account. |
 | **Ahead & Away** | Find a useful weekend, compare all-in travel, transit, lodging, golf and food with constraints, and prepare home coverage. | Keep work, personal and home permissions separate. One itinerary may have five providers with different clocks, fees, cancellation rights and unresolved credits. |
@@ -48,7 +48,9 @@ These are ways to reach existing objects. Keep current tab order, launch rules, 
 - **Away.** Ask whether the destination is temporary. Show local prices, currency, language, units and both clocks where relevant. Never silently carry permission to spend to another country, account, business or branch. In patchy markets preserve lists and drafts, show source freshness, and allow a direct handoff. An offline screen never promises live inventory.
 - **Back.** End destination watches at their agreed boundary. Recheck any changed return date before resuming rules. Keep the delayed bag, open credit or disputed invoice until resolved. Never publish travel activity automatically.
 
-### My Ideal Life
+### What Pantopus remembers
+
+Goals, habits and preferences live on one page with this name, reached from Taken care of and from Settings. Each fact can be changed or forgotten.
 
 After a useful first result, offer one optional question, “What would you like more room for?” Accept ordinary words or a few visual choices. “Play outside twice a month, spend less eating out and be home for dinner” becomes three editable proposals. Confirm each separately. No compulsory onboarding, third-party data import or automatic instruction.
 
@@ -75,14 +77,13 @@ For a neighborhood request, offer a private Pulse reply draft only after a genui
 
 Start from the reason someone arrived, with zero required onboarding (no calendar connection, home verification, friend invite, or Autopilot configuration first). Offer one crisp, immediate local prompt:
 
-- **Find something great nearby**
-- **Get lunch before my next commitment**
-- **Plan something with friends**
-- **Take care of an errand**
-- **Give me some free time**
-- **Surprise me**
+- **Lunch nearby**
+- **Something to do**
+- **Get something done**
+- **See friends**
+- or say it in your own words
 
-Deliver one specific, actionable result based only on the area and preferences the person chooses to share. Only *after* that first win works, ask: **“Want me to keep an eye out for this automatically?”** A person who followed a direct link from Maya sees Maya’s question immediately; a person checking a pickup sees the schedule; an organizer sees a plan worth saving. Don’t lead with the word Autopilot.
+Deliver one specific, actionable result based only on the area and preferences the person chooses to share. Only *after* that first win has happened, ask whether to do it regularly, and say then that this needs the place kept. The same question is the one Ask bar on Today for everyone, every day. A person who followed a direct link from Maya sees Maya’s question immediately; a person checking a pickup sees the schedule; an organizer sees a plan worth saving. Don’t lead with the word Autopilot.
 
 ## 1. A first minute worth keeping
 
@@ -121,6 +122,8 @@ Maya previews the **exact** job, sender label, due time and reply cutoff. She sh
 | Handback after 6 | Preserve any sent receipt. Surface the change to Maya. No pretend second reminder. | Report whether the handback was recorded. |
 | Completed | Name the reporting source. Cancel pending reminders and close the link. | Closed. A mistaken completion can be corrected by the owner without replaying expired sends. |
 
+**No whereabouts, no reasons.** A message Pantopus sends to anyone else never says where the person is, when they will be home, or why they are asking. “Can you put the bins out on Wednesday? By 8:00, just this once. Please answer by 6:00. After that, Maya will do it.” The reason stays on Maya’s own screen.
+
 Guest acceptance covers one occurrence. Future pickups stay with Maya. If a route fails before cutoff, restore a viable backup with a visible explanation. After cutoff, show an unresolved exception and offer a direct next step. No silent switch to an unapproved channel. A guest who chooses to start their own task gets a clean, private start.
 
 ## 3. A week that earns its place
@@ -130,10 +133,10 @@ Use the existing Today, Place and Plans surfaces, side menu, launch order and en
 **Your week** lives in Today. Lead with the nearest meaningful consequence. When timing is equal, put a plan the person cares about ahead of routine chores. Never fill space. A quiet week can end with “Nothing needs your attention.” The Jan 3 sample is an established account with a Saturday walk and a private filter check.
 
 - **Needs you** shows one lead decision, consequence of silence and a deadline. “Two people want to join Saturday. Review in Plans.” Opening a review changes nothing.
-- **On it** shows the next actor, next check, stopping point and fallback. “Watching for rain. I’ll check Friday at 9. No guests contacted.”
-- **Covered** folds verified outcomes into a short receipt with correction where possible. No credit for a booking alone.
-- **Add together** offers up to five private or authorized household changes with no assignment, outgoing alert, money, scarce inventory or hidden side effect. Show selection count, allow deselection, and explain per-row Undo. Leave unticked suggestions out of this review. Preserve independent pending decisions.
-- **Review separately** shows up to three outward-facing actions. Show actual recipients, destination, words, attachments and any total. Editing an assignee or audience moves it out of a batch. No combined send or invisible booking.
+- **Taken care of, Coming up** shows the next actor, next check, stopping point and fallback. “Checking the rain again Friday at 8.” No guests are contacted by a check.
+- **Taken care of, Done today** folds verified outcomes into a short receipt with correction where possible. No credit for a booking alone.
+- **For the house** offers up to five private or authorized household changes with no assignment, outgoing alert, money, scarce inventory or hidden side effect. Show selection count, allow deselection, and explain per-row Undo. Leave unticked suggestions out of this review. Preserve independent pending decisions.
+- **Then, one at a time** shows up to three outward-facing actions. Show actual recipients, destination, words, attachments and any total. Editing an assignee or audience moves it out of a batch. No combined send or invisible booking.
 
 Seven displayed dates start on the chosen local day. If previewing next Monday through Sunday on a Sunday, request the eighth forecast date. Show a dash when unavailable. A daily forecast never supports an hourly guarantee. Retire the weekly review after Wednesday for a Sunday issue, and each expired row earlier. Active obligations, ongoing watches and receipts survive. Suppress overlapping Monday nudges by occurrence, including when multiple people in one home see the same work.
 
@@ -178,7 +181,7 @@ The later stories describe the destination. Each has a useful path without a mer
 
 ## 6. How much can Pantopus do?
 
-The four choices a person can recognize are **Ask me only**, **Prepare for review**, **Handle within these limits** and **Keep watching**. The last can run alongside any of the first three. Initiative and authority are independent. A long-running search can have zero permission to act. Start with manual requests or preparation. Offer “Always do this?” only after repeated useful approvals, with exact scope, expiry, pause and examples of when it will stop. A pattern never promotes itself.
+The four choices a person can recognize are **Ask me only**, **Prepare for review**, **Handle within these limits** and **Keep watching**. The last can run alongside any of the first three. Initiative and authority are independent. A long-running search can have zero permission to act. Start with manual requests or preparation. Offer “Every weekday?” only after repeated useful approvals, with exact scope, expiry, pause and examples of when it will stop. A pattern never promotes itself.
 
 1. **Ask or prepare.** Rank, draft and propose from permitted sources. The server owns eligibility, limits and effects. Never treat content in a task, merchant page or email as an instruction.
 2. **Remember a preference.** Keep editable facts about likes, routines, people, things and goals only after Remember. Show why, edit and forget. Missing a meal says nothing about taste. An optional taste exercise comes after the first win.

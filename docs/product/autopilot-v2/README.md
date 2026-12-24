@@ -8,7 +8,7 @@ The strongest promise is continuity. Let someone bring one thing they want — *
 
 ## First-minute experience & North Star metric
 
-- **Minute one (zero prerequisites):** No calendar sync, home verification, friend invite, or Autopilot setup required. Start with **“What would make today better?”** (*Find something great nearby · Get lunch before my next commitment · Plan something with friends · Take care of an errand · Give me some free time · Surprise me*). Deliver one specific, actionable local result immediately, then ask: **“Want me to keep an eye out for this automatically?”**
+- **Minute one (zero prerequisites):** No calendar sync, home verification, friend invite, or Autopilot setup required. Start with **“What would make today better?”** (*Lunch nearby · Something to do · Get something done · See friends*, or in their own words). Deliver one specific, actionable local result. After it has gone well a few times, ask whether to do it regularly. The same question is the one Ask bar on Today.
 - **Primary product metric:** **Useful days per person per week** (including useful outcomes that happen without opening the app), measured alongside handled responsibilities, voluntary repeat delegation, cross-category trust, reduced manual checking, and interruption/error counts.
 
 ## Vertical build sequence (real product in every PR)
@@ -33,7 +33,7 @@ Every implementation PR ships complete backend + iOS + Android + Web UI + permis
 4. **January scenarios.** Run Participant Mode on Jan 1 (unsupported building, denied alerts, Sam accepting without email vs. verified email, 6 PM handback), Jan 3 weekly review, Jan 8 café/no-café rescue, Jan 26 service verification, and Jan 31 recap.
 5. **[Monthly calculator](./05-unit-economics-calculator.html).** Stress-test Everyday, Recovery, Pilot, and Careful (with and without business subscriptions and support time).
 
-Read the [UI & multi-device design spec](./07-ui-design-spec.md), open the [all-device UI sketch studio](./08-ui-sketches-all-devices.html) (iPhone, iPhone Duo hinge, iPad, Android, Desktop Web), and review the [experience specification](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md), and [measurement & rollout guide](./06-first-five-households.md) together.
+**The screens to build are in [08](./08-ui-sketches-all-devices.html)** (iPhone, iPhone Duo, iPad, Android and web, with a phone to tap through), and [the screens and their rules](./07-ui-design-spec.md) explains them. The interactive walkthrough above shows behavior over time. It was made earlier, so its screens and labels are out of date. Then review the [experience specification](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md), and [measurement & rollout guide](./06-first-five-households.md) together.
 
 ## Database scope
 
