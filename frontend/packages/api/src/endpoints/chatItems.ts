@@ -33,10 +33,14 @@ export interface ChatItemCard {
   actions: ChatItemAction[];
   /** Only from `getMine` in a one-to-one chat. */
   they_can_see?: boolean;
+  /** Only from `getMine`: the heading it goes under, "Plans". */
+  group?: string;
 }
 
 export interface ChatAskField { key: string; kind: 'text' | 'time' | 'home' | 'plan'; label: string; placeholder?: string; max?: number; optional?: boolean }
-export interface ChatAskKind { type: string; label: string; icon: string; fields: ChatAskField[] }
+export interface ChatAskKind { type: string; label: string; icon: string; fields: ChatAskField[];
+  /** What happens when it is sent, when its fields don't say it, and what its button says. */
+  about?: string | null; submit?: string }
 
 export interface ChatItemMenu {
   can_share: boolean;
@@ -51,9 +55,9 @@ const as = (asBusinessUserId?: string) => (asBusinessUserId ? { as_business_user
 export const getMenu = (roomId: string, asBusinessUserId?: string) =>
   get<ChatItemMenu>('/api/chat/items/menu', { room_id: roomId, ...as(asBusinessUserId) });
 
-export const getMine = (params: { roomId?: string; kind?: string; q?: string; asBusinessUserId?: string }) =>
+export const getMine = (params: { roomId?: string; kind?: string; q?: string; asBusinessUserId?: string; toInvite?: boolean }) =>
   get<{ cards: ChatItemCard[] }>('/api/chat/items/mine', {
-    ...(params.roomId ? { room_id: params.roomId } : {}), ...(params.kind ? { kind: params.kind } : {}), ...(params.q ? { q: params.q } : {}),
+    ...(params.roomId ? { room_id: params.roomId } : {}), ...(params.kind ? { kind: params.kind } : {}), ...(params.q ? { q: params.q } : {}), ...(params.toInvite ? { for: 'invite' } : {}),
     ...as(params.asBusinessUserId),
   });
 

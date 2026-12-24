@@ -15,6 +15,9 @@ anything Pantopus can do, in the chat, with links, photos and videos shown prope
 - An app that doesn't know the card shows the message's words: "Shared a plan" and its link, never the title.
 - A Pantopus link in someone's words becomes the same card. Any other link gets its title, site and picture. The server
   fetches the picture, re-encodes it and serves it, in chats only; feeds stay words only.
+- A request's card names who asks, says "Needs your answer" to the one whose turn it is, and ends in words that fit the
+  question ("Ben can help", "Agreed"). Nothing in the + menu goes on the first tap: a list has a Send button on each row,
+  and a request says what the other person gets.
 - Both people must be connected, checked on the server. A person and a business may use the chat they already have. Group and
   task chats take things from anyone in them. Tasks and listings can go to anyone, as they always could.
 
@@ -33,7 +36,7 @@ anything Pantopus can do, in the chat, with links, photos and videos shown prope
 | Task, listing | yes, behind their launch flags | help | anyone, with no block |
 | Person, Beacon | yes | | anyone, with no block |
 | Around you story | by its link | | anyone |
-| Home | an invitation only | join my home | the two people |
+| Household | an invitation only | join my household | the two people |
 | Address, place on the map | as an answer, or Location in the + menu | an address, where someone is | the chat |
 
 Never, because one person's word must not hand them to another: access codes and guest passes, home documents and records,

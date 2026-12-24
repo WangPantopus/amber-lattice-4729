@@ -3,15 +3,15 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Home, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, Home, Search, X } from 'lucide-react';
 import { chatItems } from '@pantopus/api';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
-import { ItemThumb } from './ItemCard';
+import { ItemThumb, itemTime } from './ItemCard';
 
 type Card = chatItems.ChatItemCard;
 
 /** A dialog over the conversation: its title, a close button and whatever it holds. */
-export function ChatDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function ChatDialog({ title, onClose, onBack, children }: { title: string; onClose: () => void; onBack?: () => void; children: ReactNode }) {
   const titleId = useId();
   const trap = useDialogFocusTrap<HTMLDivElement>(onClose);
   if (typeof document === 'undefined') return null;
@@ -20,8 +20,9 @@ export function ChatDialog({ title, onClose, children }: { title: string; onClos
       <div className="absolute inset-0 bg-black/40" />
       <div ref={trap} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onClick={(e) => e.stopPropagation()}
         className="relative flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl bg-app-surface shadow-2xl focus:outline-none sm:max-w-lg sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-app-border py-3 pl-5 pr-3">
-          <h2 id={titleId} className="text-base font-semibold text-app-text">{title}</h2>
+        <div className={`flex items-center gap-1 border-b border-app-border py-3 pr-3 ${onBack ? 'pl-2.5' : 'pl-5'}`}>
+          {onBack && <button type="button" onClick={onBack} aria-label="Back" className="flex h-9 w-9 items-center justify-center rounded-full text-app-text-secondary hover:bg-app-hover"><ArrowLeft className="h-5 w-5" aria-hidden /></button>}
+          <h2 id={titleId} className="flex-1 text-base font-semibold text-app-text">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full text-app-text-secondary hover:bg-app-hover"><X className="h-5 w-5" aria-hidden /></button>
         </div>
         {children}
@@ -33,12 +34,19 @@ export function ChatDialog({ title, onClose, children }: { title: string; onClos
 
 const Note = ({ children }: { children: ReactNode }) => <p className="px-5 py-10 text-center text-sm text-app-text-secondary">{children}</p>;
 
+/** When it is, or what else tells it apart from the others under its heading. */
+const listLine = (card: Card) => (card.starts_at ? itemTime(card.starts_at) : card.detail || card.note);
+
 /** Search over the person's own things, and the ones a kind lets anyone find. One the other can't open says so. */
-export function ItemSearch({ roomId, asBusinessUserId, kind, otherName, placeholder, emptyText, header, onPick }: {
+export function ItemSearch({ roomId, asBusinessUserId, kind, toInvite, otherName, placeholder, emptyText, header, pickLabel = 'Send', onPick }: {
   roomId?: string;
   asBusinessUserId?: string;
   /** Only this kind (or these, with commas). */
   kind?: string;
+  /** To invite the other person to, so whether they can open it yet doesn't matter. */
+  toInvite?: boolean;
+  /** What each row's button does. */
+  pickLabel?: string;
   otherName?: string;
   placeholder: string;
   emptyText: string;
@@ -50,8 +58,8 @@ export function ItemSearch({ roomId, asBusinessUserId, kind, otherName, placehol
   const [q, setQ] = useState('');
   useEffect(() => { const timer = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(timer); }, [typed]);
   const found = useQuery({
-    queryKey: ['chat-items', 'mine', roomId ?? null, asBusinessUserId ?? null, kind ?? null, q],
-    queryFn: () => chatItems.getMine({ roomId, kind, q: q || undefined, asBusinessUserId }),
+    queryKey: ['chat-items', 'mine', roomId ?? null, asBusinessUserId ?? null, kind ?? null, Boolean(toInvite), q],
+    queryFn: () => chatItems.getMine({ roomId, kind, q: q || undefined, asBusinessUserId, toInvite }),
     staleTime: 15_000,
     placeholderData: (before) => before,
   });
@@ -73,23 +81,25 @@ export function ItemSearch({ roomId, asBusinessUserId, kind, otherName, placehol
           <div className="space-y-3 px-5 py-3" role="status" aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>
         ) : cards.length === 0 ? <Note>{q ? `Nothing found for “${q}”.` : emptyText}</Note> : (
           <ul aria-busy={found.isFetching}>
-            {cards.map((card) => {
+            {cards.map((card, index) => {
               const shut = card.they_can_see === false;
+              const heading = !kind && card.group !== cards[index - 1]?.group ? card.group : null;
               return (
                 <li key={`${card.kind}:${card.id}`}>
-                  <button type="button" disabled={shut} onClick={() => onPick(card)} data-testid={`chat-pick-${card.kind}`}
-                    className="flex w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-app-hover disabled:cursor-not-allowed disabled:hover:bg-transparent">
+                  {heading && <h3 className="px-5 pb-1 pt-3 text-xs font-semibold text-app-text-secondary">{heading}</h3>}
+                  <div className="flex items-center gap-3 px-5 py-2">
                     <span className={shut ? 'opacity-50' : ''}><ItemThumb card={card} /></span>
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate text-sm font-medium ${shut ? 'text-app-text-secondary' : 'text-app-text'}`}>{card.title}</span>
-                      <span className="block truncate text-xs text-app-text-secondary">
-                        {shut ? `${otherName || 'They'} can’t open this` : [card.label, card.note || card.detail].filter(Boolean).join(' · ')}
-                      </span>
+                      <span className="block truncate text-xs text-app-text-secondary">{shut ? `${otherName || 'They'} can’t open this` : listLine(card)}</span>
                     </span>
-                  </button>
+                    <button type="button" disabled={shut} onClick={() => onPick(card)} data-testid={`chat-pick-${card.kind}`} aria-label={`${pickLabel} ${card.title}`}
+                      className="min-h-11 shrink-0 rounded-full bg-primary-600 px-4 text-xs font-semibold text-white hover:bg-primary-700 disabled:bg-app-surface-sunken disabled:text-app-text-muted sm:min-h-9">{pickLabel}</button>
+                  </div>
                 </li>
               );
             })}
+            {!q && !kind && <li className="px-5 pb-2 pt-3 text-xs text-app-text-secondary">These are your newest. Search to find more.</li>}
           </ul>
         )}
       </div>
@@ -98,7 +108,7 @@ export function ItemSearch({ roomId, asBusinessUserId, kind, otherName, placehol
 }
 
 /** One of the person's own homes. */
-export function HomeChoice({ onPick, showAddress = true }: { onPick: (id: string) => void; showAddress?: boolean }) {
+export function HomeChoice({ chosen, onPick }: { /** The one picked, where a button under the list sends it. */ chosen?: string; onPick: (id: string) => void }) {
   const homes = useQuery({ queryKey: ['chat-items', 'homes'], queryFn: chatItems.getHomes, staleTime: 60_000 });
   if (homes.isPending) return <Note>Loading your homes…</Note>;
   if (homes.isError) return <Note>We couldn&rsquo;t load your homes. <button type="button" className="font-semibold text-primary-700 underline" onClick={() => { void homes.refetch(); }}>Try again</button></Note>;
@@ -107,10 +117,12 @@ export function HomeChoice({ onPick, showAddress = true }: { onPick: (id: string
     <ul className="py-2">
       {homes.data.homes.map((home) => (
         <li key={home.id}>
-          <button type="button" onClick={() => onPick(home.id)} className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-app-hover">
+          <button type="button" onClick={() => onPick(home.id)} aria-pressed={chosen === undefined ? undefined : chosen === home.id}
+            className={`flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-app-hover ${chosen === home.id ? 'bg-primary-50' : ''}`}>
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-700"><Home className="h-5 w-5" aria-hidden /></span>
             <span className="min-w-0"><span className="block truncate text-sm font-medium text-app-text">{home.name}</span>
-              {showAddress && home.address !== home.name && <span className="block truncate text-xs text-app-text-secondary">{home.address}</span>}</span>
+              {home.address !== home.name && <span className="block truncate text-xs text-app-text-secondary">{home.address}</span>}</span>
+            {chosen === home.id && <Check className="ml-auto h-5 w-5 shrink-0 text-primary-700" aria-hidden />}
           </button>
         </li>
       ))}
@@ -142,15 +154,15 @@ export function firstTime(from?: string | null): string {
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** One question and its button, for a time or a few words. */
-export function SmallForm({ submitLabel, busy, problem, onSubmit, children }: {
-  submitLabel: string; busy: boolean; problem?: string | null; onSubmit: () => void; children: ReactNode;
+export function SmallForm({ submitLabel, busy, ready = true, problem, onSubmit, children }: {
+  submitLabel: string; busy: boolean; /** Whether everything it needs is filled in. */ ready?: boolean; problem?: string | null; onSubmit: () => void; children: ReactNode;
 }) {
-  const submit = (e: FormEvent) => { e.preventDefault(); if (!busy) onSubmit(); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (!busy && ready) onSubmit(); };
   return (
     <form onSubmit={submit} className="space-y-4 px-5 py-4">
       {children}
       {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
-      <button type="submit" disabled={busy} className="w-full rounded-full bg-primary-600 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{busy ? 'Sending…' : submitLabel}</button>
+      <button type="submit" disabled={busy || !ready} className="min-h-11 w-full rounded-full bg-primary-600 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{busy ? 'Sending…' : submitLabel}</button>
     </form>
   );
 }

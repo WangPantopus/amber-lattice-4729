@@ -5,12 +5,12 @@
  * out what each viewer sees, with the same rules as the thing's own screen, so sending never shows anyone more.
  *
  * An entry:
- *  - `label`, `noun`, `icon`, `action`: how the card names it, "a plan" in a sentence, the icon every app draws for it,
- *    and what its button says;
+ *  - `label`, `plural`, `noun`, `icon`, `action`: how the card names it, the heading over several, "a plan" in a sentence, the
+ *    icon every app draws for it, and what its button says;
  *  - `on()`: whether it exists here at all (launch-cut features stay behind their flags);
  *  - `read(ids, viewer)`: Map id → { title, detail, note, tone, image_url, starts_at, href } for the ones this viewer
  *    may open now. Leave the rest out: they read as "isn't available". `href` is the web path, which both apps open too;
- *  - `mine(viewer, like, otherId)`: ids of the viewer's own, newest first, for the search in the + menu. `like` is an
+ *  - `mine(viewer, like, otherId, toInvite)`: ids of the viewer's own, newest first, for the search in the + menu. `like` is an
  *    ilike pattern or null; `otherId` the other person in a one-to-one chat. Left out: a thing sent only from its own
  *    screen;
  *  - `anyChat`: may go to someone the sender isn't connected to, as tasks and listings always could;
@@ -44,7 +44,7 @@ async function idsOf(query, key = 'id') {
 const POST_KIND_LABELS = { ask: 'Question', event: 'Event', lost_found: 'Lost & found', recommendation: 'Recommendation', safety_alert: 'Safety', deal: 'Deal' };
 
 const post = {
-  kind: 'post', label: 'Pulse post', noun: 'a post', icon: 'message', action: 'Read it',
+  kind: 'post', label: 'Pulse post', plural: 'Posts', noun: 'a post', icon: 'message', action: 'Read it',
   async read(ids, viewer) {
     const { readablePosts, POST_READ_SELECT } = require('../pulse/readAccess');
     const { isPenNameRow } = require('../penName/owner');
@@ -56,7 +56,9 @@ const post = {
       const photo = (row.media_urls || []).find((_, i) => String(row.media_types?.[i] || 'image').startsWith('image'));
       return [String(row.id), card({
         title: row.title ? line(row.title, 90) : words || 'A post',
-        detail: join(nameOf(people, row.user_id), row.title ? words : POST_KIND_LABELS[row.post_type]) || null,
+        // The author isn't always the sender; on someone's own post their name says nothing.
+        detail: join(String(row.user_id) !== viewer.id && nameOf(people, row.user_id) && `By ${nameOf(people, row.user_id)}`,
+          row.title ? words : POST_KIND_LABELS[row.post_type]) || null,
         note: row.archived_at ? 'No longer in Pulse' : null,
         image_url: picture(photo),
         starts_at: row.event_date || null,
@@ -74,7 +76,7 @@ const post = {
 };
 
 const moment = {
-  kind: 'moment', label: 'Moment', noun: 'a Moment', icon: 'moment', action: 'Watch',
+  kind: 'moment', label: 'Moment', plural: 'Moments', noun: 'a Moment', icon: 'moment', action: 'Watch',
   async read(ids, viewer) {
     const store = require('../moments/momentStore');
     const rows = await store.openMoments(ids, viewer.id);
@@ -115,7 +117,7 @@ function planAnswers(plan) {
 }
 
 const plan = {
-  kind: 'plan', label: 'Plan', noun: 'a plan', icon: 'calendar', action: 'See the plan',
+  kind: 'plan', label: 'Plan', plural: 'Plans', noun: 'a plan', icon: 'calendar', action: 'See the plan',
   async read(ids, viewer) {
     const plans = require('../plans/planService');
     const reader = await viewer.plans();
@@ -136,6 +138,7 @@ const plan = {
         starts_at: one.starts_at,
         href: `/plans/${one.id}`,
         actions: planAnswers(one),
+        ...(planAnswers(one).length ? { label: 'Plan invitation' } : {}),
       })];
     }));
   },
@@ -144,10 +147,10 @@ const plan = {
     if (action === 'join') await require('../plans/planActions').askToJoin(await viewer.user(), id, {});
     else if (action === 'decline') await require('../plans/planInvites').declineInvite(await viewer.user(), id);
   },
-  async mine(viewer, like) {
+  async mine(viewer, like, otherId, toInvite) {
     const { hosting, going, asked } = await require('../plans/planService').listMine(await viewer.plans());
     const wanted = like ? like.replace(/%/g, '').toLowerCase() : null;
-    return [...hosting, ...going, ...asked].filter((one) => !wanted || String(one.title || '').toLowerCase().includes(wanted))
+    return (toInvite ? hosting : [...hosting, ...going, ...asked]).filter((one) => !wanted || String(one.title || '').toLowerCase().includes(wanted))
       .slice(0, LIMIT).map((one) => String(one.id));
   },
   linkId: ([first, id]) => (['plans', 'plan', 'plan-link'].includes(first) ? uuidAt(id) : null),
@@ -171,7 +174,7 @@ async function businessesBy(ids, viewer) {
 const words = (slug) => String(slug || '').replace(/_/g, ' ').replace(/^./, (first) => first.toUpperCase());
 
 const business = {
-  kind: 'business', label: 'Business', noun: 'a business', icon: 'store', action: 'See the business',
+  kind: 'business', label: 'Business', plural: 'Businesses', noun: 'a business', icon: 'store', action: 'See the business',
   async read(ids, viewer) {
     const open = await businessesBy(ids, viewer);
     return new Map([...open].map(([id, one]) => [id, card({
@@ -206,7 +209,7 @@ function itemPrice(item) {
 }
 
 const catalogItem = {
-  kind: 'catalog_item', label: 'From a business', noun: 'something from a business', icon: 'tag', action: 'See it',
+  kind: 'catalog_item', label: 'Item', plural: 'Items', noun: 'something from a business', icon: 'tag', action: 'See it',
   async read(ids, viewer) {
     const items = await rowsBy('BusinessCatalogItem', 'id, business_user_id, name, description, kind, price_cents, price_max_cents, image_url, status, track_inventory, in_stock', ids, 'id', (q) => q.eq('status', 'active'));
     const owners = await businessesBy([...items.values()].map((item) => item.business_user_id), viewer);
@@ -236,7 +239,7 @@ const catalogItem = {
 };
 
 const bookingPage = {
-  kind: 'booking_page', label: 'Booking page', noun: 'a booking page', icon: 'clock', action: 'Pick a time',
+  kind: 'booking_page', label: 'Booking page', plural: 'Booking pages', noun: 'a booking page', icon: 'clock', action: 'Pick a time',
   async read(ids, viewer) {
     const [pages, blocked] = await Promise.all([
       rowsBy('BookingPage', 'id, owner_user_id, slug, title, tagline, avatar_url, is_live, is_paused, visibility', ids, 'id', (q) => q.eq('is_live', true)),
@@ -260,7 +263,7 @@ const bookingPage = {
 };
 
 const supportTrain = {
-  kind: 'support_train', label: 'Support Train', noun: 'a Support Train', icon: 'heart', action: 'See how to help',
+  kind: 'support_train', label: 'Support Train', plural: 'Support Trains', noun: 'a Support Train', icon: 'heart', action: 'See how to help',
   async read(ids, viewer) {
     const trains = await rowsBy('SupportTrain', 'id, organizer_user_id, recipient_user_id, status, story, activity:activity_id(title, summary, cover_media_url), slots:SupportTrainSlot(slot_date, capacity, filled_count, status)', ids);
     const blocked = await viewer.blocked();
@@ -295,7 +298,7 @@ const supportTrain = {
 const TASK_NOTES = { draft: 'Not posted yet', assigned: 'Taken', in_progress: 'Under way', completed: 'Done', cancelled: 'Cancelled' };
 
 const task = {
-  kind: 'task', label: 'Task', noun: 'a task', icon: 'briefcase', action: 'See the task', anyChat: true,
+  kind: 'task', label: 'Task', plural: 'Tasks', noun: 'a task', icon: 'briefcase', action: 'See the task', anyChat: true,
   on: () => isLaunchFeatureEnabled('open_gigs'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
@@ -325,7 +328,7 @@ const task = {
 };
 
 const listing = {
-  kind: 'listing', label: 'For sale', noun: 'a listing', icon: 'bag', action: 'See the listing', anyChat: true,
+  kind: 'listing', label: 'For sale', plural: 'For sale', noun: 'a listing', icon: 'bag', action: 'See the listing', anyChat: true,
   on: () => isLaunchFeatureEnabled('marketplace'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
@@ -356,7 +359,7 @@ const listing = {
 };
 
 const person = {
-  kind: 'person', label: 'Person', noun: "someone's profile", icon: 'user', action: 'See the profile',
+  kind: 'person', label: 'Person', plural: 'People', noun: "someone's profile", icon: 'user', action: 'See the profile',
   async read(ids, viewer) {
     const [accounts, blocked] = await Promise.all([
       rowsBy('User', 'id, username, account_type, city, state', ids, 'id', (q) => q.eq('account_type', 'individual')), viewer.blocked(),
@@ -389,7 +392,7 @@ const person = {
 };
 
 const beacon = {
-  kind: 'beacon', label: 'Beacon', noun: 'a Beacon', icon: 'broadcast', action: 'See the Beacon',
+  kind: 'beacon', label: 'Beacon', plural: 'Beacons', noun: 'a Beacon', icon: 'broadcast', action: 'See the Beacon',
   on: () => isLaunchFeatureEnabled('beacon'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
@@ -411,7 +414,7 @@ const beacon = {
 };
 
 const story = {
-  kind: 'story', label: 'Around you', noun: 'a story', icon: 'newspaper', action: 'Read it',
+  kind: 'story', label: 'Around you', plural: 'Around you', noun: 'a story', icon: 'newspaper', action: 'Read it',
   async read(ids) {
     const rows = await rowsBy('around_you_stories', 'id, headline, dek, hero_kind, hero_json, place_label, state_code, city_slug, slug, brief_status', ids);
     return new Map([...rows].filter(([, row]) => row.brief_status === 'ready' && row.slug).map(([id, row]) => [id, card({
@@ -425,7 +428,7 @@ const story = {
 };
 
 const poll = {
-  kind: 'time_poll', label: 'Find a time', noun: 'a time poll', icon: 'clock', action: 'Say when you can',
+  kind: 'time_poll', label: 'Find a time', plural: 'Find a time', noun: 'a time poll', icon: 'clock', action: 'Say when you can',
   async read(ids) {
     const rows = await rowsBy('SchedulingPoll', 'id, title, description, status, finalized_start_at', ids);
     return new Map([...rows].map(([id, row]) => [id, card({
@@ -456,7 +459,7 @@ async function teamOf(viewer, businessIds) {
 const ORDER_NOTES = { placed: 'Waiting for the business', accepted: 'Accepted', preparing: 'Being made', ready: 'Ready', completed: 'Done', cancelled: 'Cancelled', declined: 'Declined', expired: 'Not answered in time', no_show: 'Not picked up', pending_payment: 'Not paid yet' };
 
 const order = {
-  kind: 'order', label: 'Order', noun: 'an order', icon: 'receipt', action: 'See the order', ownLink: true,
+  kind: 'order', label: 'Order', plural: 'Orders', noun: 'an order', icon: 'receipt', action: 'See the order', ownLink: true,
   async read(ids, viewer) {
     const rows = await rowsBy('BusinessOrder', 'id, order_number, business_user_id, customer_user_id, status, total_cents', ids);
     const [teams, accounts] = await Promise.all([
@@ -491,7 +494,7 @@ const order = {
 const BOOKING_NOTES = { pending: 'Waiting for a yes', confirmed: 'Confirmed', cancelled: 'Cancelled', declined: 'Declined', completed: 'Done', no_show: 'Missed' };
 
 const booking = {
-  kind: 'booking', label: 'Booking', noun: 'a booking', icon: 'clock', action: 'See the booking', ownLink: true,
+  kind: 'booking', label: 'Booking', plural: 'Bookings', noun: 'a booking', icon: 'clock', action: 'See the booking', ownLink: true,
   async read(ids, viewer) {
     const rows = await rowsBy('Booking', 'id, owner_type, owner_user_id, host_user_id, invitee_user_id, start_at, status, type:event_type_id(name)', ids);
     const teams = await teamOf(viewer, [...rows.values()].filter((row) => row.owner_type === 'business').map((row) => row.owner_user_id));
@@ -520,7 +523,7 @@ const INVITE_NOTES = { accepted: 'Accepted', declined: 'Declined', revoked: 'Tak
 
 /** An invitation to live at a home, for the two people it is between. It says whose home, never where. */
 const homeInvite = {
-  kind: 'home_invite', label: 'Home invitation', noun: 'an invitation to a home', icon: 'home', action: 'See the home', ownLink: true,
+  kind: 'home_invite', label: 'Household invitation', plural: 'Invitations', noun: 'an invitation to a household', icon: 'users', action: 'See the home', ownLink: true,
   async read(ids, viewer) {
     const rows = await rowsBy('HomeInvite', 'id, home_id, invited_by, invitee_user_id, status, expires_at', ids);
     const open = [...rows.values()].filter((row) => [row.invited_by, row.invitee_user_id].map(String).includes(viewer.id));
@@ -530,10 +533,10 @@ const homeInvite = {
       const expired = row.status === 'pending' && Date.parse(row.expires_at) <= Date.now();
       const status = expired ? 'expired' : row.status;
       return [String(row.id), card({
-        title: invited ? `Join ${nameOf(people, row.invited_by) || 'their'}'s home` : `You invited ${nameOf(people, row.invitee_user_id) || 'them'} to your home`,
+        title: invited ? `Join ${nameOf(people, row.invited_by)?.split(/\s+/)[0] || 'their'}'s household` : `You invited ${nameOf(people, row.invitee_user_id) || 'them'} to your household`,
         detail: invited && status === 'pending' ? "You'd be part of the household in Pantopus." : null,
-        note: INVITE_NOTES[status] || (invited ? null : 'Waiting for an answer'),
-        tone: status === 'accepted' ? 'good' : 'neutral',
+        note: INVITE_NOTES[status] || (invited ? 'Needs your answer' : 'Waiting for an answer'),
+        tone: status === 'accepted' ? 'good' : invited && status === 'pending' ? 'warn' : 'neutral',
         href: status === 'accepted' || !invited ? `/homes/${row.home_id}` : null,
         actions: invited && status === 'pending'
           ? [{ id: 'accept', label: 'Accept', style: 'primary' }, { id: 'decline', label: 'Decline', style: 'plain' }] : [],

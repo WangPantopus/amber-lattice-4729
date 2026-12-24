@@ -78,10 +78,10 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
         <ItemCard card={card} isMine={isMine} busy={busy} problem={asking ? null : problem} onAction={msg._optimistic || msg._failed ? undefined : press} />
       </div>
       {asking && (
-        <ChatDialog title={asking.needs === 'home' ? 'Which address?' : asking.needs === 'business' ? 'Recommend a business' : 'Another time'} onClose={() => setAsking(null)}>
+        <ChatDialog title={asking.needs === 'home' ? 'Which address?' : asking.needs === 'business' ? 'Recommend a business' : 'Change the time'} onClose={() => setAsking(null)}>
           {asking.needs === 'home' && <HomeChoice onPick={(id) => { void answer(asking, { id }); }} />}
           {asking.needs === 'business' && (
-            <ItemSearch roomId={msg.room_id} kind="business" placeholder="Search businesses" emptyText="Type a business’s name."
+            <ItemSearch roomId={msg.room_id} kind="business" pickLabel="Recommend" placeholder="Search businesses" emptyText="Type a business’s name."
               onPick={(picked) => { void answer(asking, { id: picked.id }); }} />
           )}
           {asking.needs === 'time' && (
