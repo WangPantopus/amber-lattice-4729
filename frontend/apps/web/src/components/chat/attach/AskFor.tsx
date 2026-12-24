@@ -23,16 +23,16 @@ export default function AskFor({ open, onClose, target }: ChatAttachDialogProps)
     target.share({ text: ask.label, metadata: { ask: { type: ask.type, ...fields } } });
   };
   const choose = (ask: Ask) => {
-    if (!ask.fields.length) { send(ask, {}); return; }
     setValues(Object.fromEntries(ask.fields.filter((field) => field.kind === 'time').map((field) => [field.key, firstTime()])));
     setChosen(ask);
   };
   const submit = (ask: Ask) => send(ask, Object.fromEntries(ask.fields.map((field) => [field.key,
     field.kind === 'time' ? new Date(values[field.key]).toISOString() : values[field.key] || '']).concat(ask.fields.some((field) => field.kind === 'time') ? [['time_zone', timeZone()]] : [])));
 
-  const pick = chosen?.fields.find((field) => field.kind === 'plan' || field.kind === 'home');
+  const plan = chosen?.fields.find((field) => field.kind === 'plan');
+  const ready = Boolean(chosen?.fields.every((field) => field.optional || values[field.key]?.trim()));
   return (
-    <ChatDialog title={chosen?.label ?? (target.otherName ? `Ask ${target.otherName}` : 'Ask for something')} onClose={close}>
+    <ChatDialog title={chosen?.label ?? (target.otherName ? `Ask ${target.otherName}` : 'Ask for something')} onClose={close} onBack={chosen ? () => { setChosen(null); setValues({}); } : undefined}>
       {!chosen ? (
         menu.isPending ? <p className="px-5 py-10 text-center text-sm text-app-text-secondary" role="status">Loading…</p>
           : menu.isError ? <p className="px-5 py-10 text-center text-sm text-app-text-secondary">We couldn&rsquo;t load this. <button type="button" className="font-semibold text-primary-700 underline" onClick={() => { void menu.refetch(); }}>Try again</button></p>
@@ -45,19 +45,21 @@ export default function AskFor({ open, onClose, target }: ChatAttachDialogProps)
                       <button type="button" onClick={() => choose(ask)} data-testid={`chat-ask-${ask.type}`} className="flex w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-app-hover">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-700"><Icon className="h-5 w-5" aria-hidden /></span>
                         <span className="flex-1 text-sm font-medium text-app-text">{ask.label}</span>
-                        {ask.fields.length > 0 && <ChevronRight className="h-4 w-4 text-app-text-muted" aria-hidden />}
+                        <ChevronRight className="h-4 w-4 text-app-text-muted" aria-hidden />
                       </button>
                     </li>
                   );
                 })}
               </ul>
             )
-      ) : pick?.kind === 'home' ? <HomeChoice onPick={(id) => send(chosen, { [pick.key]: id })} />
-        : pick ? <ItemSearch roomId={target.roomId} kind="plan" placeholder="Search your plans" emptyText="Plans you host show here." onPick={(card) => send(chosen, { [pick.key]: card.id })} />
-          : (
-            <SmallForm submitLabel="Send" busy={false} onSubmit={() => submit(chosen)}>
-              {chosen.fields.map((field) => (field.kind === 'time'
-                ? <TimeField key={field.key} label={field.label} value={values[field.key] || ''} onChange={(value) => setValues((now) => ({ ...now, [field.key]: value }))} />
+      ) : plan ? (
+        <ItemSearch roomId={target.roomId} kind="plan" toInvite pickLabel="Invite" placeholder="Search your plans" emptyText="Plans you host show here." onPick={(card) => send(chosen, { [plan.key]: card.id })} />
+      ) : (
+            <SmallForm submitLabel={chosen.submit || 'Send'} busy={false} ready={ready} onSubmit={() => submit(chosen)}>
+              {chosen.about && <p className="text-sm text-app-text-secondary">{chosen.about}</p>}
+              {chosen.fields.map((field) => (field.kind === 'home'
+                ? <div key={field.key} className="-mx-5"><HomeChoice chosen={values[field.key] || ''} onPick={(id) => setValues((now) => ({ ...now, [field.key]: id }))} /></div>
+                : field.kind === 'time' ? <TimeField key={field.key} label={field.label} value={values[field.key] || ''} onChange={(value) => setValues((now) => ({ ...now, [field.key]: value }))} />
                 : (
                   <label key={field.key} className="block text-sm font-medium text-app-text">{field.label}
                     <input autoFocus required={!field.optional} maxLength={field.max} placeholder={field.placeholder} value={values[field.key] || ''}
@@ -66,7 +68,7 @@ export default function AskFor({ open, onClose, target }: ChatAttachDialogProps)
                   </label>
                 )))}
             </SmallForm>
-          )}
+      )}
     </ChatDialog>
   );
 }

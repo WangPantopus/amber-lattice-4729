@@ -5,7 +5,7 @@
  * `metadata.item = { kind, id }` or `metadata.ask = { type, … }`; these are what goes around it.
  *
  * GET  /api/chat/items/menu?room_id=            what this person can send and ask for in this conversation
- * GET  /api/chat/items/mine?room_id=&kind=&q=   their own things to pick from
+ * GET  /api/chat/items/mine?room_id=&kind=&q=   their own things to pick from (`for=invite`: to invite the other person to)
  * POST /api/chat/items/check                    { kind, id, room_id? | user_ids? }: the card, and who couldn't open it
  * POST /api/chat/items/cards                    { message_ids }: these messages' cards for this reader, read now
  * POST /api/chat/items/act                      { message_id, action, input? }: an answer pressed on a card
@@ -80,7 +80,7 @@ router.get('/menu', answer(async (req) => {
 router.get('/mine', byPerson(60), answer(async (req) => {
   const { room, identity } = req.query.room_id ? await roomFor(req, req.query.room_id) : {};
   const kinds = String(req.query.kind || '').split(',').map((kind) => kind.trim()).filter(Boolean);
-  const cards = await chatItems.mine({ actorUserId: req.user.id, senderUserId: identity || req.user.id, room, kinds, like: pattern(req.query.q) });
+  const cards = await chatItems.mine({ actorUserId: req.user.id, senderUserId: identity || req.user.id, room, kinds, like: pattern(req.query.q), toInvite: req.query.for === 'invite' });
   return { cards };
 }));
 
@@ -116,6 +116,13 @@ router.post('/cards', byPerson(120), answer(async (req) => {
   return { cards };
 }));
 
+/** An answer right under its question doesn't quote it. */
+async function isNewest(message) {
+  const { data } = await supabaseAdmin.from('ChatMessage').select('id').eq('room_id', message.room_id).eq('deleted', false)
+    .order('created_at', { ascending: false }).limit(1);
+  return data?.[0]?.id === message.id;
+}
+
 /** Sends an answer's message as the person (or business) who gave it, delivered like any other. */
 async function say({ room, identity, actorUserId, reply, replyToId, io }) {
   const { data: message, error } = await supabaseAdmin.from('ChatMessage').insert({
@@ -138,7 +145,7 @@ router.post('/act', byPerson(30), answer(async (req) => {
   if (!message) throw refuse(404, 'NOT_FOUND', 'This message was deleted.');
   const { room, identity } = await roomFor(req, message.room_id);
   const { reply } = await chatItems.act({ message, action, input: input && typeof input === 'object' ? input : {}, identityUserId: identity, actorUserId: String(req.user.id) });
-  if (reply) await say({ room, identity, actorUserId: req.user.id, reply, replyToId: message.id, io: req.app.get('io') });
+  if (reply) await say({ room, identity, actorUserId: req.user.id, reply, replyToId: reply.alone || await isNewest(message) ? null : message.id, io: req.app.get('io') });
   const { data: now } = await supabaseAdmin.from('ChatMessage').select(MESSAGE_COLUMNS).eq('id', messageId).maybeSingle();
   const cards = now ? await cardsForChat([now], identity, req.user.id) : new Map();
   return { card: cards.get(messageId)?.item || null };

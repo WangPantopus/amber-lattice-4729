@@ -42,6 +42,9 @@ function ask(id: string) {
   timer ??= setTimeout(() => { timer = undefined; const ids = [...wanted]; wanted.clear(); void read(ids); }, 60);
 }
 
+/** The message changed (a request was answered): its card, which the live copy doesn't bring, is read now. */
+export function messageChanged(message: Pick<ChatMessage, 'has_item'>, id: string) { if (message.has_item) ask(id); }
+
 const readAgain = () => { if (document.visibilityState === 'visible' && shown.size) void read([...shown.keys()]); };
 let minute: ReturnType<typeof setInterval> | undefined;
 
