@@ -44,7 +44,7 @@ const {
   readRoomForWrite,
 } = require('../services/chatGigRoomAccess');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
-const { cardsForChat } = require('../services/chatCards');
+const { cardsForChat, withoutCardMarks } = require('../services/chatCards');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
@@ -936,9 +936,8 @@ function serializeChatMessageForViewer(message, options = {}) {
   const bodyType = safe.message_type ?? safe.type ?? 'text';
   const senderId = sender?.id || safe.user_id;
   const moment = momentField(safe.metadata, options.moments);
-  // A money or quote card (services/chatCards.js) read live for this viewer; only the two parties ever get one.
-  const moneyCard = safe.id ? options.cards?.money.get(safe.id) : null;
-  const quoteCard = safe.id ? options.cards?.quotes.get(safe.id) : null;
+  // The message's live card for this viewer (services/chatCards.js), under its kind's own field.
+  const card = safe.id ? options.cards?.get(safe.id) : null;
   return {
     ...safe,
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
@@ -948,8 +947,7 @@ function serializeChatMessageForViewer(message, options = {}) {
     message_type: bodyType,
     sender: (senderId && options.people?.get(String(senderId))) || serializeUserIdentityForViewer(sender),
     ...(moment ? { moment } : {}),
-    ...(moneyCard ? { money_request: moneyCard } : {}),
-    ...(quoteCard ? { quote: quoteCard } : {}),
+    ...(card || {}),
   };
 }
 
@@ -2646,13 +2644,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       // Only a reply sent through POST /api/moments/:id/reply names a Moment; a client can't attach a Moment's quote
       // (and with it a link to its picture) to a message of its own.
       const { moment: _quotedMoment, ...clientMetadata } = metadata;
-      // Nor a money or quote card's marks (services/chatCards.js): only the server writes a card.
-      if (['money_request', 'quote'].includes(clientMetadata.kind)) {
-        delete clientMetadata.kind;
-        delete clientMetadata.invoice_id;
-        delete clientMetadata.quote_id;
-      }
-      messageData.metadata = clientMetadata;
+      // Nor a card's marks (services/chatCards.js): only the server writes a card.
+      messageData.metadata = withoutCardMarks(clientMetadata);
     }
     if (replyToId) {
       messageData.reply_to_id = replyToId;
