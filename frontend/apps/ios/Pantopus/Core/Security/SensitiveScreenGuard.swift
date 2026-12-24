@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  Screen-level identity gate for the private surfaces (Wallet, Settings →
-//  Payments, Mail, access codes). Mirrors RN
+//  Payments, Mail, access codes, documents). Mirrors RN
 //  `components/security/SensitiveScreenGuard.tsx`:
 //
 //   - device carries no credential (no passcode, no biometric) → content

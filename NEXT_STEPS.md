@@ -330,6 +330,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 **Face ID only where it matters (your call, November 6).**
 
 - [x] Opening Pantopus no longer asks for Face ID. Wallet, Payments & payouts, Mail and access codes ask instead, at most once every 5 minutes, and again when someone comes back after 5 minutes away. Withdrawals, deleting an account and removing a device ask every time, as they did. Paying with a saved card asks nothing, as it did. ([iPhone 3598](https://github.com/WangPantopus/skinny-pantopus/pull/3598), [Android 3601](https://github.com/WangPantopus/skinny-pantopus/pull/3601))
+- [x] A home's Documents ask too (your call, December 23), as its access codes do and within the same 5 minutes: the list, its search, a document opened by itself and a maintenance entry's receipt, on iPhone, iPad and Android. Adding a document doesn't ask. The website stays as it is.
 - [x] The old switch said "Require Face ID for sensitive actions" and really locked the whole app. It is now "Lock Pantopus when I leave the app", off for everyone until they turn it on again, and nothing offers it any more.
 - [x] The iPhone's dead-end lock screen ("User interaction required.") is gone: with the lock on, Face ID comes up by itself on coming back.
 - [ ] Not covered by the Mail check: the Mail badge, notification text, and rows elsewhere that mention new mail.
