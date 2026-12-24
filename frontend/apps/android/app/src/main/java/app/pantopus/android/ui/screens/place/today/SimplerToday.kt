@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.place.today
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -55,13 +60,13 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 
 /** The pages the simpler Today opens (`taken_care_of`). */
 class SimplerTodayRoutes(
@@ -164,6 +169,8 @@ fun rememberNeedsYouActions(
         remember(timeouts) { timeouts?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS }
     var cantCome by remember { mutableStateOf<Pair<AINeedsTodayItemDto, AINeedsActionDto>?>(null) }
     cantCome?.let { (item, action) ->
+        // The second of two quick taps on "Can't make it" isn't an answer to this question.
+        val askedAt = remember(item, action) { SystemClock.uptimeMillis() }
         AlertDialog(
             onDismissRequest = { cantCome = null },
             containerColor = PantopusColors.appSurface,
@@ -176,8 +183,10 @@ fun rememberNeedsYouActions(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        cantCome = null
-                        needs.stillComing(item, action)
+                        if (SystemClock.uptimeMillis() - askedAt >= NeedsNow.REST_MS) {
+                            cantCome = null
+                            needs.stillComing(item, action)
+                        }
                     },
                     modifier = Modifier.testTag("needsYou.cantCome.confirm"),
                 ) { Text("I can't make it", color = PantopusColors.error) }
@@ -226,16 +235,18 @@ class SimplerToday internal constructor(
     /** Something waits, whatever else Today could or couldn't load. */
     val hasLead: Boolean get() = state.items.isNotEmpty()
 
+    /** For the whole page: see [restsAfterAChange]. */
+    val rests: Modifier get() = Modifier.restsAfterAChange(needs)
+
     /** The one thing, or the quiet card, and under it what Pantopus takes care of. */
     @Composable
     fun Card(modifier: Modifier) {
         val ui = nowUi()
         val line = state.takingCare?.line
-        val settled = rememberSettled(state.items.firstOrNull()?.id)
         if (ui == null && line == null) return
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ui?.let { NeedsYouNow(it) }
-            line?.let { TakingCareLine(it, settled(routes.onOpenTakenCare)) }
+            line?.let { TakingCareLine(it, routes.onOpenTakenCare) }
         }
     }
 
@@ -341,6 +352,24 @@ fun rememberSimplerToday(
     SendDoneOnLeaving(needs)
     return SimplerToday(needs, known, state, actions, routes, online)
 }
+
+/**
+ * Two quick taps on "Done": the list moves up, or its Undo appears, under the second one. For half a second after a change
+ * no tap on the page does anything, whatever it lands on; scrolling still works and nothing looks different.
+ */
+internal fun Modifier.restsAfterAChange(needs: NeedsNow): Modifier =
+    pointerInput(needs) {
+        awaitPointerEventScope {
+            var resting = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press && needs.justChanged()) resting = true
+                // Without its "up" a touch is no tap, but it can still scroll.
+                if (resting) event.changes.filter { it.changedToUp() }.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) resting = false
+            }
+        }
+    }
 
 /** The person left the page or the app, so a task marked done is done. Turning the phone isn't leaving. */
 @Composable

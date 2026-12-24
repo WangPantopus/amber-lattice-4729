@@ -80,7 +80,7 @@ fun NeedsYouScreen(
     var pulled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.refreshing) { if (!state.refreshing) pulled = false }
 
-    Box(modifier = Modifier.fillMaxSize().testTag("needsYou.page")) {
+    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(needs).testTag("needsYou.page")) {
         CarePage(
             title = "Needs you",
             onBack = onBack,
@@ -143,7 +143,6 @@ private fun NeedsYouGroups(
                     item.group == it.key
                 }
         } + (null to state.items.filterNot { it.group in known })
-    val settled = rememberSettled(state.items.map { it.id })
     groups.filter { it.second.isNotEmpty() }.forEach { (title, items) ->
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             title?.let {
@@ -159,11 +158,10 @@ private fun NeedsYouGroups(
             CareRows(items) { item ->
                 NeedsYouListRow(
                     item,
-                    actions.buttons(item, state.busy, online).map { it.copy(onClick = settled(it.onClick)) },
-                    actions.open(item)?.let(settled),
+                    actions.buttons(item, state.busy, online),
+                    actions.open(item),
                     open == item.id,
-                    settled { onToggle(item.id) },
-                )
+                ) { onToggle(item.id) }
             }
         }
     }

@@ -1,6 +1,5 @@
 package app.pantopus.android.ui.screens.place.today
 
-import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,19 +54,6 @@ data class NeedsYouButtonUi(
     val sends: Boolean = false,
     val onClick: () -> Unit,
 )
-
-/** After the items change places, how long a tap meant for the one that went does nothing. */
-private const val SETTLE_MS = 500L
-
-/**
- * Two quick taps on "Done": the next item takes the same place, and the second tap would land on its button. For half a
- * second after [items] change, what the returned function wraps does nothing.
- */
-@Composable
-internal fun rememberSettled(items: Any?): (() -> Unit) -> () -> Unit {
-    val since = remember(items) { SystemClock.uptimeMillis() }
-    return { act -> { if (SystemClock.uptimeMillis() - since >= SETTLE_MS) act() } }
-}
 
 /** The one thing that needs the person now. */
 data class NeedsYouLeadUi(
@@ -165,14 +150,13 @@ private fun NeedsYouLeadCard(
     more: NeedsYouMoreUi?,
     unchecked: NeedsYouUncheckedUi?,
 ) {
-    val settled = rememberSettled(item.id)
     CareCard(modifier = Modifier.testTag("needsYou.lead")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .opens(item.onOpen?.let(settled))
+                        .opens(item.onOpen)
                         .semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
             ) {
@@ -208,7 +192,7 @@ private fun NeedsYouLeadCard(
                         { place ->
                             CareButton(
                                 button.label,
-                                settled(button.onClick),
+                                button.onClick,
                                 place.testTag("needsYou.action.${button.key}"),
                                 kind = if (button.filled) CareButtonKind.Filled else CareButtonKind.Quiet,
                                 enabled = button.enabled,
@@ -219,7 +203,7 @@ private fun NeedsYouLeadCard(
                 )
             }
         }
-        more?.let { NeedsYouMoreRow(it.copy(onOpen = settled(it.onOpen))) }
+        more?.let { NeedsYouMoreRow(it) }
         unchecked?.let { NeedsYouUncheckedRow(it) }
     }
 }

@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.place.today
 
+import android.os.SystemClock
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.ai.AITakenCareRepository
 import app.pantopus.android.data.api.models.ai.AINeedsActionDto
@@ -12,6 +13,9 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,9 +28,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /** "That didn't save. Try again." (contract section 9). */
 internal const val NEEDS_NOT_SAVED = "That didn't save. Try again."
@@ -116,6 +117,15 @@ class NeedsNow
         /** The next answer may change what leads: the page has just appeared, was pulled, or the person did something. */
         private var mayMove = true
 
+        /** When what is on show last changed: a tap that was already on its way then does nothing ([justChanged]). */
+        private var changedAt = 0L
+
+        private fun changed() {
+            changedAt = SystemClock.uptimeMillis()
+        }
+
+        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS
+
         /** Another account's things never show, nor wait to be sent as this one's. */
         private var account = 0
 
@@ -193,6 +203,7 @@ class NeedsNow
             fetchedAt: Long,
         ) {
             val now = System.currentTimeMillis()
+            val shownBefore = _state.value.takeIf { it.answer != null }?.items?.map { it.id }
             _state.update { before ->
                 // A task sent as done leaves the server's list; until its answer says so it stays hidden here.
                 val hidden = before.hidden.filterTo(mutableSetOf()) { it == pending?.item || it in sent }
@@ -210,6 +221,7 @@ class NeedsNow
                     now = now,
                 )
             }
+            if (shownBefore != null && shownBefore != _state.value.items.map { it.id }) changed()
             mayMove = false
             watchTheClock()
         }
@@ -226,6 +238,7 @@ class NeedsNow
                 scope.launch {
                     delay((next - now).coerceAtLeast(0) + 1)
                     _state.update { it.copy(now = System.currentTimeMillis()) }
+                    changed()
                     watchTheClock()
                     recheck()
                 }
@@ -251,6 +264,7 @@ class NeedsNow
                 }
             pending = PendingDone(item.id, home, task, timer)
             _state.update { it.copy(hidden = it.hidden + item.id, undo = item.id, message = null) }
+            changed()
         }
 
         /** Nothing was sent, so nothing is taken back: the item stands where it was. */
@@ -259,6 +273,7 @@ class NeedsNow
             done.timer.cancel()
             pending = null
             _state.update { it.copy(hidden = it.hidden - done.item, undo = null) }
+            changed()
         }
 
         /** The person left the page or the app: a task marked done is done. */
@@ -277,6 +292,7 @@ class NeedsNow
                 if (result is NetworkResult.Failure) {
                     sent -= done.item
                     _state.update { it.copy(hidden = it.hidden - done.item, message = NEEDS_NOT_SAVED) }
+                    changed()
                 }
                 mayMove = true
                 read(force = true)
@@ -293,6 +309,7 @@ class NeedsNow
             if (_state.value.busy != null || item.id in _state.value.hidden) return
             val asked = account
             _state.update { it.copy(busy = busyKey(item, action), message = null) }
+            changed()
             scope.launch {
                 val result = plans.stillComing(plan, coming)
                 if (asked != account) return@launch
@@ -301,6 +318,7 @@ class NeedsNow
                 if (failed) return@launch
                 sent += item.id
                 _state.update { it.copy(hidden = it.hidden + item.id) }
+                changed()
                 mayMove = true
                 read(force = true)
             }
@@ -313,6 +331,9 @@ class NeedsNow
         fun messageShown() = _state.update { it.copy(message = null) }
 
         companion object {
+            /** How long the page takes no taps after a change. */
+            const val REST_MS = 500L
+
             /** Which button is working, for its own item only. */
             fun busyKey(
                 item: AINeedsTodayItemDto,

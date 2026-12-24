@@ -338,7 +338,7 @@ fun TodayTabScreen(
     // The day scrolls under the title, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone).
     val splitWindow = windowFitsStorySplit()
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).then(simplerToday?.rests ?: Modifier)) {
         // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split), by the window's
         // size: the same rule as a pushed reader's, and steady while the tab bar slides away under a scroll.
         val twoPane = magazine != null && storyPane != null && splitWindow
