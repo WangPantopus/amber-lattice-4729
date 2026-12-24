@@ -70,7 +70,6 @@ internal fun LoadingFrame() {
 @Composable
 internal fun EmptyFrame(
     counterparty: ChatCounterparty,
-    aiPrompts: List<ChatPromptChip>,
     emptyChips: List<ChatPromptChip>,
     onChipTap: (ChatPromptChip) -> Unit,
     conversationMode: ChatConversationMode = ChatConversationMode.Dm,

@@ -45,6 +45,7 @@ internal data class ChatAttachItem(
 )
 
 /** What each thing in the + sheet does. One left null isn't offered in this conversation. */
+@Suppress("LongParameterList")
 internal class ChatAttachActions(
     val onCamera: () -> Unit,
     val onPhotos: () -> Unit,

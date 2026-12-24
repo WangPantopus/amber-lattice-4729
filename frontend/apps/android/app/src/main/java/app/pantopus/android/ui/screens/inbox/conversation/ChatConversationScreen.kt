@@ -612,7 +612,6 @@ fun ChatConversationScreen(
                     ChatConversationUiState.Empty ->
                         EmptyFrame(
                             counterparty = activeCounterparty,
-                            aiPrompts = viewModel.aiPrompts,
                             emptyChips = viewModel.emptyChips,
                             onChipTap = viewModel::tapPrompt,
                             conversationMode = conversationMode,

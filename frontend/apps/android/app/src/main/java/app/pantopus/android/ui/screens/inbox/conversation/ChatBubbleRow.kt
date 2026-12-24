@@ -83,7 +83,6 @@ internal fun BubbleRow(
     // derive it from the screen minus the list's horizontal padding
     // (12dp each side).
     val bubbleColor = if (isOut) PantopusColors.primary600 else PantopusColors.appSurface
-    val textColor = if (isOut) PantopusColors.appTextInverse else PantopusColors.appText
     val bubbleMaxWidth = ((LocalConfiguration.current.screenWidthDp - 24) * 0.78f).dp
     Row(
         modifier =
