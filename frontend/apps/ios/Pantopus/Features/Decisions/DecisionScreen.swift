@@ -29,19 +29,18 @@ private struct DecisionPresenter: ViewModifier {
         content
             .panelBesideOrSheet(
                 isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }),
-                idealWidth: 440,
-                panel: { inPanel in
-                    if let shown = decision ?? last {
-                        DecisionScreen(
-                            decision: shown,
-                            choice: $choice,
-                            inPanel: inPanel,
-                            onTap: { onTap(shown, $0) },
-                            onClose: { decision = nil }
-                        )
-                    }
+                idealWidth: 440
+            ) { inPanel in
+                if let shown = decision ?? last {
+                    DecisionScreen(
+                        decision: shown,
+                        choice: $choice,
+                        inPanel: inPanel,
+                        onTap: { onTap(shown, $0) },
+                        onClose: { decision = nil }
+                    )
                 }
-            )
+            }
             .onChange(of: decision, initial: true) { before, now in
                 guard let now else { return }
                 if last == nil || before?.id != now.id { choice = now.choices.first?.id }

@@ -156,7 +156,7 @@ struct DesignedAskView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TakenCareTopBar(title: "Ask Pantopus", onBack: { dismiss() })
+            TakenCareTopBar(title: "Ask Pantopus") { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text("Lunch before my 1 o\u{2019}clock, something light")

@@ -116,9 +116,11 @@ enum DesignedDecisions {
         title: "Tell your walking group?",
         subtitle: "Rain looks likely on Saturday",
         words: "It looks like rain on Saturday. Meet at Mill Caf\u{E9} at 9:00 instead? They\u{2019}re holding a table for us.",
-        facts: [Decision.Fact(
-            icon: .users, title: "Goes to 6 people in your walk chat", line: "Dana, Jordan, Lee, Marcus, Priya and Sam"
-        )],
+        facts: [
+            Decision.Fact(
+                icon: .users, title: "Goes to 6 people in your walk chat", line: "Dana, Jordan, Lee, Marcus, Priya and Sam"
+            )
+        ],
         acts: [
             Decision.Act(id: "send", title: "Send to 6 people"),
             Decision.Act(id: "edit", title: "Edit the message", style: .quiet)
