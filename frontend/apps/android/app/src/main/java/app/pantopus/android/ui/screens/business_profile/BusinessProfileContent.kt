@@ -108,6 +108,8 @@ data class BusinessServiceRow(
     val quotable: Boolean = false,
     /** The viewer can book it in this app (Wave C): "Book" takes the place of "Ask for a quote". */
     val booking: BusinessServiceBooking? = null,
+    /** Its photo, where the business gave it one. */
+    val imageUrl: String? = null,
 )
 
 /** Where a service's times are, and what it costs to book one, in the server's words. */

@@ -76,6 +76,8 @@ data class CreateBusinessUiState(
     val usernameStatus: UsernameCheckStatus = UsernameCheckStatus.Idle,
     // Location + hours
     val address: String = "",
+    /** Suite or unit: a building with several businesses in it needs one. */
+    val suite: String = "",
     val city: String = "",
     val state: String = "",
     val zip: String = "",
@@ -356,6 +358,10 @@ open class CreateBusinessWizardViewModel
             _state.update { it.copy(address = value, submitError = null) }
         }
 
+        fun setSuite(value: String) {
+            _state.update { it.copy(suite = value, submitError = null) }
+        }
+
         fun setCity(value: String) {
             _state.update { it.copy(city = value, submitError = null) }
         }
@@ -527,6 +533,7 @@ open class CreateBusinessWizardViewModel
                     if (state.hasLocation) {
                         CreateBusinessLocationPayload(
                             address = state.address.trim(),
+                            address2 = state.suite.trim(),
                             city = state.city.trim(),
                             state = state.state.trim().ifEmpty { null },
                             zipcode = state.zip.trim().ifEmpty { null },

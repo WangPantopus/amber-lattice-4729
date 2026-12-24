@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBulkResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogCategoriesResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogCategoryRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogCategoryResponse
@@ -8,12 +9,18 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemReques
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogMessageResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogReorderRequest
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogStatusRequest
+import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
+import okhttp3.MultipartBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * Owner-side catalog CRUD. Kept off [BusinessesApi] (which is heavily
@@ -25,6 +32,7 @@ import retrofit2.http.Path
  *
  * iOS twin: `Core/Networking/Endpoints/BusinessCatalogEndpoints.swift`.
  */
+@Suppress("TooManyFunctions")
 interface BusinessCatalogApi {
     /**
      * `GET /api/businesses/:businessId/catalog/categories` — active
@@ -78,7 +86,26 @@ interface BusinessCatalogApi {
     @GET("api/businesses/{businessId}/catalog/items")
     suspend fun items(
         @Path("businessId") businessId: String,
+        /** `active,draft` or `archived`. */
+        @Query("status") status: String,
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int,
     ): BusinessCatalogManagedItemsResponse
+
+    /** `POST …/catalog/items/bulk`: one change to these items, all or none (`catalog.edit`; archiving, `catalog.manage`). */
+    @POST("api/businesses/{businessId}/catalog/items/bulk")
+    suspend fun setStatus(
+        @Path("businessId") businessId: String,
+        @Body body: BusinessCatalogStatusRequest,
+    ): BusinessCatalogBulkResponse
+
+    /** `POST /api/upload/catalog-item-media/:businessId` (`backend/routes/upload.js`): a photo of something it sells. */
+    @Multipart
+    @POST("api/upload/catalog-item-media/{businessId}")
+    suspend fun uploadItemPhoto(
+        @Path("businessId") businessId: String,
+        @Part file: MultipartBody.Part,
+    ): CatalogItemPhotoDto
 
     /**
      * `POST /api/businesses/:businessId/catalog/items` — create an item.

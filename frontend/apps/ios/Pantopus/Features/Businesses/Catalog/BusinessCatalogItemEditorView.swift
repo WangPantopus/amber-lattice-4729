@@ -27,6 +27,8 @@ struct BusinessCatalogItemEditorView: View {
     let errorMessage: String?
     /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
     var businessId: String?
+    let isUploadingPhoto: Bool
+    let onUploadPhoto: @MainActor (Data?) async -> CatalogItemPhotoDTO?
     let onCancel: @MainActor () -> Void
     let onSave: @MainActor (BusinessCatalogItemDraft) async -> Void
 
@@ -41,6 +43,8 @@ struct BusinessCatalogItemEditorView: View {
         errorMessage: String? = nil,
         businessId: String? = nil,
         offersOrdering: Bool = false,
+        isUploadingPhoto: Bool = false,
+        onUploadPhoto: @escaping @MainActor (Data?) async -> CatalogItemPhotoDTO? = { _ in nil },
         onCancel: @escaping @MainActor () -> Void,
         onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Void
     ) {
@@ -49,15 +53,24 @@ struct BusinessCatalogItemEditorView: View {
         self.isSaving = isSaving
         self.errorMessage = errorMessage
         self.businessId = businessId
+        self.isUploadingPhoto = isUploadingPhoto
+        self.onUploadPhoto = onUploadPhoto
         self.onCancel = onCancel
         self.onSave = onSave
         var seed: BusinessCatalogItemDraft = switch target {
         case .create: BusinessCatalogItemDraft()
+        case let .copy(row): BusinessCatalogItemDraft(copyOf: row)
         case let .edit(row): BusinessCatalogItemDraft(row: row)
         }
         seed.offersOrdering = offersOrdering
         _draft = State(initialValue: seed)
         original = seed
+    }
+
+    /// A copy can be saved as it is.
+    private var isCopy: Bool {
+        if case .copy = target { return true }
+        return false
     }
 
     private var isEditing: Bool {
@@ -70,8 +83,8 @@ struct BusinessCatalogItemEditorView: View {
             title: isEditing ? "Edit item" : "New item",
             rightActionLabel: nil,
             bottomActionLabel: isEditing ? "Save item" : "Add item",
-            isValid: draft.isValid,
-            isDirty: draft != original,
+            isValid: draft.isValid && !isUploadingPhoto,
+            isDirty: isCopy || draft != original,
             isSaving: isSaving,
             onClose: onCancel,
             onCommit: { Task { await onSave(draft) } },
@@ -138,7 +151,14 @@ struct BusinessCatalogItemEditorView: View {
                 isRequired: true,
                 identifier: "businessCatalog.editor.name"
             )
-            fieldLabel("Type")
+            fieldLabel("Photo")
+            CatalogItemPhotoField(
+                imageUrl: $draft.imageUrl,
+                imageFileId: $draft.imageFileId,
+                isUploading: isUploadingPhoto,
+                upload: onUploadPhoto
+            )
+            fieldLabel("What it is")
             ChipPicker(
                 options: BusinessCatalogKind.allCases.map {
                     ChipPicker.Option(id: $0.rawValue, label: $0.label, icon: $0.icon)
@@ -180,20 +200,27 @@ struct BusinessCatalogItemEditorView: View {
                 leadingText: "$"
             )
             PantopusTextField(
-                "Price unit",
+                "Price is per",
                 text: $draft.priceUnit,
-                placeholder: "e.g. hour, day, visit",
+                placeholder: "e.g. hour, person, lb",
                 identifier: "businessCatalog.editor.priceUnit"
             )
-            PantopusTextField(
-                "Duration (minutes)",
-                text: $draft.durationMinutes,
-                placeholder: "e.g. 60",
-                state: draft.durationError.map { .error($0) } ?? .default,
-                keyboardType: .numberPad,
-                identifier: "businessCatalog.editor.duration"
-            )
+            if asksDuration {
+                PantopusTextField(
+                    "Minutes it takes",
+                    text: $draft.durationMinutes,
+                    placeholder: "e.g. 60",
+                    state: draft.durationError.map { .error($0) } ?? .default,
+                    keyboardType: .numberPad,
+                    identifier: "businessCatalog.editor.duration"
+                )
+            }
         }
+    }
+
+    /// Nobody times a loaf of bread: asked of what is done for people, or kept where it was filled in.
+    private var asksDuration: Bool {
+        ![.product, .menuItem].contains(draft.kind) || !original.durationMinutes.isEmpty
     }
 
     /// The till an item is kept in step with, if any: its count is the till's.

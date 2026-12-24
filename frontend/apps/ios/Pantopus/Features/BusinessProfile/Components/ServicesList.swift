@@ -95,11 +95,15 @@ struct ServicesList: View {
 
     private func row(_ service: BusinessServiceRow) -> some View {
         HStack(spacing: Spacing.s3) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .fill(Theme.Color.businessBg)
-                    .frame(width: 34, height: 34)
-                Icon(service.icon, size: 16, strokeWidth: 2, color: Theme.Color.business)
+            if let photo = service.imageURL.flatMap(URL.init(string:)) {
+                StorefrontItemPicture(url: photo, size: 44)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                        .fill(Theme.Color.businessBg)
+                        .frame(width: 34, height: 34)
+                    Icon(service.icon, size: 16, strokeWidth: 2, color: Theme.Color.business)
+                }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(service.name)

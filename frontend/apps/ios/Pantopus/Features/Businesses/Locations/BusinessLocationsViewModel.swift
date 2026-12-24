@@ -153,6 +153,8 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
 
     private static func subtitle(for location: BusinessLocationDTO) -> String? {
         var parts: [String] = []
+        // One added while creating the business has no pin until its owner says what it is (it may be a home).
+        if location.location == nil, location.locationType != "mailing_only" { parts.append("Not on the map yet, tap to finish") }
         if let street = location.streetLine { parts.append(street) }
         let locality = [location.city, location.state]
             .compactMap { $0?.trimmedNonEmpty }

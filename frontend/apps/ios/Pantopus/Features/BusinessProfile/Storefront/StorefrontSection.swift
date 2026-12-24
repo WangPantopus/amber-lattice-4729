@@ -291,6 +291,7 @@ struct StorefrontItemRow: View {
 struct StorefrontItemPicture: View {
     let url: URL?
     let size: CGFloat
+    var emptyIcon: PantopusIcon = .shoppingBag
 
     var body: some View {
         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
@@ -302,7 +303,7 @@ struct StorefrontItemPicture: View {
                         if let image = phase.image { image.resizable().scaledToFill() } else { Color.clear }
                     }
                 } else {
-                    Icon(.shoppingBag, size: size * 0.4, color: Theme.Color.business)
+                    Icon(emptyIcon, size: size * 0.4, color: Theme.Color.business)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
