@@ -125,7 +125,8 @@ function apmMiddleware(req, res, next) {
         route: routeKey,
         duration_ms: Math.round(durationMs),
         status: res.statusCode,
-        user_id: req.user?.id || 'anonymous',
+        // A slow tap on "Home while you're away" would tell whose home is empty (routes/away.js).
+        user_id: /^\/api\/ai\/away\b/i.test(req.originalUrl || '') ? 'left out' : req.user?.id || 'anonymous',
         threshold_ms: SLOW_THRESHOLD_MS,
         ...dbTiming.fields(ledger, { sinceEpochMs: startedAt }),
       });
