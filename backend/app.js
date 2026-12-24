@@ -658,6 +658,7 @@ app.use('/api/admin/business-listing-submissions', require('./routes/adminBusine
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai/week', require('./routes/week'));           // Your week (404 while `your_week` is off)
+app.use('/api/ai/away', require('./routes/away'));           // Home while you're away (404 while `home_while_away` is off)
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)
 app.use('/api/ideas', require('./routes/ideas'));            // Finding things: one idea at a time (404 while `finding_things` is off)
 app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train (activities)

@@ -1,0 +1,214 @@
+'use strict';
+
+/**
+ * What falls at home in the days somebody is away (16-home-while-away-contract.md, section 4): the household's tasks as this person
+ * sees them, and the bins of each evening before a pickup. A task that comes back is one row and as good as its worst day.
+ * Everything here is for the person alone. Nothing is stored and nothing is sent.
+ */
+
+const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { localDisplayNames } = require('../../utils/identityProfiles');
+const { nextHouseholdPickup } = require('../addressCalendarService');
+const homeRecordService = require('../homeRecordService');
+const homeAsks = require('../homeAsks');
+const pauses = require('../ai/pauses');
+const { clip, firstNameOf } = require('../ai/assistantKit');
+const store = require('./store');
+
+const MOST_DAYS = 200;
+const OPEN = ['open', 'in_progress'];
+const HAS = ['accepted', 'done'];
+// Who may be given a task sees these; for the others the task itself says who may.
+const SEEN_BY_ALL = ['public', 'members'];
+// What somebody gets who is given a task: the fixed words of that notice.
+const TASK_NOTICE = 'A Home task was assigned to you. Open Pantopus to view the current task details.';
+const NO_NAME = 'Waiting for an answer';
+const COMES_BACK = (name) => `If you give this one to ${name}, the ones after it stop. Better: add a task for each day.`;
+
+const listed = (words) => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+const dayOf = (at) => at.toFormat('cccc, LLLL d');
+const button = (kind, label, extra = {}) => ({ kind, label, style: 'plain', ...extra });
+const none403 = (err) => { if ([403, 404].includes(err?.statusCode) || [403, 404].includes(err?.status)) return null; throw err; };
+
+// ─── Tasks that come back ──────────────────────────────────────────────────
+
+/** The times of a repeating task from its next one on, until `until`: days that a month doesn't have are left out, as the server makes them. */
+function nextTimes(schedule, until) {
+  const next = DateTime.fromISO(schedule.next_due_at, { zone: schedule.timezone });
+  const times = [];
+  for (let n = 0; n < 400; n += 1) {
+    const at = schedule.frequency === 'MONTHLY' ? next.plus({ months: n * schedule.interval }) : next.plus({ days: n * schedule.interval * (schedule.frequency === 'WEEKLY' ? 7 : 1) });
+    if (at >= until) break;
+    if (schedule.frequency !== 'MONTHLY' || at.day === next.day) times.push(at);
+  }
+  return times;
+}
+
+/** Whether a task due then is one that this repeat made: nothing else says so, except its title. */
+function isOneOf(schedule, due) {
+  const next = DateTime.fromISO(schedule.next_due_at, { zone: schedule.timezone });
+  const at = due.setZone(schedule.timezone);
+  if (at >= next || at.hour !== next.hour || at.minute !== next.minute) return false;
+  if (schedule.frequency === 'MONTHLY') return at.day === next.day && Math.round(next.diff(at, 'months').months) % schedule.interval === 0;
+  return Math.round(next.startOf('day').diff(at.startOf('day'), 'days').days) % (schedule.interval * (schedule.frequency === 'WEEKLY' ? 7 : 1)) === 0;
+}
+
+/** "March 9 and 11", "March 20, April 3 and 17". */
+const datesWords = (days) => listed(days.map((day, i) => day.toFormat(i && day.hasSame(days[i - 1], 'month') ? 'd' : 'LLLL d')));
+/** "Every day", "Every Tuesday", "Tuesday, March 9", "March 9 and 11", or how many. */
+function daysWords(days, schedule) {
+  if (days.length === 1) return dayOf(days[0]);
+  if (schedule.interval === 1 && schedule.frequency === 'DAILY') return 'Every day';
+  if (schedule.interval === 1 && schedule.frequency === 'WEEKLY') return `Every ${days[0].toFormat('cccc')}`;
+  return days.length <= 3 ? datesWords(days) : `${days.length} days from ${days[0].toFormat('LLLL d')}`;
+}
+
+// ─── The household's tasks ─────────────────────────────────────────────────
+
+/** @returns {object[]} rows with `at` (ms), and `row` as the person reads it. */
+function taskRows({ tasks, trip, me, names, people }) {
+  const { zone, first, back, home } = trip;
+  const local = (value) => DateTime.fromISO(value, { zone: 'utc' }).setZone(zone);
+  const within = (at) => at >= first && at < back;
+  // Somebody who has left the household does nothing there.
+  const holder = (task) => { const id = task.assigned_to ? String(task.assigned_to) : null; return id === me || names.has(id) ? id : null; };
+  const link = (task) => `pantopus://homes/${home.id}/tasks/${task.id}`;
+  const givers = people.filter((one) => one.may_give);
+  const open = tasks.filter((task) => OPEN.includes(task.status) && task.due_at);
+  const rowOf = (task, { days, day, holders, comesBack }) => {
+    // As good as its worst day: one that nobody has, or that is the person's own, leaves the whole row open.
+    const loose = holders.map((id, i) => ({ id, day: days[i] })).filter(({ id }) => !id || id === me);
+    const who = !loose.length ? `${listed([...new Set(holders)].map((id) => names.get(id)))} ${new Set(holders).size === 1 ? 'has' : 'have'} this`
+      : `${loose.every(({ id }) => id === me) ? 'Yours' : "Nobody's yet"}${loose.length < holders.length ? ` on ${loose.length > 3 ? `${loose.length} of these days` : datesWords(loose.map((one) => one.day))}` : ''}`;
+    const can = task.capabilities || {};
+    const actions = [];
+    if (loose.length) {
+      if (!comesBack && can.can_edit && givers.length && SEEN_BY_ALL.includes(task.visibility)) {
+        actions.push(button('task_give', `Give it to ${givers[0].name}`, {
+          style: 'filled', home_id: home.id, task_id: task.id,
+          people: givers.map((one) => ({ ...homeAsks.faceOf(one), says: TASK_NOTICE, line: `${one.name} sees “${clip(task.title, 80)}” and its day, ${dayOf(days[0])}.` })),
+        }));
+      } else actions.push(button('open', 'Open the task', { link: link(task), note: comesBack && givers.length ? COMES_BACK(givers[0].name) : null }));
+      actions.push(button('away_hide', 'It can wait'));
+    }
+    return { at: days[0].toMillis(), row: { id: `task:${task.id}`, kind: 'task', title: clip(task.title, 120), day, who, state: loose.length ? 'open' : 'covered', actions } };
+  };
+
+  const rows = [];
+  const taken = new Set();
+  for (const task of tasks.filter((one) => one.automatic_recurrence?.state === 'active' && one.automatic_recurrence.next_due_at)) {
+    const schedule = task.automatic_recurrence;
+    const made = open.filter((one) => one.id === task.id
+      || (!one.automatic_recurrence && one.title === task.title && String(one.created_by) === String(task.created_by) && isOneOf(schedule, local(one.due_at))));
+    made.forEach((one) => taken.add(one.id));
+    taken.add(task.id);
+    const days = [
+      ...made.map((one) => ({ at: local(one.due_at), who: holder(one) })),
+      ...nextTimes(schedule, back).map((at) => ({ at: at.setZone(zone), who: holder(task) })),
+    ].filter(({ at }) => within(at)).sort((a, b) => a.at - b.at);
+    if (!days.length) continue;
+    rows.push(rowOf(task, { days: days.map(({ at }) => at), day: daysWords(days.map(({ at }) => at), schedule), holders: days.map(({ who }) => who), comesBack: true }));
+  }
+  for (const task of open) {
+    // A yes about the bins made it: the bins have their own row.
+    if (taken.has(task.id) || (task.details?.job === 'bins' && task.details?.ref)) continue;
+    const at = local(task.due_at);
+    if (within(at)) rows.push(rowOf(task, { days: [at], day: dayOf(at), holders: [holder(task)], comesBack: false }));
+  }
+  return rows;
+}
+
+// ─── The bins ──────────────────────────────────────────────────────────────
+
+/** The household's standing reminders that somebody else really gets: [{ name, kinds }]. */
+async function remindersAt(homeId, me, names) {
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('user_id, config').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(20);
+  if (error) throw new Error(`Standing reminders read failed: ${error.message}`);
+  const others = (data || []).filter((rule) => names.has(String(rule.config?.member_user_id)) && String(rule.config.member_user_id) !== me);
+  if (!others.length) return [];
+  const members = [...new Set(others.map((rule) => String(rule.config.member_user_id)))];
+  const [paused, { data: prefs, error: prefsError }] = await Promise.all([
+    pauses.pausedAmong(others.map((rule) => rule.user_id)), supabaseAdmin.from('UserNotificationPreferences').select('user_id, home_reminders_enabled').in('user_id', members),
+  ]);
+  if (prefsError) throw new Error(`Preferences read failed: ${prefsError.message}`);
+  const off = new Set((prefs || []).filter((row) => row.home_reminders_enabled === false).map((row) => String(row.user_id)));
+  return others.filter((rule) => !paused.has(String(rule.user_id)) && !off.has(String(rule.config.member_user_id)))
+    .map((rule) => ({ name: names.get(String(rule.config.member_user_id)), kinds: rule.config.kinds || null }));
+}
+
+/** The pickups whose evening before falls in the trip and isn't over. */
+async function pickupsIn(trip, userId, homeId = trip.home.id) {
+  const days = Math.min(MOST_DAYS, Math.ceil(trip.back.diff(trip.now, 'days').days) + 1);
+  if (days < 1) return [];
+  const found = await nextHouseholdPickup(homeId, { userId, now: trip.now.toJSDate(), windowDays: days }).catch(none403);
+  return (found?.days || []).map((day) => ({ ...day, ...homeAsks.binTimes(day.date, trip.now) }))
+    .filter(({ evening, due }) => evening >= trip.first && evening < trip.back && due > trip.now);
+}
+
+async function binRows({ pickups, asks, tasks, trip, me, names, people }) {
+  if (!pickups.length) return [];
+  const reminders = await remindersAt(trip.home.id, me, names);
+  const free = people.filter((one) => one.may_ask).map(homeAsks.faceOf);
+  return Promise.all(pickups.map(async ({ date, kinds, evening, firstAsk }) => {
+    const before = asks.filter((ask) => ask.date === date);
+    const row = { id: `bins:${date}:${trip.now.toISODate()}`, kind: 'bins', title: 'The bins', day: dayOf(evening) };
+    const out = (who, state, actions = []) => ({ at: evening.set({ hour: 20 }).toMillis(), row: { ...row, who, state, actions } });
+    const has = before.find((ask) => HAS.includes(ask.state));
+    // A yes this person gave to somebody else at home: they are theirs, and only the two of them can change that.
+    if (has?.state === 'accepted' && has.holder === me) return out('Yours', 'open', [button('open', 'Open the chat', { link: `pantopus://chat/${has.room_id}`, note: null }), button('away_hide', 'It can wait')]);
+    // A yes between two others is named only where the household's list of tasks names it.
+    const known = has && (has.user_id === me || tasks.some((task) => task.details?.ref === has.message_id));
+    if (has) return out(has.state === 'done' ? 'Done' : `${(known && names.get(has.holder)) || 'Somebody at home'} has them`, 'covered');
+    const waiting = before.find((ask) => ask.state === 'asked' && ask.user_id === me);
+    if (waiting) return out(names.has(waiting.asked) ? `Waiting for ${names.get(waiting.asked)}` : NO_NAME, 'waiting', [button('take_back_ask', 'Take it back', { message_id: waiting.message_id })]);
+    const reminded = reminders.find((one) => !one.kinds || kinds.every((kind) => one.kinds.includes(kind)));
+    if (reminded) return out(`${reminded.name} gets a reminder`, 'covered');
+    const last = before.filter((ask) => ask.user_id === me && ask.state !== 'cancelled').pop();
+    const said = !last ? "Nobody's yet" : last.state === 'closed' ? `${names.get(last.asked) || 'They'} didn't answer` : `${names.get(last.asked) || 'They'} can't take them`;
+    const question = free.length ? await homeAsks.questionFor({ userId: me, now: trip.now, date, before, people: free }) : null;
+    const early = free.length > 0 && trip.now < firstAsk;
+    return out(early ? `${said}. You can ask from ${firstAsk.toFormat('LLLL d')}.` : said, 'open', [
+      ...(question ? [button('away_ask', `Ask ${question.people[0].name}`, {
+        style: 'filled', people: question.people.map((one) => ({ ...one, says: `${question.what} ${question.terms}`, line: `It's a message from you, in your chat with ${one.name}.` })),
+      })] : []),
+      button('away_hide', 'It can wait'),
+    ]);
+  }));
+}
+
+// ─── Together ──────────────────────────────────────────────────────────────
+
+/**
+ * @returns {Promise<{ rows: object[], asked: string[], alone: boolean }>}  `asked`: who has been asked about these bins. Throws when any
+ *   of it can't be read: "everything has someone" must never rest on half of it.
+ */
+async function rowsFor({ userId, trip, record }) {
+  const me = String(userId);
+  const [list, people, pickups] = await Promise.all([
+    homeRecordService.listCollection({ homeId: trip.home.id, actorId: me, kind: 'task' }).catch(none403), homeAsks.peopleAtHome(trip.home.id, me), pickupsIn(trip, me),
+  ]);
+  // Everyone who lives there now, guests and helpers too: a house sitter has what was given to them. Somebody whose name can't be
+  // read still has it.
+  const others = [...(await homeAsks.householdOf(trip.home.id))].filter((id) => id !== me);
+  const [read, asks] = await Promise.all([localDisplayNames(others), homeAsks.asksFor(trip.home.id, pickups.map(({ date }) => date))]);
+  const names = new Map(others.map((id) => [id, firstNameOf({ name: read.get(id) }) || 'Somebody at home']));
+  const tasks = list?.records || [];
+  const bins = await binRows({ pickups, asks, tasks, trip, me, names, people });
+  const found = [...taskRows({ tasks, trip, me, names, people }), ...bins].sort((a, b) => a.at - b.at);
+  const hidden = new Set(record?.outcome.hidden || []);
+  const rows = found.map(({ row }) => (row.state === 'open' && hidden.has(store.fingerprint(trip.id, keyOf(row.id)))
+    ? { ...row, who: 'You said it can wait', state: 'hidden', actions: [button('away_show', 'Undo')] } : row));
+  return {
+    rows: [...rows.filter((row) => row.state !== 'hidden'), ...rows.filter((row) => row.state === 'hidden')],
+    asked: [...new Set(asks.filter((ask) => ask.user_id === me && ask.state !== 'cancelled').map((ask) => names.get(ask.asked)).filter(Boolean))],
+    // By who lives there, not by whom this person's role lets them look up.
+    alone: !others.length,
+  };
+}
+
+/** What a row is about, whatever day it was on the screen: "bins:2027-03-11", "task:…". */
+const keyOf = (rowId) => String(rowId).split(':').slice(0, 2).join(':');
+const ROW_ID = /^(?:task:[0-9a-f-]{36}|bins:\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})$/;
+
+module.exports = { rowsFor, pickupsIn, keyOf, listed, ROW_ID, NO_NAME };
