@@ -351,6 +351,8 @@ class IconTest {
             "highlighter",
             "eraser",
             "pipette",
+            // "What would make today better?": something to do, on foot.
+            "footprints",
         )
 
     @Test

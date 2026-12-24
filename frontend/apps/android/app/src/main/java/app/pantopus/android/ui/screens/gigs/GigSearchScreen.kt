@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.gigs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -26,9 +27,13 @@ import app.pantopus.android.ui.theme.PantopusIcon
 fun GigSearchScreen(
     onOpenGig: (String) -> Unit = {},
     onBack: () -> Unit = {},
+    /** A saved search's words, searched for as the page opens. */
+    startsWith: String? = null,
     viewModel: GigSearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // A saved search opens on its results.
+    LaunchedEffect(startsWith) { if (!startsWith.isNullOrBlank() && viewModel.query.value.isBlank()) viewModel.onQueryChange(startsWith) }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val activeCategory by viewModel.activeCategory.collectAsStateWithLifecycle()
 
