@@ -55,11 +55,12 @@ Settled, so not asked again: **a business that isn't on Pantopus is never contac
 | **Gutter crew, new day** | Crew days do this: a new day at the same price, to approve or call off. For an ordinary booking the server lets a business suggest a new time, but nobody can answer it in any app today. | **Build** the answer. Not "See other days": a business suggests one. **Decision 10** for the switches. |
 | **A birthday card for Mom, mailed for $4.00** | A digital birthday card, free by link. | **Decision 5** |
 
-**Three things to know before building**
+**Four things to know before building**
 
 - **A shop can refund a card only until it is paid out:** 48 hours after the charge, or 48 hours after the pickup time for an order made ahead. After that, or once the bank is involved, only Pantopus support can. The screen has to say so.
 - **Some shops accept every order by themselves.** Then there is no moment to cancel. The sheet should say it beforehand.
 - **"Picked up" isn't always known.** An order nobody closes is marked picked up after a day. It looks the same as one the shop closed. A receipt may say "Picked up at 7:42" only when that is sure.
+- **A refund can be confirmed and then sent back by the bank.** Pantopus doesn't notice that today, so "is coming back" would stay on the screen. It has to be repaired first.
 
 ## 4. Part 4: friends, cafés and links
 
@@ -87,7 +88,7 @@ Settled, so not asked again: **a business that isn't on Pantopus is never contac
 | Drawn | What exists today | What comes next |
 |---|---|---|
 | **Denver, March 9 to 12: flight, meeting, dinner** | No trip, no flight and no hotel anywhere. Pantopus doesn't read bookings from mail or email. | **Decision 7** |
-| **Home while you're away**, "Home is covered", and "Denver, Tuesday to Friday" among the days at home | The travel dates, pickup days, household tasks with a day and a person, and the person's own plans. | **Build** a page from these: what falls in those days, who has it, and what nobody has yet. |
+| **Home while you're away**, "Home is covered", and "Denver, Tuesday to Friday" among the days at home | The travel dates, pickup days, household tasks with a day and a person, and the person's own plans. | **Build** a page from these: what falls in those days, who has it, and what nobody has yet. It speaks of the household's list, and never says that the house is fine. |
 | **Biscuit: Sam is feeding and walking** | Pets are a list, switched off for launch. Nobody can be given a pet. | **Build** as ordinary household tasks given to Sam, one for each day. Sam sees which days, as with any task. Showing the pet needs **decision 10**. |
 | **Packages: Priya next door is picking up** | Packages are a list, switched off for launch. Nobody can be given one. | Someone who is connected can be asked in the chat, in the person's own words. By link: **decision 6**. |
 | **Weekday coffee: off until Monday the 15th** | No coffee orders repeat, and "Pause" has no end date. | **Decisions 8 and 9** |
@@ -118,9 +119,9 @@ Settled, so not asked again: **a business that isn't on Pantopus is never contac
 
 | Page | Holds | Leaves out |
 |---|---|---|
-| **14, ordering** | One suggested order, the way into the checkout, the receipt, asking for a refund | Calendars, walking minutes, one-tap paying, printed cards |
-| **15, friends and plans** | Telling the group, the rain row, a friend's page after a change, a table at a café on Pantopus | Links that take a neighbor's answer, businesses not on Pantopus |
-| **16, trips** | Home while you're away, from the travel dates | The trip itself, a pause with an end date |
+| [**14, ordering**](./14-ordering-contract.md) | One suggested order, the way into the checkout, the receipt, asking for a refund | Calendars, walking minutes, one-tap paying, printed cards |
+| [**15, friends and plans**](./15-friends-and-plans-contract.md) | Telling the group, the rain row, a friend's page after a change, a table at a café on Pantopus | Links that take a neighbor's answer, businesses not on Pantopus |
+| [**16, home while away**](./16-home-while-away-contract.md) | Home while you're away, from the travel dates | The trip itself, a pause with an end date |
 
 Part 6 gets none until decision 8.
 

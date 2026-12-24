@@ -1,0 +1,337 @@
+# Friends, plans and a table: telling the group, a friend's page, and asking a café on Pantopus
+
+**For:** the sessions that build part 4 of section 9 in [the build plan](./09-build-plan-first-part.md).
+**Status:** a proposal, written on December 24, 2026. **Nothing is built.** It waits to be read. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**The screens:** tell, link-friend, ask-cafe, cafe, cafe-table and table-lost in the drawings (08), under sections 5 and 10 of 07.
+
+## Changes
+
+Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
+
+---
+
+## 1. What we can do today, and what we can't
+
+Read from the code in `dev` on December 24, 2026.
+
+### What there is
+
+| What | How it works today | Use it? |
+|---|---|---|
+| **The rain check** | For walks, games and outdoor plans a person hosts, every few minutes during the last 48 hours. Rain or snow at a 50% chance or more, strong wind, heat, and bad air. The host gets a suggestion with a ready message and, when there is one, a drier time. **At most one in each of three stretches:** 48 to 24 hours before, 24 to 3, and the last 3. Rain is named once, and not again. Only for hosts who turned Suggestions on, and at most two suggestions a day of any kind. | **Yes** |
+| **The plan's chat** | The host and everyone who is in with an account. It opens with the first person who is in. | **Yes** |
+| **Changing a plan** | Everyone in with an account is told in fixed words and asked "Still coming?" | **As it is** |
+| **Friends without an account** | They answer on a web page, behind the switch `plans_guest_answers`, which is off. After a change the page says "Maya changed the place." and asks nothing. One email about the first change. | **Yes,** with a question added |
+| **Asking a business** | Only for a quote, in a chat. | **Not for tables:** in a chat the shop sees the person's full name and photo. |
+| **A table held by a business** | **Not there** | Section 6 |
+
+### What is drawn and has no source
+
+| Drawn | Why not | Instead |
+|---|---|---|
+| "It looks like rain. Meet at Mill Café at 9:00 instead?", ready to send | Pantopus doesn't know which place the host would like | The message says what the forecast says. The host adds the rest, or changes the plan. |
+| "Checking the rain again Friday at 8" | There is no such appointment, and after a first warning rain isn't mentioned again | The row says what the forecast is now (4.3) |
+| "Goes to 6 people in your walk chat" | True only for people with an account | Names and number from the chat itself, and a second line for those it doesn't reach |
+| "Sent to 5 of 6 people. It didn't go to Jordan." | A chat message is there for everyone in the chat, or for nobody. Whether each phone showed it isn't known. | Not built |
+| "Friday golf, under $60" | No source of tee times | Not in this part |
+| A neighbor's link that takes an answer | A link can only show something. It needs a new table. | Not in this part. Someone who is connected can be asked in the chat with "Ask for help", as today. |
+| The page for a café that isn't on Pantopus | It is never contacted | Not built, in any part |
+
+---
+
+## 2. The rules
+
+1. **Nothing is sent before a tap,** with the exact words on the screen, and who gets them.
+2. **Who is not reached is said too.**
+3. **Nobody's silence is taken for a no.** Someone who doesn't answer a change stays in, as today. The host sees who hasn't answered.
+4. **A message to someone else never says where the host is, when they are home, or why they ask.** The forecast is a reason everyone may know.
+5. **"Held" only when the business has pressed a button that says so, with an end.** Until then: "Waiting for Alder Cup".
+6. **The café sees a first name, how many people, the day and the time.** Not the plan, not who comes, not a photo, not a phone number.
+7. **Asking is free and binds nobody.** After the café's yes, the host decides.
+8. **Only businesses on Pantopus,** and never one that said it doesn't want to be asked.
+
+---
+
+## 3. The switches
+
+Two rows in `FeatureFlag`, both off everywhere:
+
+| Switch | What it opens | Off means |
+|---|---|---|
+| `plan_messages` | Sections 4 and 5 | The suggestion about rain and a friend's page are as today |
+| `table_requests` | Section 6 | Nobody can ask: `404 TABLE_REQUESTS_OFF` |
+
+A friend's page also needs `plans_guest_answers`. The part belongs to the simpler Today, so what it adds to Needs you and Taken care of also needs `taken_care_of`.
+
+**A switch asks for the person, never for the café.** While `table_requests` is on for a few chosen people, any café they ask can see and answer.
+
+**Off stops only what is new.** A request, a held table and a table that is set stay visible to both sides and can be answered, taken, let go and taken back until they are over.
+
+---
+
+## 4. Telling the group
+
+### 4.1 The sheet
+
+`GET /api/plans/{id}/tell?about=weather`, for the host. `about` is `weather` or `table` (section 6.5).
+
+| Field | Example |
+|---|---|
+| `title` | "Tell your walking group?" |
+| `line` | "Rain is likely on Saturday: a 70% chance at 9:00" |
+| `text` | "Heads up: the forecast shows a 70% chance of rain for Saturday at 9:00 AM. I'll post here if we move it." The host can change every word. |
+| `goes_to` | `{ "count": 6, "line": "Goes to 6 people in the plan's chat", "names": "Dana, Jordan, Lee, Marcus, Priya and Sam" }` |
+| `not_reached` | `{ "line": "Not to Chris, who answered without an account. Their page shows changes to the plan." }` or `null` |
+| `nothing_line` | "If you do nothing, no one is told and the plan stays as it is." |
+| `better_time` | `{ "line": "Dry on Sunday at 9:00 AM", "starts_at" }` or `null` |
+| `actions` | Below |
+
+| Button | What the app does |
+|---|---|
+| **"Send to 6 people"** (`plan_tell`, with `room_id` and `client_message_id`) | Sends the host's text as an ordinary chat message, `POST /api/chat/messages`, with that id. A second tap sends nothing twice. |
+| **"Edit the message"** | Makes the text a field, up to 2,000 letters |
+| **"Change the plan"** (`plan_change`, with `plan_id` and the better time) | Opens the plan's own change screen, filled with the better time if there is one. Saving tells everyone and asks "Still coming?", as today. It also emails friends without an account who left an address, once for each plan, as today. |
+
+- `goes_to` is counted from the chat, without the host. Today's card in Ask Pantopus counts the host and friends without an account too, so its number is too high. It gets the same count.
+- **No chat yet, or nobody in it:** the sheet has no "Send". It says "Nobody is in yet, so there is no one to tell."
+- **`409 CHAT_CLOSED`:** the plan is over or canceled.
+
+### 4.2 From Needs you
+
+`plan_weather` is there already. It gets a second kind of action, `plan_tell_open`, with `plan_id`, label "Tell the group". An app that doesn't know it keeps "Take a look".
+
+### 4.3 The row on Taken care of
+
+One more `kind`, `plan_weather`, for each plan the check really runs for:
+
+| Field | Words |
+|---|---|
+| `title` | "Saturday walk" |
+| `line` | Earlier than two days before: "We start checking the forecast Thursday at 9:00 AM". From then on, what it says now, the worst first: "Wind up to 28 mph on Saturday at 9:00 AM" · "Up to 97°F on Saturday" · "The air is unhealthy right now" · "70% chance of rain on Saturday at 9:00 AM", with the number from 30% up · below that: "It looks dry for Saturday at 9:00 AM" |
+| `detail.sentence` | "Pantopus watches the forecast during the last two days before your walk. If rain, wind or heat looks likely, it suggests what you could do." |
+| `controls` | "Open the plan", and "Tell the group" (4.1) when something looks likely |
+
+The page reads the forecast itself when it is opened, from the copy the check keeps. So what it says is true also when no suggestion went out. When the forecast can't be read: "We couldn't check the forecast just now."
+
+- Only plans the person hosts that start within seven days.
+- Not there when Suggestions is off, or when they asked for fewer like this. Pantopus isn't checking then.
+- **Pause all stops these checks too,** because the page lists them. The words for a pause get "forecast checks for your plans". Other suggestions go on, as today.
+
+---
+
+## 5. A friend's page after a change
+
+For someone without an account who is in, `GET /api/public/plans/{id}` gets `still_coming` inside `for_guest`, or `null`:
+
+```json
+{
+  "title": "Maya changed Saturday's walk",
+  "line": "Meet at Mill Café at 9:00 AM on Saturday?",
+  "place": { "name": "Mill Café", "address": "221 Mill Road" },
+  "group_line": "7 of you",
+  "yes": "I'll be there",
+  "no": "Can't make it",
+  "after_no": "Maya will know. You can change your answer until the walk starts."
+}
+```
+
+- It is there from the change until they answer. The server knows both times already.
+- **The buttons send what the page sends today:** `PATCH /api/public/plans/{id}/answers/mine` with `{ "answer": "in" }` or `{ "answer": "cant" }`.
+- **The words name no reason.** "It looks like rain" is there only when the host wrote it in the chat, and the page doesn't show the chat.
+- **The table** is mentioned only while one is held or taken **for the plan's own place, day and time:** "Mill Café is holding a table." When the plan moves, or the table is for another time, the line goes.
+- **The host's list** shows "Hasn't answered since the change" beside a friend who hasn't, as it does for people with an account.
+- **No new email.** One goes out about the first change, as today. Whoever left no address hears nothing until they open the page, and `not_reached` tells the host so.
+
+---
+
+## 6. Asking a café for a table
+
+### 6.1 Which business can be asked
+
+All of these:
+
+- on Pantopus with a published page, and its categories say it serves food or drink;
+- **one place of the business,** with its own hours and its own clock. A café with several is asked for one of them, and the sheet names it;
+- its hours say it is open there at that time. Without hours it can't be asked here: its page offers "Call" and "Take me there";
+- on a holiday, only if it set its hours for that day;
+- it hasn't turned these requests off, and nobody has blocked anybody;
+- the table is for 2 to 20 people, 4 hours to 30 days ahead;
+- the person has fewer than 3 requests waiting, and none with this business for that day.
+
+### 6.2 Asking
+
+`GET /api/table-requests/preview?business_id=…&location_id=…&at=…&people=7&plan_id=…` gives the sheet and sends nothing. `plan_id` may be left out, and `location_id` where there is only one.
+
+| Field | Example |
+|---|---|
+| `title` | "Ask Alder Cup for a table?" |
+| `line` | "Saturday at 9:00 AM" |
+| `sees_line` | "Alder Cup sees your first name and your group's size (7). Nothing else about you or your friends." |
+| `answer_line` | "They have until Thursday at 5:00 PM to answer" |
+| `then_line` | "Then you decide. Asking is free." |
+| `nothing_line` | "If you do nothing, no one is asked." |
+
+"Ask Alder Cup" is `POST /api/table-requests` with the same fields and a `client_request_id`. Pressing twice asks once. The server looks at everything again, and answers `409 CANT_ASK_NOW` when it no longer holds.
+
+**The time to answer:** two days from now, or a day before the table, whichever comes first. For a table sooner than that, half the time that is left. When the café is closed at that time, its closing time before it. **There must be at least an hour of opening time before it.** Otherwise it can't be asked: "It's too soon for a request. Try calling them."
+
+`CANT_ASK_NOW` says which of 6.1 no longer holds, in one sentence the app shows.
+
+### 6.3 How it goes on
+
+| `state` | What happened | The person sees | The café sees |
+|---|---|---|---|
+| `asked` | | "Waiting for Alder Cup until Thursday at 5:00 PM" · "Take it back" | "A table for 7?" with three buttons |
+| `held` | The café pressed "Yes, we'll hold it" | **"Alder Cup is holding a table for 7"** · "Until Friday at noon. Do you want it?" · "Take it" · "Let it go" | "Held for Maya until Friday at noon" · "We can't hold it any more" |
+| `other_time` | It offered another time | "Alder Cup offers 10:00 AM instead" · "Until Friday at noon." · "Take it" · "No, thanks" | "You offered 10:00 AM" · "We can't hold it any more" |
+| `taken` | The person said yes in time | "Your table is set: Saturday at 9:00 AM" · "I don't need it any more" | "Maya, 7 people, Saturday at 9:00 AM" · "We can't hold it any more" |
+| `said_no` | "We can't", or it took an offered time back | "Alder Cup can't this time" · "Ask somewhere else" | Gone |
+| `no_answer` | Nobody answered | "Alder Cup didn't answer" · "Ask somewhere else" | "This request has ended" |
+| `let_go` | The person said no, or didn't answer until the hold ended | "You let the table go" | "Maya doesn't need the table" |
+| `withdrawn` | The person took the request back before an answer | "Taken back" | Gone |
+| `fell_through` | The café took its yes back | **"Alder Cup can't hold your table"** (6.5) | "You let Maya know" |
+| `over` | The day has passed | Gone | Gone |
+
+- **Every step happens once.** Two people on the café's team can both press; the first counts, and the second gets `409 REQUEST_MOVED_ON` with the request as it stands.
+- **When a hold ends without an answer,** both read it on the request, and the café may give the table away. That is what "until Friday at noon" means. An hour before the end the person gets one notice.
+- **After "Take it" on another time** the plan still says 9:00, and so do the friends' pages. So the answer carries "Change the plan to 10:00 AM", which opens the plan's change screen filled in. Until then the friends' page says nothing about a table (section 5).
+- **It isn't a contract, and no money moves.** The person's page says so: "This is a promise between you and Alder Cup. Nothing is charged."
+- When the plan is moved or canceled while a table waits, is held or is taken, the host is asked: "Let the table go too?" Pantopus doesn't do it by itself.
+
+### 6.4 The café's side
+
+In Business Mode. For people on the team with `orders.manage` or `bookings.manage`.
+
+**Business Home** gets one more line: "A table for 7 on Saturday?", or "3 table requests". It comes after waiting orders. It opens the request, or the list: `GET /api/businesses/{id}/table-requests`.
+
+| Field | Example |
+|---|---|
+| `title` | "A table for 7?" |
+| `line` | "Saturday at 9:00 AM" |
+| `from` | "Maya, group of 7" |
+| `answer_line` | "Please answer by Thursday at 5:00 PM" |
+| `nothing_line` | "If you do nothing, the request ends Thursday at 5:00 PM." |
+| `hold_until` | The proposed end of the hold, "Friday at noon", which the café can change: a day before the table, or when that is too soon, halfway between now and the table. Never less than an hour from now, never later than the table itself. |
+
+| Button | What it sends to `POST /api/businesses/{id}/table-requests/{request}/answer` |
+|---|---|
+| "Yes, we'll hold it" | `{ "answer": "hold", "until" }` |
+| "Offer another time" | `{ "answer": "other_time", "at", "until" }`, on the same day |
+| "We can't" | `{ "answer": "no" }` |
+| "We can't hold it any more" | `{ "answer": "take_back" }` |
+| "Stop getting requests like this" | `{ "answer": "stop" }`. Asks once, then turns them off for the business: one more key in its ordering settings, where it can be turned on again. Requests that wait are answered with "We can't". Only for people on the team who may change those settings (`catalog.manage`). Others read "Whoever manages your page can turn these off." |
+
+### 6.5 When the table falls through
+
+The host gets one notice and an item in Needs you: "Alder Cup can't hold your table" · "Your 6 friends think you're meeting there on Saturday at 9:00." The second line is there only when the plan's place is that café.
+
+- **"Tell them"** opens the sheet of 4.1 with `about=table`: "Alder Cup can't hold our table on Saturday after all. I'll post here where we meet instead."
+- **"Find another place first"** opens the plan's change screen at its list of places.
+- "No one is told until you see the message."
+
+### 6.6 When it can't be done
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | |
+| 404 | `TABLE_REQUESTS_OFF` | The switch is off for the person, and they ask for a new table |
+| 404 | | Not their request, or not their café |
+| 409 | `CANT_ASK_NOW` | 6.1 or the time to answer no longer holds |
+| 409 | `REQUEST_MOVED_ON` | Somebody was faster, or the time is over. The answer carries the request as it stands. |
+| 429 | `RATE_LIMITED` | |
+| 503 | `TABLES_UNAVAILABLE` | "That didn't send. Try again." |
+
+---
+
+## 7. What is new in Needs you, Taken care of and notices
+
+| Needs you, `type` | Step | Words | Link, and its name in `opens` | Until |
+|---|---|---|---|---|
+| `table_answer`: held, or another time | 3, and 1 in the last three hours | "Alder Cup is holding a table for 7" · "Until Friday at noon" · "Take it", "Let it go" (`table_take`, `table_let_go`, each with `request_id`) | `pantopus://tables/{id}`, `table` | The hold ends |
+| `table_no`: a no, or no answer | 3 | "Alder Cup can't this time" · "Ask somewhere else" | the same | A day |
+| `table_lost`: it fell through | 2 | "Alder Cup can't hold your table" · "Tell them", "Find another place first" | the same | The time of the table, or one of the two is done |
+| `table_request`: for the café's team | 3 | "A table for 7 on Saturday?" · "Answer by Thursday at 5:00 PM" · "See the request" | `pantopus://business/{business}/tables/{id}`, `business_tables` | It is answered, or ends |
+
+**Taken care of:** `table`, while it waits, is held or is taken: "Table at Alder Cup" · "Waiting for their answer until Thursday at 5:00 PM". And `plan_weather` (4.3).
+
+**Notices:**
+
+- `table_request`, to the café's team: "Someone asks for a table" · "For 7 people. Open Pantopus to answer."
+- `table_answer`, to the person, for a yes, another time, a no, a table that falls through, and an hour before a hold ends: "About your table" · "Open Pantopus to see it." No place and no time on a locked phone.
+- `table_let_go`, to the café's team, when the person lets a held table go or a hold ends: "A table is free again" · "Open Pantopus to see which."
+
+No notice when nobody answered.
+
+---
+
+## 8. What is new in the database
+
+**No new table and no new column.** One migration with the two switches. The index for requests to a business is the one in [contract 14](./14-ordering-contract.md); whichever is built first brings it.
+
+- A request for a table is a row in `AgentRequest`: `origin` `nudge`, `kind` `table_ask`, the asker as its person, the business as its subject, `status` `waiting` with `due_at`, the next moment something ends, until it is over, and `done` after. Everything else in `outcome`. Its id is made from the person and their request number.
+- A job every five minutes ends requests and holds whose time has come. The answer looks at the clock too, so a yes at 5:00:01 is refused.
+- "Stop getting requests like this" is one key in the settings a business already has.
+- Kept for 90 days after the day of the table, then deleted, which the assistant's daily clean-up has to learn. It goes with the person's account.
+
+---
+
+## 9. What it costs, and limits
+
+- **Nothing per use.** The same forecast as today, no language model, no text messages, and no emails beyond today's.
+- **For each person:** 5 table requests a day, 3 waiting at once. **For each business:** 20 waiting at once. After that it can't be asked, and the sheet says "Alder Cup has many requests right now. Try calling them."
+- `GET …/tell`: 60 a minute, like other reads.
+
+---
+
+## 10. The sentences the apps hold
+
+| Where | Words |
+|---|---|
+| The sheets | Edit the message · Not now · Close |
+| It didn't send | That didn't send. Try again. |
+| Sent | Sent to 6 people |
+| The café's hold | Hold it until |
+| Asking once before it is final | Let the table go? · Let it go · Keep it |
+
+Everything else comes from the server.
+
+---
+
+## 11. Checked before it counts as done
+
+- With both switches off, the plan, a friend's page, Needs you, Taken care of and Business Home are as before.
+- The number in "Goes to 6 people" is the number who find the message in their chat: tried with a host, guests with and without accounts, someone who left, and someone who was removed.
+- A friend's page: yes, no, a second change after a yes, the last minute, a full plan, and a plan that moved to a home.
+- Every state in 6.3, from both sides, with two people of the café pressing at once and a hold that ends in between.
+- The café's answers never contain a full name, a photo, an id of the person, the plan, or who else comes: compared field by field.
+- A business that turned requests off, isn't published, or was blocked can't be asked, also not with an old sheet still open.
+- Asking at night for the next morning, on a holiday, across a change of the clocks, and a café with two places in two time zones. No time to answer and no end of a hold ever lies in the past.
+- Nothing is sent to anyone but test accounts.
+
+## 12. An example
+
+**A table that is held,** as the person reads it (`GET /api/table-requests/{id}`)
+
+```json
+{
+  "id": "9a1f…", "state": "held",
+  "business": { "id": "0b6f…", "name": "Alder Cup" }, "location": { "id": "5d0c…", "name": "Alder Cup" },
+  "title": "Alder Cup is holding a table for 7", "line": "Saturday at 9:00 AM",
+  "facts": ["Until Friday at noon. Do you want it?", "This is a promise between you and Alder Cup. Nothing is charged."],
+  "at": "2027-03-06T17:00:00.000Z", "people": 7, "plan_id": "7d5f…", "ends_at": "2027-03-05T20:00:00.000Z",
+  "actions": [
+    { "kind": "table_take", "label": "Take it", "style": "filled", "request_id": "9a1f…" },
+    { "kind": "table_let_go", "label": "Let it go", "style": "plain", "request_id": "9a1f…" }
+  ]
+}
+```
+
+**The same request, as the café reads it:** `{ "id", "state": "held", "title": "A table for 7", "line": "Saturday at 9:00 AM", "from": "Maya, group of 7", "note": "Held for Maya until Friday at noon", "actions": [ … ] }`. No other field about the person.
+
+## 13. Questions for the founder
+
+None holds up the building. Each has a default until you answer.
+
+1. **May any café or restaurant on Pantopus be asked for a table unless it says no?** Default: yes, with "Stop getting requests like this" on every request. The other way is that each one turns it on first, and then almost none could be asked.
+2. **Should a friend without an account get an email about every change,** not only the first? Default: only the first, as today.
+3. **Should Pause all stop the forecast checks?** Default: yes, since the page lists them.
