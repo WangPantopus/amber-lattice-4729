@@ -246,11 +246,12 @@ async function act({ message, action, input = {}, identityUserId, actorUserId })
   if (!card?.actions.some((one) => one.id === action)) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
   if (action === 'cancel') {
     await save(message, ask, { state: 'cancelled' });
+    await afterEnd(message, ask, 'cancelled');
     return { reply: null };
   }
   const answer = askOf(ask.type).answers[action];
   if (!answer) throw refuse(400, 'NO_ACTION', "This can't be answered here.");
-  const { state, reply = null, ask: changes = {}, undo, after } = await answer({
+  const { state, reply = null, ask: changes = {}, undo } = await answer({
     ask, input, answerer: actorUserId, asker: message.user_id, messageId: String(message.id),
   });
   const answered = state === 'open'
@@ -265,11 +266,23 @@ async function act({ message, action, input = {}, identityUserId, actorUserId })
   try {
     await save(message, ask, { ...changes, ...answered, state });
   } catch (error) {
-    if (undo) await undo((await askNow(message.id))?.state || null);
+    // What the answer did is taken back unless the request may still be answered, or was, at the same moment.
+    if (undo) {
+      await askNow(message.id).then((now) => (now && ['open', 'accepted'].includes(now.state) ? null : undo()))
+        .catch((undoError) => logger.warn('chat_items.undo_failed', { messageId: message.id, error: undoError.message }));
+    }
     throw error;
   }
-  if (after) await after();
+  await afterEnd(message, ask, state);
   return { reply: written };
+}
+
+/** What a kind does once a request has ended in anything but a yes. The end is already recorded: a failure is only logged. */
+async function afterEnd(message, ask, state) {
+  const { ended } = askOf(ask.type);
+  if (!ended || state === 'open' || state === 'accepted') return;
+  await ended({ ask, messageId: String(message.id), state })
+    .catch((error) => logger.warn('chat_items.end_failed', { messageId: message.id, error: error.message }));
 }
 
 /** A request as it stands in the database; null when its message was deleted. Throws on a failed read. */
@@ -287,6 +300,7 @@ async function settle(message, state, from = 'open') {
   if (message.metadata?.ask?.state !== from) return false;
   try {
     await save(message, message.metadata.ask, { state });
+    await afterEnd(message, message.metadata.ask, state);
     return true;
   } catch (error) {
     if (error.code === 'ALREADY_ANSWERED') return false;
