@@ -373,7 +373,7 @@ export interface OrderHelp {
   line: string | null;
   facts: string[];
   /** None once nothing is left to send to the shop. `words` is null for their own. */
-  reasons: { key: string; label: string; words: string | null }[];
+  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"); what is typed is sent as `words`. */ ask_words?: { label: string; required?: boolean } | null }[];
   /** With "can_ask". */
   ask: { title: string; line: string; seen_by: string; after: string } | null;
   /** "Mill Café has your note". */
@@ -425,6 +425,8 @@ export interface QueueOrder extends OrderCore {
   can_refund: boolean;
   /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
   refund_ask?: {
+    /** This very request: another one after it was taken back has another. */
+    id?: string;
     /** "asked", "agreed", "said_no", "no_answer" or "told". */
     state: string;
     title: string;
@@ -555,9 +557,11 @@ export const listMyOrders = (params: { status?: 'active' | 'past' | 'all'; curso
 
 // ---- The business's queue (orders.manage) ----
 
-export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled';
+export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled' | 'refund_asks';
 
 export interface QueueCounts {
+  /** Refunds that are asked for and wait (`order_help`); missing for someone who may not refund. */
+  refund_asks?: number;
   placed: number;
   in_progress: number;
   ready: number;
@@ -620,6 +624,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   reason?: string;
   note?: string | null;
   client_request_id: string;
+  /** From the customer's request, and only then: 409 REFUND_ASK_GONE when it doesn't wait any more, and nothing is refunded. */
+  refund_ask_id?: string;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**

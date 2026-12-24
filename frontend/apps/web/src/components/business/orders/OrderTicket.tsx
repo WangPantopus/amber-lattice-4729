@@ -34,7 +34,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   /** It moved while it was on screen: the lists are read again. */
   onStale: () => void;
   onDecline: (order: QueueOrder) => void;
-  onRefund: (order: QueueOrder) => void;
+  /** `askId`: from the customer's request, not by the shop itself. */
+  onRefund: (order: QueueOrder, askId?: string) => void;
 }) {
   const [prep, setPrep] = useState<number>(order.prep_minutes ?? defaultPrep);
   const [busy, setBusy] = useState(false);
@@ -139,7 +140,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         </p>
       )}
 
-      <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
+      <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order, order.refund_ask?.id)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
 
       <div className="mt-auto pt-4">
         {may('accept') && (

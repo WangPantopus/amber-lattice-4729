@@ -31,11 +31,13 @@ interface FormProps<T> {
   overCodes?: readonly string[];
   /** The button's words, where the card is authorized now and charged later ("Pay $12.00" otherwise). */
   payLabel?: string;
+  /** Said after the card itself was refused, where that leaves nothing taken ("You weren’t charged."). */
+  afterDecline?: string;
   /** Stripe's own form drawn another way (on a dark page, say). */
   appearance?: Appearance;
 }
 
-function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onOver, overCodes, payLabel }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onOver, overCodes, payLabel, afterDecline }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -66,7 +68,8 @@ function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, o
           const { error } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({ elements, confirmParams: { return_url: returnUrl }, redirect: 'if_required' }));
           if (error) {
             // No words from Stripe: it may have gone through. A reload isn't suggested, since not every page with this form shows the payment after one.
-            setMessage(error.message || 'We couldn’t confirm this payment yet. Check whether it went through before paying again.');
+            const refused = afterDecline && error.type === 'card_error' ? ` ${afterDecline}` : '';
+            setMessage(error.message ? `${error.message}${refused}` : 'We couldn’t confirm this payment yet. Check whether it went through before paying again.');
             return;
           }
           setAccepted(true);

@@ -9,33 +9,35 @@ import { parseDollars, requestId } from '@/components/money/money';
 import { orderProblem } from '@/components/storefront/storeWords';
 
 /** Giving money back on a paid order (finance.manage): all that is left, or a part. The money engine says what is possible. */
-export default function RefundSheet({ businessId, order, onClose, onDone }: { businessId: string; order: QueueOrder; onClose: () => void; onDone: (order: QueueOrder) => void }) {
+export default function RefundSheet({ businessId, order, askId, onClose, onDone, onStale }: { businessId: string; order: QueueOrder; /** The request it answers. */ askId?: string; onClose: () => void; onDone: (order: QueueOrder) => void; onStale: () => void }) {
   const [part, setPart] = useState(false);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  /** The request is gone: the server's question, asked before anything goes back. */
+  const [gone, setGone] = useState('');
   // One id for each refund, kept for its retries: money never goes back twice.
   const pending = useRef<{ draft: string; id: string } | null>(null);
   const cents = part ? parseDollars(amount) : null;
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
 
-  const send = async () => {
+  const send = async (answers = askId) => {
     const body = { amount_cents: part ? cents : null, note: note.trim() || null };
     const draft = JSON.stringify(body);
     if (pending.current?.draft !== draft) pending.current = { draft, id: requestId() };
     setBusy(true);
     setProblem('');
     try {
-      const answer = await storefrontOrders.refundOrder(businessId, order.id, { ...body, client_request_id: pending.current.id });
+      const answer = await storefrontOrders.refundOrder(businessId, order.id, { ...body, client_request_id: pending.current.id, ...(answers ? { refund_ask_id: answers } : {}) });
       const back = answer.refund.gift_card;
       const whole = Boolean(back) && back!.credited_cents >= answer.refund.amount_cents;
       toast.success(`Refunded ${answer.refund.amount_text}${whole ? ' to the gift card.' : `.${back?.credited_cents ? ` ${back.credited_text} of it went back to the gift card.` : ''} Their bank can take a few days.`}`);
       onDone(answer.order);
     } catch (error) {
       const refused = orderProblem(error);
-      setProblem(refused.text);
+      if (refused.code === 'REFUND_ASK_GONE') { setGone(refused.text); onStale(); } else setProblem(refused.text);
       // A refusal means nothing went back, so another try is another refund. Anything else may have gone through: the next
       // tap asks about this same one.
       if (refused.status && refused.status >= 400 && refused.status < 500) pending.current = null;
@@ -43,6 +45,20 @@ export default function RefundSheet({ businessId, order, onClose, onDone }: { bu
     }
   };
 
+  if (gone) {
+    return (
+      <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`Refund ${order.order_number}`}
+        footer={(
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={onClose} className="min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">Don’t refund</button>
+            <button type="button" disabled={busy} onClick={() => void send(undefined)} data-testid="refund-anyway" className="min-h-[44px] flex-1 basis-32 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Refunding…' : 'Refund anyway'}</button>
+          </div>
+        )}>
+        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-ask-gone">{gone}</p>
+        {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
+      </BottomSheet>
+    );
+  }
   return (
     <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`Refund ${order.order_number}`} subhead={`${order.customer.first_name || 'Your customer'} paid ${order.total_text}${before && order.refunded_text ? ` · ${order.refunded_text} refunded already` : ''}.`}
       footer={(

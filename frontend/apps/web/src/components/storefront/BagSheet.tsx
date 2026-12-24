@@ -371,6 +371,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           <PayWithStripe
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
             payLabel={`Authorize ${paying.totalText} and place order`}
+            afterDecline="You weren’t charged."
             appearance={dark ? NIGHT : undefined}
             returnUrl={`${window.location.origin}${orderPage(paying.orderId, guest)}`}
             purchaseScope={`order:${paying.orderId}`}

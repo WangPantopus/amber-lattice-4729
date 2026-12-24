@@ -134,7 +134,8 @@ export default function BottomSheet({
       {/* Backdrop – fade in */}
       <div
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px] animate-[fadeIn_0.2s_ease-out]"
-        onClick={onClose}
+        // The second click of a double click was meant for the button that opened this.
+        onClick={(event) => { if (event.detail < 2) onClose(); }}
       />
 
       {/* Sheet – slide up */}
