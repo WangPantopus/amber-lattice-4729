@@ -359,6 +359,8 @@ final class DeepLinkRouter {
 
     /// The most recent pending destination. Consumers read this and then call `consume()`.
     private(set) var pending: Destination?
+    /// `pending` was tapped in a chat, where Back from its screen returns (`ChatReturn`).
+    private(set) var pendingFromChat = false
     /// Prevent a queued auth-state replay from dispatching an active arrival twice.
     private(set) var activeContentArrival: Destination?
 
@@ -412,6 +414,7 @@ final class DeepLinkRouter {
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
         onDiagnostic(Self.routingKind(of: destination).rawValue)
+        pendingFromChat = false
         apply(destination: destination, persistencePath: Self.normalizedPath(for: url))
     }
 
@@ -422,6 +425,12 @@ final class DeepLinkRouter {
         let normalized = Self.normalizeIncoming(path)
         guard let url = URL(string: normalized) else { return }
         handle(url: url)
+    }
+
+    /// `handle(path:)` for a card or a link tapped in a chat.
+    func handleFromChat(path: String) {
+        handle(path: path)
+        pendingFromChat = pending != nil
     }
 
     /// A notification action may resume only for its server-selected recipient.
@@ -451,7 +460,10 @@ final class DeepLinkRouter {
     }
 
     func consume() -> Destination? {
-        defer { pending = nil }
+        defer {
+            pending = nil
+            pendingFromChat = false
+        }
         return pending
     }
 

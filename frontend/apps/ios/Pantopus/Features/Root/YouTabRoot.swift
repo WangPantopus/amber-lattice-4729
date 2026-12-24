@@ -2120,6 +2120,7 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .environment(\.closesChatSheet, isTab ? nil : onClose)
         case let .homeBills(homeId):
             BillsListView(
                 viewModel: BillsListViewModel(
