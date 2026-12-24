@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import type { ai } from '@pantopus/api';
 import { NEEDS_YOU_PATH, TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import { RightNow } from '@/components/dayHelp/RightNow';
@@ -8,6 +7,7 @@ import { ideaLook, useIdeaButtons } from '@/components/findingThings/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { AllSetCard, CouldNotCheckCard, NEEDS_YOU_TITLE, NeedsYouCard, NeedsYouWaiting, TakingCareLine, UndoLine } from './NeedsYouCard';
 import NeedsYouPlace from './NeedsYouPlace';
+import Link from './OnlineLink';
 import { kindLook, restingLook } from './looks';
 import { FOCUS, Row, RowList } from './parts';
 import type { NeedsYou } from './useNeedsYou';
