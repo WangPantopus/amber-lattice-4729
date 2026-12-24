@@ -5,6 +5,7 @@
  * services/tables). Two routers:
  *
  * personRouter, mounted at /api/table-requests (signed in):
+ *   GET  /places?business_id                                    where this person could ask at all, never on a public or cached page
  *   GET  /preview?business_id&location_id?&at&people&plan_id?   the sheet; it sends nothing
  *   POST /  { business_id, location_id?, at, people, plan_id?, client_request_id }   asks, once
  *   GET  /:id                                                    one of their own requests
@@ -61,6 +62,7 @@ const newOnes = async (req, res, next) => {
 };
 
 personRouter.use(privateAnswer, verifyToken);
+personRouter.get('/places', newOnes, limiter('tables-places', 60), forPerson((req) => tables.places(req.user, req.query)));
 personRouter.get('/preview', newOnes, limiter('tables-preview', 60), forPerson((req) => tables.preview(req.user, req.query)));
 personRouter.post('/', newOnes, limiter('tables-ask', 20), forPerson(async (req) => ({ request: await tables.viewForPerson(await tables.ask(req.user, req.body || {})) })));
 personRouter.get('/:id', limiter('tables-read', 120), forPerson(async (req) => ({ request: await tables.viewForPerson(await tables.ofPerson(req.user.id, req.params.id)) })));

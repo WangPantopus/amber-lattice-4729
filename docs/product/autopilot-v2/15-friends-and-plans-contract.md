@@ -31,6 +31,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"We can't hold it any more"** is gone once the time of the table has come.
   - **A friend's page says the date too** when the plan is a week or more away: "Maya changed the walk on Saturday, March 27".
   - **Someone who isn't on the café's team** gets `403`, as everywhere in Business Mode (6.6).
+- **December 24, for "Ask for a table" on a café's page:** `GET /api/table-requests/places?business_id=…`, signed in and never cached, answers `{ "places": [{ "id", "name", "time_zone" }] }`: the café's places this person could ask in principle (6.1). It is empty when there is none: not a place to eat, no page, requests turned off, blocked either way, their own business, or no hours known. It doesn't say which. `404 TABLE_REQUESTS_OFF` with the switch off. Whether somebody may ask is never on the public page, which is partly cached. A time somebody types is read by the place's `time_zone`.
 
 ---
 

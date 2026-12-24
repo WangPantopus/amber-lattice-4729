@@ -17,6 +17,7 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { sayNotToday, saidNotToday } from '@/lib/findingThings';
 import { useFindingThings } from '@/lib/takenCareOf';
+import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
@@ -32,7 +33,7 @@ const COULD_NOT_CHECK = {
 
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
-  'business_orders', 'order', 'invoice', 'activity', 'week', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -63,6 +64,11 @@ export interface NeedsYou {
   incomplete: boolean;
   elsewhere: string | null;
   takingCare: { count: number; paused: boolean; line: string | null } | null;
+  /** The group being told, on the sheet over the page (contract 15, section 4). */
+  telling: Tell | null;
+  closeTelling: () => void;
+  /** The group has been told: what needs them next may lead now. */
+  told: () => void;
   /** The task that can still be undone. */
   undoing: { title: string } | null;
   undo: () => void;
@@ -188,6 +194,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   }, [account, zone]);
 
   // ── Buttons ──
+  const [telling, setTelling] = useState<Tell | null>(null);
+  const closeTelling = useCallback(() => setTelling(null), []);
+  const told = useCallback(() => { act(); void refetch(); }, [act, refetch]);
   const [busy, setBusy] = useState<string | null>(null);
   const showPickupDays = useCallback(() => {
     if (onPickupDays) { onPickupDays(); return; }
@@ -245,6 +254,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
           ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
       case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
+      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about) }) }] : []; }
       case 'booking_new_time_yes':
       case 'booking_new_time_no': return action.booking_id && action.start_at ? [{ ...button, onPress: () => { void newTime(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
@@ -282,6 +292,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     incomplete: state === 'partial' && !!lead,
     elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
     takingCare: latest?.taking_care ?? null,
+    telling,
+    closeTelling,
+    told,
     undoing: undoing ? { title: undoing.title } : null,
     undo,
     settling,

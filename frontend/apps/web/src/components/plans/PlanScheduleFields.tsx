@@ -29,12 +29,15 @@ export function readRepeat(data: FormData): plans.RepeatRule | null | undefined 
 }
 export default function PlanScheduleFields({
   initial,
+  asked,
   suggested,
   poll,
   canRepeat,
   onTimesChange,
 }: {
   initial?: plans.Detail;
+  /** Another time for this plan, filled in for its host to look at and save. */
+  asked?: plans.TimeOption | null;
   suggested?: plans.TimeOption;
   poll: boolean;
   canRepeat: boolean;
@@ -47,8 +50,8 @@ export default function PlanScheduleFields({
       : [
           {
             key: 0,
-            start: initial?.starts_at || suggested?.starts_at,
-            end: initial?.ends_at || suggested?.ends_at,
+            start: asked?.starts_at || initial?.starts_at || suggested?.starts_at,
+            end: asked?.ends_at || initial?.ends_at || suggested?.ends_at,
           },
           { key: 1, start: null, end: null },
         ],
@@ -59,6 +62,7 @@ export default function PlanScheduleFields({
     <fieldset className="space-y-3 border-t border-app pt-4">
       <legend className="font-semibold">{poll ? 'Dates to offer' : 'Schedule'}</legend>
       <p className="text-sm text-app-muted">Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+      {asked && <p role="status" className="text-sm font-medium">The new time is filled in. Nothing changes until you save.</p>}
       {(poll ? rows : rows.slice(0, 1)).map((row, i) => (
         <div key={row.key} onChange={onTimesChange} className="grid gap-2 sm:grid-cols-2">
           <label className="block text-sm font-medium">

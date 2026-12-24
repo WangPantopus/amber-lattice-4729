@@ -397,6 +397,8 @@ export interface NeedAction {
   plan_id?: string;
   coming?: boolean;
   week_id?: string;
+  /** With "plan_tell_open": what the group is told about ("weather" or "table"). */
+  about?: string;
   /** With "booking_new_time_yes" and "booking_new_time_no": the time that was on the screen. */
   booking_id?: string;
   start_at?: string;
@@ -564,6 +566,9 @@ export interface TakenCareControl {
   on_row: boolean;
   /** Asked first, in these words; null: done at once. */
   confirm: { title: string; body: string; yes: string; no: string } | null;
+  /** With "plan_tell_open". */
+  plan_id?: string;
+  about?: string;
 }
 
 export interface TakenCareRow {

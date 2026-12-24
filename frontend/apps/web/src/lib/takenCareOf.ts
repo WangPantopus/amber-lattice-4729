@@ -22,6 +22,8 @@ export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
 const FINDING_THINGS_KEPT = 'pantopus.findingThings';
 /** And for `your_week`. */
 const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
+/** And for `plan_messages`. */
+const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
 
 function keptFor(key: string): string | null {
   try {
@@ -77,3 +79,5 @@ function useInnerSwitch(name: string, key: string, enabled: boolean): { on: bool
 export const useFindingThings = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('finding_things', FINDING_THINGS_KEPT, enabled);
 /** Your week (`your_week`). */
 export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);
+/** Telling a plan's group, and the forecast on Taken care of (`plan_messages`). */
+export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);
