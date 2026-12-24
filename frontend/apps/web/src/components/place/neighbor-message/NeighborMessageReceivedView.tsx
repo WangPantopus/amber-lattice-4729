@@ -43,6 +43,8 @@ export interface NeighborMessageReceivedViewProps {
   onReport: () => void;
   replying: boolean;
   flags: ManageFlags;
+  /** The rows whose request is on its way. */
+  busy?: ManageFlags;
   /** Local edit toggle: re-show the quick-reply bar over an existing reply. */
   editingReply: boolean;
 }
@@ -161,14 +163,14 @@ interface ManageRowConfig {
   onClick: () => void;
 }
 
-function ManageRow({ config, done, isLast }: { config: ManageRowConfig; done: boolean; isLast: boolean }) {
+function ManageRow({ config, done, busy, isLast }: { config: ManageRowConfig; done: boolean; busy: boolean; isLast: boolean }) {
   const danger = config.tone === 'danger';
   const fg = danger ? 'text-app-error' : 'text-app-text-secondary';
   const tile = danger ? 'bg-app-error-bg border-app-error-light text-app-error' : 'bg-app-surface-sunken border-app-border text-app-text-muted';
   return (
     <button
       type="button"
-      disabled={done}
+      disabled={done || busy}
       onClick={config.onClick}
       className={`w-full text-left flex items-center gap-3 px-3.5 py-3 transition-colors disabled:cursor-default hover:bg-app-hover disabled:hover:bg-transparent ${
         isLast ? '' : 'border-b border-app-border-subtle'
@@ -198,6 +200,7 @@ export default function NeighborMessageReceivedView({
   onReport,
   replying,
   flags,
+  busy,
   editingReply,
 }: NeighborMessageReceivedViewProps) {
   const hasReply = !!message.reply && !editingReply;
@@ -255,7 +258,7 @@ export default function NeighborMessageReceivedView({
         <DetailSectionLabel>Manage this message</DetailSectionLabel>
         <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm overflow-hidden">
           {manageRows.map((row, i) => (
-            <ManageRow key={row.key} config={row} done={flags[row.key]} isLast={i === manageRows.length - 1} />
+            <ManageRow key={row.key} config={row} done={flags[row.key]} busy={!!busy?.[row.key]} isLast={i === manageRows.length - 1} />
           ))}
         </div>
 

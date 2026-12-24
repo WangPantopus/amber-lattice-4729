@@ -12,6 +12,7 @@ import { removalLink } from '@/components/home/member-removals/removalModel';
 import { useSavedRemoval } from '@/components/home/member-removals/useSavedRemoval';
 type MyHome = Awaited<ReturnType<typeof api.homes.getMyHomes>>['homes'][number];
 type Claim = Awaited<ReturnType<typeof api.homeOwnership.getMyOwnershipClaims>>['claims'][number];
+import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { toast } from '@/components/ui/toast-store';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -39,11 +40,14 @@ function claimInProgress(status: string) {
 // the background at most this often. An account change always clears and reloads at once.
 const FOCUS_REFRESH_MS = 30_000;
 
+/** The page's solid button: black on light, light on dark, where black would sink into the page. */
+const SOLID = 'bg-black text-white hover:bg-gray-900 dark:bg-app-text dark:text-app-surface dark:hover:bg-app-text/90';
+
 function HeldHomeMailLink({ homeId }: { homeId: string }) {
   const mailAvailable = useMailAvailable(homeId);
   if (!mailAvailable) return null;
   return (
-    <Link href={`/app/homes/${homeId}/verify-postcard`} className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">
+    <Link href={`/app/homes/${homeId}/verify-postcard`} className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>
       Verify by mail
     </Link>
   );
@@ -337,7 +341,7 @@ export default function HomesPage() {
           <h1 className="text-xl font-semibold text-app-text">My Homes</h1>
           <div className="flex flex-wrap items-center justify-end gap-3">
           <Link href="/app/landlord/properties" className="text-sm font-semibold underline">Rental properties</Link>
-          <Link href="/app/homes/new" className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">
+          <Link href="/app/homes/new" className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>
             Add home
           </Link>
           </div>
@@ -350,7 +354,16 @@ export default function HomesPage() {
           </div>
         )}
         {loading ? (
-          <div className="text-app-text-secondary">Loading…</div>
+          <div role="status" className="space-y-4">
+            <span className="sr-only">Loading your homes…</span>
+            {[0, 1].map((i) => (
+              <div key={i} aria-hidden className="flex flex-col items-start gap-3 rounded-xl border border-app-border bg-app-surface p-5">
+                <ShimmerBlock className="h-5 w-48 max-w-full" />
+                <ShimmerBlock className="h-4 w-36" />
+                <ShimmerBlock className="h-6 w-20 rounded-full" />
+              </div>
+            ))}
+          </div>
         ) : error ? (
           <div role="alert" className="rounded-xl border border-app-border p-5">
             <p className="text-red-600">{error}</p>
@@ -363,7 +376,7 @@ export default function HomesPage() {
               Add a home to organize your own tasks. If you submitted ownership proof for an address,
               it will appear under verification while your claim is in review.
             </p>
-            <Link href="/app/homes/new" className="inline-block mt-4 px-4 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">
+            <Link href="/app/homes/new" className={`inline-block mt-4 px-4 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>
               Add your first home
             </Link>
           </div>
@@ -476,13 +489,13 @@ export default function HomesPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           {privateSetup && instantClaim && !claimHeld && (
                             <button type="button" onClick={() => claimNow(h.id)} disabled={claimingId === h.id}
-                              className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900 disabled:opacity-60">
+                              className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID} disabled:opacity-60`}>
                               {claimingId === h.id ? 'Claiming…' : 'Claim it now'}
                             </button>
                           )}
                           {claimHeld && <HeldHomeMailLink homeId={h.id} />}
                           {askedHref && (
-                            <Link href={askedHref} className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">Upload documents</Link>
+                            <Link href={askedHref} className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>Upload documents</Link>
                           )}
                           <Link href={destination} className="px-3 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">{action}</Link>
                           {!verification && (privateSetup || residencyRequests.some(r => r.home_id === h.id)) && <Link href={`/app/homes/${h.id}/residency`} className="px-3 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Residency status</Link>}

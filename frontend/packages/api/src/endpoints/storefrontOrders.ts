@@ -365,15 +365,22 @@ interface OrderCore {
   pickup_timezone?: string | null;
 }
 
+/** What became of a refund that the customer's bank sent back (contract 14, 6.1). Every amount and word is the server's; a line without an amount isn't there. */
+export interface ReturnedRefund {
+  /** `key`: "refunded" (it reached them, or is on its way), "again", "sent_back" or "settled". */
+  lines: { key: string; label: string; cents: number; text: string }[];
+  note: string | null;
+}
+
 /** "Something was wrong" (docs/product/autopilot-v2/14-ordering-contract.md, section 7). Every word is the server's; money that is on its way back is read before any request. */
 export interface OrderHelp {
-  /** "can_ask", "support", "tell_only", "asked", "agreed", "said_no", "no_answer", "coming_back", "part_back", "on_gift_card" or "sent_back". */
+  /** "can_ask", "support", "tell_only", "asked", "agreed", "said_no", "no_answer", "coming_back", "part_back", "on_gift_card", "sent_back", "settled" or "cant_refund". */
   state: string;
   title: string | null;
   line: string | null;
   facts: string[];
   /** None once nothing is left to send to the shop. `words` is null for their own. */
-  reasons: { key: string; label: string; words: string | null }[];
+  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"). The shop reads `words`, `answer_starts` and what was typed; only that last part is sent. */ question?: string | null; answer_starts?: string | null }[];
   /** With "can_ask". */
   ask: { title: string; line: string; seen_by: string; after: string } | null;
   /** "Mill Café has your note". */
@@ -389,6 +396,8 @@ export interface BuyerOrder extends OrderCore {
   paid_with?: string | null;
   receipt_line?: string | null;
   help?: OrderHelp | null;
+  /** Only once a bank sent a refund back: these lines in place of the one "Refunded". */
+  refund?: ReturnedRefund | null;
 
   business: {
     id: string;
@@ -423,9 +432,11 @@ export interface QueueOrder extends OrderCore {
     past_orders_count: number;
   };
   can_refund: boolean;
+  /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
+  returned_note?: string | null;
   /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
   refund_ask?: {
-    /** "asked", "agreed", "said_no", "no_answer" or "told". */
+    /** "asked", "agreed", "said_no", "no_answer", "cant_refund" or "told". */
     state: string;
     title: string;
     words: string | null;
@@ -433,8 +444,8 @@ export interface QueueOrder extends OrderCore {
     note_only: boolean;
     /** "A full refund cancels this order." */
     refund_note?: string | null;
-    /** While it waits for an answer: "refund" with its `amount_cents`, and "decline_refund". */
-    actions: { kind: string; label: string; style: string; amount_cents?: number }[];
+    /** While it waits for an answer: "refund" with its `amount_cents` and the request's `ask_id`, and "decline_refund". */
+    actions: { kind: string; label: string; style: string; amount_cents?: number; ask_id?: string }[];
   } | null;
   external_sync: { provider: string; external_order_id: string | null; error: string | null } | null;
   show_stripe_unlock_prompt: boolean;
@@ -536,7 +547,7 @@ export const cancelOrder = (orderId: string, guestReceiptToken?: string | null) 
   post<{ order: BuyerOrder }>(`${order(orderId)}/cancel`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
-export const askOrderHelp = (orderId: string, data: { reason: string; words: string; ask: boolean }) =>
+export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
 /** Until the shop has answered. */
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
@@ -555,9 +566,11 @@ export const listMyOrders = (params: { status?: 'active' | 'past' | 'all'; curso
 
 // ---- The business's queue (orders.manage) ----
 
-export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled';
+export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled' | 'refund_asks';
 
 export interface QueueCounts {
+  /** Refunds that are asked for and wait (`order_help`); missing for someone who may not refund. */
+  refund_asks?: number;
   placed: number;
   in_progress: number;
   ready: number;
@@ -620,6 +633,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   reason?: string;
   note?: string | null;
   client_request_id: string;
+  /** From the customer's request, as its button gave it, and only then. 409 ASK_GONE when it doesn't wait any more: nothing is refunded, and `confirm` is what to ask first. */
+  ask_id?: string;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**

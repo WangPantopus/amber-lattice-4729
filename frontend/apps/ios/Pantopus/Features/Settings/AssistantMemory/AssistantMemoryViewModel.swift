@@ -192,11 +192,10 @@ final class AssistantMemoryViewModel {
         )
     }
 
-    /// The topic, the home, "Private" for a sensitive item, and where it came from.
+    /// The topic, the home, and where it came from. That it is private is said once, above them all.
     static func caption(_ item: AIMemoryItemDTO) -> String {
         var parts: [String] = [item.kind == "plan_alert" ? "Plans you\u{2019}d like" : topicLabel(item.topic)]
         if let label = item.home?.label, !label.isEmpty { parts.append(label) }
-        if item.sensitive { parts.append("Private") }
         if let source = item.from, let at = parse(source.at ?? item.createdAt) {
             parts.append("From a chat on \(day(at))")
         } else if let at = parse(item.createdAt) {

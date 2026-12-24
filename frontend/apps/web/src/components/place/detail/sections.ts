@@ -15,6 +15,8 @@ import type {
   PlaceGroup,
   PlaceIntelligence,
   PlaceSection,
+  PlaceSectionDataMap,
+  PlaceSectionEnvelope,
   PlaceSectionId,
 } from '@pantopus/types';
 
@@ -74,6 +76,12 @@ export function findPlaceSection<Id extends PlaceSectionId>(
     }
   }
   return undefined;
+}
+
+/** A section's data when it has something to draw (fresh, partial or last known), else null. */
+export function sectionReading<Id extends PlaceSectionId>(section: PlaceSectionEnvelope<Id> | null | undefined): PlaceSectionDataMap[Id] | null {
+  if (!section || !(section.status === 'ready' || section.status === 'stale' || section.status === 'partial')) return null;
+  return section.data ?? null;
 }
 
 /** Compact header address, e.g. "1421 SE Oak St · Portland". */

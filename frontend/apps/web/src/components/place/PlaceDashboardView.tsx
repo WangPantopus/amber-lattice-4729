@@ -16,6 +16,7 @@
 'use client';
 
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Clock, Compass, ChevronRight, ShieldCheck } from 'lucide-react';
 import type { PlaceIntelligence } from '@pantopus/types';
@@ -24,24 +25,28 @@ import { Group, HeroCard, PlaceHeader, VerifyBanner, type PlaceSwitcherHome } fr
 import JustMovedCard from './JustMovedCard';
 import Overline from '@/components/archetypes/primitives/Overline';
 import BallotCard, { ballotCardData } from '@/components/ballot/BallotCard';
-import GovernmentsSheet from '@/components/ballot/GovernmentsSheet';
 import { derivePulse, isUnavailableSection, renderSection, renderVerifyLocked, sectionTitle } from './presentation';
 import { IdentityGroup } from './PlaceIdentitySection';
-import VerifyPromptSheet from './VerifyPromptSheet';
 import { GROUP_TO_SLUG } from './detail/sections';
 import { claimWaitingLabel } from '@/components/homes/ClaimApprovalChecklist';
 import type { MyClaim } from '@/lib/myHomes';
+
+// Opened by a tap, so they come after the page's first scripts.
+const VerifyPromptSheet = dynamic(() => import('./VerifyPromptSheet'), { ssr: false });
+const GovernmentsSheet = dynamic(() => import('@/components/ballot/GovernmentsSheet'), { ssr: false });
 
 export interface PlaceDashboardViewProps {
   intelligence: PlaceIntelligence;
   /** The active home; needed to route the verification flow (B1 sheet). */
   homeId: string;
+  /** The home for the cards' own links; null when it is the primary one, which they open without `?home=`. */
+  linkHomeId?: string | null;
   /** Resident initials for the avatar; falls back to a neutral glyph. */
   userInitials?: string;
   /** Tap-through to a group-detail page (W2.3). Cards only show the
    *  chevron when their group has a detail screen. */
   onOpenSection?: (slug: string) => void;
-  /** Expand the hero into the full Today's Pulse stream (W2.5). */
+  /** What the hero opens: the full Today's Pulse stream (W2.5), or Today where the place has no Pulse. */
   onOpenPulse?: () => void;
   /** "Try again" on a section that failed to load: re-read the place. */
   onRetry?: () => void;
@@ -77,6 +82,7 @@ export interface PlaceDashboardViewProps {
 export default function PlaceDashboardView({
   intelligence,
   homeId,
+  linkHomeId = null,
   userInitials,
   onOpenSection,
   onOpenPulse,
@@ -172,7 +178,7 @@ export default function PlaceDashboardView({
 
       <div className={showVerify || claim ? 'mt-3' : 'mt-4'}>
         {/* Movers first (Wedge v2 D5): the first-week checklist for a recent move-in. */}
-        <JustMovedCard homeId={homeId} moveInDate={moveInDate} needsPickupDay={needsPickupDay} className="mb-4" />
+        <JustMovedCard homeId={homeId} linkHomeId={linkHomeId} moveInDate={moveInDate} needsPickupDay={needsPickupDay} className="mb-4" />
         {/* The privacy mirror (Wedge v2 §2): one tap to see yourself as a neighbor does. */}
         {claim ? null : (
           <Link
@@ -184,14 +190,13 @@ export default function PlaceDashboardView({
             <ChevronRight size={15} strokeWidth={2.25} className="shrink-0 text-app-text-muted" />
           </Link>
         )}
-        {/* Pulse is the household's; a claim's card opens the address's Today. */}
         <HeroCard
           variant={pulse.variant}
           title={pulse.title}
           chip={pulse.chip}
           mainIcon={pulse.mainIcon}
           nudge={pulse.nudge}
-          onOpen={claim ? (onOpenSection ? () => onOpenSection(GROUP_TO_SLUG.today ?? 'today') : undefined) : onOpenPulse}
+          onOpen={onOpenPulse}
         />
       </div>
 
@@ -231,6 +236,8 @@ export default function PlaceDashboardView({
                         .filter((section) => !fold || !isUnavailableSection(section))
                         .map((section) => (
                           <Fragment key={section.id}>{renderSection(section, {
+                            // Only the household sets its pickup day: not a guest, nor someone whose claim is in review.
+                            setsPickupDay: !claim && intelligence.viewer?.role !== 'nonresident',
                             onOpen,
                             onVerify: canVerify ? (setupStage ? onVerifyByMail : openVerify) : undefined,
                             verifyFirst: setupStage,
@@ -252,7 +259,7 @@ export default function PlaceDashboardView({
         ) : null}
         {/* Verified by a fast check, residency letters need a mailed code: nothing is offered until we know. */}
         {showIdentity && !verifyLoading ? (
-          <IdentityGroup homeId={homeId} verifyOptions={verifyOptions} />
+          <IdentityGroup offersLetter={intelligence.viewer?.role !== 'nonresident'} homeId={homeId} linkHomeId={linkHomeId} verifyOptions={verifyOptions} />
         ) : null}
         {/* "Verified homes nearby" and the invite on the person's own home, not a claim still in review. */}
         {claim ? null : neighbors}

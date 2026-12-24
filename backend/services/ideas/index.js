@@ -31,9 +31,10 @@ const ANSWER_MS = 3900;
 const SOURCE_MS = 1500;
 const PLACES_MS = 3500;
 const WEATHER_MS = 2500;
-// Whether something could be ordered nearby is only a way on: it never holds up a place to eat.
-const INSTEAD_MS = 500;
-const INSTEAD_AFTER_MS = 150;
+// Whether something could be ordered nearby is only a way on, looked up beside a place to eat. Where no shop takes orders it is known
+// at once. Else it is priced for this person, as the order itself is, and a place that is ready waits this long for it at most.
+const INSTEAD_MS = 2500;
+const INSTEAD_AFTER_MS = 700;
 // A plan or an event: time to get there, and still this part of the day.
 const STARTS_FROM = { minutes: 30 };
 const STARTS_TO = { hours: 6 };
@@ -129,7 +130,7 @@ const CHOICES = {
     const { of, failed } = await readAll({ eat: [PLACES_MS, () => toEat(ask)] }, ask.until);
     if (failed.length) return { failed };
     // The place to eat is ready: the other look gets a moment more, never its whole time.
-    const beside = instead && (await within(INSTEAD_AFTER_MS, instead).catch(() => false)) ? [button('order_instead', 'Order something to pick up')] : [];
+    const beside = instead && (await within(Math.min(INSTEAD_AFTER_MS, Math.max(0, ask.until - Date.now())), instead).catch(() => false)) ? [button('order_instead', 'Order something to pick up')] : [];
     const { ideas, nearest, known, unread } = of.eat;
     const sure = isNight(ask.now) ? "Nothing we're sure is open right now" : "Nothing we're sure is open nearby";
     return {

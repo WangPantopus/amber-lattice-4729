@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom';
 import { House, Plus, ShieldCheck, Home as HomeIcon, X } from 'lucide-react';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import Chip from '../primitives/Chip';
+import { HIT_AREA } from './hitArea';
 import { Chevron } from './primitives';
 
 export type PlaceSwitcherStatus = 'verified' | 'claimed';
@@ -125,31 +126,31 @@ export default function PlaceSwitcher({ open, onClose, homes, activeId, onPick, 
       {/* scrim */}
       <div className="absolute inset-0 bg-black/30 animate-fade-in" onClick={onClose} />
 
-      {/* sheet */}
+      {/* sheet: in a short window (a phone on its side) the places scroll under the title */}
       <div
-        className="relative w-full sm:max-w-[440px] bg-app-surface rounded-t-[22px] sm:rounded-[22px] shadow-2xl pb-8 sm:pb-4 animate-slide-up"
+        className="relative flex max-h-[calc(100dvh-16px)] w-full flex-col sm:max-w-[440px] bg-app-surface rounded-t-[22px] sm:rounded-[22px] shadow-2xl animate-slide-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* grabber (mobile feel) */}
-        <div className="flex justify-center pt-2.5 sm:hidden">
+        <div className="flex shrink-0 justify-center pt-2.5 sm:hidden">
           <div className="w-9 h-[5px] rounded-full bg-app-border" />
         </div>
 
         {/* header */}
-        <div className="flex items-center justify-between px-[18px] pt-3 pb-2">
+        <div className="flex shrink-0 items-center justify-between px-[18px] pt-3 pb-2">
           <h2 className="text-[19px] font-bold -tracking-[0.015em] text-app-text">Switch place</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-full bg-app-surface-sunken text-app-text-secondary hover:text-app-text transition-colors"
+            className={`inline-flex items-center justify-center shrink-0 w-[30px] h-[30px] rounded-full bg-app-surface-sunken text-app-text-secondary hover:text-app-text transition-colors ${HIT_AREA.s30}`}
           >
             <X size={17} strokeWidth={2.25} />
           </button>
         </div>
 
         {/* places + add */}
-        <div className="px-3 pt-0.5">
+        <div className="min-h-0 overflow-y-auto px-3 pt-0.5 pb-8 sm:pb-4">
           <div className="flex flex-col gap-0.5">
             {homes.map((h) => (
               <PlaceRow key={h.id} home={h} active={h.id === activeId} onClick={() => onPick(h.id)} />

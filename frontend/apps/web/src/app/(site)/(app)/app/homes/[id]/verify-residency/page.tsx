@@ -15,6 +15,7 @@ import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
 import { toast } from '@/components/ui/toast-store';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable, useVerifyOptions, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
 import { FAST_VERIFY_WORDS } from '@/components/place/fastVerify/fastVerifyWords';
 
@@ -226,8 +227,8 @@ export default function VerifyResidencyPage() {
   if (!uploadSession.scope) return <div className="p-6"><p role="status">{uploadSession.error || 'Verifying your current session…'}</p>
     {uploadSession.error && <button type="button" onClick={uploadSession.retry}>Retry</button>}</div>;
 
+  const back = returnQuery ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`;
   if (billMode) {
-    const back = returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`;
     const fileInput = (
       <input ref={fileInputRef} type="file" accept={ACCEPT_TYPES} onChange={handleFileChange} className="hidden" />
     );
@@ -315,7 +316,7 @@ export default function VerifyResidencyPage() {
     <div className="min-h-screen bg-app-surface-raised">
       <main className="max-w-xl mx-auto px-4 py-8">
         <Link
-          href={returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`}
+          href={back}
           className="inline-flex items-center gap-1 text-sm text-app-text-secondary hover:text-app-text mb-6"
         >
           <ChevronLeft className="w-4 h-4" />

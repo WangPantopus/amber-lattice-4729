@@ -252,6 +252,8 @@ public final class RootTabModel {
     /// "See it in Today" after a pickup schedule is saved on Place: the Today tab shows
     /// "Coming up at home" with this Home's next pickup lit once, then clears it.
     public var todayPickupLitHomeId: String?
+    /// A link asked for "Your week": Today opens it, once it knows whose week it is.
+    public var todayOpensWeek = false
     /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
     /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
     var sceneID: String?
@@ -545,9 +547,9 @@ public struct RootTabView: View {
             .task(id: signedInUserID) { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
             // The simpler Today and "Taken care of" (founder, 2026-12-24): `taken_care_of`.
             .task(id: signedInUserID) { await TakenCareOfFlags.shared.refresh(account: signedInUserID) }
-            // One good idea at a time: `finding_things`, read only while the one above is on.
+            // The parts with a switch of their own, read only while the one above is on.
             .task(id: "\(signedInUserID ?? "")|\(TakenCareOfFlags.shared.isOn)") {
-                await FindingThingsFlags.shared.follow(account: signedInUserID)
+                await TodaySwitch.followAll(account: signedInUserID)
             }
             // "What do you need?" (Track A dispatch): `real_world_dispatch`, per person; nothing of it is drawn while off.
             .task(id: signedInUserID) { await DispatchFlags.shared.refresh(account: signedInUserID) }
@@ -582,7 +584,7 @@ public struct RootTabView: View {
                 Task { await MailCampaignFlags.shared.refresh(account: signedInUserID) }
                 Task {
                     await TakenCareOfFlags.shared.refresh(account: signedInUserID)
-                    await FindingThingsFlags.shared.follow(account: signedInUserID)
+                    await TodaySwitch.followAll(account: signedInUserID)
                 }
                 Task { await DispatchFlags.shared.refresh(account: signedInUserID) }
                 Task { await PaidSchedulingFlag.shared.refresh(account: signedInUserID) }
@@ -744,7 +746,7 @@ extension RootTabView {
              .invoiceDetail, .dispatch, .businessDispatch, .cards:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
-        case .hubToday, .todayTab, .todayStory:
+        case .hubToday, .todayTab, .yourWeek, .todayStory:
             model.selected = .today
         // `pantopus://place` — the address dashboard is the Place tab's
         // landing surface; its stack consumes the concrete destination.
@@ -1750,6 +1752,15 @@ public struct TodayTabRoot: View {
             briefingDeliveryId = deliveryId
             briefingKind = kind
             generation += 1
+            _ = router.consume()
+        case .yourWeek:
+            // Over Today as it stands: starting it anew would lose the page again.
+            isShowingBriefing = false
+            briefingDeliveryId = nil
+            briefingKind = nil
+            showsNotificationSettings = false
+            systemSheet = nil
+            rootTabs.todayOpensWeek = true
             _ = router.consume()
         case let .todayStory(key):
             // Today's own day, with the story opened in Around you's reader.

@@ -77,7 +77,7 @@ async function sendFor(kind, id) {
     const pdf = await receiptPdf.render(doc);
     const sent = await require('../emailService').sendReceiptEmail({
       toEmail: address.to, sellerName: doc.seller.name, amountText: money(doc.total_cents), dayText: doc.date_text, title: doc.title,
-      items: doc.items, lines: doc.lines, refundedText: doc.refunded_text, reference: doc.reference, link: address.link || null, saveLink: address.saveLink || null,
+      items: doc.items, lines: doc.lines, refundedText: [doc.refunded_text, doc.returned_text].filter(Boolean).join(' · ') || null, reference: doc.reference, link: address.link || null, saveLink: address.saveLink || null,
       attachment: { filename: receiptPdf.fileName(doc), content: pdf, contentType: 'application/pdf' },
     });
     if (sent?.success !== true) throw new Error(sent?.error || 'EMAIL_UNAVAILABLE');
