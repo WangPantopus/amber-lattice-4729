@@ -839,8 +839,9 @@ open class GigComposeViewModel
         var addressSearchArea: Pair<Double, Double>? = null
 
         private fun searchPlaces(text: String) {
-            cancelPlaceSearch()
             val query = text.trim()
+            // The addresses for the letters before stay until the new ones come, so the list doesn't blink.
+            cancelPlaceSearch(keepSuggestions = query.length >= MIN_ADDRESS_QUERY_LENGTH)
             if (query.length < MIN_ADDRESS_QUERY_LENGTH) return
             val revision = addressRevision
             _state.update { it.copy(isFindingAddress = true) }
@@ -848,7 +849,7 @@ open class GigComposeViewModel
                 viewModelScope.launch {
                     delay(ADDRESS_SEARCH_DEBOUNCE_MILLIS)
                     val area = addressSearchArea
-                    val result = safeApiCall { geoApi.autocomplete(query, lat = area?.first, lng = area?.second) }
+                    val result = safeApiCall { geoApi.autocomplete(query, lat = area?.first, lng = area?.second, kind = "address") }
                     if (revision != addressRevision) return@launch
                     val suggestions = (result as? NetworkResult.Success)?.data?.suggestions
                     val error =

@@ -6,8 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
+import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessDto
-import app.pantopus.android.data.api.models.universalsearch.UniversalSearchGigDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomeDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchPersonDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchProfileDto
@@ -15,14 +15,15 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
+import app.pantopus.android.data.gigs.TaskSearchRepository
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.data.universalsearch.UniversalSearchRepository
 import app.pantopus.android.ui.screens.businessmap.asOpening
 import app.pantopus.android.ui.screens.businessmap.placeWords
+import app.pantopus.android.ui.screens.gigs.GigsFeedViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,10 @@ sealed interface UniversalSearchUiState {
         val failedSources: List<UniversalSearchKind> = emptyList(),
         /** "Items nearby" above the sections, or the whole Items tab; empty draws nothing. */
         val items: UniversalSearchItems = UniversalSearchItems(),
+        /** The Tasks tab's own list. */
+        val tasks: UniversalSearchTasks = UniversalSearchTasks(),
+        /** More is on its way: other sources, or the answer to words typed since these rows came. */
+        val searching: Boolean = false,
     ) : UniversalSearchUiState
 
     /**
@@ -64,7 +69,7 @@ sealed interface UniversalSearchUiState {
         val beaconsUnavailable: Boolean = false,
     ) : UniversalSearchUiState
 
-    /** Every reachable source failed. */
+    /** Nothing was found, and at least one source couldn't be read. */
     data class Error(
         val message: String,
     ) : UniversalSearchUiState
@@ -75,13 +80,13 @@ sealed interface UniversalSearchUiState {
  * `src/app/discover.tsx:93-294`:
  *
  * - the query is debounced 300ms and the in-flight fetch is cancelled
- *   on every keystroke,
+ *   on every keystroke; what is on screen stays until the new answer,
  * - a query shorter than 2 characters returns to the idle prompt and
  *   issues no request (the backend 400s below 2 characters anyway),
  * - the "All" tab fans out to all five sources concurrently with
- *   `limit=5` and each source fails independently (RN uses
- *   `Promise.allSettled`); a single-kind tab hits one source with
- *   `limit=20`.
+ *   `limit=5`; each source shows as it answers and fails independently
+ *   (RN uses `Promise.allSettled`); a single-kind tab hits one source
+ *   with `limit=20`, and Tasks reads on from there.
  *
  * The Beacons source (`GET api/identity/search`) sits behind the
  * Identity Firewall feature gate in `backend/app.js:357`. A 404 there
@@ -94,6 +99,7 @@ class UniversalSearchViewModel
     constructor(
         private val repo: UniversalSearchRepository,
         private val things: SearchItemsRepository,
+        private val tasks: TaskSearchRepository,
         private val businessMapFeature: BusinessMapFeature? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<UniversalSearchUiState>(UniversalSearchUiState.Idle)
@@ -133,15 +139,18 @@ class UniversalSearchViewModel
          * overwrite a newer one.
          */
         fun onQueryChange(text: String) {
-            _query.value = text
-            searchJob?.cancel()
             val trimmed = text.trim()
+            val sameWords = trimmed == _query.value.trim()
+            _query.value = text
+            // A space at the end asks nothing new.
+            if (sameWords) return
+            searchJob?.cancel()
             if (trimmed.length < MIN_QUERY_LENGTH) {
                 itemsOffered(false, null)
                 _state.value = UniversalSearchUiState.Idle
                 return
             }
-            _state.value = UniversalSearchUiState.Loading
+            _state.value = (_state.value as? UniversalSearchUiState.Loaded)?.copy(searching = true) ?: UniversalSearchUiState.Loading
             val tab = _activeTab.value
             searchJob =
                 viewModelScope.launch {
@@ -202,6 +211,7 @@ class UniversalSearchViewModel
             // A tab that reads no items can't say whether these words have any: what was found for other words is dropped.
             if (kind != null && offersItemsFor != trimmed) itemsOffered(false, null)
             when {
+                kind == UniversalSearchKind.Task -> searchTasks(trimmed)
                 kind != null -> searchSingleKind(trimmed, kind)
                 tab == UniversalSearchTab.Items -> searchItems(trimmed)
                 else -> searchAll(trimmed)
@@ -236,11 +246,59 @@ class UniversalSearchViewModel
                 }
         }
 
+        private suspend fun searchTasks(trimmed: String) {
+            _state.value =
+                when (val result = tasks.page(trimmed)) {
+                    is NetworkResult.Success -> {
+                        val found = result.data
+                        val more = found.hasMorePages(offset = 0, limit = TaskSearchRepository.PAGE_SIZE)
+                        val rows = found.gigs.map(GigsFeedViewModel::projectCard)
+                        if (rows.isEmpty()) {
+                            UniversalSearchUiState.Empty()
+                        } else {
+                            UniversalSearchUiState.Loaded(
+                                sections = emptyList(),
+                                tasks = UniversalSearchTasks(rows, nextOffset = rows.size, hasMore = more),
+                            )
+                        }
+                    }
+                    is NetworkResult.Failure -> UniversalSearchUiState.Error(result.error.displayMessage(FALLBACK_ERROR))
+                }
+        }
+
+        /** The Tasks tab's end is near: its next page, as [moreItems]. */
+        fun moreTasks() {
+            val loaded = _state.value as? UniversalSearchUiState.Loaded ?: return
+            val before = loaded.tasks
+            if (_activeTab.value != UniversalSearchTab.Tasks || loaded.searching) return
+            if (!before.hasMore || before.loadingMore) return
+            _state.value = loaded.copy(tasks = before.copy(loadingMore = true))
+            searchJob?.cancel()
+            searchJob =
+                viewModelScope.launch {
+                    val next =
+                        when (val result = tasks.page(_query.value.trim(), offset = before.nextOffset)) {
+                            is NetworkResult.Success -> {
+                                val found = result.data
+                                val more = found.hasMorePages(before.nextOffset, TaskSearchRepository.PAGE_SIZE)
+                                UniversalSearchTasks(
+                                    rows = (before.rows + found.gigs.map(GigsFeedViewModel::projectCard)).distinctBy { it.id },
+                                    nextOffset = before.nextOffset + found.gigs.size,
+                                    hasMore = found.gigs.isNotEmpty() && more,
+                                )
+                            }
+                            is NetworkResult.Failure -> before.copy(missed = before.missed + 1)
+                        }
+                    _state.value = loaded.copy(tasks = next)
+                }
+        }
+
         /** The Items tab's end is near: its next page. A page that can't be read leaves the list as it is, to be asked for again. */
         fun moreItems() {
             val loaded = _state.value as? UniversalSearchUiState.Loaded ?: return
             val items = loaded.items
-            if (_activeTab.value != UniversalSearchTab.Items || !items.hasMore || items.loadingMore) return
+            if (_activeTab.value != UniversalSearchTab.Items || loaded.searching) return
+            if (!items.hasMore || items.loadingMore) return
             val trimmed = _query.value.trim()
             val reading = loaded.copy(items = items.copy(loadingMore = true))
             _state.value = reading
@@ -290,74 +348,61 @@ class UniversalSearchViewModel
                 }
         }
 
+        /**
+         * Every source at once, each shown as it answers; whether nothing was found, or nothing could be read, is only
+         * said once all of them have. Until the first rows come the last answer stays on screen.
+         */
         private suspend fun searchAll(trimmed: String) {
-            val (outcomes, found) =
-                coroutineScope {
-                    val sources = async { fanOut(trimmed) }
-                    val items = async { things.few(trimmed) }
-                    sources.await() to items.await()
+            val answers = mutableMapOf<UniversalSearchKind, SourceOutcome>()
+            var items = UniversalSearchItems()
+            coroutineScope {
+                launch {
+                    val found = things.few(trimmed)
+                    val rows = found?.items.orEmpty()
+                    itemsOffered(rows.isNotEmpty(), trimmed)
+                    items = UniversalSearchItems(rows, found?.itemsTotal ?: rows.size)
+                    showLanded(answers, items)
                 }
-            val rows = found?.items.orEmpty()
-            val items = UniversalSearchItems(rows, found?.itemsTotal ?: rows.size)
-            itemsOffered(rows.isNotEmpty(), trimmed)
-
-            val sections = mutableListOf<UniversalSearchSection>()
-            val failed = mutableListOf<UniversalSearchKind>()
-            val unavailable = mutableListOf<UniversalSearchKind>()
-            var lastFailureMessage: String? = null
-
-            outcomes.forEach { (kind, outcome) ->
-                when (outcome) {
-                    is SourceOutcome.Results ->
-                        if (outcome.rows.isNotEmpty()) {
-                            sections += UniversalSearchSection(kind, outcome.rows)
-                        }
-                    is SourceOutcome.Failed -> {
-                        failed += kind
-                        lastFailureMessage = outcome.message
+                UniversalSearchKind.entries.forEach { kind ->
+                    launch {
+                        answers[kind] = fetch(kind, trimmed, FAN_OUT_LIMIT)
+                        showLanded(answers, items)
                     }
-                    SourceOutcome.Unavailable -> unavailable += kind
                 }
             }
-
-            // Every reachable source failed → the screen is genuinely broken.
-            val reachable = outcomes.size - unavailable.size
-            val nothingFound = sections.isEmpty() && rows.isEmpty()
-            if (nothingFound && failed.isNotEmpty() && failed.size == reachable) {
-                _state.value = UniversalSearchUiState.Error(lastFailureMessage ?: FALLBACK_ERROR)
-                return
-            }
-
-            _state.value =
-                if (nothingFound) {
-                    UniversalSearchUiState.Empty(
-                        beaconsUnavailable = unavailable.contains(UniversalSearchKind.Beacon),
-                    )
-                } else {
-                    UniversalSearchUiState.Loaded(sections = sections, failedSources = failed, items = items)
-                }
+            _state.value = allLanded(answers, items)
         }
 
-        /**
-         * Fire all five sources concurrently and collect their outcomes
-         * in section order. Explicit `async { … }.await()` pairs (the
-         * house style) rather than `awaitAll` over heterogeneous types.
-         */
-        private suspend fun fanOut(trimmed: String): List<Pair<UniversalSearchKind, SourceOutcome>> =
-            coroutineScope {
-                val tasks = async { fetch(UniversalSearchKind.Task, trimmed, FAN_OUT_LIMIT) }
-                val people = async { fetch(UniversalSearchKind.Person, trimmed, FAN_OUT_LIMIT) }
-                val beacons = async { fetch(UniversalSearchKind.Beacon, trimmed, FAN_OUT_LIMIT) }
-                val businesses = async { fetch(UniversalSearchKind.Business, trimmed, FAN_OUT_LIMIT) }
-                val homes = async { fetch(UniversalSearchKind.Home, trimmed, FAN_OUT_LIMIT) }
-                listOf(
-                    UniversalSearchKind.Task to tasks.await(),
-                    UniversalSearchKind.Person to people.await(),
-                    UniversalSearchKind.Beacon to beacons.await(),
-                    UniversalSearchKind.Business to businesses.await(),
-                    UniversalSearchKind.Home to homes.await(),
-                )
+        /** What came so far, when that is any rows: the rest is still on its way. */
+        private fun showLanded(
+            answers: Map<UniversalSearchKind, SourceOutcome>,
+            items: UniversalSearchItems,
+        ) {
+            val sections = answers.sections()
+            if (sections.isEmpty() && items.rows.isEmpty()) return
+            _state.value = UniversalSearchUiState.Loaded(sections, answers.failed(), items, searching = true)
+        }
+
+        private fun allLanded(
+            answers: Map<UniversalSearchKind, SourceOutcome>,
+            items: UniversalSearchItems,
+        ): UniversalSearchUiState {
+            val sections = answers.sections()
+            val failed = answers.failed()
+            if (sections.isNotEmpty() || items.rows.isNotEmpty()) return UniversalSearchUiState.Loaded(sections, failed, items)
+            // Nothing in the kinds that answered, but one couldn't be read: that isn't "nothing found".
+            answers.values.filterIsInstance<SourceOutcome.Failed>().lastOrNull()?.let { return UniversalSearchUiState.Error(it.message) }
+            return UniversalSearchUiState.Empty(beaconsUnavailable = answers[UniversalSearchKind.Beacon] == SourceOutcome.Unavailable)
+        }
+
+        /** In the order of [UniversalSearchKind], whichever answered first. */
+        private fun Map<UniversalSearchKind, SourceOutcome>.sections(): List<UniversalSearchSection> =
+            UniversalSearchKind.entries.mapNotNull { kind ->
+                (this[kind] as? SourceOutcome.Results)?.rows?.takeIf { it.isNotEmpty() }?.let { UniversalSearchSection(kind, it) }
             }
+
+        private fun Map<UniversalSearchKind, SourceOutcome>.failed(): List<UniversalSearchKind> =
+            UniversalSearchKind.entries.filter { this[it] is SourceOutcome.Failed }
 
         private suspend fun fetch(
             kind: UniversalSearchKind,
@@ -377,7 +422,7 @@ class UniversalSearchViewModel
         ): SourceOutcome =
             when (kind) {
                 UniversalSearchKind.Task ->
-                    repo.gigs(trimmed, limit).fold { body -> body.gigs.map { row -> projectTask(row) } }
+                    tasks.page(trimmed, limit = limit).fold { body -> body.gigs.map { row -> projectTask(row) } }
                 UniversalSearchKind.Person ->
                     repo.people(trimmed, limit).fold { body -> body.users.map { row -> projectPerson(row) } }
                 UniversalSearchKind.Beacon ->
@@ -498,14 +543,14 @@ class UniversalSearchViewModel
             }
 
             /** Task row projection — RN `src/app/discover.tsx:119`. */
-            fun projectTask(gig: UniversalSearchGigDto): UniversalSearchResult =
+            fun projectTask(gig: GigDto): UniversalSearchResult =
                 UniversalSearchResult(
                     id = gig.id,
                     kind = UniversalSearchKind.Task,
-                    title = gig.title?.nonBlank() ?: "Untitled Task",
+                    title = gig.title.nonBlank() ?: "Untitled Task",
                     subtitle = gig.category?.nonBlank(),
                     meta = priceLabel(gig.price),
-                    imageUrl = gig.posterProfilePictureUrl?.nonBlank(),
+                    imageUrl = gig.posterPhotoUrl?.nonBlank() ?: gig.posterIdentity()?.resolvedAvatarUrl(),
                     destination = UniversalSearchDestination.Task(gig.id),
                 )
 

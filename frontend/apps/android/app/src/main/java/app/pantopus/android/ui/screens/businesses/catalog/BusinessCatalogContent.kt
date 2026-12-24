@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
@@ -408,13 +409,12 @@ data class BusinessCatalogFilter(
     val isWhole: Boolean get() = words.isBlank() && show == Show.All && categoryId == null
 
     fun narrowed(rows: List<BusinessCatalogItemRow>): List<BusinessCatalogItemRow> {
-        val wanted = words.lowercase().split(Regex("\\s+")).filter(String::isNotEmpty)
+        val typed = TypedWords(words)
         return rows.filter { row ->
-            val said = listOfNotNull(row.name, row.description, row.categoryName, row.kind.label).joinToString(" ").lowercase()
             (show != Show.Active || row.status == BusinessCatalogStatus.Active) &&
                 (show != Show.Draft || row.status == BusinessCatalogStatus.Draft) &&
                 (categoryId == null || row.categoryId == categoryId) &&
-                wanted.all { it in said }
+                typed.foundIn(row.name, row.description, row.categoryName, row.kind.label)
         }
     }
 }

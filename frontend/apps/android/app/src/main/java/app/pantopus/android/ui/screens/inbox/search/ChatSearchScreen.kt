@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +36,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.inbox.chat.ConversationIdentityChip
 import app.pantopus.android.ui.screens.shared.search_list.EmptyStateContent
+import app.pantopus.android.ui.screens.shared.search_list.SearchListMore
 import app.pantopus.android.ui.screens.shared.search_list.SearchListShell
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -71,7 +71,7 @@ fun ChatSearchScreen(
         query = query,
         onQueryChange = viewModel::setQuery,
         results = results,
-        isLoading = isLoading && results.isEmpty(),
+        isLoading = isLoading && !hasMore,
         emptyState =
             EmptyStateContent(
                 icon = PantopusIcon.Search,
@@ -81,16 +81,7 @@ fun ChatSearchScreen(
         row = { result ->
             ChatSearchResultRow(result = result, onClick = { onOpenResult(result) })
             if (result == results.lastOrNull() && hasMore) {
-                LaunchedEffect(results.size, isLoading, error) {
-                    if (!isLoading && error == null) viewModel.loadMore()
-                }
-                Box(Modifier.fillMaxWidth().padding(Spacing.s3), contentAlignment = Alignment.Center) {
-                    if (error != null) {
-                        TextButton(onClick = viewModel::loadMore) { Text("Couldn't load more. Try again") }
-                    } else {
-                        CircularProgressIndicator(Modifier.size(24.dp))
-                    }
-                }
+                SearchListMore(key = results.size, isLoading = isLoading, failed = error != null, onMore = viewModel::loadMore)
             }
         },
         errorContent =

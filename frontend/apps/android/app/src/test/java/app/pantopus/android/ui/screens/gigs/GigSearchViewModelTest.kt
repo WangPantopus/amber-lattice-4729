@@ -7,7 +7,10 @@ import app.pantopus.android.data.api.models.gigs.GigsListResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.gigs.TaskSearchRepository
+import app.pantopus.android.data.location.LocationProvider
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +34,14 @@ import org.junit.Test
 class GigSearchViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val repo: GigsRepository = mockk()
+
+    /** No place known, so the tasks come in the server's own order. */
+    private val location: LocationProvider =
+        mockk {
+            every { cachedCoordinate() } returns null
+            coEvery { requestCurrent() } returns null
+        }
+    private val tasks = TaskSearchRepository(repo, location)
 
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -71,13 +82,13 @@ class GigSearchViewModelTest {
 
     @Test fun starts_idle() =
         runTest(dispatcher) {
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             assertTrue(vm.state.value is GigSearchUiState.Idle)
         }
 
     @Test fun blank_query_stays_idle() =
         runTest(dispatcher) {
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             vm.onQueryChange("   ")
             advanceUntilIdle()
             assertTrue(vm.state.value is GigSearchUiState.Idle)
@@ -97,7 +108,7 @@ class GigSearchViewModelTest {
                     search = "shel",
                 )
             } returns NetworkResult.Success(GigsListResponse(listOf(shelfGig(), dogGig()), 2))
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             vm.onQueryChange("shel")
             // Loading flips synchronously, before the 250ms debounce fires.
             assertTrue(vm.state.value is GigSearchUiState.Loading)
@@ -124,7 +135,7 @@ class GigSearchViewModelTest {
                     search = "zzzz",
                 )
             } returns NetworkResult.Success(GigsListResponse(emptyList(), 0))
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             vm.onQueryChange("zzzz")
             advanceUntilIdle()
             assertTrue(vm.state.value is GigSearchUiState.Empty)
@@ -144,7 +155,7 @@ class GigSearchViewModelTest {
                     search = "shel",
                 )
             } returns NetworkResult.Failure(NetworkError.Server(500, null))
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             vm.onQueryChange("shel")
             advanceUntilIdle()
             assertTrue(vm.state.value is GigSearchUiState.Error)
@@ -176,7 +187,7 @@ class GigSearchViewModelTest {
                     search = "walk",
                 )
             } returns NetworkResult.Success(GigsListResponse(listOf(dogGig()), 1))
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             vm.onQueryChange("walk")
             advanceUntilIdle()
             vm.selectCategory(GigsCategory.PetCare)
@@ -189,7 +200,7 @@ class GigSearchViewModelTest {
 
     @Test fun select_category_without_query_does_not_fetch() =
         runTest(dispatcher) {
-            val vm = GigSearchViewModel(repo)
+            val vm = GigSearchViewModel(tasks)
             vm.selectCategory(GigsCategory.PetCare)
             advanceUntilIdle()
             assertEquals(GigsCategory.PetCare, vm.activeCategory.value)

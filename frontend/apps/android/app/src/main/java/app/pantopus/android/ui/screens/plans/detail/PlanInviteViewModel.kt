@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.plans.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.api.models.plans.PlanInviteBody
 import app.pantopus.android.data.api.models.plans.PlanInviteCandidateDto
 import app.pantopus.android.data.api.models.plans.PlanInviteListDto
@@ -63,6 +64,10 @@ data class PlanInviteUi(
     val showsOpenLink: Boolean = false,
     /** "I say yes first" as the host set it before the link exists (it starts on at a home); the server's once it does. */
     val yesFirstDraft: Boolean = false,
+    /** The people for the words typed are on their way; [people] are still the last answer. */
+    val searching: Boolean = false,
+    /** Why the people couldn't be searched; null when they were. */
+    val searchProblem: String? = null,
     /** The open link is being made, copied or changed. */
     val openLinkBusy: Boolean = false,
     /** The open link, ready for the share sheet. */
@@ -236,6 +241,7 @@ class PlanInviteViewModel
                                 load = PlanInviteLoad.Loaded,
                                 list = list.data,
                                 people = (people as? NetworkResult.Success)?.data?.people ?: it.people,
+                                searchProblem = (people as? NetworkResult.Failure)?.error?.searchFailure(),
                             )
                         it.list == null -> it.copy(load = PlanInviteLoad.Failed((list as NetworkResult.Failure).error.planMessage))
                         else -> it
@@ -246,16 +252,29 @@ class PlanInviteViewModel
 
         /** The search box: a name narrows the people list after a short pause; an address offers "Invite by email". */
         fun editQuery(text: String) {
+            val sameWords = text.trim() == _ui.value.searchText
             _ui.update { it.copy(query = text, error = null) }
+            if (!sameWords) searchPeople(after = SEARCH_PAUSE_MS)
+        }
+
+        /** Try again after a search that failed. */
+        fun retrySearch() = searchPeople(after = 0L)
+
+        private fun searchPeople(after: Long) {
             searchJob?.cancel()
+            _ui.update { it.copy(searching = false, searchProblem = null) }
             if (_ui.value.emailInQuery != null) return
+            _ui.update { it.copy(searching = true) }
             searchJob =
                 viewModelScope.launch {
-                    delay(SEARCH_PAUSE_MS)
-                    val typed = _ui.value.searchText
-                    val found = repository.invitePeople(planId, typed)
-                    if (found is NetworkResult.Success && typed == _ui.value.searchText) {
-                        _ui.update { it.copy(people = found.data.people) }
+                    delay(after)
+                    val found = repository.invitePeople(planId, _ui.value.searchText)
+                    _ui.update {
+                        when (found) {
+                            is NetworkResult.Success -> it.copy(searching = false, people = found.data.people)
+                            is NetworkResult.Failure ->
+                                it.copy(searching = false, people = emptyList(), searchProblem = found.error.searchFailure())
+                        }
                     }
                 }
         }
@@ -280,6 +299,8 @@ class PlanInviteViewModel
                 return
             }
             _ui.update { it.copy(chosenEmails = it.chosenEmails + email, query = "", error = null) }
+            // The box is empty again: everyone the host knows, not who the address's first letters matched.
+            searchPeople(after = 0L)
         }
 
         fun removeEmail(email: String) {

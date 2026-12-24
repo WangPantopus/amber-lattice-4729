@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.businesses.money
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.CounterQrDto
 import app.pantopus.android.data.api.models.businesses.CreateBusinessInvoiceLineItem
@@ -370,7 +371,7 @@ class SendMoneyViewModel
             if (_recipient.value != null) return
             val query = _recipientQuery.value.trim()
             _recipientSearchError.value = null
-            _recipientOptions.value = emptyList()
+            // The people for the letters before stay until the new ones come, so the list doesn't blink.
             _isSearchingRecipients.value = true
             recipientSearch =
                 viewModelScope.launch {
@@ -380,7 +381,10 @@ class SendMoneyViewModel
                     if (!isActive) return@launch
                     when (result) {
                         is NetworkResult.Success -> _recipientOptions.value = result.data.people
-                        is NetworkResult.Failure -> _recipientSearchError.value = "Couldn't load recipients. Please try again."
+                        is NetworkResult.Failure -> {
+                            _recipientOptions.value = emptyList()
+                            _recipientSearchError.value = result.error.searchFailure("Couldn't load recipients. Please try again.")
+                        }
                     }
                     _isSearchingRecipients.value = false
                 }

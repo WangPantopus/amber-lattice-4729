@@ -72,7 +72,7 @@ class PostGigV1ViewModelTest {
                 center = listOf(place.longitude, place.latitude),
                 kind = "address",
             )
-        coEvery { geoApi.autocomplete(any()) } returns GeoAutocompleteResponse(listOf(suggestion))
+        coEvery { geoApi.autocomplete(any(), any(), any(), any()) } returns GeoAutocompleteResponse(listOf(suggestion))
         coEvery { geoApi.resolve(any()) } returns
             GeoResolveResponse(
                 NormalizedAddress(
