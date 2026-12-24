@@ -1105,6 +1105,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Refunds asked for on an order ───
+  // Every 5 minutes: ends the requests a shop didn't answer in time and reminds it a day before
+  // (services/businessCommerce/orderHelp.js). Whatever the switch order_help says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('orderHelp', () => require('../services/businessCommerce/orderHelp').runOrderHelp()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Assistant: standing pickup reminders ───
   // Hourly at :12: household members someone asked Pantopus to remind, at the member's evening
   // briefing time the evening before each pickup day the household set (services/ai/rules.js).

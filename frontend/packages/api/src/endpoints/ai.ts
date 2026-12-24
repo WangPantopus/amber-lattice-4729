@@ -424,6 +424,8 @@ export interface NeedsYouToday {
   lead: NeedItem | null;
   more: NeedItem[];
   more_line: string | null;
+  /** The same line for a page that keeps another item first: it counts and names all the others. */
+  more_line_kept?: string | null;
   page_line: string | null;
   groups: { key: string; title: string }[];
   quiet: { title: string; line: string | null } | null;

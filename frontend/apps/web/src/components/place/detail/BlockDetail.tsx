@@ -174,7 +174,7 @@ function InviteForm({ homeId, remaining, cap }: { homeId: string; remaining: num
 
 // The Founding Neighbor tier: first 5 in the block, within 21 days of the
 // first. A threshold makes a goal; the deadline makes a reason to act today.
-function FoundingLine({ founding }: { founding: NonNullable<BlockStatus['founding']> }) {
+function FoundingLine({ founding, canInvite }: { founding: NonNullable<BlockStatus['founding']>; canInvite: boolean }) {
   const ends = founding.window_ends_at ? new Date(founding.window_ends_at) : null;
   const daysLeft = ends ? Math.max(0, Math.ceil((ends.getTime() - Date.now()) / 86400000)) : null;
   if (founding.is_founding) {
@@ -189,7 +189,7 @@ function FoundingLine({ founding }: { founding: NonNullable<BlockStatus['foundin
     return (
       <div className="mt-3 rounded-xl bg-app-surface-sunken px-3 py-2 text-[13px] text-app-text-strong">
         <span className="font-semibold">{founding.slots_open} Block Founder {founding.slots_open === 1 ? 'slot' : 'slots'} still open on this block</span>
-        {daysLeft != null ? <span className="text-app-text-secondary"> · closes in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}. Invite a home below.</span> : null}
+        {daysLeft != null ? <span className="text-app-text-secondary"> · closes in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}.{canInvite ? ' Invite a home below.' : ''}</span> : null}
       </div>
     );
   }
@@ -197,6 +197,7 @@ function FoundingLine({ founding }: { founding: NonNullable<BlockStatus['foundin
 }
 
 function FoundersCard({ block, homeId }: { block: BlockStatus; homeId: string }) {
+  const canInvite = block.invites_by_mail !== false;
   const established = block.established_at
     ? new Date(block.established_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
     : null;
@@ -217,7 +218,7 @@ function FoundersCard({ block, homeId }: { block: BlockStatus; homeId: string })
           </div>
         </div>
       </div>
-      {block.founding ? <FoundingLine founding={block.founding} /> : null}
+      {block.founding ? <FoundingLine founding={block.founding} canInvite={canInvite} /> : null}
       {/* The two raw insider counts. `rent_reports` is deliberately its
           own reading rather than only a meter fill: it is what the Real
           Rent benchmark is waiting on, and a founder deciding whether to
@@ -240,7 +241,7 @@ function FoundersCard({ block, homeId }: { block: BlockStatus; homeId: string })
           ))}
         </div>
       )}
-      <InviteForm homeId={homeId} remaining={block.invites_remaining ?? 0} cap={block.invites_weekly_cap ?? null} />
+      {canInvite && <InviteForm homeId={homeId} remaining={block.invites_remaining ?? 0} cap={block.invites_weekly_cap ?? null} />}
     </div>
   );
 }

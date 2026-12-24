@@ -25,7 +25,7 @@ export default function PlaceQuestion({ ideas, typed, onType, headingId, bare = 
   const type = named('type_place') ?? null;
   return (
     <WhereAreYou headingId={headingId} title={title} line={line} note={note} use={named('use_location') ?? 'Use my location'} type={type} field={WORDS.field}
-      deniedWords={type === null ? WORDS.deniedFriends : WORDS.denied} finding={ideas.locating} denied={ideas.denied} busy={busy} typed={typed} onType={onType}
+      deniedWords={type === null ? WORDS.deniedFriends : WORDS.denied} finding={ideas.locating} denied={ideas.denied} busy={busy} typed={typed} onType={(words) => { ideas.typing(); onType(words); }}
       onUseLocation={ideas.locate} onPlace={(text) => ideas.lookIn({ kind: 'typed', text })} trouble={trouble} />
   );
 }
