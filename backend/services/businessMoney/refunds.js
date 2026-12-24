@@ -335,6 +335,12 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   if (!priorRequest) {
     const refusal = amountRefusal(refundable, amount);
     if (refusal) throw refusal;
+    // More was refunded by hand at Stripe than could be recorded (returnedRefunds.js): so much isn't left there any more, and a
+    // refund of it would wait for ever.
+    const extra = (await require('../returnedRefunds').ofPayments([payment])).get(payment.id)?.extra || 0;
+    if (extra > 0 && (amount ?? left) > left - extra) {
+      throw fail(409, 'REFUND_NEEDS_PANTOPUS', "Pantopus already refunded more of this payment, so it can't be refunded here. Write to Pantopus.");
+    }
     if (amount === left) amount = null;
   }
 

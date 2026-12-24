@@ -4,10 +4,11 @@
  * What became of a refund that the customer's bank sent back (services/paymentRefundService notes it on the refund's own row,
  * "Refund".metadata.returned). The one place that says what really reached a customer, for the order, the receipt and the shop:
  *
- *   returned: { at, status, repaid: [{ id, status, cents }], extra: [{ id, cents }], settled: { at, by, note }, log, told, telling_at }
+ *   returned: { rev, at, status, repaid: [{ id, status, cents, at }], extra: [the same], settled: { at, by, note, cents }, log, told, telling_at }
  *
  * `repaid`: refunds made by hand at Stripe in its place, in one or more parts. `extra`: what was refunded there beyond what was owed
- * and can't be recorded. `settled`: an admin said that it was settled another way.
+ * and can't be recorded. `settled`: an admin said that so much of it was settled another way; whatever is owed beyond that, is owed.
+ * `rev` goes up with every change: a change is saved only on the note as it was read.
  *
  * Payment.refunded_amount never goes down: it is what the payee gave back, and their share is worked out from it. So it isn't what
  * the customer has: use `reachedOf` for anything a customer reads.
@@ -20,7 +21,10 @@ const FAILED = ['failed', 'canceled'];
 const FIELDS = 'id, payment_id, stripe_refund_id, amount, refund_status, created_at, refund_succeeded_at, metadata';
 const sum = (rows, of) => rows.reduce((total, row) => total + of(row), 0);
 
-/** How one refund that came back stands, in cents: { cents, made, again, settled, owed, extra }, or null for one that didn't come back. Pure. */
+/**
+ * How one refund that came back stands, in cents, or null for one that didn't come back: { cents, made (reached them after all), again
+ * (made again, not confirmed), settled, owed, extra (refunded beyond it), over (settled another way, and refunded as well) }. Pure.
+ */
 function standOf(refund) {
   const note = refund?.metadata?.returned;
   if (!note) return null;
@@ -29,16 +33,26 @@ function standOf(refund) {
   const made = Math.min(cents, sum(repaid.filter((one) => one.status === 'succeeded'), (one) => one.cents));
   const again = Math.min(cents - made, sum(repaid.filter((one) => PENDING.includes(one.status)), (one) => one.cents));
   const left = cents - made - again;
-  return { cents, made, again, settled: note.settled ? left : 0, owed: note.settled ? 0 : left, extra: sum(note.extra || [], (one) => one.cents) };
+  const said = note.settled ? note.settled.cents ?? left : 0;
+  const settled = Math.min(left, said);
+  return { cents, made, again, settled, owed: left - settled, extra: sum((note.extra || []).filter((one) => one.status === 'succeeded'), (one) => one.cents), over: said - settled };
 }
 
-/** The same for all the refunds of one payment: { cents, made, again, settled, owed, extra, at }, or null when none came back. Pure. */
+/** The same for all the refunds of one payment, or null when none came back. Pure. */
 function standOfAll(refunds) {
-  const back = refunds.map((refund) => ({ stand: standOf(refund), at: refund.metadata?.returned?.at })).filter(({ stand }) => stand);
+  const back = refunds.map((refund) => ({ stand: standOf(refund) })).filter(({ stand }) => stand);
   if (!back.length) return null;
   const total = (key) => sum(back, ({ stand }) => stand[key]);
-  return { cents: total('cents'), made: total('made'), again: total('again'), settled: total('settled'), owed: total('owed'), extra: total('extra'),
-    at: back.map(({ at }) => at).filter(Boolean).sort().pop() || null };
+  return { cents: total('cents'), made: total('made'), again: total('again'), settled: total('settled'), owed: total('owed'), extra: total('extra'), over: total('over') };
+}
+
+/** When the last of a payment's refunds that did reach the customer went to them (ms), or null. Pure. */
+function lastReachedAt(refunds) {
+  const times = refunds.flatMap((refund) => {
+    const note = refund.metadata?.returned;
+    return note ? [...(note.repaid || []), ...(note.extra || [])].filter((one) => one.status === 'succeeded').map((one) => one.at) : [refund.refund_succeeded_at];
+  }).map((at) => Date.parse(at)).filter(Number.isFinite);
+  return times.length ? Math.max(...times) : null;
 }
 
 /** How the returned refunds of these payments stand: payment id → standOfAll. Throws when they can't be read: nothing may say "refunded" then. */
@@ -76,11 +90,14 @@ const money = (cents) => require('./businessMoney/shared').money(cents);
  */
 function customerLines(returned, refunded) {
   const line = (key, label, cents) => (cents > 0 ? [{ key, label, cents, text: money(cents) }] : []);
+  const note = returned.owed > 0 ? `Your bank sent ${money(returned.owed)} back, and Pantopus has to look at it.`
+    : returned.again > 0 ? `Your bank sent a refund back. Pantopus is refunding ${money(returned.again)} again.` : null;
   return {
     lines: [...line('refunded', 'Refunded', refunded), ...line('again', 'Being refunded again', returned.again), ...line('sent_back', 'Sent back by your bank', returned.owed),
       ...line('settled', 'Settled another way', returned.settled)],
-    note: returned.owed > 0 ? `Your bank sent ${money(returned.owed)} back, and Pantopus has to look at it.`
-      : returned.again > 0 ? `Your bank sent a refund back. Pantopus is refunding ${money(returned.again)} again.` : null,
+    note,
+    // The same for a line of its own, where nothing is drawn: with what was settled another way.
+    words: note?.replace(/\.$/, '') || (returned.settled > 0 ? `${money(returned.settled)} was settled another way` : null),
   };
 }
 
@@ -98,7 +115,7 @@ function shopNote(returned, firstName) {
  * customer: { id, refund_id, payment_id, about, returned_at, cents, …Text, repaid, settled, log }.
  */
 async function listForAdmins({ id = null, limit = 100 } = {}) {
-  let query = supabaseAdmin.from('Refund').select(`${FIELDS}, payment:payment_id(id, sold_type, payment_type, metadata)`).not('metadata->>returned', 'is', null);
+  let query = supabaseAdmin.from('Refund').select(`${FIELDS}, payment:payment_id(id, sold_type, payment_type, dispute_status, metadata)`).not('metadata->>returned', 'is', null);
   if (id) query = query.eq('id', id);
   const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
   if (error) throw new Error(`Returned refunds read failed: ${error.message}`);
@@ -116,11 +133,11 @@ async function listForAdmins({ id = null, limit = 100 } = {}) {
     const number = numberOf.get(row.payment?.metadata?.order_id);
     return {
       id: row.id, refund_id: row.stripe_refund_id, payment_id: row.payment_id, about: number ? `Order ${number}` : String(row.payment?.sold_type || row.payment?.payment_type || 'payment').replace(/_/g, ' '),
-      returned_at: note.at, ...stand, cents_text: money(stand.cents), owed_text: money(stand.owed), settled_cents: stand.settled, settled: Boolean(note.settled),
-      can_settle: stand.owed > 0, repaid: (note.repaid || []).map((one) => ({ refund_id: one.id, status: one.status, cents: one.cents, text: money(one.cents) })),
-      log: steps(row).map((step) => ({ did: step.did, at: step.at, by: nameOf.get(step.by) || 'An admin', note: step.note || null })),
+      returned_at: note.at, ...stand, cents_text: money(stand.cents), owed_text: money(stand.owed), settled_cents: stand.settled, settled: Boolean(note.settled), owed_cents: stand.owed,
+      can_settle: stand.owed > 0, dispute: row.payment?.dispute_status || null, repaid: (note.repaid || []).map((one) => ({ refund_id: one.id, status: one.status, cents: one.cents, text: money(one.cents) })),
+      log: steps(row).map((step) => ({ did: step.did, text: step.cents ? money(step.cents) : null, at: step.at, by: nameOf.get(step.by) || 'An admin', note: step.note || null })),
     };
   }).sort((a, b) => (b.owed > 0) - (a.owed > 0));
 }
 
-module.exports = { listForAdmins, PENDING, FAILED, FIELDS, standOf, standOfAll, ofPayments, reachedOf, asReached, customerLines, shopNote };
+module.exports = { listForAdmins, lastReachedAt, PENDING, FAILED, FIELDS, standOf, standOfAll, ofPayments, reachedOf, asReached, customerLines, shopNote };

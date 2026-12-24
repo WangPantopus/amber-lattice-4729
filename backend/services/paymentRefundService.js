@@ -320,52 +320,76 @@ async function refundRows(receipts) {
 // ids that are therefore no refunds of their own. Pure. What was noted before stays where it was, with its status of now.
 function repayments(captured, returned, rows, found, recorded) {
   if (!returned.length) return { plan: new Map(), apart: new Set() };
-  const statusOf = new Map(found.map(r => [r.id, r.status]));
+  const nowOf = new Map(found.map(r => [r.id, r]));
+  const now = r => ({ ...r, status: nowOf.get(r.id)?.status || r.status, at: r.at || nowOf.get(r.id)?.createdAt || null });
   const plan = new Map(returned.map(one => {
     const note = noteOf(rows.get(one.id)) || {};
-    return [one.id, { repaid: (note.repaid || []).map(r => ({ ...r, status: statusOf.get(r.id) || r.status })), extra: [...(note.extra || [])] }];
+    return [one.id, { repaid: (note.repaid || []).map(now), extra: (note.extra || []).map(now) }];
   }));
-  const apart = new Set([...returned.map(one => one.id), ...[...plan.values()].flatMap(({ repaid, extra }) => [...repaid, ...extra].map(r => r.id))]);
+  const noted = new Map();
+  for (const { repaid, extra } of plan.values()) for (const r of [...repaid, ...extra]) noted.set(r.id, (noted.get(r.id) || 0) + r.cents);
+  const apart = new Set([...returned.map(one => one.id), ...noted.keys()]);
   // Also of one that an admin called settled: whatever is refunded by hand after all is still no refund of the payee's.
   const owedOn = one => Math.max(0, one.amountCents - cents(plan.get(one.id).repaid.filter(r => !unpaid(r.status)), r => r.cents));
   const byAge = (x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt);
   // Never one recorded before: it was a refund of its own while nothing had come back.
   const byHand = found.filter(r => !r.requestId && !apart.has(r.id) && !unpaid(r.status) && !recorded.some(row => row.provider_refund_id === r.id)).sort(byAge);
+  // One for several that came back is noted on each of them, one after the other. When that stopped halfway, the rest of it is noted now.
+  const halfway = found.filter(r => noted.has(r.id) && noted.get(r.id) < r.amountCents && !unpaid(r.status)).sort(byAge);
   let standing = cents(returned) + cents(found.filter(r => !apart.has(r.id) && !byHand.includes(r) && !unpaid(r.status)));
-  for (const made of byHand) {
+  for (const made of [...halfway, ...byHand]) {
+    const already = noted.get(made.id) || 0;
     const open = [...returned].sort(byAge).filter(one => Date.parse(one.createdAt) < Date.parse(made.createdAt) && owedOn(one) > 0);
     const owed = cents(open, owedOn);
-    const own = made.amountCents > owed && standing + made.amountCents <= captured;
+    const own = !already && made.amountCents > owed && standing + made.amountCents <= captured;
     if (own) { standing += made.amountCents; continue; }
     apart.add(made.id);
-    let left = made.amountCents;
+    let left = made.amountCents - already;
+    const part = amount => ({ id: made.id, status: made.status, cents: amount, at: made.createdAt });
     const exact = open.find(one => owedOn(one) === left);
     for (const one of exact ? [exact] : open) {
-      const part = Math.min(left, owedOn(one));
-      if (part > 0) plan.get(one.id).repaid.push({ id: made.id, status: made.status, cents: part });
-      left -= part;
+      const mine = Math.min(left, owedOn(one));
+      if (mine > 0) plan.get(one.id).repaid.push(part(mine));
+      left -= mine;
     }
-    if (left > 0) plan.get((open.at(-1) || [...returned].sort(byAge).at(-1)).id).extra.push({ id: made.id, cents: left });
+    if (left > 0) plan.get((open.at(-1) || [...returned].sort(byAge).at(-1)).id).extra.push(part(left));
   }
   return { plan, apart };
 }
-// Several events say it at the same moment: only the one that finds the note as it was read saves it, and goes on.
-async function saveReturned(row, was, returned) {
+// Several events say it at the same moment: only the one that finds the note as it was read saves it. Answers whether it did.
+async function saveReturned(row, was, next) {
+  const returned = { ...next, rev: (was?.rev || 0) + 1 };
   const save = db.from('Refund').update({ metadata: { ...row.metadata, returned } }).eq('id', row.id);
-  const { data, error } = await (was ? save.eq('metadata->returned', JSON.stringify(was)) : save.is('metadata->>returned', null)).select('id');
+  const { data, error } = await (!was ? save.is('metadata->>returned', null) : was.rev ? save.eq('metadata->returned->>rev', String(was.rev))
+    : save.not('metadata->>returned', 'is', null).is('metadata->returned->>rev', null)).select('id');
   if (error) throw fail('A returned refund could not be saved.', 503, 'refund_save_pending');
   return data.length > 0;
 }
+// Notes on one that came back what stands at Stripe now. Answers false when somebody else changed the note meanwhile.
 async function noteReturned(payment, one, row, { repaid, extra }) {
   if (!row) {
     logger.error('A returned refund has no row of its own', { paymentId: payment.id, refundId: one.id });
-    return;
+    return true;
   }
   const was = noteOf(row);
   const same = was && JSON.stringify([was.repaid || [], was.extra || []]) === JSON.stringify([repaid, extra]);
-  if (same) return;
+  if (same) return true;
   const next = { ...was, at: was?.at || new Date().toISOString(), status: one.status, ...(repaid.length ? { repaid } : {}), ...(extra.length ? { extra } : {}) };
-  if (await saveReturned(row, was, next) && !was) logger.error('A refund that had gone through was sent back by the bank', { paymentId: payment.id, refundId: one.id, amountCents: one.amountCents });
+  const saved = await saveReturned(row, was, next);
+  if (saved && !was) logger.error('A refund that had gone through was sent back by the bank', { paymentId: payment.id, refundId: one.id, amountCents: one.amountCents });
+  return saved;
+}
+// The same for all of a payment's, together: which refunds made by hand stand in for which. Read again when a note changed
+// meanwhile, and in the end refused, so that Stripe sends its message again: nothing that was refunded may go unnoticed.
+async function noteAllReturned(payment, returned, found, recorded) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const rows = await refundRows(returned);
+    const { plan, apart } = repayments(capturedFeeCents(payment) ?? payment.amount_total, returned, rows, found, recorded);
+    let saved = true;
+    for (const one of returned) saved = saved && await noteReturned(payment, one, rows.get(one.id), plan.get(one.id));
+    if (saved) return { rows, apart };
+  }
+  throw fail('A returned refund could not be saved.', 503, 'refund_save_pending');
 }
 // The admins hear of each once, and again whenever what they should do has changed: a part was repaid, what was made in
 // its place didn't go through either, more was refunded than was owed, or the same payment was refunded again since (the
@@ -374,36 +398,47 @@ async function noteReturned(payment, one, row, { repaid, extra }) {
 async function tellReturned(paymentId) {
   const { data, error } = await db.from('Refund').select(returnedRefunds.FIELDS).eq('payment_id', paymentId);
   if (error) throw fail('Refund recovery is unavailable.', 503);
-  for (const row of (data || []).filter(noteOf)) {
+  if (!(data || []).some(noteOf)) return;
+  const payment = await paymentById(paymentId);
+  const dispute = !payment.dispute_id ? null : payment.dispute_status === 'lost' ? 'lost' : ['won', 'warning_closed'].includes(payment.dispute_status) ? null : 'open';
+  for (const row of data.filter(noteOf)) {
     const note = noteOf(row);
     const stand = returnedRefunds.standOf(row);
-    const since = data.filter(r => !noteOf(r) && !unpaid(r.refund_status) && Date.parse(r.created_at) > Date.parse(note.at))
+    // Whatever else was refunded after this one, also before the bank's answer came: somebody may have meant to make it good.
+    const since = data.filter(r => !noteOf(r) && !unpaid(r.refund_status) && Date.parse(r.created_at) > Date.parse(row.created_at))
       .map(r => ({ id: r.stripe_refund_id, cents: r.amount, at: r.created_at })).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
     const failed = (note.repaid || []).filter(r => unpaid(r.status)).map(r => r.id);
-    const extra = note.extra || [];
-    const beyond = [...extra.map(r => r.id), ...(note.stuck ? ['stuck'] : [])];
-    // Once it is made up, only what was refunded beyond it is still worth a word.
+    const extra = (note.extra || []).filter(r => r.status === 'succeeded');
+    const beyond = [...extra.map(r => r.id), ...(stand.over > 0 ? [`over ${stand.over}`] : []), ...(note.stuck ? ['stuck'] : [])];
+    // Once it is made up, only what was paid beyond it is still worth a word.
     const open = stand.owed > 0 || stand.again > 0;
-    const about = open ? [stand.owed, ...failed, ...since.map(r => r.id), ...beyond].join('|') : beyond.join('|');
+    const about = open ? [stand.owed, ...failed, ...since.map(r => r.id), ...(dispute ? [`dispute ${dispute}`] : []), ...beyond].join('|') : beyond.join('|');
     if (!about || (open && !stand.owed && !since.length && !beyond.length) || note.told === about || Date.parse(note.telling_at) > Date.now() - TELLING_MS) continue;
     const telling = { ...note, telling_at: new Date().toISOString() };
     if (!(await saveReturned(row, note, telling))) continue;
     // eslint-disable-next-line global-require
-    const told = await require('./adminAlerts').notifyRefundSentBack({ paymentId, refundId: row.stripe_refund_id, refundRowId: row.id, stand, failed, since: open ? since : [], extra, stuck: Boolean(note.stuck), first: !note.told })
-      .catch(() => false);
+    const told = await require('./adminAlerts').notifyRefundSentBack({ payment, refundId: row.stripe_refund_id, refundRowId: row.id, returnedAt: note.at, stand, failed,
+      since: open ? since : [], extra, dispute: open ? dispute : null, stuck: Boolean(note.stuck), first: !note.told }).catch(() => false);
     if (!told) {
       logger.error('The admins were not told of a returned refund', { paymentId, refundId: row.stripe_refund_id });
       continue;
     }
     const { telling_at: _over, ...rest } = telling;
-    await saveReturned(row, telling, { ...rest, told: about });
+    await saveReturned({ ...row, metadata: { ...row.metadata, returned: telling } }, { ...telling, rev: (note.rev || 0) + 1 }, { ...rest, told: about });
   }
 }
-// What stands at Stripe doesn't add up with what is recorded: the admins hear that too, once.
-async function noteStuck(paymentId, refundId, error) {
-  const row = error.dbCode === 'PT409' ? (await refundRows([{ id: refundId }])).get(refundId) : null;
+// What stands at Stripe doesn't add up with what is recorded: the admins hear that too, once. After a lost dispute it never
+// does (what the bank took is counted as refunded, and is no refund at Stripe), and nothing is wrong.
+async function noteStuck(payment, refundId, error) {
+  const row = error.dbCode === 'PT409' && payment.dispute_status !== 'lost' ? (await refundRows([{ id: refundId }])).get(refundId) : null;
   if (noteOf(row) && !noteOf(row).stuck) await saveReturned(row, noteOf(row), { ...noteOf(row), stuck: true });
-  await tellReturned(paymentId);
+  await afterRecorded(payment);
+}
+async function clearStuck(returned) {
+  for (const row of (await refundRows(returned)).values()) {
+    const { stuck, ...rest } = noteOf(row) || {};
+    if (stuck) await saveReturned(row, noteOf(row), rest);
+  }
 }
 // For the recovery job: the payments with a returned refund whose email didn't go out, or that came back within a week.
 async function returnedUntold(limit = 50) {
@@ -419,19 +454,19 @@ async function reconcile(paymentId) {
   const records = await localRecords(payment);
   const found = await discover(payment, records.requests);
   const returned = found.filter(r => cameBack(r, records.receipts));
-  const rows = await refundRows(returned);
-  const { plan, apart } = repayments(capturedFeeCents(payment) ?? payment.amount_total, returned, rows, found, records.receipts);
-  for (const one of returned) await noteReturned(payment, one, rows.get(one.id), plan.get(one.id));
+  const { rows, apart } = await noteAllReturned(payment, returned, found, records.receipts);
   const receipts = found.filter(r => !apart.has(r.id) && !alreadyRecorded(payment, r, records.receipts));
   let result;
   try {
     result = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id,
       p_expected: snapshot(payment), p_receipts: receipts });
   } catch (error) {
-    if (returned.length) await noteStuck(payment.id, returned[0].id, error).catch(err => logger.warn('A returned refund was not told of', { paymentId, error: err.message }));
+    if (returned.length) await noteStuck(payment, returned[0].id, error).catch(err => logger.warn('A returned refund was not told of', { paymentId, error: err.message }));
     throw error;
   }
   payment = result.payment;
+  // It adds up again.
+  if ([...rows.values()].some(row => noteOf(row)?.stuck)) await clearStuck(returned);
   await afterRecorded(payment);
   return { payment, receipts };
 }
@@ -548,19 +583,24 @@ async function reconcileEvent({ paymentIntentId, chargeId }) {
 }
 // An admin says that what came back was settled another way (paid by hand, by their bank, or not wanted), or takes that
 // back. Kept on the refund itself, with who said it and when; every step stays in `log`. It moves no money.
-async function settleReturned(refundRowId, { settled, note = null, adminId }) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+async function settleReturned(refundRowId, { settled, owedCents = null, note = null, adminId }) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     const { data: row, error } = await db.from('Refund').select(returnedRefunds.FIELDS).eq('id', refundRowId).maybeSingle();
     if (error) throw fail('Refund recovery is unavailable.', 503);
     const was = noteOf(row);
     if (!was) throw fail('This refund was not sent back.', 404, 'NOT_FOUND');
-    if (Boolean(was.settled) === settled) return row;
-    if (settled && returnedRefunds.standOf(row).owed <= 0) throw fail('Nothing is owed on this refund any more.', 409, 'NOTHING_OWED');
-    const step = { at: new Date().toISOString(), by: adminId, note: note || null };
+    const stand = returnedRefunds.standOf(row);
+    if (settled ? was.settled && stand.owed <= 0 : !was.settled) return row;
+    if (settled && stand.owed <= 0) throw fail('Nothing is owed on this refund any more.', 409, 'NOTHING_OWED');
+    // So much was settled as they saw to be owed. What comes back after that, or what is owed beyond it, is owed.
+    if (settled && owedCents !== stand.owed) throw fail(`What is owed has changed: it is ${require('./businessMoney/shared').money(stand.owed)} now. Look at it again.`, 409, 'OWED_CHANGED');
+    const step = { at: new Date().toISOString(), by: adminId, note: note || null, cents: settled ? stand.owed : stand.settled };
     const { settled: _before, ...rest } = was;
-    const next = { ...rest, ...(settled ? { settled: step } : {}), log: [...(was.log || []), { ...step, did: settled ? 'settled' : 'undone' }] };
+    const next = { ...rest, ...(settled ? { settled: { ...step, cents: stand.settled + stand.owed } } : {}), log: [...(was.log || []), { ...step, did: settled ? 'settled' : 'undone' }] };
     if (await saveReturned(row, was, next)) {
-      await require('./businessCommerce/orderEvents').refundChanged(await paymentById(row.payment_id).catch(() => null));
+      const payment = await paymentById(row.payment_id).catch(() => null);
+      await tellReturned(row.payment_id).catch(err => logger.warn('A returned refund was not told of', { paymentId: row.payment_id, error: err.message }));
+      await require('./businessCommerce/orderEvents').refundChanged(payment);
       return { ...row, metadata: { ...row.metadata, returned: next } };
     }
   }

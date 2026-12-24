@@ -47,6 +47,7 @@ const PAYING_MS = 5 * 60 * 1000;
 // A bank shows a refund within days; after this it isn't "coming back" any more.
 const ON_ITS_WAY_MS = 14 * DAY_MS;
 const BEFORE_PICKUP = ['accepted', 'preparing', 'ready'];
+const DECIDED = ['won', 'lost', 'warning_closed'];
 const FIELDS = 'id, user_id, kind, status, subject, due_at, outcome, created_at, updated_at, closed_at';
 
 const REASONS = [
@@ -102,7 +103,7 @@ async function moneyOf(orders) {
   const ids = paid.map((order) => order.payment_id);
   const [payments, asked, refunds, gifts] = await Promise.all([
     shared.readByIds(ids, (some) => supabaseAdmin.from('Payment').select('*').in('id', some)),
-    shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, actor_mode, amount_cents, created_at').in('payment_id', some).eq('operation', 'refund')),
+    shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, actor_mode, amount_cents, provider_refund_id, created_at').in('payment_id', some).eq('operation', 'refund')),
     shared.readByIds(ids, (some) => supabaseAdmin.from('Refund').select(returnedRefunds.FIELDS).in('payment_id', some)),
     views.giftOf(orders),
   ]);
@@ -120,8 +121,6 @@ async function moneyOf(orders) {
     const cardPaid = taken ? payment.amount_total : 0;
     const given = taken ? payment.refunded_amount || 0 : 0;
     const cardBack = taken ? returnedRefunds.reachedOf(payment, back) : 0;
-    // One the bank sent back was made good after that day.
-    const last = Math.max(0, ...mine.flatMap((refund) => [refund.refund_succeeded_at, refund.metadata?.returned?.at]).map((at) => Date.parse(at)).filter(Number.isFinite));
     const requests = asked.filter((request) => request.payment_id === order.payment_id);
     return [order.id, {
       payment: taken ? payment : null, card: cardName(taken ? payment : null), gift,
@@ -131,24 +130,30 @@ async function moneyOf(orders) {
       paid: cardPaid + gift.paidCents, back: cardBack + gift.backCents,
       // What the shop could still give back: nothing goes back onto a gift card that was voided since.
       left: cardPaid - given + (gift.voided ? 0 : gift.paidCents - gift.backCents),
-      lastBackAt: last || null,
+      lastBackAt: returnedRefunds.lastReachedAt(mine),
       // A refund Stripe has yet to confirm: { cents, byShop }, one made again by hand among them.
-      pending: pendingOf(requests, back),
+      pending: pendingOf(requests, mine, back),
       failed: requests.filter((request) => FAILED.includes(request.status)),
       owed: back?.owed || 0, settled: back?.settled || 0,
     }];
   }));
 }
 
-/** The refund that is on its way: the shop's own or Pantopus's first, else one made again by hand. */
-function pendingOf(requests, back) {
+/** The refund that is on its way: the shop's own or Pantopus's first, also one made by hand at Stripe, else one made again by hand. */
+function pendingOf(requests, refunds, back) {
   const mine = requests.filter((request) => ACTIVE.includes(request.status));
-  if (mine.length) return { cents: mine.reduce((sum, request) => sum + (request.amount_cents || 0), 0), byShop: mine.some((request) => request.actor_mode === 'policy') };
+  const known = requests.map((request) => request.provider_refund_id);
+  const byHand = refunds.filter((refund) => ACTIVE.includes(refund.refund_status) && !refund.metadata?.returned && !known.includes(refund.stripe_refund_id));
+  const cents = mine.reduce((sum, request) => sum + (request.amount_cents || 0), 0) + byHand.reduce((sum, refund) => sum + refund.amount, 0);
+  if (cents > 0) return { cents, byShop: mine.some((request) => request.actor_mode === 'policy') };
   return back?.again > 0 ? { cents: back.again, byShop: false, again: true } : null;
 }
 
 /** Whether the shop can give anything back now: not once it was paid out, nor when the bank is involved. */
 const refundable = (m) => (m.cardLeft > 0 ? require('../businessMoney/refunds').refundableOf(m.payment).can_refund : m.giftLeft > 0);
+
+/** Whether the customer's bank is looking at the payment at this moment. */
+const inDispute = (m) => Boolean(m.payment?.dispute_id) && !DECIDED.includes(m.payment.dispute_status);
 
 /** Until when the shop could answer a request made now (ms), or null when it can't refund this order any more. */
 function answerBy(m, now) {
@@ -174,7 +179,8 @@ function stateOf(m, request, now) {
   if (m.settled > 0) return 'settled';
   const was = request?.outcome.state;
   if (was === 'ended') return 'cant_refund';
-  if (was === 'asked' && !(Date.parse(request.due_at) > now)) return 'no_answer';
+  // One the shop is refunding at this moment was answered in time.
+  if (was === 'asked' && !(Date.parse(request.due_at) > now) && !payingNow(request, now)) return 'no_answer';
   // The bank has the payment, or the shop was paid out after all: it can't answer any more, and Pantopus can.
   if (was === 'asked') return refundable(m) ? 'asked' : 'cant_refund';
   if (was === 'declined') return 'said_no';
@@ -183,8 +189,8 @@ function stateOf(m, request, now) {
   return (request?.outcome.asks || 0) < MOST_ASKS && answerBy(m, now) ? 'can_ask' : 'support';
 }
 
-/** Why the shop can't refund it any more: the bank has the payment (`dispute`), or it was paid out. */
-const whyNot = (m, request) => request?.outcome.ended || (m.payment?.dispute_id ? 'dispute' : 'paid_out');
+/** Why the shop can't refund it any more: the bank has the payment now (`dispute`), it had it (`disputed`: only Pantopus refunds such a one), or it was paid out. */
+const whyNot = (m) => (inDispute(m) ? 'dispute' : m.payment?.dispute_id ? 'disputed' : 'paid_out');
 
 /** Whether an order can be helped at all: with an account, accepted by the shop, and its card charged if one pays. */
 const helpable = (order, m) => Boolean(order.customer_user_id && order.accepted_at)
@@ -248,9 +254,11 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
         facts: m.back > 0 ? [`${money(m.back)} of your ${all} ${wayBack().over ? 'was refunded' : 'is coming back'}`] : [] };
     }
     case 'cant_refund':
-      return { ...out, ...(whyNot(m, request) === 'dispute' ? { title: 'Your bank is looking at this payment', line: `So ${name} can't refund it now.` }
+      return { ...out, ...(whyNot(m) === 'dispute' ? { title: 'Your bank is looking at this payment', line: `So ${name} can't refund it now.` }
         : { title: `${name} can't refund this any more`, line: 'Pantopus can look at it.' }), actions: [write] };
     case 'asked': {
+      // Too late to take it back, and not refunded yet (startRefund).
+      if (payingNow(request, now)) return { ...out, title: 'Refund requested', line: `${name} is refunding it right now`, facts: [`${left}, not refunded yet`] };
       const by = inZone(request.due_at, zone);
       return { ...out, title: 'Refund requested', line: `Waiting for ${name} to answer`, answer_by: iso(request.due_at),
         facts: [`${left}, not refunded yet`, `They can answer until ${dayAndTime(by, local)}`, ifTakenBack(m, request, now)], actions: [button('take_back_refund', 'Take it back', { id: order.id })] };
@@ -326,6 +334,12 @@ async function mayUse(order, { fresh }) {
 
 // ─── The shop's words ──────────────────────────────────────────────────────
 
+const CANT = {
+  dispute: "Their bank is looking at this payment, so you can't refund it now.",
+  disputed: "Their bank looked at this payment, so only Pantopus can refund it now.",
+  paid_out: "This order was paid out, so you can't refund it here any more. Pantopus can.",
+};
+
 /** `refund_ask`, as somebody who may refund reads it. `id`: which asking it is; a refund that starts from it names it (startRefund). */
 function askView(order, m, request, { firstName, zone, now }) {
   const state = stateOf(m, request, now.getTime());
@@ -343,7 +357,7 @@ function askView(order, m, request, { firstName, zone, now }) {
   if (state === 'no_answer') return { ...out, title: `${firstName} asked for ${money(m.left)} back`, line: "It wasn't answered in time." };
   if (state === 'cant_refund') {
     return { ...out, title: `${firstName} asked for ${money(m.left)} back`,
-      line: whyNot(m, request) === 'dispute' ? "Their bank is looking at this payment, so you can't refund it now." : "This order was paid out, so you can't refund it here any more. Pantopus can." };
+      line: CANT[whyNot(m)] };
   }
   // Refunded since, or taken back: the order itself says the first, and nobody waits any more after the second.
   return outcome.told ? { ...out, state: 'told', title: `A note from ${firstName}`, words: outcome.told.words, note_only: true } : null;
@@ -457,6 +471,8 @@ async function ask(order, body) {
 
 const ANSWERED = () => ALREADY_ANSWERED('This was already answered. The order has been brought up to date.');
 
+const nameOf = async (order) => (await views.businessCards([order]).catch(() => new Map())).get(order.id)?.name || 'The shop';
+
 /** "Take it back", until the shop has answered. */
 async function takeBack(order) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -464,7 +480,7 @@ async function takeBack(order) {
     if (request?.outcome.state === 'taken_back') return;
     if (state === 'no_answer') throw ALREADY_ANSWERED('The time to answer is over. The order has been brought up to date.');
     if (state !== 'asked') throw ANSWERED();
-    if (payingNow(request)) throw ALREADY_ANSWERED('They are refunding it right now. Look again in a moment.');
+    if (payingNow(request)) throw ALREADY_ANSWERED(`${await nameOf(order)} is refunding it right now. Look again in a moment.`);
     const at = new Date().toISOString();
     if (await save(order, request, { status: 'cancelled', closed_at: at, outcome: { ...request.outcome, state: 'taken_back' } })) return void await changed(order);
   }
@@ -500,8 +516,6 @@ async function goneWords(order, request, askId) {
   const state = request && askIdOf(request) === askId ? request.outcome.state : 'taken_back';
   if (state === 'declined') return 'You already said no to this.';
   if (state === 'timed_out') return 'The time to answer this is over.';
-  if (state === 'refunded') return 'This was already refunded.';
-  if (state === 'ended') return "This can't be refunded from here any more.";
   return `${first} took this back.`;
 }
 
@@ -512,13 +526,15 @@ async function goneWords(order, request, askId) {
  */
 async function startRefund(order, { askId, key, actorId }) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { request, state } = await standing(order);
+    const { m, request, state } = await standing(order);
     const same = request && askIdOf(request) === askId;
     const paying = same && payingNow(request);
     // Neither open nor gone: its money is on its way, or back.
     const paid = same && !['asked', 'no_answer', 'said_no', 'can_ask', 'support', 'cant_refund'].includes(state);
     if (same && request.outcome.paying?.key === key && (paying || paid || request.outcome.state === 'refunded')) return;
-    if (paid) throw refuse(409, 'ALREADY_ANSWERED', 'This was already refunded. The order has been brought up to date.');
+    if (paid) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered with a refund. The order has been brought up to date.');
+    // The bank has the payment, or it was paid out: refunding it anyway would be refused as well.
+    if (same && state === 'cant_refund') throw refuse(409, 'CANT_REFUND', CANT[whyNot(m)]);
     if (paying) throw refuse(409, 'REFUND_IN_PROGRESS', 'Somebody on your team is refunding this right now. Look again in a moment.');
     if (!same || state !== 'asked') {
       const words = same && state === 'no_answer' ? 'The time to answer this is over.' : await goneWords(order, request, askId);
@@ -615,7 +631,7 @@ async function answersFor(userId, now = Date.now()) {
   ]);
   const answers = (await standingOf(rows.filter((row) => ['declined', 'timed_out', 'ended'].includes(row.outcome.state)), now))
     .filter(({ state }) => ['said_no', 'no_answer', 'cant_refund'].includes(state))
-    .map(({ order, name, state, m, request }) => ({ order, name, state, cents: m.left, at: request.closed_at, why: state === 'cant_refund' ? whyNot(m, request) : null }));
+    .map(({ order, name, state, m, request }) => ({ order, name, state, cents: m.left, at: request.closed_at, why: state === 'cant_refund' ? whyNot(m) : null }));
   if (!on) return answers;
   const back = await read('Returned refunds', supabaseAdmin.from('Refund').select('amount, metadata, payment:payment_id!inner(payer_id, sold_type, metadata)')
     .eq('payment.payer_id', userId).eq('payment.sold_type', 'catalog_order').not('metadata->>returned', 'is', null).gte('metadata->returned->>at', since)
@@ -655,11 +671,18 @@ async function follow({ request, order, m, state }, now) {
   // Money went back, by whichever way: the customer hears of that already. Also what the bank has sent back since.
   if (m.given > 0 || m.giftBack > 0) return close({ state: 'refunded' });
   if (state === 'agreed') return null;
+  // The shop hears of a refund that failed also when the time is over: the next run ends the request then.
+  const { outcome } = request;
+  const failed = m.failed.filter((one) => Date.parse(one.created_at) > Date.parse(outcome.asked_at)).map((one) => one.id).sort().pop();
+  if (failed && outcome.failed_told !== failed) {
+    await tellShop(order, { title: "A refund didn't go through", key: `failed:${failed}` });
+    return save(order, request, { outcome: { ...outcome, failed_told: failed } });
+  }
   // Its time is over, or nobody but the bank or Pantopus can answer it now: the order says so, and the customer hears of it.
   if (['no_answer', 'cant_refund'].includes(state)) {
     // Somebody is refunding it this minute.
     if (payingNow(request, now)) return null;
-    if (!(await close(state === 'no_answer' ? { state: 'timed_out' } : { state: 'ended', ended: whyNot(m, request) }))) return null;
+    if (!(await close(state === 'no_answer' ? { state: 'timed_out' } : { state: 'ended', ended: whyNot(m) }))) return null;
     try {
       await tellCustomer(order, { key: String(request.outcome.asks) });
     } catch (err) {
@@ -669,12 +692,6 @@ async function follow({ request, order, m, state }, now) {
     }
     await changed(order);
     return true;
-  }
-  const { outcome } = request;
-  const failed = m.failed.filter((one) => Date.parse(one.created_at) > Date.parse(outcome.asked_at)).map((one) => one.id).sort().pop();
-  if (failed && outcome.failed_told !== failed) {
-    await tellShop(order, { title: "A refund didn't go through", key: `failed:${failed}` });
-    return save(order, request, { outcome: { ...outcome, failed_told: failed } });
   }
   const due = Date.parse(request.due_at);
   if (!outcome.reminded_at && now >= due - DAY_MS && Date.parse(outcome.asked_at) < due - DAY_MS - 2 * HOUR_MS) {

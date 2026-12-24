@@ -258,12 +258,11 @@ function givenBack(payment, gift) {
 function returnedKeys(order, payment, refunded) {
   const { returned } = payment || {};
   if (!returned) return {};
-  const refund = returnedRefunds.customerLines(returned, refunded);
+  const { words: note, ...refund } = returnedRefunds.customerLines(returned, refunded);
   const all = refunded === 0;
   const text = !all ? null : returned.owed > 0 ? 'Your bank sent the refund back' : returned.again > 0 ? 'Being refunded again' : returned.settled > 0 ? 'Settled another way' : null;
   // "Refunded" is the reason of an order that ended with its refund (orders.cancelRefunded); with the money back it isn't true.
   const said = order.decline_reason === 'Refunded' && all ? null : order.decline_reason;
-  const note = refund.note?.replace(/\.$/, '') || (said === null && returned.settled > 0 ? 'The refund was settled another way' : null);
   return {
     refund,
     ...(text ? { payment_state_text: text } : {}),
@@ -359,8 +358,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
-  if (perms.finance) Object.assign(out, givenBack(payment, gift));
   if ((perms.finance || perms.refund) && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
+  if (perms.finance) Object.assign(out, givenBack(payment, gift));
   else if (out.gift_card) {
     // What went back is for finance.view, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
