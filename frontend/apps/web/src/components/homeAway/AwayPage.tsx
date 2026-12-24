@@ -29,7 +29,6 @@ import { AWAY_PATH } from '@/lib/takenCareOf';
 /** The words the app holds (contract, section 11). */
 const DID_NOT_SAVE = 'That didn’t save. Try again.';
 const TITLE = 'away-title';
-const DATES = '/app/mailbox/travel';
 const ROW_LOOK: Record<string, Look> = { bins: LOOKS.bins, task: { icon: ListChecks, tile: 'bg-app-home-bg text-app-home' } };
 const TURN_ON_LOOK: Look = { icon: Trash2, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 
@@ -238,7 +237,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
           <button type="button" onClick={() => { void run('done', () => homeAway.leaveOff(turnOn.id ?? id)); }} disabled={!isOnline || busy !== null} className={`mt-1 ${TEXT_BUTTON}`}>{busy === 'done' ? 'Saving…' : 'Leave them off'}</button>
         </Section>
       ) : null}
-      {bare ? (links.length ? links : [{ label: 'Give the dates', href: DATES }]).map((link) => <Link key={link.href} href={link.href} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>{link.label}</Link>) : (
+      {bare ? links.map((link) => <Link key={link.href} href={link.href} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>{link.label}</Link>) : (
         <>
           {page.problem ? (
             <div role="status" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-app-border bg-app-surface p-4" data-testid="away.problem">
