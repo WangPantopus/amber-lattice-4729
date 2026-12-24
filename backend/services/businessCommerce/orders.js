@@ -1008,7 +1008,7 @@ async function refund(order, { askId = null, ...asked }) {
   // Started from what the customer asked for (orderHelp.js): only while they still ask for it.
   const key = String(asked.clientRequestId).toLowerCase();
   const help = require('./orderHelp');
-  await help.startRefund(order, { askId: String(askId), key, actorId: asked.actorId });
+  await help.startRefund(order, { askId: String(askId), key, actorId: asked.actorId, cents: Number.isSafeInteger(asked.amountCents) ? asked.amountCents : null });
   try {
     const done = await refundOnce(order, asked);
     await require('./orderEvents').helpChanged(done.order).catch(() => null);

@@ -358,7 +358,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
-  if ((perms.finance || perms.refund) && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
+  if ((perms.finance || perms.refund) && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name, { disputed: Boolean(payment.dispute_id) });
   if (perms.finance) Object.assign(out, givenBack(payment, gift));
   else if (out.gift_card) {
     // What went back is for finance.view, to a gift card as to a card.

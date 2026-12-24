@@ -47,7 +47,8 @@ const PAYING_MS = 5 * 60 * 1000;
 // A bank shows a refund within days; after this it isn't "coming back" any more.
 const ON_ITS_WAY_MS = 14 * DAY_MS;
 const BEFORE_PICKUP = ['accepted', 'preparing', 'ready'];
-const DECIDED = ['won', 'lost', 'warning_closed'];
+// Stripe's words for a dispute that is over.
+const DECIDED = ['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented'];
 const FIELDS = 'id, user_id, kind, status, subject, due_at, outcome, created_at, updated_at, closed_at';
 
 const REASONS = [
@@ -122,17 +123,20 @@ async function moneyOf(orders) {
     const given = taken ? payment.refunded_amount || 0 : 0;
     const cardBack = taken ? returnedRefunds.reachedOf(payment, back) : 0;
     const requests = asked.filter((request) => request.payment_id === order.payment_id);
+    // Read side by side, one that has just gone through can still look as if it were on its way.
+    const pending = pendingOf(requests, mine, back);
+    const inAll = cardPaid + gift.paidCents;
     return [order.id, {
       payment: taken ? payment : null, card: cardName(taken ? payment : null), gift,
       // `cardBack` is what reached the customer; `given` is what the shop gave back, and what is left to give goes by that.
       cardPaid, cardBack, given, cardLeft: cardPaid - given,
       giftPaid: gift.paidCents, giftBack: gift.backCents, giftLeft: gift.voided ? 0 : gift.paidCents - gift.backCents,
-      paid: cardPaid + gift.paidCents, back: cardBack + gift.backCents,
+      paid: inAll, back: cardBack + gift.backCents,
       // What the shop could still give back: nothing goes back onto a gift card that was voided since.
       left: cardPaid - given + (gift.voided ? 0 : gift.paidCents - gift.backCents),
       lastBackAt: returnedRefunds.lastReachedAt(mine),
       // A refund Stripe has yet to confirm: { cents, byShop }, one made again by hand among them.
-      pending: pendingOf(requests, mine, back),
+      pending: pending && cardBack + gift.backCents + pending.cents > inAll ? null : pending,
       failed: requests.filter((request) => FAILED.includes(request.status)),
       owed: back?.owed || 0, settled: back?.settled || 0,
     }];
@@ -182,7 +186,8 @@ function stateOf(m, request, now) {
   // One the shop is refunding at this moment was answered in time.
   if (was === 'asked' && !(Date.parse(request.due_at) > now) && !payingNow(request, now)) return 'no_answer';
   // The bank has the payment, or the shop was paid out after all: it can't answer any more, and Pantopus can.
-  if (was === 'asked') return refundable(m) ? 'asked' : 'cant_refund';
+  // While a refund is being reserved the payment says so before the refund can be read: nothing is decided then.
+  if (was === 'asked') return refundable(m) || m.payment?.payment_status === 'refund_pending' ? 'asked' : 'cant_refund';
   if (was === 'declined') return 'said_no';
   if (was === 'timed_out') return 'no_answer';
   if (!(m.paid > 0)) return 'tell_only';
@@ -255,7 +260,7 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
         : { title: `${name} can't refund this any more`, line: 'Pantopus can look at it.' }), actions: [write] };
     case 'asked': {
       // Too late to take it back, and not refunded yet (startRefund).
-      if (payingNow(request, now)) return { ...out, title: 'Refund requested', line: `${name} is refunding it right now`, facts: [`${left}, not refunded yet`] };
+      if (payingNow(request, now)) return { ...out, title: 'Refund requested', line: `${name} is refunding ${m.left > request.outcome.paying.cents && request.outcome.paying.cents > 0 ? `${money(request.outcome.paying.cents)} of it` : 'it'} right now`, facts: [`${left}, not refunded yet`] };
       const by = inZone(request.due_at, zone);
       return { ...out, title: 'Refund requested', line: `Waiting for ${name} to answer`, answer_by: iso(request.due_at),
         facts: [`${left}, not refunded yet`, `They can answer until ${dayAndTime(by, local)}`], actions: [button('take_back_refund', 'Take it back', { id: order.id })] };
@@ -519,7 +524,7 @@ async function goneWords(order, request, askId) {
  * back while Stripe is asked. The same refund sent again (`key`, its client_request_id) goes on. Throws 409 ASK_GONE, with
  * `confirm` for a shop that wants to refund all the same: a refund of its own, which names no request.
  */
-async function startRefund(order, { askId, key, actorId }) {
+async function startRefund(order, { askId, key, actorId, cents = null }) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { m, request, state } = await standing(order);
     const same = request && askIdOf(request) === askId;
@@ -537,7 +542,7 @@ async function startRefund(order, { askId, key, actorId }) {
         confirm: { title: `${words} Refund anyway?`, line: BEFORE_PICKUP.includes(order.status) ? 'A full refund cancels this order.' : null, yes: 'Refund anyway', no: "Don't refund" },
       });
     }
-    if (await save(order, request, { outcome: { ...request.outcome, paying: { key, by: actorId, at: new Date().toISOString() } } })) return;
+    if (await save(order, request, { outcome: { ...request.outcome, paying: { key, by: actorId, cents, at: new Date().toISOString() } } })) return;
   }
   throw refuse(503, 'HELP_UNAVAILABLE', "That didn't go through. Try again.");
 }
