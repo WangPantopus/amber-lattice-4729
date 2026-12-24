@@ -4,8 +4,10 @@
  * Where a person's week is kept: one AgentRequest row of kind `your_week` (origin `nudge`), its jobs and what was done with
  * each in `outcome`. Its id is made from the person, the home and the Sunday, so two phones that ask at once get one week.
  *
- *   outcome: { sunday, unfinished?, tried_at?, not_now?, mine: [question ids], added: { id, at } | null,
+ *   outcome: { sunday, unfinished?, tried_at?, not_now?, mine: [question ids], added: { id, at } | null, shown: [jobs], asked?,
  *              rows: [{ id, job, title, reason, date, outdoor, state: open|added|left_out, tries, task_id? }] }
+ *
+ * `shown`: the jobs that could still be added when the person last saw the week, on Today or on its page; `asked`: it had a question.
  *
  * Deleted after 90 days (jobs/assistantAgentPurge.js) and with the account.
  */
@@ -61,13 +63,17 @@ async function change(userId, id, change_) {
   throw new Error('The week kept changing while it was saved');
 }
 
-/** This person's weeks for this home since `since` that had jobs, newest first: [{ sunday, jobs: [{ job, added }] }]. */
+/**
+ * This person's weeks for this home since `since` in which they were shown a job they could add, newest first:
+ * [{ sunday, jobs: [{ job, added }] }]. One an app can't open, or whose jobs somebody at home had added, wasn't passed over.
+ */
 async function weeksSince(userId, homeId, since, exceptId) {
   const { data, error } = await supabaseAdmin.from('AgentRequest').select('id, outcome')
     .eq('user_id', userId).eq('kind', KIND).eq('home_id', homeId).gte('created_at', since).limit(60);
   if (error) throw new Error(`Earlier weeks read failed: ${error.message}`);
-  return (data || []).filter((row) => row.id !== exceptId && row.outcome?.rows?.length)
-    .map(({ outcome }) => ({ sunday: outcome.sunday, jobs: outcome.rows.map((one) => ({ job: one.job, added: one.state === 'added' })) }))
+  const jobsOf = (outcome) => (outcome.rows || []).filter((one) => one.state === 'added' || (outcome.shown || []).includes(one.job));
+  return (data || []).filter((row) => row.id !== exceptId && jobsOf(row.outcome || {}).length)
+    .map(({ outcome }) => ({ sunday: outcome.sunday, jobs: jobsOf(outcome).map((one) => ({ job: one.job, added: one.state === 'added' })) }))
     .sort((a, b) => (a.sunday < b.sunday ? 1 : -1));
 }
 

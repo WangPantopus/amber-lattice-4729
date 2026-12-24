@@ -359,7 +359,9 @@ async function binsBackItems(read) {
 }
 
 /** "Your week is ready" (services/week): one quiet item, after everything else that waits. */
-async function weekItems(read, homeId, deviceZone) {
+async function weekItems(read, homeId, deviceZone, names) {
+  // An app that can't open it isn't shown it, and its person hasn't passed it over.
+  if (names && !names.has('week')) return [];
   const found = await week.item({ user: read.user, homeId, deviceZone, now: read.now.toJSDate() });
   if (!found) return [];
   const link = 'pantopus://week';
@@ -485,13 +487,16 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
       return null;
     }),
     ideas ? withinTime(todaysIdea({ user: viewer, opens: names, now: at })).catch(() => null) : null,
-    weekly ? withinTime(weekItems(read, homeId, deviceZone)).catch((err) => {
+    weekly ? withinTime(weekItems(read, homeId, deviceZone, names)).catch((err) => {
       logger.warn('needs_you.week_failed', { userId: user.id, error: err.message });
       return [];
     }) : [],
   ]);
-  const found = [...weekFound];
+  const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
+
+  // After everything else that waits, suggestions too.
+  found.push(...weekFound);
 
   const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);
   const items = all.filter((item) => canOpen(item, names)).map((item) => placed(item, read.now)).sort(inOrder);

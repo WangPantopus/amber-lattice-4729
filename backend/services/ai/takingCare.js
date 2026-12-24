@@ -247,7 +247,7 @@ function askRow(ask, { now }) {
   return row({
     id: `home_ask:${ask.id}`, kind: 'home_ask', title: `The bins, ${day.toLowerCase() === 'today' ? 'tonight' : day}`, at: has ? ask.due_at : ask.answer_by,
     line: has ? `${ask.name} has them` : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes.`,
-    sentence: has ? `${ask.name} said yes to putting the bins out, just this once.` : `You asked ${ask.name} to put the bins out, just this once.`,
+    sentence: has ? `${ask.name} is putting the bins out, just this once.` : `You asked ${ask.name} to put the bins out, just this once.`,
     next: has ? `By ${dayAndTime(due, now)}` : `${ask.name} can answer until ${until}`,
     note: has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
     controls: [
@@ -340,13 +340,11 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
 async function worded(page, now) {
   const ran = page.map((item) => item.run).filter(Boolean);
   const planIds = [...new Set(ran.flatMap((run) => (run.origin === 'rule' && run.kind === 'plan_repeat' ? [run.outcome?.plan_id || run.rule?.config?.latest_plan_id] : [])).filter(isUuid))];
-  const helpers = [...new Set(ran.filter((run) => run.kind === homeAsks.KIND).map((run) => run.outcome?.asked).filter(isUuid))];
   const noticeIds = ran.filter((run) => run.origin === 'nudge').map((run) => run.outcome?.notification_id).filter(isUuid);
-  const [plans, notices, nameFor, helperNames] = await Promise.all([
+  const [plans, notices, nameFor] = await Promise.all([
     planIds.length ? planService.loadPlanRows(planIds) : [],
     noticeIds.length ? supabaseAdmin.from('Notification').select('id, title').in('id', noticeIds) : { data: [] },
     memberNames(ran.map((run) => run.rule).filter(Boolean)),
-    helpers.length ? localDisplayNames(helpers) : new Map(),
   ]);
   if (notices.error) throw new Error(`Notices read failed: ${notices.error.message}`);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
@@ -364,7 +362,8 @@ async function worded(page, now) {
     const { run } = item;
     const done = run.status === 'done';
     const opened = isUuid(run.outcome?.notification_id) ? `${linkFor('assistant')}?nudge=${run.outcome.notification_id}` : null;
-    if (run.kind === homeAsks.KIND) return out(run.kind, `${firstNameOf({ name: helperNames.get(run.outcome?.asked) }) || 'Someone at home'} put the bins out`, time);
+    // Who ticked it off isn't known, so nobody is named.
+    if (run.kind === homeAsks.KIND) return out(run.kind, 'The bins are out', time);
     if (run.origin === 'follow_up') {
       const about = clip(run.summary, 140);
       if (done) return out('check_back', `Checked back: ${about}`, `You got a notification at ${time}`, opened);

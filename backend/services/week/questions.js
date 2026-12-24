@@ -6,8 +6,10 @@
  */
 
 const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const planActions = require('../plans/planActions');
+const planRules = require('../plans/planRules');
 const { areConnected } = require('../chatItems/viewer');
 const { binsQuestion } = require('../homeAsks');
 const { clip, firstNameOf } = require('../ai/assistantKit');
@@ -27,8 +29,11 @@ async function planQuestion(user, card, now) {
   const names = pending.map((request) => clip(firstNameOf(request.user), 30) || 'Someone');
   const shown = names.length <= 3 ? listed(names) : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
   const at = card.starts_at ? DateTime.fromISO(card.starts_at, { zone: 'utc' }).setZone(now.zone) : null;
-  const seats = pending.reduce((sum, request) => sum + (request.party_size || 1), 0);
-  const plain = card.place_kind !== 'home' && !card.price && !card.dates && card.kind !== 'playdate' && !pending.some((request) => request.note)
+  // The list leaves children out where the plan no longer welcomes them, but they keep their seats.
+  const { data: rows, error } = await supabaseAdmin.from('PlanRequest').select('id, party_size, kids_count').in('id', pending.map((request) => request.id));
+  if (error) throw new Error(`Requests read failed: ${error.message}`);
+  const seats = rows.reduce((sum, row) => sum + planRules.seatsFor(card, row.party_size, row.kids_count), 0);
+  const plain = card.place_kind !== 'home' && !card.price && !card.dates && card.kind !== 'playdate' && !pending.some((request) => request.note) && !rows.some((row) => row.kids_count > 0)
     && seats <= card.spots_left && (await Promise.all(pending.map((request) => areConnected(user.id, request.user.user_id)))).every(Boolean);
   const ids = { plan_id: card.id, request_ids: pending.map((request) => request.id) };
   return {
@@ -67,7 +72,8 @@ async function questionsFor({ user, homeId, now, dates, plans, settled }) {
     homeId ? orNone(binsQuestion({ homeId, userId: user.id, now, dates, plans: [...(plans.hosting || []), ...(plans.going || [])], settled })) : null,
     ...asked.map((card) => orNone(planQuestion(user, card, now))),
   ]);
-  const questions = joins.filter(Boolean);
+  // The soonest plans first; the bins always have their place.
+  const questions = joins.filter(Boolean).slice(0, bins ? MOST - 1 : MOST);
   if (bins) {
     questions.push({
       id: bins.id, type: 'ask_home', title: bins.title, line: bins.line, message: { label: `${bins.people[0].name} gets:`, text: `${bins.what} ${bins.terms}` },
@@ -75,7 +81,7 @@ async function questionsFor({ user, homeId, now, dates, plans, settled }) {
       actions: [button('week_ask', `Ask ${bins.people[0].name}`, 'filled'), button('week_mine', "I'll do it", 'plain')],
     });
   }
-  return { questions: questions.slice(-MOST), bins, partial };
+  return { questions, bins, partial };
 }
 
 module.exports = { questionsFor };

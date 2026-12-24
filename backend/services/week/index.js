@@ -25,7 +25,8 @@ const pauses = require('../ai/pauses');
 const { newTaskVisibility } = require('../ai/actionCards');
 const { isUuid, clip, homesOf, firstNameOf, zoneOr } = require('../ai/assistantKit');
 const { zoneFor, iso } = require('../ai/plainTimes');
-const { ORIGIN, REST_WEEKS, JOBS, SYSTEMS, jobsFor, onList, weatherNow } = require('./jobs');
+const { REST_WEEKS, JOBS, SYSTEMS, jobsFor, onList, weatherNow } = require('./jobs');
+const { ORIGIN } = require('./quiet');
 const { forecastFor } = require('./forecast');
 const { questionsFor } = require('./questions');
 const store = require('./store');
@@ -46,6 +47,7 @@ class WeekError extends Error {
   }
 }
 const closed = () => new WeekError(409, 'WEEK_CLOSED', "This week's list has closed.");
+const whilePaused = () => new WeekError(409, 'PAUSED', 'Everything is paused. Resume on Taken care of first.');
 const words = (title, line) => ({ title, line });
 const TRY_LATER = words("We couldn't check everything", 'Try again in a while.');
 
@@ -128,16 +130,16 @@ async function prepared(read) {
   // From tomorrow on: a week first looked at on Wednesday has no jobs for Monday.
   const dates = datesOf(week.monday).filter((date) => date > now);
   const earlier = await store.weeksSince(user.id, home.id, now.minus({ weeks: REST_WEEKS }).toUTC().toISO(), id);
-  const jobs = await jobsFor({ homeId: home.id, user, now, monday: week.monday, dates, tasks: read.tasks, forecast: read.forecast || new Map(), earlier });
+  const { rows: jobs, unsure } = await jobsFor({ homeId: home.id, user, now, monday: week.monday, dates, tasks: read.tasks, forecast: read.forecast || new Map(), earlier });
   const rows = jobs.map((job) => ({ ...job, id: store.idFrom(id, job.job), state: 'open', tries: 0 }));
   const outcome = {
-    sunday: week.sunday, rows, mine: [], added: null, not_now: false,
-    // Without the forecast the outdoor jobs are missing: a thin list may only look thin.
-    ...(!read.forecast && !rows.length ? { unfinished: true, tried_at: now.toUTC().toISO() } : {}),
+    sunday: week.sunday, rows, mine: [], added: null, not_now: false, shown: [],
+    // Without the forecast the outdoor jobs are missing, without the record the systems: a thin list may only look thin.
+    ...((!read.forecast || unsure) && !rows.length ? { unfinished: true, tried_at: now.toUTC().toISO() } : {}),
   };
   metrics.countWeek('offered', rows.length);
   if (!kept) return store.keep({ id, userId: user.id, homeId: home.id, outcome });
-  return store.change(user.id, id, (old) => (old.unfinished ? { ...outcome, mine: old.mine, not_now: old.not_now } : null));
+  return store.change(user.id, id, (old) => (old.unfinished ? { ...outcome, mine: old.mine, not_now: old.not_now, asked: old.asked } : null));
 }
 
 // ─── The jobs ──────────────────────────────────────────────────────────────
@@ -147,13 +149,25 @@ function rowsNow(kept, { now, tasks, forecast }) {
   return (kept?.outcome.rows || []).flatMap((row) => {
     const date = DateTime.fromISO(row.date, { zone: now.zone });
     const day = forecast?.get(row.date);
-    const view = { id: row.id, title: row.title, reason: row.reason, date: row.date, label: date.toFormat('ccc'), high: day?.high ?? null, ticked: false, state: row.state, note: null };
+    const { reason, fits } = weatherNow(row, date, forecast);
+    const view = { id: row.id, title: row.title, reason, date: row.date, label: date.toFormat('ccc'), high: day?.high ?? null, ticked: false, state: row.state, note: null };
     if (row.state !== 'open') return [view];
     if (date.endOf('day') < now) return [];
     if (onList(row, tasks)) return [{ ...view, state: 'on_list', note: 'Already on the list' }];
-    const { reason, wet } = weatherNow(row, date, forecast);
-    return [{ ...view, reason, ticked: !wet }];
+    return [{ ...view, ticked: fits }];
   });
+}
+
+/** Notes what the person has now been shown, once: only what they could have added counts as passed over. */
+async function noteShown(kept, rows, questions) {
+  if (!kept) return;
+  const open = new Set(rows.filter((row) => row.state === 'open').map((row) => row.id));
+  const jobs = kept.outcome.rows.filter((row) => open.has(row.id)).map((row) => row.job);
+  const known = kept.outcome.shown || [];
+  if (jobs.every((job) => known.includes(job)) && (!questions || kept.outcome.asked)) return;
+  await store.change(kept.user_id, kept.id, (outcome) => ({
+    ...outcome, shown: [...new Set([...(outcome.shown || []), ...jobs])], asked: outcome.asked || questions,
+  })).catch((err) => logger.warn('week.shown_unsaved', { userId: kept.user_id, error: err.message }));
 }
 
 /** Who else at home sees the jobs: "Sam will see these too." Null when nobody does. */
@@ -247,9 +261,11 @@ async function view(read, kept, { problem = null } = {}) {
   });
   const house = kept ? await houseView(kept, rows, read, problem) : null;
   const waiting = rows.some((row) => row.state === 'open') || questions.length > 0;
-  const something = rows.length > 0 || (kept?.outcome.mine || []).length > 0;
+  // It had something in it, and that is settled.
+  const something = rows.length > 0 || Boolean(kept?.outcome.asked);
+  await noteShown(kept, rows, questions.length > 0);
   const state = waiting ? 'ready' : something ? 'set' : 'thin';
-  const unsure = kept?.outcome.unfinished || partial ? TRY_LATER : null;
+  const unsure = (read.home && !read.forecast) || kept?.outcome.unfinished || partial ? TRY_LATER : null;
   return {
     ...base,
     state,
@@ -277,7 +293,8 @@ async function openWeek({ user, weekId, deviceZone, at }) {
   const kept = await store.read(user.id, weekId.toLowerCase());
   if (!kept) throw closed();
   const read = await gather({ user, homeId: kept.home_id, deviceZone, at });
-  if (!read.week.open || read.id !== kept.id || read.paused) throw closed();
+  if (!read.week.open || read.id !== kept.id) throw closed();
+  if (read.paused) throw whilePaused();
   return { read, kept };
 }
 
@@ -383,9 +400,11 @@ async function notNow({ user, weekId }) {
 /** "I'll do it": the question is closed and nothing is sent. */
 async function mine({ user, weekId, questionId, deviceZone = null, now: at = new Date() }) {
   const { read, kept } = await openWeek({ user, weekId, deviceZone, at });
-  if (!/^bins:\d{4}-\d{2}-\d{2}$/.test(questionId)) throw new WeekError(400, 'INVALID_REQUEST', "That didn't work. Please try again.");
-  const saved = await store.change(user.id, kept.id, (outcome) => (outcome.mine.includes(questionId) || outcome.mine.length >= 7 ? null
-    : { ...outcome, mine: [...outcome.mine, questionId] }));
+  // For that pickup, whichever day it was asked about: "bins:2027-03-04", or "bins:2027-03-04:today" on the day itself.
+  const [, pickup] = /^(bins:\d{4}-\d{2}-\d{2})(?::today)?$/.exec(questionId) || [];
+  if (!pickup) throw new WeekError(400, 'INVALID_REQUEST', "That didn't work. Please try again.");
+  const saved = await store.change(user.id, kept.id, (outcome) => (outcome.mine.includes(pickup) || outcome.mine.length >= 7 ? null
+    : { ...outcome, mine: [...outcome.mine, pickup] }));
   return view(read, saved);
 }
 
@@ -423,6 +442,7 @@ async function item({ user, homeId, deviceZone, now: at }) {
   });
   // People waiting to join have an item of their own.
   if (!jobs && !questions.some((question) => question.type === 'ask_home')) return null;
+  await noteShown(kept, rowsNow(kept, read), questions.length > 0);
   const subtitle = [jobs ? countJobs(jobs) : null, questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'} for you` : null];
   return { id: kept.id, title: 'Your week is ready', subtitle: subtitle.filter(Boolean).join(', '), closes: read.week.closes };
 }

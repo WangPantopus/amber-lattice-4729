@@ -405,14 +405,15 @@ async function getHubToday(userId, options = {}) {
   // 3. Seasonal context (deterministic, no async)
   const seasonal = getSeasonalContext({ latitude, longitude, state: location.state });
 
-  // 4. Rank signals
+  // 4. Rank signals. Somebody at home may have said they would do this person's bins; not known: they are named.
+  const ownCalendar = await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar);
   const rankedOutput = rankSignals({
     weather,
     aqi,
     alerts,
     seasonal: buildSeasonalInput(seasonal),
     internal,
-    addressCalendar,
+    addressCalendar: ownCalendar,
     timeOfDay: getTimeOfDay(location.timezone),
     isWeekend: isWeekend(location.timezone),
   });
@@ -644,7 +645,7 @@ async function composeMorningBriefing(userId, location) {
     alerts,
     seasonal: buildSeasonalInput(seasonal),
     internal,
-    addressCalendar,
+    addressCalendar: await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar),
     timeOfDay: 'morning',
     isWeekend: weekend,
     recentBriefings: briefingHistory,

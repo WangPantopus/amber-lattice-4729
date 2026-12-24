@@ -9,10 +9,10 @@ const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 // Eight: on Sunday the week goes through the next one.
 const DAYS = 8;
 
-/** Local date → { high, condition, chance }. Throws when there is no forecast to go by. */
+/** Local date → { high, condition, chance }; empty for a home without a place on the map. Throws when the forecast can't be read. */
 async function forecastFor(home) {
   const point = coordinates(home.map_center_lat, home.map_center_lng) || parsePostGISPoint(home.location);
-  if (!point) throw new Error('The home has no place on the map');
+  if (!point) return new Map();
   const weather = await fetchWeather(point.latitude, point.longitude, { days: DAYS });
   if (weather.source === 'error' || !weather.daily?.length) throw new Error('The forecast could not be read');
   return new Map(weather.daily.filter((day) => day?.date).map((day) => [day.date, {

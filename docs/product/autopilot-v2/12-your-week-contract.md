@@ -17,7 +17,15 @@ Anything that changes after this page is agreed is listed here with its date and
   - **The words to Sam** have the time in the question, so the card in the chat shows all of it on two lines, and say "that day" (section 7).
   - **Only somebody the person is connected to can be asked,** as for every request in a chat (section 14, question 4).
   - **Nobody is asked who couldn't answer in time:** at least two hours outside their quiet hours, and not somebody going to the same plan.
-  - **New in the answers:** the row state `left_out`, the page's `problem`, two kinds of action for people who want to join, the code `CANT_ASK_NOW`, and what Needs you and Taken care of say (7.1).
+  - **New in the answers:** the row state `left_out`, the page's `problem`, two kinds of action for people who want to join, the codes `CANT_ASK_NOW` and `PAUSED`, and what Needs you and Taken care of say (7.1).
+- **December 24, after a review of the server. No field changed; these did:**
+  - **After Sam's yes** nothing tells Maya about that pickup any more: not her briefings, not her Today.
+  - **"The bins are out"** instead of "Sam put the bins out": we don't know who ticked it off.
+  - **Sam can give his task to somebody else at home,** who then has the bins.
+  - **The weather words** follow today's forecast on every row, and say nothing about the weather without one (5.1).
+  - **On the day itself the question's `id` ends in `:today`,** because its words are different. Send back the `id` that is on the screen.
+  - **Only one request at a time for a pickup,** whoever at home sends it.
+  - **A week counts as passed over** only when the person was shown a job they could have added.
 
 ---
 
@@ -109,7 +117,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 | Changed since | What happens |
 |---|---|
 | Someone at home already added the job, or has one like it | The row says "Already on the list" and can't be ticked |
-| The forecast for an outdoor job | Its reason is written again. When rain now looks likely, it says so and is unticked |
+| The forecast for an outdoor job | Its reason is written again. When it has turned wet, cold or hot, it says so and is unticked |
 | The people waiting to join were answered, or the plan is off | The question goes |
 | Sam left the home, or either blocked the other | The question goes |
 | The person may no longer add tasks | The jobs go |
@@ -166,16 +174,18 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 
 1. **Only what fits the home:** jobs for the building are an owner's, and jobs outside are a house's.
 2. **Only jobs in season,** or due again after so many months.
-3. **Not one that is on the list,** or was done within its interval, by anyone at home, as far as this person may see. A title typed by hand is recognized by its words: "clean out gutters!!" is the gutters. Tasks made here carry the job's own name, so another household member's copy always matches.
+3. **Not one that is on the list,** or was done within its interval, by anyone at home, as far as this person may see. A title typed by hand is recognized by its words: "clean out gutters!!" is the gutters, and "Pay the heating bill" is no furnace check. Tasks made here carry the job's own name, so another household member's copy always matches.
 4. **An outdoor job only on a dry day** between 40 and 95°F: the forecast gives under 30% chance of rain. No such day, or no forecast: it is left out this week.
 5. **One job a day,** the long ones on the weekend when they can be.
 6. **The order:** safety, then what the season limits, then the rest. **At most three, and never one alone:** it waits for a second.
-7. **It doesn't nag.** A job offered twice without being added rests for twelve weeks. After two weeks in a row with nothing added, there are no jobs at all for eight.
+7. **It doesn't nag.** A job offered twice without being added rests for twelve weeks. After two weeks in a row with nothing added, there are no jobs at all for eight. A week counts only when the person was shown a job they could add, on Today or on the page.
 
 | The fact | The reason shown |
 |---|---|
 | Dry until a day with 60% or more | "Dry until Thursday's rain" |
 | Dry that day | "It looks dry on Saturday" |
+| The forecast changed since | "Rain now looks likely", "Some chance of snow on Saturday", "It looks too cold on Saturday" |
+| No forecast just now | General advice: "Good to do each spring and fall" |
 | Last done, from a task, the seasonal list or the maintenance log | "It's been three months" |
 | No record of the last time | General advice: "Good to do every three months" |
 | A system near the end of its usual life | "The water heater is about 11 years old", with "going by when your home was built" for a guess |
@@ -191,7 +201,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 - **Pressing twice, or again after a lost connection, never adds a job twice.** Each row carries its own request number, which the task service already understands.
 - **The jobs are added one after another, not all or nothing.** If two of three work, the two stay, the third stays ticked, and `added.problem` says "One couldn't be added. Try again." When none worked, `line` is `null` and `can_undo` is `false`.
 - **What wasn't ticked becomes `left_out`,** so the week can be finished. Undo opens it again.
-- **Nobody else is alerted.** Today a task due tomorrow can be named in every household member's evening briefing, and one nobody took in their Monday suggestion. Tasks added here are left out of both for the others.
+- **Nobody else is alerted.** The job is on the household's list, but it is left out of other people's briefings and suggestions until they take it. Nothing on the task says it came from Your week.
 
 ### 5.3 Undo: `POST /api/ai/week/undo`
 
@@ -236,12 +246,12 @@ After each one: "1 more after this", then `set`.
 All of these, or the question isn't there:
 
 - the household set its pickup days, and one is in this week;
-- the person has a plan on Pantopus the evening before;
+- the person has a plan on Pantopus the evening before, some time between 6 and 10 PM;
 - the plan is somewhere else: not online, and not at this home;
 - someone else lives there who could do it: a verified member who may add tasks, not a guest or a helper, not marked as a child or a teenager, connected to the person, with no block either way, and not going to the same plan;
 - that person has at least two hours outside their quiet hours to answer;
 - it is before 4 PM on the evening the bins go out;
-- nobody has been asked or has said yes for that pickup, and no standing reminder already covers it. Someone who said no isn't asked again; one that was taken back can be.
+- nobody at home has been asked or has said yes for that pickup, and no standing reminder already covers it. Someone who said no isn't asked again; one that was taken back can be.
 
 Who isn't suggested because of their age is decided in one place (`mayBeAsked` in `homeAsks.js`).
 
@@ -257,18 +267,19 @@ It is the only job that can be asked in this part. The next is one more line in 
 
 Asked on the day itself: "Can you put the bins out this evening by 8:00 PM? Just this once. Please answer by 6:00 PM, or Maya will do it."
 
-The bins are due at 8 PM on the evening before pickup, and the answer two hours earlier. After 4 PM that day it can't be sent any more. `POST /api/ai/week/ask` looks at everything again before it sends: if anything changed since the page was read, nothing goes out and it answers `409 CANT_ASK_NOW`.
+The bins are due at 8 PM on the evening before pickup, and the answer two hours earlier. After 4 PM that day it can't be sent any more. `POST /api/ai/week/ask` looks at everything again before it sends: if anything changed since the page was read, the words included, nothing goes out and it answers `409 CANT_ASK_NOW`.
 
 | What happens | Maya sees | Sam sees |
 |---|---|---|
 | **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes." With "Take it back". | The question, "I'll do it", "Not this time" |
-| **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Her own reminders for that pickup stop. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
+| **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Nothing reminds her of that pickup any more. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
 | **No** | Sam's message. Needs you, for a day: "Sam can't take the bins" · "They're yours on Wednesday". Her reminders go on as before. | "You can't this time" |
 | **No answer by 6 PM** | One notification: "The bins are yours tonight" · "Nobody answered in time. Pickup is tomorrow." In Needs you, "Pickup is tomorrow" says "Sam didn't answer". | "This request has closed. Maya will do it." The buttons are gone. |
 | **Maya takes it back** | "Taken back" | "Taken back" |
 | **Sam: "I can't after all"** | Sam's message, and the same as for a no. | His task is removed. |
-| **Sam deletes his task or passes it on** | One notification: "The bins are yours again". | |
-| **Done** | On Taken care of, under Done: "Sam put the bins out". | His task is ticked. |
+| **Sam deletes his task** | One notification, unless the evening is over: "The bins are yours again". | The card says "You can't after all". |
+| **Sam gives his task to somebody else** | "Dana has them". Given to Maya, they are hers, and she gets the usual notice about a task. | "I can't after all" no longer works. |
+| **Done** | On Taken care of, under Done: "The bins are out". | His task is ticked. |
 
 - **The yes and the task are one step.** If the task can't be made, the yes isn't recorded and Sam can press again.
 - **Two answers at once:** the first counts. A yes at 6:00:01 is told that the request has closed.
@@ -325,7 +336,7 @@ Weeks and requests are deleted after 90 days by the daily clean-up. Deleting the
 | Choosing the day, the time or the kinds of job | Columns on the preferences |
 | "Every Wednesday" | A new kind of standing rule: a changed check on a table |
 
-**Elsewhere in the server:** the stored forecast grew from 7 days to 8. Both weather services already give more, and it costs nothing. The screens that use it still get 7. A task added from Your week is left out of other people's evening briefing and Monday suggestion until they take it.
+**Elsewhere in the server:** the stored forecast grew from 7 days to 8. Both weather services already give more, and it costs nothing. The screens that use it still get 7. A task from Your week, or from a yes to the bins, is left out of other people's briefings and suggestions until they take it.
 
 ---
 
@@ -354,12 +365,13 @@ These are estimates; nothing was called. Pantopus also allows 3,000 background c
 | 403 | `CANT_ADD_TASKS` | "You can see this home's tasks but not add to them." |
 | 404 | `YOUR_WEEK_OFF` | None. Hide the page. |
 | 409 | `WEEK_CLOSED` | "This week's list has closed." |
+| 409 | `PAUSED` | "Everything is paused. Resume on Taken care of first." |
 | 409 | `CANT_ASK_NOW` | "This can't be asked any more. Your week has been brought up to date." Read the page again. |
 | 409 | `ALREADY_ANSWERED`, `REQUEST_CLOSED` (in the chat) | "This was already answered.", "This request has closed." |
 | 429 | `RATE_LIMITED` | "Too many tries. Wait a minute." |
 | 503 | `WEEK_UNAVAILABLE` | "Couldn't load your week. Try again." |
 
-Without the forecast there are no outdoor jobs, and without the pickup days or a plan's requests no question about them. The page then has `problem`, and never says "A quiet week". A week that came out empty for that reason is tried again ten minutes later. If the household's tasks or the person's own plans can't be read, there is no page (`503`), because it would offer what is already there.
+Without the forecast there are no new outdoor jobs, without the home's record no checks of its systems, and without the pickup days or a plan's requests no question about them. The page then has `problem`, and never says "A quiet week". A week that came out empty for that reason is tried again ten minutes later. If the household's tasks or the person's own plans can't be read, there is no page (`503`), because it would offer what is already there.
 
 **Offline** the app may show its saved copy until `closes_at`, with how old it is. Nothing can be added, undone or sent.
 

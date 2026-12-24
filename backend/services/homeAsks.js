@@ -17,6 +17,7 @@ const { localDisplayNames } = require('../utils/identityProfiles');
 const homeRecordService = require('./homeRecordService');
 const { firstNameOf } = require('./ai/assistantKit');
 const { idFrom } = require('./week/store');
+const { ORIGIN } = require('./week/quiet');
 
 const KIND = 'home_ask';
 const HOUR_MS = 60 * 60 * 1000;
@@ -42,18 +43,18 @@ const JOBS = {
 const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
 const NOT_AT_HOME = () => refuse(409, 'NOT_AT_HOME', "You two don't share this home any more, so this can't be answered.");
 
-/** The task a request made, or null. Throws on a failed read. */
+/** The task a request made (`details.ref` is its message), or null. Throws on a failed read. */
 async function taskOf(homeId, messageId) {
   const { data, error } = await supabaseAdmin.from('HomeTask').select('id, status, assigned_to, created_by')
-    .eq('home_id', homeId).eq('details->>ask', String(messageId)).limit(1);
+    .eq('home_id', homeId).eq('details->>ref', String(messageId)).limit(1);
   if (error) throw new Error(`Task read failed: ${error.message}`);
   return (data && data[0]) || null;
 }
 
-/** Takes away the task a request made, as the person who made it. One that is done stays. */
+/** Takes away the task a request made, as the person who made it. One that is done stays, and one they gave to somebody else. */
 async function dropTask(homeId, messageId) {
   const task = await taskOf(homeId, messageId);
-  if (!task || task.status === 'done') return;
+  if (!task || task.status === 'done' || (task.assigned_to && task.assigned_to !== task.created_by)) return;
   try {
     await homeRecordService.mutate({ homeId, actorId: task.created_by, kind: 'task', action: 'delete', recordId: task.id });
   } catch (err) {
@@ -74,12 +75,13 @@ async function accept({ ask, answerer, asker, messageId }) {
       payload: {
         task_type: 'chore', title: job.task, due_at: ask.due_at, assigned_to: String(answerer),
         visibility: await newTaskVisibility(ask.home_id, String(answerer), null),
-        details: { origin: 'home_ask', ask: String(messageId).toLowerCase(), job: ask.job },
+        details: { origin: ORIGIN, job: ask.job, ref: String(messageId).toLowerCase() },
       },
     });
   } catch (err) {
-    if (err.statusCode === 403 || err.statusCode === 404) throw NOT_AT_HOME();
-    throw err;
+    if (err.statusCode !== 403 && err.statusCode !== 404) throw err;
+    if (!(await getUserAccess(ask.home_id, answerer)).hasAccess) throw NOT_AT_HOME();
+    throw refuse(409, 'CANT_ADD_TASKS', "You can't add tasks at this home, so you can't take this one here.");
   }
   return {
     state: 'accepted',
@@ -91,7 +93,8 @@ async function accept({ ask, answerer, asker, messageId }) {
 /** "I can't after all": the job is the asker's again, and the task goes. */
 async function handBack({ ask, messageId }) {
   const task = await taskOf(ask.home_id, messageId);
-  if (task?.status === 'done') throw refuse(409, 'ALREADY_DONE', "You've already done this one.");
+  if (task?.status === 'done') throw refuse(409, 'ALREADY_DONE', 'This one is already done.');
+  if (task?.assigned_to && task.assigned_to !== task.created_by) throw refuse(409, 'PASSED_ON', 'You gave this one to somebody else.');
   return { state: 'returned', reply: { text: "Sorry, I can't after all.", alone: true } };
 }
 
@@ -151,7 +154,7 @@ function binTimes(pickupDate, zone) {
 
 /** Their plans somewhere else that evening. One at this home, theirs or a household member's, leaves them at home. */
 function plansThatEvening(plans, evening, household) {
-  const from = evening.set({ hour: 17 });
+  const from = evening.set({ hour: 18 });
   const to = evening.set({ hour: 22 });
   return plans.filter((plan) => ['upcoming', 'live'].includes(plan.state) && plan.starts_at && !plan.dates && plan.place_kind !== 'online'
     && !(plan.place_kind === 'home' && household.has(String(plan.host?.user_id)))
@@ -218,7 +221,8 @@ async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] })
   const what = JOBS.bins.what(today ? 'this evening' : `on ${times.evening.toFormat('cccc')}`);
   const terms = `Just this once. Please answer by 6:00 PM${today ? '' : ' that day'}, or ${me} will do it.`;
   return {
-    id: `bins:${day.date}`, job: 'bins', date: day.date, evening: times.evening, due: times.due, answerBy: times.answerBy,
+    // The words change on the day itself, so the question does too: only what was on the screen is ever sent.
+    id: `bins:${day.date}${today ? ':today' : ''}`, job: 'bins', date: day.date, evening: times.evening, due: times.due, answerBy: times.answerBy,
     people, title: JOBS.bins.title(people[0].name), line: `You have a plan ${today ? 'this evening' : `on ${times.evening.toFormat('cccc')} evening`}`, what, terms,
   };
 }
@@ -234,27 +238,28 @@ async function withState(rows) {
   const sent = rows.filter((row) => row.outcome?.message_id);
   if (!sent.length) return [];
   const ids = sent.map((row) => row.outcome.message_id);
-  const [messages, tasks] = await Promise.all([
-    supabaseAdmin.from('ChatMessage').select('id, room_id, user_id, metadata, deleted, created_at').in('id', ids),
-    supabaseAdmin.from('HomeTask').select('id, status, assigned_to, completed_at, details').in('home_id', [...new Set(sent.map((row) => row.home_id))])
-      .in('details->>ask', ids),
-  ]);
+  // One after the other: a yes makes the task first, so a yes that was read always has its task in the read after it.
+  const messages = await supabaseAdmin.from('ChatMessage').select('id, room_id, user_id, metadata, deleted, created_at').in('id', ids);
+  const tasks = messages.error ? { data: [] } : await supabaseAdmin.from('HomeTask').select('id, status, assigned_to, completed_at, details')
+    .in('home_id', [...new Set(sent.map((row) => row.home_id))]).in('details->>ref', ids);
   if (messages.error || tasks.error) throw new Error(`Requests read failed: ${(messages.error || tasks.error).message}`);
   const messageOf = new Map((messages.data || []).map((message) => [message.id, message]));
-  const taskFor = new Map((tasks.data || []).map((task) => [task.details.ask, task]));
+  const taskFor = new Map((tasks.data || []).map((task) => [task.details.ref, task]));
   const { stateOf } = require('./chatItems');
   return sent.map((row) => {
     const { outcome } = row;
     const message = messageOf.get(outcome.message_id);
-    const ask = !message?.deleted && message?.metadata?.ask;
+    const ask = message?.metadata?.ask || null;
     const task = taskFor.get(outcome.message_id) || null;
-    // A deleted message before an answer is taken back; after a yes the task is what counts.
-    let state = ask ? stateOf(ask) : outcome.state === 'accepted' || task ? 'accepted' : 'cancelled';
-    if (state === 'open') state = 'asked';
+    const holder = task?.assigned_to ? String(task.assigned_to) : null;
+    // Deleting the message before an answer takes it back; an answer that was given stays given.
+    let state = ask ? stateOf(ask) : outcome.state;
+    if (state === 'open') state = message.deleted ? 'cancelled' : 'asked';
     if (state === 'accepted' && task?.status === 'done') state = 'done';
-    else if (state === 'accepted' && (!task || task.status === 'canceled' || String(task.assigned_to) !== outcome.asked)) state = 'returned';
+    // They can give the task to somebody else, who then has the bins. Given to the asker, or to nobody, it is the asker's again.
+    else if (state === 'accepted' && (!holder || task.status === 'canceled' || holder === String(row.user_id))) state = 'returned';
     return {
-      id: row.id, user_id: String(row.user_id), home_id: row.home_id, row, message: ask ? message : null, room_id: outcome.room_id, asked: outcome.asked,
+      id: row.id, user_id: String(row.user_id), home_id: row.home_id, row, message, room_id: outcome.room_id, asked: outcome.asked, holder,
       job: outcome.job, date: outcome.date, due_at: outcome.due_at, answer_by: outcome.answer_by, state, seen: outcome.state,
       answered_at: ask?.answered_at || null, done_at: task?.completed_at || null, message_id: outcome.message_id,
     };
@@ -275,8 +280,9 @@ async function mine(userId, now = new Date()) {
     .gte('created_at', new Date(now.getTime() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: false }).limit(20);
   if (error) throw new Error(`Requests read failed: ${error.message}`);
   const asks = await withState((data || []).filter((row) => Date.parse(row.outcome?.due_at) > now.getTime()));
-  const names = asks.length ? await localDisplayNames(asks.map((ask) => ask.asked)) : new Map();
-  return asks.map((ask) => ({ ...ask, name: firstNameOf({ name: names.get(ask.asked) }) || 'They' }));
+  const who = (ask) => (HAS.includes(ask.state) && ask.holder) || ask.asked;
+  const names = asks.length ? await localDisplayNames(asks.map(who)) : new Map();
+  return asks.map((ask) => ({ ...ask, name: firstNameOf({ name: names.get(who(ask)) }) || 'They' }));
 }
 
 /**
@@ -285,7 +291,7 @@ async function mine(userId, now = new Date()) {
  */
 async function binsOf(userId, homeId, date) {
   const asks = (await asksFor(homeId, date)).filter((ask) => ask.job === 'bins');
-  const taken = asks.some((ask) => HAS.includes(ask.state) && [ask.user_id, ask.asked].includes(String(userId)));
+  const taken = asks.some((ask) => HAS.includes(ask.state) && [ask.user_id, ask.asked, ask.holder].includes(String(userId)));
   const ask = taken ? null : asks.filter((one) => one.user_id === String(userId) && !['cancelled', 'asked'].includes(one.state)).pop();
   if (!ask) return { taken, ask: null };
   return { taken, ask: { ...ask, name: firstNameOf({ name: (await localDisplayNames([ask.asked])).get(ask.asked) }) || 'They' } };
@@ -299,14 +305,17 @@ async function withoutTaken(calendar, userId) {
   return { ...calendar, upcoming: calendar.upcoming.filter((event) => !(event?.days_until === 1 && event.scope === 'home')) };
 }
 
+const CANT_ASK_NOW = () => refuse(409, 'CANT_ASK_NOW', "This can't be asked any more. Your week has been brought up to date.");
+
 /**
- * Sends the question to one of its people, in the asker's name, after their tap. A second tap finds the first request.
+ * Sends the question to one of its people, in the asker's name, after their tap. A second tap finds the first request. One
+ * pickup has one open request at a time, whoever at home sends it: its id is the day's, so the database refuses a second.
  * Throws { status, code, message } with the sentence to show.
  */
 async function send({ userId, homeId, question, to, io }) {
-  // Asked again after taking it back: a request of its own.
-  const before = (await asksFor(homeId, question.date)).filter((ask) => ask.user_id === String(userId) && ask.asked === to).length;
-  const id = idFrom(KIND, userId, homeId, question.job, question.date, to, before);
+  // The ones that ended: asked again after a no from somebody else, or after taking it back.
+  const ended = (await asksFor(homeId, question.date)).filter((ask) => !['asked', ...HAS].includes(ask.state)).length;
+  const id = idFrom(KIND, homeId, question.job, question.date, ended);
   const at = new Date().toISOString();
   const outcome = {
     state: 'asked', job: question.job, date: question.date, asked: to,
@@ -316,7 +325,11 @@ async function send({ userId, homeId, question, to, io }) {
     id, user_id: userId, home_id: homeId, origin: 'nudge', kind: KIND, status: 'waiting', subject: { type: 'person', id: to },
     due_at: outcome.answer_by, outcome, created_at: at, updated_at: at,
   });
-  if (error && error.code !== '23505') throw new Error(`Request save failed: ${error.message}`);
+  if (error?.code === '23505') {
+    const { data: first, error: readError } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('id', id).maybeSingle();
+    if (readError) throw new Error(`Request read failed: ${readError.message}`);
+    if (!first || String(first.user_id) !== userId || first.outcome?.asked !== to) throw CANT_ASK_NOW();
+  } else if (error) throw new Error(`Request save failed: ${error.message}`);
   let message;
   try {
     ({ message } = await require('./chatItems').ask({
@@ -324,7 +337,8 @@ async function send({ userId, homeId, question, to, io }) {
       fields: { job: question.job, home_id: homeId, date: question.date, what: question.what, terms: question.terms, due_at: outcome.due_at, answer_by: outcome.answer_by },
     }));
   } catch (err) {
-    if (!error) await supabaseAdmin.from('AgentRequest').delete().eq('id', id).eq('user_id', userId).is('outcome->>message_id', null);
+    // Refused: nothing went out. Anything else may have been stored all the same, so the row stays for the job to look.
+    if (!error && err.status >= 400 && err.status < 500) await supabaseAdmin.from('AgentRequest').delete().eq('id', id).is('outcome->>message_id', null);
     throw err;
   }
   const { error: linkError } = await supabaseAdmin.from('AgentRequest')
@@ -364,22 +378,29 @@ async function tellAsker(ask, { title, body }) {
   });
 }
 
-async function follow(ask, now) {
+async function follow(found, now) {
   const chatItems = require('./chatItems');
-  const pickup = DateTime.fromISO(ask.date);
-  const stored = ask.message?.metadata.ask.state;
+  let ask = found;
+  // Read again before saying that a yes no longer holds: it may have been given between two reads.
+  if (ask.state === 'returned' && ask.message?.metadata?.ask?.state === 'accepted') {
+    [ask] = await withState([ask.row]);
+    if (!ask) return;
+  }
+  const stored = ask.message?.metadata?.ask?.state;
+  // Once the bins should be out there is nothing left to tell: nobody is to put them out tonight.
+  const late = now > Date.parse(ask.due_at);
   if (ask.state === 'closed') {
     // An answer given at the very last moment wins or loses as a whole.
     if (stored === 'open' && !(await chatItems.settle(ask.message, 'closed'))) return;
-    await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.' });
+    if (!late) await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.' });
   }
-  if (ask.state === 'returned' && stored !== 'returned') {
-    // They removed the task or passed it on, which nobody told the asker: "I can't after all" sends a message.
-    await tellAsker(ask, { title: 'The bins are yours again', body: `Pickup is on ${pickup.toFormat('cccc')}.` });
-    if (stored) await chatItems.settle(ask.message, 'returned', 'accepted');
+  if (ask.state === 'returned' && stored === 'accepted' && !late) {
+    // They removed the task, which nobody told the asker: "I can't after all" sends a message, and giving it to them a notice.
+    if (ask.holder !== ask.user_id) await tellAsker(ask, { title: 'The bins are yours again', body: `Pickup is on ${DateTime.fromISO(ask.date).toFormat('cccc')}.` });
+    await chatItems.settle(ask.message, 'returned', 'accepted');
   }
-  // Long past and never ticked off: nobody is said to have done it.
-  const over = ask.state === 'accepted' && now > Date.parse(ask.due_at) + 24 * HOUR_MS;
+  // Never ticked off, or the task removed afterwards: nobody is said to have done it.
+  const over = late && (ask.state === 'returned' ? stored === 'accepted' : ask.state === 'accepted' && now > Date.parse(ask.due_at) + 24 * HOUR_MS);
   const status = over ? 'cancelled' : ENDED[ask.state];
   if (!status && ask.state === ask.seen) return;
   const at = new Date().toISOString();

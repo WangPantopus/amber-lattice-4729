@@ -1,10 +1,12 @@
 'use strict';
 
 /**
- * A job somebody added from Your week was their choice, and they were told nobody else is alerted. So it is on the household's
- * list, but no notification names it to anyone else until they take it.
+ * Tasks made for somebody by Your week, or by their yes to "Can you put the bins out?" (services/homeAsks.js). They are on the
+ * household's list like any other, but no notification, briefing or suggestion names one to anybody but the person who made it
+ * and the one who has it. The mark says nothing about where the task came from: every household member's app can read it.
  */
-const quietFor = (task, userId) => task?.details?.origin === 'your_week'
+const ORIGIN = 'house_job';
+const quietFor = (task, userId) => task?.details?.origin === ORIGIN
   && String(task.created_by) !== String(userId) && String(task.assigned_to || '') !== String(userId);
 
-module.exports = { quietFor };
+module.exports = { ORIGIN, quietFor };
