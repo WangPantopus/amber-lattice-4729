@@ -1105,6 +1105,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Home while you're away ───
+  // Hourly, after the travel dates are brought up to date: forgets what was kept of trips that are long over
+  // (services/away). Whatever the switch home_while_away says.
+  scheduleCron('40 * * * *', wrapJob('homeWhileAway', () => require('../services/away').tidy()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Refunds asked for on an order ───
   // Every 5 minutes: ends the requests a shop didn't answer in time and reminds it a day before
   // (services/businessCommerce/orderHelp.js). Whatever the switch order_help says: both sides were told when it ends.

@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.profile.ProfileCoverAnswerDto
+import app.pantopus.android.data.api.models.profile.ProfileCoverMoveBody
 import app.pantopus.android.data.api.models.profile.ProfileMarksResponse
 import app.pantopus.android.data.api.models.profile.ProfilePageDto
 import app.pantopus.android.data.api.models.profile.ProfilePageMonthDto
@@ -8,13 +10,16 @@ import app.pantopus.android.data.api.models.profile.ProfileShareDto
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkCreateBody
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkDto
 import app.pantopus.android.data.api.models.profile.ProfileShareUpdateBody
+import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -244,6 +249,32 @@ interface ProfilePageApi {
     suspend fun saveShelf(
         @Body body: RequestBody,
     ): Map<String, Any?>
+
+    /**
+     * The picture at the top of the signed-in person's profile: the whole picture (part `file`, an image) and the part
+     * of it that shows there (part `frame`, JSON). It takes the place of the one before it. Route
+     * `backend/routes/upload.js` `POST /profile-cover`.
+     */
+    @Multipart
+    @POST("api/upload/profile-cover")
+    suspend fun uploadProfileCover(
+        @Part file: MultipartBody.Part,
+        @Part("frame") frame: RequestBody,
+    ): ProfileCoverAnswerDto
+
+    /**
+     * `PUT /me/cover`: another part of the picture at the top of your page (a new one is
+     * [uploadProfileCover]). 404 `COVER_NOT_FOUND` when there is none. The rules are in
+     * `backend/services/profilePage/cover.js`.
+     */
+    @PUT("api/profile-page/me/cover")
+    suspend fun moveCover(
+        @Body body: ProfileCoverMoveBody,
+    ): ProfileCoverAnswerDto
+
+    /** `DELETE /me/cover`: no picture at the top, the sky again. */
+    @DELETE("api/profile-page/me/cover")
+    suspend fun removeCover(): ProfileCoverAnswerDto
 
     /** `GET /me/doors` (P3.3): the person's doors `{ key, end, text, open_to, note }`, in their order. */
     @GET("api/profile-page/me/doors")

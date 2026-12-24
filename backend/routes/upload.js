@@ -30,6 +30,7 @@ const { actingBusinessInRoom, canActAsBusiness } = require('../services/chatBusi
 const { isRoomClosedForWrites, readRoomForWrite, closedGigRoomIds } = require('../services/chatGigRoomAccess');
 const blockService = require('../services/blockService');
 const gigBrowseCache = require('../services/gig/browseCacheService');
+const profileCover = require('../services/profilePage/cover');
 const {
   createDiskUpload,
   allUploadedFiles,
@@ -471,6 +472,28 @@ router.post('/local-profile-picture', requireIdentityFirewallEnabled, uploadLimi
   } catch (err) {
     logger.error('Local profile picture upload error', { error: err.message });
     res.status(500).json({ error: 'Failed to upload profile picture' });
+  }
+});
+
+/**
+ * POST /api/upload/profile-cover
+ * The picture at the top of the person's own profile, new or in the place of the last one. Field `file` (an image) and,
+ * optionally, `frame`: the part to show there as JSON, `{"x","y","width","height"}` in shares of the picture. Answers
+ * `{ cover: { url, width, height, frame } }`, as the profile page's `header.cover` (services/profilePage/cover.js).
+ */
+router.post('/profile-cover', uploadLimiter, verifyToken, upload.single('file'), enforceFileSizeLimits, validateAndStripUploads, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No file provided' });
+    if (!req.file.mimetype.startsWith('image/')) return res.status(400).json({ error: 'Choose a picture.' });
+    const saved = await profileCover.saveCover(String(req.user.id), {
+      buffer: await readFileBuffer(req.file), frame: req.body?.frame, abortSignal: req._uploadAbortSignal,
+    });
+    logger.info('Profile cover uploaded', { userId: req.user.id });
+    return res.json(saved);
+  } catch (err) {
+    if (err instanceof profileCover.CoverRefusal) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('Profile cover upload error', { error: err.message });
+    return res.status(500).json({ error: 'Your picture couldn\'t be saved. Please try again.' });
   }
 });
 

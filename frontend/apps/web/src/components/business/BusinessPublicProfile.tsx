@@ -17,6 +17,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
@@ -588,6 +589,10 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 >
                   Directions
                 </a>
+              )}
+              {/* Asking for a table (contract 15): read for this person by itself, and nothing here while they can't. */}
+              {currentUser && !isTeam && (
+                <AskForTable businessId={String(business.id)} name={business.name} className="px-4 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text-strong hover:bg-app-hover transition text-center" />
               )}
             </div>
           </div>
