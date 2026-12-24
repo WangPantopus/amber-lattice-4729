@@ -1094,7 +1094,7 @@ final class AddHomeWizardViewModel: WizardModel {
         case "BUSINESS": "This appears to be a business address. Check your residential address."
         case "MULTIPLE_MATCHES": "More than one address matched. Enter the complete street and unit."
         case "UNDELIVERABLE", "LOW_CONFIDENCE": "We could not verify this address. Check the details and try again."
-        default: "Address verification is unavailable. Try again."
+        default: "We can't check addresses right now. This is on our side, not your address. Please try again later."
         }
     }
 
