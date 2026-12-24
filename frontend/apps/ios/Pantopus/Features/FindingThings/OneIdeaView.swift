@@ -51,7 +51,7 @@ struct OneIdeaView: View {
         return NeedsYouSentences.offline(from: readAt)
     }
 
-    @ViewBuilder private var main: some View {
+    private var main: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if let answer = model.answer {
                 if let idea = answer.idea { card(idea) } else { other(answer) }
@@ -61,9 +61,8 @@ struct OneIdeaView: View {
                 }
             } else if let trouble = model.trouble {
                 IdeaMessageCard(message: IdeaSentences.words(for: trouble)) {
-                    DecisionButton(act: Decision.Act(id: "again", title: IdeaSentences.tryAgain, style: .outlined, isEnabled: model.canRetry)) {
-                        model.tryAgain()
-                    }
+                    let again = Decision.Act(id: "again", title: IdeaSentences.tryAgain, style: .outlined, isEnabled: model.canRetry)
+                    DecisionButton(act: again) { model.tryAgain() }
                 }
             }
             status
@@ -130,6 +129,7 @@ extension IdeaDTO {
 }
 
 /// The server's buttons this build knows, drawn as the shared sheet draws its own.
+@MainActor
 enum IdeaActs {
     static func shown(_ actions: [IdeaActionDTO]?) -> [IdeaActionDTO] {
         (actions ?? []).filter { action in

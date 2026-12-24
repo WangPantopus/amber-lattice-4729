@@ -12,6 +12,8 @@ import SwiftUI
 struct IdeaQuestion: View {
     @Bindable var model: OneIdeaModel
     let question: IdeaAnswerDTO
+    /// In Ask Pantopus, where the question itself is kept: nothing is said there about the place being forgotten.
+    var isInChat = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -50,7 +52,7 @@ struct IdeaQuestion: View {
             } else if let trouble = model.trouble {
                 IdeaTroubleLine(trouble: trouble)
             }
-            if let note = question.message?.note {
+            if let note = question.message?.note, !isInChat {
                 Text(note)
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)

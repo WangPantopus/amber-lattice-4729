@@ -57,16 +57,17 @@ struct FindsThings: ViewModifier {
             .onChange(of: model.hasPage) { _, _ in
                 // With no sheet in the way it opens at once; a sheet says when it has gone.
                 if model.hasPage { Task { await openSoon() } }
+                // Closed from outside (another tab, another account): the page goes too.
+                if model.want == nil { showsPage = false }
             }
             .navigationDestination(isPresented: Binding(get: { showsPage }, set: { if !$0 { leave() } })) {
                 OneIdeaView(model: model, title: title, onBack: leave, onRun: run)
                     .panelBesideOrSheet(
                         isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.closeQuestion() } }),
-                        idealWidth: 420,
-                        panel: { inPanel in
-                            IdeaQuestionScreen(model: model, title: title, inPanel: inPanel) { model.closeQuestion() }
-                        }
-                    )
+                        idealWidth: 420
+                    ) { inPanel in
+                        IdeaQuestionScreen(model: model, title: title, inPanel: inPanel) { model.closeQuestion() }
+                    }
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
             }
@@ -122,6 +123,36 @@ struct IdeaOpener {
             DeepLinkRouter.shared.handle(path: "/plans/new")
         default:
             break
+        }
+    }
+}
+
+/// What Today's start card offered before the four choices: this city's Today, and an address.
+struct FirstVisitStartRows: View {
+    let onLocated: () -> Void
+    let onTypeAddress: () -> Void
+    private let store = TodayAreaStore.shared
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            TakenCareRow(
+                look: NeedsYouLook(.cloudSun, Theme.Color.warning, Theme.Color.warmAmberBg),
+                title: "Today starts where you are",
+                line: store.wasRefused
+                    ? "Location is off for Pantopus. You can type your address instead."
+                    : "See the sun, weather and air for your city now.",
+                identifier: "today.areaStart.useLocation"
+            ) {
+                guard !store.isLocating else { return }
+                Task { if await store.locate() { onLocated() } }
+            }
+            TakenCareDivider()
+            TakenCareRow(
+                look: NeedsYouLook(.home, Theme.Color.home, Theme.Color.homeBg),
+                title: "Add your address",
+                line: "Pickup day, tax deadlines and alerts for your street.",
+                identifier: "today.areaStart.typeAddress"
+            ) { onTypeAddress() }
         }
     }
 }

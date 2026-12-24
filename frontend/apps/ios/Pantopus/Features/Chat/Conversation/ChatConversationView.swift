@@ -394,6 +394,7 @@ public struct ChatConversationView: View {
         .sheet(isPresented: $sendItemPresented) { ChatSendItemSheet(viewModel: viewModel) }
         .sheet(isPresented: $askPresented) { ChatAskSheet(viewModel: viewModel) }
         .environment(\.chatItems, itemHandlers)
+        .environment(\.changesAsk) { [weak viewModel] words in viewModel?.changeAsk(words) }
         .sheet(isPresented: $chatMediaPickerPresented) {
             PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { media, error in
                 for item in media {

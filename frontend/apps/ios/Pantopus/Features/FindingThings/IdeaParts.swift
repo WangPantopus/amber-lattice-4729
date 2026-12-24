@@ -150,17 +150,21 @@ struct IdeaSource: View {
 /// The idea on its own page: the map on top on a phone, its words, its buttons, then the quiet ones.
 struct IdeaCard<Quiet: View>: View {
     let idea: IdeaDTO
+    var showsMap = true
+    var showsButtons = true
     let onRun: (IdeaActionDTO) -> Void
     @ViewBuilder let quiet: () -> Quiet
 
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s0) {
-            if let point = idea.point { IdeaMap(point: point, name: idea.title, isAlone: false) }
+            if showsMap, let point = idea.point { IdeaMap(point: point, name: idea.title, isAlone: false) }
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 IdeaWords(idea: idea)
                     .padding(.bottom, Spacing.s2)
-                ForEach(IdeaActs.shown(idea.actions), id: \.self) { action in
-                    DecisionButton(act: IdeaActs.act(action)) { onRun(action) }
+                if showsButtons {
+                    ForEach(IdeaActs.shown(idea.actions), id: \.self) { action in
+                        DecisionButton(act: IdeaActs.act(action)) { onRun(action) }
+                    }
                 }
                 quiet()
             }

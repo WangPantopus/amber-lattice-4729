@@ -40,6 +40,9 @@ struct AddressTodayTabView: View {
     @State private var nowPage: TodayNowPage?
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
+    /// "Finding things" (`finding_things`, 2026-12-24): the choice that is open, and the one pick on Around you.
+    @State private var finder = OneIdeaModel()
+    @State private var pick = AroundPick()
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
     @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
@@ -84,6 +87,9 @@ struct AddressTodayTabView: View {
                 if rootTabs.selected == .today { await needsYou.load() }
             }
             .modifier(TodayNowUpdates(model: now, page: $nowPage, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
+            .modifier(FindsThings(model: finder) { words in askTopic = .today(homeId: nil, words: words) })
+            .modifier(PicksAround(pick: pick, showsAround: showsAround && rootTabs.selected == .today, account: currentUserID))
+            .onChange(of: "\(rootTabs.selected)|\(currentUserID ?? "")") { _, _ in finder.close() }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
             .task(id: aroundKey) {
@@ -135,6 +141,11 @@ struct AddressTodayTabView: View {
     /// The simpler Today's list, while its switch is on for the person.
     private var nowModel: NeedsYouNowModel? {
         TakenCareOfFlags.shared.isOn ? now : nil
+    }
+
+    /// The four choices show, for someone with no address.
+    private var finds: Bool {
+        FindingThingsFlags.shared.isOn
     }
 
     /// The home "Needs you" is told Today shows: its tasks due later are on "Coming up at home" already.
@@ -216,6 +227,11 @@ struct AddressTodayTabView: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 }
             }
+            if detail == nil, finds, resolved, !loadFailed {
+                Text("No address yet")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+            }
             if let detail, case let .loaded(intel) = detail.state {
                 TodayAddressLine(place: intel.place, isArea: detail.area != nil)
             }
@@ -243,11 +259,11 @@ struct AddressTodayTabView: View {
                 Group {
                     // The magazine (December 2, 2026); a server from before it sends the page as it was.
                     if page.magazine != nil {
-                        AroundYouMagazineView(model: aroundYou.magazine, readerBeside: pages != nil) {
+                        AroundYouMagazineView(model: aroundYou.magazine, readerBeside: pages != nil, pick: pick) {
                             await aroundYou.load(for: detail, viewerId: currentUserID)
                         }
                     } else {
-                        TodayAroundYouPage(page: page, model: aroundYou, postBeside: pages != nil) {
+                        TodayAroundYouPage(page: page, model: aroundYou, postBeside: pages != nil, pick: pick) {
                             await aroundYou.load(for: detail, viewerId: currentUserID)
                         }
                     }
@@ -286,11 +302,15 @@ struct AddressTodayTabView: View {
                     async let brief: Void = dayBrief.load(viewerId: currentUserID, place: briefPlace, force: true)
                     _ = await (around, brief)
                 },
-                onOpenPlace: { openBallot() }
+                onOpenPlace: { openBallot() },
+                // A city kept before an address: the four choices under its Ask bar.
+                onFind: finds && detail.area != nil && claimInReview == nil ? { finder.ask($0) } : nil
             )
             .id(detail.identity)
         } else if loadFailed {
             withoutPlace { couldNotLoad }
+        } else if finds {
+            firstVisit
         } else {
             // No address yet and no city kept: Today starts where they are.
             withoutPlace { TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() } }
@@ -442,6 +462,32 @@ private struct TodayAddressLine: View {
 }
 
 extension AddressTodayTabView {
+    /// Someone's first visit, with no address and no city kept: one question, four choices, or their own words. What needs
+    /// them comes first only when it can't wait; what the start card offered stays as two rows at the end.
+    private var firstVisit: some View {
+        FirstVisitView(
+            choices: FindingChoice.all(),
+            onChoose: { choice in IdeaWant(rawValue: choice.id).map { finder.ask($0) } },
+            onAsk: { askTopic = .today(homeId: nil) },
+            before: { if now.lead?.isSoon == true { firstVisitNeeds } },
+            after: {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    // "You're all set" would answer a question nobody asked yet.
+                    if now.lead?.isSoon != true, now.lead != nil || now.problem != nil || now.elsewhere != nil || now.answer?.takingCare != nil {
+                        firstVisitNeeds
+                    }
+                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
+                    FirstVisitStartRows(onLocated: showArea) { rootTabs.openAddressFirst() }
+                        .padding(.top, Spacing.s4)
+                }
+            }
+        )
+    }
+
+    private var firstVisitNeeds: some View {
+        TodayNowSection(now: TodayNowExtras(model: now, page: $nowPage, homeId: nil, tabs: rootTabs))
+    }
+
     /// The assistant takes the side of Around you's second page. Turning to Around you beside it closes the story or post
     /// left open there, else the one page would push it over Today and the assistant; one with a reply half written is
     /// kept all the same, with its words. Under At home both stay as they were.
@@ -696,6 +742,7 @@ private struct AddressTodayLoaded: View {
     let onResolvePlace: () async -> Void
     let onRefreshAround: () async -> Void
     let onOpenPlace: () -> Void
+    var onFind: ((IdeaWant) -> Void)?
     @State private var scope = HomeClaimSessionScope(api: .shared)
     @State private var savedAnchorMatches = false
     @State private var sessionChanged = false
@@ -786,7 +833,8 @@ private struct AddressTodayLoaded: View {
                         lead: claim != nil || savedAnchorMatches ? AnyView(lead) : nil,
                         onAddAddress: onAddAddress,
                         localBriefs: localBriefs,
-                        dayBrief: dayBrief
+                        dayBrief: dayBrief,
+                        onFind: onFind
                     )
                 )
             }

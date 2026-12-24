@@ -17,15 +17,21 @@ struct FirstVisitChoice: Identifiable, Equatable {
     let title: String
 }
 
-struct FirstVisitView: View {
+struct FirstVisitView<Before: View, After: View>: View {
     let choices: [FirstVisitChoice]
     let onChoose: (FirstVisitChoice) -> Void
     let onAsk: () -> Void
+    /// What can't wait, before the question.
+    @ViewBuilder let before: () -> Before
+    /// What else there is, after the choices.
+    @ViewBuilder let after: () -> After
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
             WideColumns {
+                before()
+                    .placeColumn(.trailing, order: -1)
                 if !typeSize.isAccessibilitySize {
                     QuietSky()
                         .frame(height: 130)
@@ -41,17 +47,14 @@ struct FirstVisitView: View {
                     .padding(.horizontal, 2)
                     .padding(.top, Spacing.s5)
                     .placeColumn(.leading, order: 1)
-                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                    ForEach(choices) { choice in
-                        if choice.id != choices.first?.id { TakenCareDivider() }
-                        TakenCareRow(look: choice.look, title: choice.title, identifier: "firstVisit.\(choice.id)") { onChoose(choice) }
-                    }
-                }
-                .padding(.top, Spacing.s4)
-                .placeColumn(.trailing, order: 2, trimsTop: Spacing.s1)
+                FirstVisitChoices(choices: choices, onChoose: onChoose)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s1)
                 TodayAskBar(words: "Or say it in your own words", onAsk: onAsk)
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 3)
+                after()
+                    .placeColumn(.trailing, order: 4)
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s10)
@@ -60,6 +63,27 @@ struct FirstVisitView: View {
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("firstVisit.screen")
+    }
+}
+
+extension FirstVisitView where Before == EmptyView, After == EmptyView {
+    init(choices: [FirstVisitChoice], onChoose: @escaping (FirstVisitChoice) -> Void, onAsk: @escaping () -> Void) {
+        self.init(choices: choices, onChoose: onChoose, onAsk: onAsk, before: { EmptyView() }, after: { EmptyView() })
+    }
+}
+
+/// The same four on a Today that already shows the person's city: under its Ask bar, which asks the question.
+struct FirstVisitChoices: View {
+    let choices: [FirstVisitChoice]
+    let onChoose: (FirstVisitChoice) -> Void
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            ForEach(choices) { choice in
+                if choice.id != choices.first?.id { TakenCareDivider() }
+                TakenCareRow(look: choice.look, title: choice.title, identifier: "firstVisit.\(choice.id)") { onChoose(choice) }
+            }
+        }
     }
 }
 

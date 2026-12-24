@@ -33,6 +33,7 @@ enum IdeaNotToday {
 
 extension RightNowIdea {
     /// The server's idea as the card shows it. `no`: "Not today" or "Another idea".
+    @MainActor
     init(_ idea: IdeaDTO, no: String?) {
         self.init(
             id: idea.id,
