@@ -380,7 +380,7 @@ export interface OrderHelp {
   line: string | null;
   facts: string[];
   /** None once nothing is left to send to the shop. `words` is null for their own. */
-  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"); what is typed is sent as `words`. */ ask_words?: { label: string; required?: boolean } | null }[];
+  reasons: { key: string; label: string; words: string | null; /** A field of their own beside its sentence ("What should it have been?"). The shop reads `words`, `answer_starts` and what was typed; only that last part is sent. */ question?: string | null; answer_starts?: string | null }[];
   /** With "can_ask". */
   ask: { title: string; line: string; seen_by: string; after: string } | null;
   /** "Mill Café has your note". */
@@ -547,7 +547,7 @@ export const cancelOrder = (orderId: string, guestReceiptToken?: string | null) 
   post<{ order: BuyerOrder }>(`${order(orderId)}/cancel`, guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {}, PUBLIC_PAGE);
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
-export const askOrderHelp = (orderId: string, data: { reason: string; words: string; ask: boolean }) =>
+export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
 /** Until the shop has answered. */
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);

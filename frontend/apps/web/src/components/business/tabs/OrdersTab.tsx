@@ -78,7 +78,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
     : row.key !== 'scheduled' || (laterCount !== undefined && (laterCount > 0 || settings?.scheduled_pickup_enabled === true))));
   // Opens on whatever has something to do: new orders first, then what is being made, then what is waiting, then what is for later.
-  const opening: View = view ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.scheduled ? 'scheduled' : 'new');
+  const opening: View = (view && views.some((row) => row.key === view) ? view : null) ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.scheduled ? 'scheduled' : 'new');
   const shownView: View = views.some((row) => row.key === opening) ? opening : 'new';
   const scheduled = useScheduledQueue(businessId, shownView === 'scheduled');
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.

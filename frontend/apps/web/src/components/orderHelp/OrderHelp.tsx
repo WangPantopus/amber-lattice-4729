@@ -88,7 +88,7 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     }
   };
   const send = async (reason: string, words: string, ask: boolean) => {
-    const now = await run(ask ? 'ask' : 'tell', () => storefrontOrders.askOrderHelp(order.id, { reason, words, ask }), (after) => (ask ? !CHOOSING.has(after.help?.state ?? 'can_ask') : !!after.help?.told_line));
+    const now = await run(ask ? 'ask' : 'tell', () => storefrontOrders.askOrderHelp(order.id, { reason, words: words || null, ask }), (after) => (ask ? !CHOOSING.has(after.help?.state ?? 'can_ask') : !!after.help?.told_line));
     if (!now) return;
     // Asked: the page itself says how it stands. Told: that is all there is to it.
     if (ask) { close(); setTyped({}); } else setStep({ at: 'done', title: now.help?.told_line ?? `${shop} has your note`, line: 'Nothing else was asked.' });
@@ -133,12 +133,12 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     const reason = help.reasons.find(({ key }) => key === step.reason);
     if (!reason) return null;
     const theirs = reason.words === null || reason.key === 'other';
-    const field = theirs ? { label: 'What was wrong?', required: true } : reason.ask_words ?? null;
+    const field = theirs ? { label: 'What was wrong?', required: true } : reason.question ? { label: reason.question, required: false } : null;
     const own = typed[reason.key] ?? '';
     // A field beside a sentence sends only what was typed: the server puts the two together, and both are on the screen.
     const words = field ? own : reason.words ?? '';
     const empty = field ? !!field.required && !own.trim() : !words.trim();
-    const whole = theirs || !field ? null : [reason.words, own.trim()].filter(Boolean).join(' ');
+    const whole = theirs || !field ? null : own.trim() ? [reason.words, reason.answer_starts, own.trim()].filter(Boolean).join(' ') : reason.words;
     const [asking, telling] = [can('ask_refund'), can('tell_shop')];
     const asks = asking && help.ask;
     const tell: DecisionButton | null = telling ? { label: telling.label, disabled: !isOnline || empty || busy === 'ask', working: busy === 'tell' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), false); } } : null;

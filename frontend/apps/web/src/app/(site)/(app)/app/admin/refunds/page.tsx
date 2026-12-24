@@ -64,11 +64,13 @@ export default function AdminRefundsPage() {
           <>
             <p className="text-sm text-app-text-secondary">Stripe confirmed these refunds, and the customer’s bank returned the money to Pantopus. Repay them at Stripe. If one was made good another way, say how. Nothing here moves money.</p>
             {one && <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>}
+            {/* A list already here stays, with whatever is being written on it. */}
             {problem ? (
               <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">
                 {problem} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button>
               </div>
-            ) : !refunds ? <div role="status" aria-label="Loading refunds" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />
+            ) : null}
+            {!refunds ? (problem ? null : <div role="status" aria-label="Loading refunds" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />)
               : refunds.length === 0 ? <p className="text-sm text-app-text" data-testid="admin-refunds-empty">{one ? 'This refund isn’t on the list.' : 'No bank has sent a refund back.'}</p>
                 : <ul className="space-y-4">{refunds.map((refund) => <OneRefund key={refund.id} refund={refund} onChanged={(next) => setRefunds((was) => was && was.map((old) => (old.id === next.id ? next : old)))} onStale={() => void load()} />)}</ul>}
           </>
