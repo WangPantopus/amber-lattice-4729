@@ -408,18 +408,22 @@ async function composeForHomeId(homeId, { userId, ...options } = {}) {
 }
 
 /**
- * The next pickup day the household set itself, holiday moves included: { date, kinds, days_until }, or null when none
- * comes within `windowDays`, or the household set no days. A city's or county's general schedule never counts, so the
+ * The next pickup days the household set itself, holiday moves included: { date, kinds, days_until } each, the next one
+ * as `pickup` (null when none comes within `windowDays`, or the household set no days). A city's or county's general schedule never counts, so the
  * county isn't looked up. Reads as the person: a home that refuses them throws (403 or 404), as composeForHomeId does.
- * @returns {Promise<{ pickup: { date: string, kinds: string[], days_until: number }|null, timeZone: string, set: boolean }>}
+ * @returns {Promise<{ pickup: object|null, days: { date: string, kinds: string[], days_until: number }[], timeZone: string, set: boolean }>}
  */
 async function nextHouseholdPickup(homeId, { userId, now = new Date(), windowDays = 35 }) {
   const { home, rules } = await getPickupContext(homeId, userId);
   const calendar = await composeForHome(home, { now, windowDays, rules, county: false });
-  const days = calendar.upcoming.filter((event) => event.scope === 'home' && PICKUP_KINDS.has(event.kind) && event.days_until >= 1);
-  const next = days[0] || null;
+  const events = calendar.upcoming.filter((event) => event.scope === 'home' && PICKUP_KINDS.has(event.kind) && event.days_until >= 1);
+  const days = [...new Set(events.map((event) => event.date))].map((date) => ({
+    date, days_until: events.find((event) => event.date === date).days_until,
+    kinds: [...PICKUP_KINDS].filter((kind) => events.some((event) => event.date === date && event.kind === kind)),
+  }));
   return {
-    pickup: next ? { date: next.date, days_until: next.days_until, kinds: [...PICKUP_KINDS].filter((kind) => days.some((e) => e.date === next.date && e.kind === kind)) } : null,
+    pickup: days[0] || null,
+    days,
     timeZone: resolveHomeTimezone(home),
     set: calendar.needs_pickup_day === false,
   };

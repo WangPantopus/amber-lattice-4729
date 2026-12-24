@@ -7,9 +7,11 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24: the link to the screens' rules** in section 3.5 pointed at the wrong repository. Nothing else changed with it.
 - **December 24: `device_time_zone` added** to the requests in sections 3 and 4. A new account with no home or place would otherwise read its times in the server's default zone.
 - **December 24: people who wait for an answer are always under "Today"** (or higher), even when the plan is on Saturday. Only the page's order changed.
-- **December 24: `taking_care` is `null` on the branch** until the Taken care of part is pushed. Show nothing for it, as section 3.1 says.
+- **December 24: web addresses for the links on Taken care of** (section 7), and what to do with one an app can't open (section 4).
+- **December 24: a weekly plan's last week** has a line of its own: "Its last week. It ends Saturday" (section 4.2).
 
 ---
 
@@ -139,7 +141,7 @@ Send a name only when the app really opens it. A name the server doesn't know is
 
 ### 3.5 Every type
 
-The order of urgency, from [07, section 4](https://github.com/WangPantopus/pantopus/blob/docs/autopilot-first-use-and-retention/docs/product/autopilot-v2/07-ui-design-spec.md): **1** a closing window, **2** a commitment, **3** someone waiting, **4** timely, **5** optional. Anything in 3 that closes within three hours moves up to 1.
+The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber-lattice-4729/blob/docs/autopilot-first-use-and-retention/docs/product/autopilot-v2/07-ui-design-spec.md): **1** a closing window, **2** a commitment, **3** someone waiting, **4** timely, **5** optional. Anything in 3 that closes within three hours moves up to 1.
 
 | `type` | Step | `title` | `subtitle` | `line` | Buttons |
 |---|---|---|---|---|---|
@@ -358,7 +360,7 @@ The page, from top to bottom: "Pause all" (hide it when `count` is 0 and nothing
 | `lately` | `{ at, day, line, link }[]` | "Lately" on that page, newest first, at most five. `link` may be `null`. Hide the heading when it is empty. |
 | `controls` | Control[] | The buttons on that page, in order. In `off`, a control with `on_row: true` is also on the row itself. |
 
-**Receipt:** `{ "id", "kind", "title", "line", "at", "day", "link" }`. `kind` is a row's kind, or `card` for something the person approved in Ask Pantopus. `day` is "Today", "Yesterday" or "Monday, December 21". Tapping opens `link`; with `null` the receipt isn't a button.
+**Receipt:** `{ "id", "kind", "title", "line", "at", "day", "link" }`. `kind` is a row's kind, or `card` for something the person approved in Ask Pantopus. `day` is "Today", "Yesterday" or "Monday, December 21". Tapping opens `link`; with `null`, or a link this app can't open, the receipt isn't a button.
 
 ### 4.1 Controls: the whole list
 
@@ -392,7 +394,7 @@ A repeating plan is changed or stopped on the plan's own page, as today.
 
 | `kind` | `title` | `line` |
 |---|---|---|
-| `weekly_plan` | the plan's title | Posts again Saturday at 10:30 AM |
+| `weekly_plan` | the plan's title | Posts again Saturday at 10:30 AM · Its last week. It ends Saturday |
 | `pickup_reminder` | Pickup reminder for Sam | The evening before Wednesday's pickup · The evening before each pickup day (no date known) |
 | `repeating_plan` | the plan's title | Next: Tuesday at 6:00 PM |
 | `check_back` | Check back: the gutter quote | Thursday at 9:00 AM |
@@ -409,7 +411,7 @@ Receipts:
 | What happened | `title` | `line` |
 |---|---|---|
 | A weekly plan was posted | Saturday walk | Posted for Saturday, January 2 |
-| It couldn't be | Saturday walk | Couldn't be posted for Saturday, January 2 |
+| It couldn't be | Saturday walk | Couldn't be posted |
 | A pickup reminder went out | Pickup reminder for Sam | Sent at 7:12 PM |
 | A check-back was made | Checked back: the car service | You got a notification at 9:00 AM |
 | It came due during a pause | Check back: the car service | Not checked. You had paused. |
@@ -735,6 +737,7 @@ Put a heading wherever `day` changes. A cursor the server can't read answers `40
 ## 7. Links, notices and Ask Pantopus
 
 - **`pantopus://settings/rules` opens Taken care of** while the switch is on, from notices, cards and Settings → "What Pantopus does for you". No new link is needed. `pantopus://settings/memory` opens What Pantopus remembers, as today.
+- **Other links on that page, on the web:** `pantopus://settings/notifications` is `/app/profile/settings` (Notifications), `pantopus://plans/{id}` is `/app/plans/{id}`, and `pantopus://assistant?nudge={id}` is whatever the web opens for Ask Pantopus, or nothing.
 - **The web's notices:** while the switch is on for the caller, `exclude=assistant` on `GET /api/notifications`, on its unread count and on "Mark all read" leaves out only `assistant_brief` and `assistant_nudge`. The notices about rules (`assistant_rule`) and about memory (`assistant_memory_review`) come through, now that the web has their pages. With the switch off all four stay out, as today. The requests don't change.
 - **`cards`:** while the switch is on, send `ask_bar` in the chat request's `cards`, beside the names sent today. Ask Pantopus then describes the Ask bar and Taken care of. An app that doesn't send it keeps today's directions.
 - **The Ask bar** opens Ask Pantopus as "Ask Pantopus" does now: `surface=today` on the phones, with nothing typed in.

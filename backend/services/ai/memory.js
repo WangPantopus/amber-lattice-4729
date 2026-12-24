@@ -144,6 +144,9 @@ function reviewDueAt(rows) {
   return DateTime.fromMillis(oldest, { zone: 'utc' }).plus({ years: REVIEW_AFTER_YEARS }).toISO({ suppressMilliseconds: false });
 }
 
+/** A plan alert as the apps know it: `since` is the server's own note (alertsStartFrom). */
+const alertView = ({ since: _since, ...alert }) => alert;
+
 function itemView(row, { labels, visible, from }) {
   const home = row.home_id ? { id: row.home_id, label: labels.get(row.home_id) || 'A home' } : null;
   return {
@@ -152,7 +155,7 @@ function itemView(row, { labels, visible, from }) {
     topic: row.topic,
     kind: row.kind,
     sensitive: row.sensitive,
-    ...(row.kind === 'plan_alert' ? { alert: row.structured } : {}),
+    ...(row.kind === 'plan_alert' ? { alert: alertView(row.structured || {}) } : {}),
     home,
     in_use: !row.home_id || visible.has(row.home_id),
     from: (row.source_request_id && from.get(row.source_request_id)) || null,
@@ -529,6 +532,19 @@ async function turnContext(userId, { screen = null, message = '', recall = false
   return [CONTEXT_HEADING, ...lines, privateLine].filter(Boolean).join('\n');
 }
 
+// ─── After a pause (pauses.js) ─────────────────────────────────────────────
+
+/** Resuming: the person's plan alerts are about plans posted from now on, not the ones posted while they had paused. */
+async function alertsStartFrom(userId, now = new Date()) {
+  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').select('id, structured').eq('user_id', userId).eq('kind', 'plan_alert').limit(LIMIT + 20);
+  if (error) throw new Error(`Plan alerts read failed: ${error.message}`);
+  await Promise.all((data || []).map(async (row) => {
+    const { error: writeError } = await supabaseAdmin.from('AgentMemoryItem')
+      .update({ structured: { ...(row.structured || {}), since: now.toISOString() } }).eq('id', row.id).eq('user_id', userId);
+    if (writeError) throw new Error(`Plan alert update failed: ${writeError.message}`);
+  }));
+}
+
 // ─── The yearly review (§5.5) ──────────────────────────────────────────────
 
 const REVIEW_TYPE = 'assistant_memory_review';
@@ -593,6 +609,7 @@ module.exports = {
   forgetAll,
   markReviewed,
   runMemoryReview,
+  alertsStartFrom,
   checkFact,
   isSensitiveText,
   wordsOf,
