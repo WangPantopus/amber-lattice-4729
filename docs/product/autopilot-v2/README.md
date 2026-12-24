@@ -1,32 +1,30 @@
-# Pantopus Autopilot v2.1.4
+# Pantopus · One less thing to remember
 
-**Status:** PR-1 foundation (product specification, frozen 6-table SQL DDL, unit economics model, and interactive prototype). Everything a person can use is behind four off-by-default `FeatureFlag` rows and ships in PR-2 through PR-8.
+**Design review 3 · Decision requested before implementation.** Would someone give us a second real responsibility after the first one works? Test that before building a marketplace of agents.
 
-**Revised December 23** after a review, with the full scope kept. What changed: a first minute that gives a new person something useful, a next step after every lapse, a path that needs no café or crew, a short list of messages that always arrive, a test for what belongs in Pantopus, and a build order where the next PR reaches people. The spending caps, café limits and defaults were fixed and tested, business names are made up, and the money plan shows three cases. Merging is the founder’s approval; nothing here is approved before that.
+> “I thought it was my turn. You thought it was mine. Now we both know.”
 
-## Documents in this folder
+Start with the person who checks the schedule, texts someone else and still has to remember to follow up. They may live with a partner, rent, or run things alone. One verified local change can get them in the door. The reason to return is knowing who took responsibility, whether a reminder exists and what happens if nobody answers. When plans change, preserve as much of the original plan as possible.
 
-| File | Purpose |
-|---|---|
-| [01-behavior-and-quietness-spec.md](./01-behavior-and-quietness-spec.md) | Master v2.1.4 behavioral specification: core promise, 7 Independent Truth Answers, 3-Way Payment Verification, permission/pause/spending boundaries, Quietness Contract, the six tests every feature has to pass, and the first minute plus 4 Green-Light Usability Scenes. |
-| [02-technical-contract.md](./02-technical-contract.md) | Frozen SQL DDL (matching [`20261224040000_autopilot_v2_foundation.sql`](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql)), Unified Quietness Arbitrator, Phase 1–2 REST API & public Merchant Reply (`/m/reply/:token`) wire contracts, what the database itself refuses, and the PR-1 → PR-8 build order. |
-| [03-unit-economics-and-pricing.md](./03-unit-economics-and-pricing.md) | AI (Claude Sonnet 5.5 vs. Haiku 5.5), Twilio 10DLC SMS, Postmark Pro Inbound, Lob, and Stripe unit economics, `<$25` small-ticket guardrail, consumer & Business Twin pricing, and break-even in three cases. |
-| [04-prototype-v2.1.4.html](./04-prototype-v2.1.4.html) | Standalone stateful 31-day & 4-scene interactive HTML prototype with clean Participant Mode and Facilitator View (open locally in any browser). |
-| [05-unit-economics-calculator.html](./05-unit-economics-calculator.html) | Standalone interactive break-even and margin stress-test calculator (open locally in any browser). |
-| [06-first-five-households.md](./06-first-five-households.md) | Ten conversations before PR-2, the first five households, when to stop, and what to try by hand before building it. |
+## Make the decision in ten minutes
 
-## Wave 1 ship order
+1. Open the [interactive month](./04-prototype-v2.1.4.html) locally in a browser. The filename stays stable for previous links. Start on Jan 1 in Participant Mode. Try the ordinary route or an unsupported building before trying the holiday. Decline app alerts. Find another way to get a reminder.
+2. Share the sample link. Switch to Sam, accept without adding an email and inspect Maya’s receipt. Repeat with verified email, silence and a handback. Advance to 6 PM. Who is responsible and who gets a reminder? Mark done and try a different task on Jan 5.
+3. Compare Jan 3’s in-app week with the “Save Saturday without a café” start and Jan 8’s merchant scenario. Try a café decline, a held table and availability only. Check who was told. Jump to Jan 26 and 31. Can a scheduled job, an invoice or a booking earn credit by itself?
+4. Open the [monthly calculator](./05-unit-economics-calculator.html). Start with no sales, then choose Careful and remove the seven businesses. Enter time spent helping people. Decide how much evidence would justify another build.
 
-0. **The first minute + Your Week** — an address, one useful answer, one reminder; the Sunday plan by notification and email; “Who’s got it?”.
-1. **Household Service Recovery** — weather moves, gate access vs. private busy block, and Crew Days / Dispatch.
-2. **Save Saturday** — rain backup, zero-pitch merchant reply (`Guaranteed Hold` or `Availability-Only` re-check), named guest retry (`Retry Jordan` / `Contact Jordan`), `I handled this`, and zero inferred attendance.
-3. **Household Delegation & Undo** — version-safe per-item Undo that preserves another resident's completed work, minimal-disclosure bins asks, and sticky 6:00 PM fallback.
-4. **Quiet Afternoon (`I have some time`) + `Your Week, Handled`** — works with or without a linked home; `Keep it open` silence lock; explicit `Nothing booked or charged`.
-5. **Deferred until Wallet pre-funding + core trust are proven** — automated small-ticket coffee orders (`<$25`) and Phase 4 reverse-demand matching.
+Both examples work offline with fictional data. Reload clears choices. Moving forward crosses deadlines. Going back inspects the current scenario, not a reconstruction of past state. Later diary entries illustrate established accounts and require separate permissions. Neither file contacts anyone or collects responses.
 
-## Feature flags (all `false` by default in PR-1)
+## What to approve first
 
-- `autopilot_week_plan`
-- `autopilot_keys`
-- `autopilot_merchant_inquiry`
-- `autopilot_spend_mandate`
+| Decision | Proposed choice | Evidence that could change it |
+|---|---|---|
+| First promise | Test a local change, a handoff and saving a weekend with comparable audiences. | Organizers rescue outings repeatedly while households prefer their existing alerts. Lead with Plans. |
+| First release | One real responsibility, one reliable destination, one private handoff and a clear finish. Include solo and manual entry. | If the useful part ends at lookup, leave it as a free utility. |
+| Return | Offer the next thing after a real success. Add Your week inside Today only when several responsibilities compete. | A new notification is justified only if it improves resolution without adding follow-up work. |
+| Later | Rescue plans without merchant inventory, then add proven local supply, service recovery, and eventually bounded action. | A provider must demonstrate fulfillment, recovery and positive unit economics before automation. |
+| Investment | Free pilot. No new tab, wholesale redesign, broad access, paid placement or automatic spending. | Review retention, recipient burden and support cost at weeks four and eight. |
+
+Read the [experience and full vision](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md) and [pilot and decision rules](./06-first-five-households.md) together. The pilot defines what counts as success. The contract defines what can be claimed.
+
+[PR #6969](https://github.com/WangPantopus/amber-lattice-4729/pull/6969) already merged the [six-table foundation](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) into `dev`. This follow-up changes only documents and offline prototypes. The technical contract separates the merged defaults from the proposed behavior. **Keep all four feature switches off** until the relevant permissions, delivery and financial checks are implemented and verified. Any schema adjustment needs a separate additive migration. No rollout, spending or outreach is authorized here.

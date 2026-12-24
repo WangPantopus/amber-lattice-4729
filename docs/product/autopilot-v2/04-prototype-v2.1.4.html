@@ -3,9 +3,68 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pantopus Autopilot v2.1.4 — Participant-Ready Prototype</title>
-  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <title>Pantopus · One less thing · January rehearsal</title>
   <style>
+    :root {--primary:#086383; --link:#046887; --success:#146851; --card-border:#d3e0e5; --background:#eef3f5; --foreground:#173447}
+    * {box-sizing:border-box; border:0 solid var(--card-border)}
+    body,h1,p,h2 {margin:0}
+    body {line-height:1.48}
+    button, input, select {font:inherit; color:inherit; accent-color:var(--primary)}
+    button {cursor:pointer; background:transparent; min-height:34px; transition:filter .12s}
+    button:hover {filter:brightness(.94)}
+    button:disabled {cursor:default; opacity:.58}
+    :focus-visible {outline:3px solid #ca7612; outline-offset:2px}
+    .hidden,[hidden] {display:none!important}
+    .max-w-7xl{max-width:1320px}.mx-auto{margin:auto}.min-w-0,.grid>*{min-width:0}
+    .grid {display:grid}.grid-cols-1{grid-template-columns:1fr}
+    .grid-cols-2{grid-template-columns:repeat(2,1fr)}.grid-cols-3{grid-template-columns:repeat(3,1fr)}
+    .grid-cols-4{grid-template-columns:repeat(4,1fr)}.grid-cols-6{grid-template-columns:repeat(6,1fr)}.grid-cols-7{grid-template-columns:repeat(7,1fr)}
+    .flex{display:flex}.flex-col{flex-direction:column}.flex-wrap,#viewerBar{flex-wrap:wrap}.shrink-0{flex-shrink:0}
+    .justify-center{justify-content:center}.items-center{align-items:center}.items-start{align-items:start}.justify-between{justify-content:space-between}
+    .gap-1{gap:4px}.gap-1\.5{gap:6px}.gap-2{gap:8px}.gap-3{gap:12px}.gap-5{gap:20px}
+    .space-y-0\.5>*+*,.mt-0\.5{margin-top:2px}.space-y-1>*+*{margin-top:4px}
+    .space-y-1\.5>*+*,.mt-1\.5{margin-top:6px}.space-y-2>*+*{margin-top:8px}
+    .space-y-2\.5>*+*{margin-top:10px}.space-y-3>*+*{margin-top:12px}.space-y-4>*+*{margin-top:16px}
+    .p-0\.5{padding:2px}.p-2\.5{padding:10px}.p-3{padding:12px}.p-3\.5{padding:14px}.p-4{padding:16px}
+    .pt-1{padding-top:4px}.pt-2{padding-top:8px}.pt-3{padding-top:12px}.pb-1{padding-bottom:4px}.pb-3{padding-bottom:12px}
+    .px-1{padding-inline:4px}.px-1\.5{padding-inline:6px}.px-2{padding-inline:8px}.px-2\.5{padding-inline:10px}
+    .px-3{padding-inline:12px}.px-4{padding-inline:16px}.py-1{padding-block:4px}.py-1\.5{padding-block:6px}
+    .py-2{padding-block:8px}.py-2\.5{padding-block:10px}.py-5{padding-block:20px}
+    .text-xs,.text-sm{font-size:14px}.text-base{font-size:17px}.text-lg{font-size:26px;letter-spacing:-.6px}
+    .text-center{text-align:center}.text-left{text-align:left}.uppercase{text-transform:uppercase;font-size:11px;letter-spacing:.08em}
+    .font-semibold{font-weight:620}.font-bold{font-weight:700}.font-medium{font-weight:540}.font-mono{font-variant-numeric:tabular-nums}
+    .underline{text-decoration:underline}.border{border-width:1px}.border-t{border-top-width:1px}.border-b{border-bottom-width:1px}
+    .rounded-2xl{border-radius:18px}.rounded-lg{border-radius:9px}.rounded-xl{border-radius:12px}.rounded-full{border-radius:30px}
+    .w-full{width:100%}.w-10{width:40px}.h-6{height:24px}.h-5,.w-5{width:20px;height:20px}
+    .block{display:block}.inline-block{display:inline-block}.translate-x-4{transform:translateX(16px)}
+    .h-1\.5{height:6px}.w-1\.5{width:6px}
+    #phoneStage{border-radius:26px;box-shadow:0 12px 32px #16354712;overflow-wrap:anywhere}
+    #phoneStage button{min-height:44px}#phoneStage .grid-cols-6{font-size:12px}
+    .hero {background:linear-gradient(120deg,#074962,#11746f); color:white; padding:21px; border-radius:18px}
+    .hero h2{font-size:25px;letter-spacing:-.7px;line-height:1.18;margin:8px 0}
+    .hero small,.label{font-size:12px;letter-spacing:.07em;text-transform:uppercase;font-weight:650}
+    .flow{display:grid;gap:12px;font-size:15px}.flow>*{min-width:0}
+    .flow button,.flow select,.flow input:not([type=checkbox]){width:100%;padding:11px 12px;border:1px solid #c3d6da;border-radius:12px;background:white;font-weight:560;min-width:0}
+    .flow .primary{background:var(--primary);color:white;border-color:var(--primary)}
+    .flow label{display:grid;gap:5px}.flow .check{display:flex;align-items:center}
+    .flow input[type=checkbox]{width:18px;height:18px}
+    .flow .note{padding:13px 14px;border-radius:12px;background:#f2f6f9}
+    .flow .good{background:#e1f5ec;color:#125a4b}
+    #livePushSummary details{font-size:13px}
+    summary{cursor:pointer;font-weight:600}
+    @media(min-width:1000px){
+      .lg\:grid-cols-12{grid-template-columns:repeat(12,1fr)}
+      .lg\:col-span-3{grid-column:span 3}.lg\:col-span-4{grid-column:span 4}.lg\:col-span-5{grid-column:span 5}.lg\:col-span-12{grid-column:span 12}
+    }
+    @media(max-width:999px){
+      #phoneCol{order:-1}#timeBar{margin:auto}.max-w-7xl{padding:12px;max-width:680px}
+      .grid-cols-4{grid-template-columns:repeat(2,1fr)}
+    }
+    @media(max-width:460px){
+      .max-w-7xl{padding:8px}.grid-cols-6{grid-template-columns:repeat(3,1fr);row-gap:6px}
+      .grid-cols-3{grid-template-columns:1fr}#phoneStage .p-4{padding:13px}
+      #viewerBar button{flex:1 1 45%}.text-lg{font-size:21px}
+    }
     body {
       background-color: var(--background, #f4f6f8);
       color: var(--foreground, #111827);
@@ -40,30 +99,33 @@
 </head>
 <body class="antialiased p-0 m-0">
   <div class="max-w-7xl mx-auto px-4 py-5 space-y-4 min-w-0">
-
     <!-- Reviewer Header (Hidden completely in Participant Mode) -->
     <div class="reviewer-only flex flex-wrap items-center justify-between gap-3 pb-3 border-b" style="border-color: var(--card-border, #e2e8f0);">
       <div class="min-w-0">
-        <div class="text-xs font-semibold uppercase tracking-wider text-brand">Pantopus Autopilot v2.1.4 (revised December 23) · Reviewer &amp; Facilitator Workspace</div>
-        <h1 class="text-lg font-bold mt-0.5">January 2027 · Stateful Prototype</h1>
-        <p class="text-xs text-muted mt-0.5">Every person and business here is made up.</p>
+        <div class="text-xs font-semibold uppercase tracking-wider text-brand">Pantopus Autopilot · Design 3 · Reviewer &amp; Facilitator Workspace</div>
+        <h1 class="text-lg font-bold mt-0.5">One less thing to remember</h1>
+        <p class="text-xs text-muted">Fictional data · No real sends or bookings. Moving ahead crosses deadlines. Start Untouched resets all choices. Later stories simulate established accounts.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
         <button onclick="enterParticipantMode()" class="px-3 py-1.5 rounded-xl bg-brand font-semibold">Enter Participant Mode</button>
         <button onclick="resetToWaiting()" class="px-3 py-1.5 rounded-xl border surface-card font-medium hover:border-brand">Start Untouched</button>
-        <button onclick="loadReferenceReplay()" class="px-3 py-1.5 rounded-xl border surface-card font-medium hover:border-brand">Load Completed Diary</button>
+        <button onclick="loadReferenceReplay()" class="px-3 py-1.5 rounded-xl border surface-card font-medium hover:border-brand">Load sample outcomes</button>
         <label class="flex items-center gap-2 px-3 py-1.5 rounded-xl border surface-card cursor-pointer">
-          <input type="checkbox" id="briefPushToggle" onchange="togglePushedBrief(this.checked)" />
-          <span>Daily pushed brief (+31)</span>
+          <input type="checkbox" checked id="briefPushToggle" onchange="togglePushedBrief(this.checked)" />
+          <span>Maya · Test 31 useful morning briefs</span>
         </label>
       </div>
     </div>
-
     <!-- Quick Scene Bar (Reviewer Only — never silently mutates existing state!) -->
     <div class="reviewer-only flex flex-wrap items-center gap-2 text-xs">
-      <span class="font-semibold text-muted">Jump to:</span>
+      <span class="font-semibold text-muted">Try another start</span>
+      <button onclick="startOrganizer()" class="px-2.5 py-1.5 rounded-xl border surface-card font-semibold">Save Saturday without a café</button>
       <button onclick="jumpScene(1,'maya')" class="px-2.5 py-1.5 rounded-xl bg-brand font-semibold">0. First minute (Jan 1)</button>
       <button onclick="jumpScene(1,'devon')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">0b. No home (Jan 1)</button>
+      <button onclick="jumpScene(3,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card font-medium">Your week · Jan 3</button>
+      <button onclick="jumpScene(5,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card font-medium">Second task · Jan 5</button>
+      <button onclick="jumpScene(10,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card font-medium">Golf outcome · Jan 10</button>
+      <button onclick="jumpScene(26,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card font-medium">Visit & invoice · Jan 26</button>
       <button onclick="jumpScene(8,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">1. Save Saturday (Jan 8)</button>
       <button onclick="jumpScene(8,'business')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">1b. Business View (Jan 8)</button>
       <button onclick="jumpScene(20,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">2. Protect Household (Jan 20→21)</button>
@@ -73,7 +135,6 @@
       <button onclick="jumpScene(13,'maya')" class="px-2.5 py-1.5 rounded-xl border surface-card hover:border-brand font-medium">Errands (Jan 13)</button>
       <button onclick="jumpScene(31,'maya')" class="px-2.5 py-1.5 rounded-xl bg-brand font-semibold">Jan 31 Review →</button>
     </div>
-
     <!-- Viewer Switcher (Reviewer Only) + Minimal Time Controls -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="reviewer-only flex gap-2 overflow-x-auto whitespace-nowrap pb-1" id="viewerBar">
@@ -82,7 +143,6 @@
         <button class="pill-btn px-3 py-1.5 rounded-xl border surface-card text-xs font-medium" data-viewer="devon" onclick="setViewer('devon')">Devon’s phone (no home)</button>
         <button class="pill-btn px-3 py-1.5 rounded-xl border surface-card text-xs font-medium" data-viewer="business" onclick="setViewer('business')">Business view (Tidewren / Fernhollow)</button>
       </div>
-
       <!-- Minimal Time Controls (Visible in BOTH modes so participants can experience Later Today / Silence!) -->
       <div id="timeBar" class="flex flex-wrap items-center gap-2 text-xs">
         <button onclick="stepDay(-1)" class="px-2.5 py-1.5 rounded-lg border surface-card">← Day</button>
@@ -92,15 +152,13 @@
         <button id="exitPartBtn" onclick="exitParticipantMode()" class="hidden ml-2 text-muted hover:text-brand underline">Exit</button>
       </div>
     </div>
-
     <!-- Main Layout -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-
       <!-- Left: 31-Day Calendar (Reviewer Only) -->
       <div class="reviewer-only lg:col-span-3 surface-card border rounded-2xl p-3.5 space-y-3 min-w-0">
         <div class="flex items-center justify-between text-xs">
           <strong class="text-sm">January 2027</strong>
-          <span class="text-muted">Blue dot = push</span>
+          <span class="text-muted">Dot = modeled alert</span>
         </div>
         <div class="grid grid-cols-7 gap-1 text-center text-xs text-muted font-medium">
           <div>S</div><div>M</div><div>T</div><div>W</div><div>T</div><div>F</div><div>S</div>
@@ -108,34 +166,29 @@
         <div id="calGrid" class="grid grid-cols-7 gap-1"></div>
         <div id="livePushSummary" class="pt-3 border-t space-y-1.5 text-xs" style="border-color: var(--card-border, #e2e8f0);"></div>
       </div>
-
       <!-- Center: Clean Phone / Business Frame -->
       <div id="phoneCol" class="lg:col-span-5 flex flex-col items-center gap-3 min-w-0">
         <div id="phoneStage" class="phone-frame surface-card border rounded-[28px] shadow-sm overflow-hidden flex flex-col"></div>
       </div>
-
       <!-- Right: Reviewer Drawer (Reviewer Only) -->
       <div class="reviewer-only lg:col-span-4 space-y-3 min-w-0">
         <div id="reviewerControls" class="surface-card border rounded-2xl p-4 space-y-3"></div>
         <div id="sevenAnswers" class="surface-card border rounded-2xl p-4 space-y-2"></div>
         <div id="crossVisibility" class="surface-card border rounded-2xl p-4 space-y-2"></div>
       </div>
-
     </div>
   </div>
-
   <script>
     const DAY_NAMES = ['Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-
     const QUIET_COPY = {
       maya: {
         2:'Two people asked to join next Saturday’s walk. Requests stay pending until you review them.',
-        3:'Your week is ready, by email and on your phone: two walk requests and a filter to check.',
+        3:'Your week is ready in Today.',
         4:'You confirmed the 16×25×1 filter size and ordered pickup for tomorrow.',
         5:'You picked up the filter on the way home. Installation stays on your list.',
         6:'Sunday 8:20 AM golf confirmed ($49 each). You turned down one restaurant after seeing its $200 group cancellation fee.',
         7:'Quiet Thursday in Camas. Walk rain watch is waiting until Friday morning.',
-        10:'Played 9 holes (back by 11:30; noon to 5 stayed free). Weekly push at 5 PM.',
+        10:'Sunday golf was booked. Participation unconfirmed.',
         11:'Saved warranty expiry from your forward. Authorized Mom’s $5 printed card (status: Mailed).',
         12:'Confirmed Saturday 6 PM birthday table (no fee) and $60 florist delivery for 4 PM.',
         14:'You and Sam moved date night to Jan 29 in person. Updated reminder only.',
@@ -163,36 +216,187 @@
         5:'You left late this morning. Coffee practice logged “Would skip” and stayed quiet.',
         6:'You confirmed your own $49 spot for Sunday 8:20 AM golf.',
         8:'Marcus canceled his Sunday golf spot directly. You received one roster update.',
-        10:'Played 9 holes Sunday morning ($49).',
+        10:'Your $49 spot was booked. Attendance unconfirmed.',
         12:'Approved and picked up a $6.25 coffee; tried your first new lunch spot.',
         25:'Visited your second new restaurant in Vancouver and marked it tried.',
         29:'Received group update moving Saturday’s tentative outing to a covered range.',
         30:'Hit range balls with friends (paid individually on arrival).',
       },
     };
-
-    const BASE_PUSHES = {
-      3:{m:1,s:0,d:0}, 7:{m:0,s:0,d:1}, 8:{m:2,s:0,d:1}, 10:{m:1,s:0,d:0},
-      13:{m:1,s:0,d:0}, 15:{m:1,s:0,d:0}, 17:{m:1,s:0,d:0}, 19:{m:1,s:0,d:0},
-      20:{m:1,s:0,d:0}, 21:{m:0,s:1,d:0}, 22:{m:1,s:0,d:0}, 24:{m:1,s:0,d:0},
-      26:{m:1,s:0,d:0}, 29:{m:1,s:0,d:1}, 31:{m:1,s:0,d:1},
+    // Standalone rehearsal. No identifiers, real addresses or network requests.
+    const preview = {
+      holiday: ['Camas · Friday route', 'Friday pickup moves to Saturday, Jan 2.',
+        'Sample city notice · Checked Dec 31 · 2027 holiday calendar. Is Friday your usual garbage day?'],
+      normal: ['Saturday route · Example', 'Pickup is Saturday as usual.',
+        'Sample hauler calendar · Checked Dec 31 · Weekly route. Is Saturday your usual day?'],
+      unknown: ['Building or area without coverage', 'I can’t verify this building’s schedule.',
+        'Use one notice, enter a date yourself, or skip the bins.'],
+      notice: ['One selected notice', 'Return the library books Saturday, Jan 2.',
+        'From your sample notice. Check the date before saving.'],
     };
+    const secondJobs = ['Return a package', 'Pick up a repair', 'Collect a library hold'];
+    const firstJob = () => st.firstKind === 'notice' ? 'Return the library books' :
+      st.firstKind === 'manual' ? 'Bring in the delivery' : 'Put out the bins';
+    const act = (label, code, primary = false) =>
+      `<button type="button" class="${primary ? 'primary' : ''}" onclick="${code}">${label}</button>`;
+    const hero = (tag, title, note) =>
+      `<div class="hero"><small>${tag}</small><h2>${title}</h2>${note}</div>`;
+    const flow = html => `<div class="flow">${html}</div>`;
+    const note = (html, good = false) => `<div class="note ${good?'good':''}">${html}</div>`;
+    const doneFirst = () => st.firstDoneBy !== '';
+    const agreed = () => st.firstSamAnswer === 'yes';
+    const guestAlert = () => agreed() && st.guestChannel === 'email';
+    const backup = () => !guestAlert() && !st.dismissBackup;
+    const pastCutoff = () => st.jan1Clock === '6:00 PM';
+    const closeAsk = () => doneFirst() || ['withdrawn','no'].includes(st.firstSamAnswer);
+    const weeklyLabels = {none:'In the app only',phone:'One Sunday app alert',email:'One Sunday email'};
+    const channelLabel = () => st.firstChannel === 'email' ? 'email' : 'app alert';
+
+    function pilot(change) {
+      Object.assign(st, change);
+      render();
+    }
+    function checkDestination() {
+      const choice = document.getElementById('verification').value;
+      if (choice === 'failed') return pilot({ firstStep:'failed' });
+      if (choice === 'blocked') return pilot({ firstStep:'blocked' });
+      pilot({ firstStep:'on', existing:choice === 'existing', firstActive:true });
+    }
+    function handoff(answer) {
+      if (closeAsk() || !st.firstAskedSam || (pastCutoff() && !agreed())) return;
+      if (answer === 'done') return completeFirst('Sam');
+      pilot({ firstSamAnswer:answer, guestChannel:'' });
+    }
+    function completeFirst(who) {
+      if (doneFirst()) return;
+      pilot({ firstDoneBy:who });
+    }
+    function firstScene() {
+      switch(st.firstStep) {
+        case 'address':
+          return hero('This week · Jan 1', 'One less thing to remember.', 'Check a local change or start with one thing already on your mind.') +
+            `<label>Choose a fictional route
+              <select id="route">${['holiday','normal','unknown'].map(k=>
+                `<option value="${k}" ${st.firstKind===k?'selected':''}>${preview[k][0]}</option>`).join('')}</select>
+            </label>` +
+            act('Show my week', "pilot({firstStep:'answer',firstKind:document.getElementById('route').value})",true) +
+            act('Use a sample notice instead', "pilot({firstKind:'notice',firstStep:'answer'})") +
+            act('Start with one task', "pilot({firstStep:'manual'})") +
+            note('No account or address needed for this demo. All names, routes and deliveries are examples.');
+        case 'answer': {
+          const [source,title,why] = preview[st.firstKind];
+          return hero(source,title,why) +
+            (st.firstKind==='unknown' ? act('Use a sample notice', "pilot({firstKind:'notice'})",true) :
+             act('Yes · Remind me Friday at 6 PM',"pilot({firstStep:'where'})",true)) +
+            act(st.firstKind==='unknown'?'Choose a task and date':'That’s not my schedule', "pilot({firstStep:'manual'})") +
+            act('Start over',"pilot({firstStep:'address',firstDay:1,firstKind:'holiday'})");
+        }
+        case 'manual':
+          return hero('Private · One task','Choose what needs doing.', 'Only you can see this unless you share it.') +
+            `<label>Example task<select id="task"><option value="manual">Bring in the delivery</option><option value="bins">Put out the bins</option></select></label>
+            <label>Due by 8 PM<select id="when"><option value="1">Friday, Jan 1</option><option value="2">Saturday, Jan 2</option></select></label>` +
+            act('Use my date', "pilot({firstStep:'where',firstKind:document.getElementById('task').value,firstDay:Number(document.getElementById('when').value)})",true) +
+            act('Back', "pilot({firstStep:'address',firstDay:1,firstKind:'holiday'})");
+        case 'where':
+          return hero('One time only',firstJob(),`${st.firstDay===1?'Friday, Jan 1':'Saturday, Jan 2'} · Remind at 6 PM Pacific · Due by 8 PM`) +
+            note('Verify a destination to create or use a free account. Existing briefing choices stay as they are. No weekly email is added.') +
+            act('App alert',"pilot({firstStep:'verify',firstChannel:'phone'})",true) +
+            act('Email',"pilot({firstStep:'verify',firstChannel:'email'})") +
+            act('Change task or day',"pilot({firstStep:'manual'})");
+        case 'verify':
+          return hero('Simulated verification',st.firstChannel==='phone'?'Allow an app alert?':'Verify your email', (st.firstChannel==='phone'?'This phone':'maya@example.invalid') + ' · Sample only. Nothing will be sent.') +
+            `<label>Result<select id="verification"><option value="ok">Verified · New account</option>
+            <option value="existing">Already scheduled · Existing account</option>
+            <option value="failed">Verification failed</option>${st.firstChannel==='phone'?'<option value="blocked">Notifications denied</option>':''}</select></label>` +
+            act('Confirm reminder','checkDestination()',true) + act('Back',"pilot({firstStep:'where'})");
+        case 'failed':
+        case 'blocked':
+          return note(st.firstStep==='blocked'?'Saved here. Alerts are off. No reminder is set.':'Couldn’t verify the destination. Nothing is scheduled.') +
+            act('Try again',"pilot({firstStep:'verify'})",true) + act('Choose another channel',"pilot({firstStep:'where'})");
+        case 'preview':
+          return hero('Preview · One private link', 'Ask Sam?', `“Could you take this tonight? ${firstJob()} by 8 PM Pacific.”`) +
+            note('Anyone with the link sees Maya’s first name, this job and its time. No address. Share it yourself. It closes at 6 if unanswered.') +
+            note(backup()?'Your backup stays on until a guest verifies a reminder.':'Your reminder is off. Sharing does not turn it back on.') +
+            act('Share sample link', "pilot({firstStep:'on',firstAskedSam:true})",true) +
+            act('Cancel',"pilot({firstStep:'on'})");
+      }
+      const today = st.firstDay===st.day;
+      const when = st.firstDay===1?'Fri, Jan 1':'Sat, Jan 2';
+      const sent = st.firstSent;
+      const recurrence = st.firstKind==='holiday' || st.firstKind==='normal' ?
+        (st.repeat?note(`Next pickup reminder · ${st.firstKind==='holiday'?'Thu, Jan 7':'Fri, Jan 8'} at 6 PM · Yours only.`):'') +
+        act(st.repeat?'Stop future pickup reminders':'Also remind me before future pickups','pilot({repeat:!st.repeat})') : '';
+      if (doneFirst()) return note(`✓ ${firstJob()} · ${st.firstDoneBy==='Sam'?'Reported complete from the shared link.':'You marked it done.'}${sent && sent!=='none'?' Earlier notifications stay in the history.':' Any pending reminder for this task is off.'}`,true) + secondScene() + recurrence;
+      const owner = agreed()?'Accepted from your link':st.firstSamAnswer==='no'?'Declined · Still yours':
+        st.firstSamAnswer==='withdrawn'?'Back with you':st.firstAskedSam && !pastCutoff()?'Waiting · Still yours':'You’re taking this one';
+      const next = sent ? (sent==='sam'?'A reminder went to the verified guest email. No new alert is scheduled.':sent==='none'?'No backup was scheduled.':`Your ${channelLabel()} was sent at 6.${st.firstAskedSam && st.firstSamAnswer==='none'?' The link expired unanswered.':''}`)
+        : guestAlert()?'Sam chose a verified email reminder for 6. Yours is off.':
+          backup()?`Your ${channelLabel()} stays on for 6 PM.${agreed()?' No reminder channel for Sam.':''}`:'No alert for either person.';
+      return hero(when+' · Due by 8 PM',firstJob(),owner) +
+        (st.existing?note('Already on your list. We kept just one reminder.'): '') +
+        note(next,true) +
+        (st.firstAskedSam && !closeAsk() && (!pastCutoff() || agreed())?
+          act('View Sam’s sample link',"setViewer('sam')") + act('Take it back',"handoff('withdrawn')") :
+          !st.firstAskedSam && today && !pastCutoff()?act('Ask Sam',"pilot({firstStep:'preview'})"):'') +
+        ((!st.firstAskedSam || agreed() || closeAsk()) && !guestAlert() && !sent?act(agreed()?(backup()?'Turn off my backup':'Restore my backup'):(backup()?'Stop this reminder':'Restore this reminder'),'pilot({dismissBackup:!st.dismissBackup})'):'') +
+        (today?act('Mark done',"completeFirst('Maya')",true):'') +
+        recurrence;
+    }
+
+    function guestScene() {
+      const back = act('View Maya’s receipt', "setViewer('maya')");
+      if (closeAsk() || (pastCutoff() && !agreed()) || st.firstSamAnswer==='no')
+        return note(doneFirst()?'This task is complete.':st.firstSamAnswer==='no'?'You declined. Maya has the task.':'This request is closed. Maya has it.') + back;
+      if (!agreed()) return hero('From Maya · No account needed',firstJob()+' tonight?', 'Due by 8 PM Pacific. Reply by 6. Maya can see your answer.') +
+        act('I’ve got it',"handoff('yes')",true) + act('Can’t tonight',"handoff('no')") + back;
+      return hero('One time only',firstJob(), 'You accepted. Due by 8 PM Pacific.') +
+        (pastCutoff()?note(st.firstSent==='sam'?'Sample email sent at 6.':'You have no Pantopus alert.') :
+        guestAlert()?note('Verified guest email · Reminder at 6 PM. No account created.',true)+act('Stop my reminder',"pilot({guestChannel:'self'})"):
+        note(backup()?'Maya keeps a backup. You have no Pantopus alert.':'No alert set for either person.') +
+          act('Verify sample email for 6 PM',"pilot({guestChannel:'email'})") +
+          (st.guestChannel==='self'?note('You chose to remember it yourself.'):act('I’ll remember',"pilot({guestChannel:'self'})"))) +
+        act('Done',"handoff('done')",true) + act('Hand back to Maya',"handoff('withdrawn')") + back;
+    }
+
+    function secondScene() {
+      if(st.second==='done') return note(`✓ ${st.secondTitle} · You marked it done.`,true);
+      if(st.second==='set') return note(`${st.secondTitle} · Tuesday, Jan 5 at 4 PM · ${channelLabel()}.`) +
+        (st.day<5 && !st.secondSent?act('Remove this reminder',"pilot({second:'removed'})"):'') +
+        (st.day>=5?act('Mark done',"pilot({second:'done'})",true):'');
+      if(st.second==='choosing' && st.day<5) return `<label>Choose a second responsibility<select id="second">${secondJobs.map(j=>`<option>${j}</option>`).join('')}</select></label>` +
+        act('Remind me Tuesday at 4',"pilot({second:'set',secondTitle:document.getElementById('second').value})",true) +
+        act('Leave it',"pilot({second:'none'})");
+      return st.day<5?act('Add another reminder',"pilot({second:'choosing'})"):'';
+    }
+
+    function sunday() {
+      const email = st.weekChannel==='email';
+      return hero('Jan 3–9 · Your week','One decision this week','Saturday walk · Two guests want to join. Review in Plans.') +
+        (st.joinReview?note('Quinn and Vic · Pending. No seats promised. This sample leaves the decision in Plans.') + act('Back to my week','pilot({joinReview:false})'):
+          act('Review requests','pilot({joinReview:true})')) +
+        note('Watching for rain · I’ll check Friday at 9 AM. Nobody has been contacted.') +
+        (st.firstActive?note(doneFirst()?'Covered · First task complete.':'First task past due · No completion reported.'):'') +
+        (st.firstActive && !doneFirst()?act('I handled it',"completeFirst('Maya')"):'') +
+        (st.firstActive?secondScene():'') +
+        (st.filterAdded?note('Filter check added for Monday. No one was assigned.',true)+act('Undo filter check',"pilot({filterAdded:false})"):
+          act('Add a filter check for Monday',"pilot({filterAdded:true})",true)) +
+        `<label>Future weekly plans · Skip empty weeks<select onchange="pilot({weekChannel:this.value})">${Object.entries(weeklyLabels).map(([k,label])=>`<option value="${k}" ${st.weekChannel===k?'selected':''}>${label}</option>`).join('')}</select></label>` +
+        (email?note('<strong>Sample email</strong><br>Your week is ready. Open Pantopus to review one decision. Nothing is approved by opening this email.')+
+        act('Unsubscribe from weekly email',"pilot({weekChannel:'none'})"):'');
+    }
 
     function waitingState() {
       return {
         participantMode: false,
         day: 1,
         viewer: 'maya',
-        pushedBrief: false,
-        // Scene 0 (Jan 1): the first minute. An address, one useful answer, one reminder.
-        firstStep: 'address', // 'address' | 'answer' | 'where' | 'on'
-        firstChannel: 'phone', // 'phone' | 'email'
-        firstAskedSam: false,
-        firstSamAnswer: 'none', // 'none' | 'yes' | 'no'
-        jan1Clock: '10:00 AM', // '10:00 AM' | '6:00 PM'
-        jan1BinsDone: false,
-        devonSaturday: 'none', // 'none' | 'saved'
-        // What is ready when a café or a crew falls through. Neither needs another business.
+        pushedBrief:true, firstKind:'holiday', firstDay:1, firstStep:'address',
+        firstChannel:'phone', firstActive:false, existing:false, firstAskedSam:false,
+        firstSamAnswer:'none', firstSent:'', firstDoneBy:'', guestChannel:'',
+        dismissBackup:false, jan1Clock:'10:00 AM', repeat:false, second:'none',
+        secondTitle:'', secondSent:false, weekChannel:'none', filterAdded:false,
+        devonSaturday:'none', guestsSent:false, guestReview:false, crewDone:false,
+        crewPaid:false, golfOutcome:'unknown', joinReview:false, walkReview:false,
         walkNote: 'none', // 'none' | 'jacket' | 'off'
         gutterNext: 'none', // 'none' (goes into Sunday's plan by itself) | 'asked'
         // Scene 1 (Jan 8) — consistent single clock: '10:45 AM' | '11:35 AM' | '2:00 PM' | '5:00 PM'
@@ -241,7 +445,6 @@
         countRangeInGoal: false,
       };
     }
-
     function referenceReplayState() {
       return {
         ...waitingState(),
@@ -249,7 +452,9 @@
         firstAskedSam: true,
         firstSamAnswer: 'yes',
         jan1Clock: '6:00 PM',
-        jan1BinsDone: true,
+        firstActive:true, firstSent:'sam', firstDoneBy:'Sam', guestChannel:'email',
+        second:'done', secondTitle:'Return a package', secondSent:true, weekChannel:'phone',
+        repeat:true, guestsSent:true, crewDone:true, crewPaid:true, golfOutcome:'played',
         devonSaturday: 'saved',
         jan8Clock: '2:00 PM',
         satMode: 'confirmed',
@@ -263,15 +468,13 @@
         devonAfternoon: 'free_walk',
       };
     }
-
     let st = waitingState();
-
     // Pure time-derived status helpers (Clock & Offer NEVER disagree!)
     function jan8Minutes() {
       return { '10:45 AM': 645, '11:35 AM': 695, '2:00 PM': 840, '5:00 PM': 1020 }[st.jan8Clock] || 645;
     }
-
     function effectiveSatStatus(d) {
+      if (st.satMode==='no_merchant') return 'no_merchant';
       if (st.satMode === 'confirmed') return 'confirmed';
       if (st.satMode === 'handled_self') return 'handled_self';
       if (st.satMode === 'cafe_declined') return 'cafe_declined';
@@ -282,57 +485,51 @@
         return 'incoming_to_cafe';
       }
       if (st.satMode === 'awaiting_recheck') {
-        if (d > 8 || jan8Minutes() >= 690) return 'offer_lapsed';
+        if (d > 8 || jan8Minutes() >= 675) return 'offer_lapsed';
         return 'awaiting_recheck';
       }
       if (st.satMode === 'offer_waiting') {
         // Tidewren's offer ends at 11:15 AM (675 min) — past 11:15 AM it has lapsed automatically!
-        if (d > 8 || jan8Minutes() > 675) return 'offer_lapsed';
+        if (d > 8 || jan8Minutes() >= 675) return 'offer_lapsed';
         return 'offer_waiting';
       }
       return st.satMode;
     }
-
     function apexStatus(d) {
       if (st.apexDecision === 'tuesday_approved') return 'approved';
       return d >= 21 ? 'expired' : 'waiting';
     }
-
-    // Coffee hold 7-day window helper (Jan 7 + 7 days = Jan 14!)
+    // Only a processor event can resolve an uncertain authorization.
     function coffeeHoldStateOnDay(d) {
       if (st.coffeeMode !== 'unknown') return 'none';
       if (st.coffeeProcessorVerified === 'released') return 'verified_released';
       if (st.coffeeProcessorVerified === 'settled') return 'verified_settled';
-      if (d >= 14) return 'expired_window'; // 7-day bank auto-drop window has passed!
-      return 'pending_within_7d';
+      return 'pending';
     }
-
     const golfOnOneBooking = () => !st.golfIndividualLiability;
     const golfCanceled = () => golfOnOneBooking() && st.mayaGolfDecision === 'cancel_all';
-
     function quietCopy(v, d) {
       if (v === 'maya' && d === 6 && golfOnOneBooking()) return 'You reserved four spots for Sunday 8:20 AM golf ($196 total under your name). You turned down one restaurant after seeing its $200 group cancellation fee.';
-      if (v === 'maya' && d === 10 && golfCanceled()) return 'Sunday golf was canceled on Friday ($0 charged). Noon to 5 stayed free. Weekly push at 5 PM.';
+      if (v === 'maya' && d === 10 && golfCanceled()) return 'Sunday golf was canceled on Friday ($0 charged). Noon to 5 stayed free.';
       if (v === 'devon' && d === 6 && golfOnOneBooking()) return 'You said yes to Sunday 8:20 AM golf. Maya made the booking.';
       if (v === 'devon' && d === 8 && golfCanceled()) return 'Sunday golf was canceled. You received one update.';
       if (v === 'devon' && d === 8 && golfOnOneBooking()) return 'Marcus can’t make Sunday golf. You received one roster update.';
       if (v === 'devon' && d === 10 && golfCanceled()) return 'Sunday golf was canceled. A quiet day.';
-      if (v === 'devon' && d === 10 && golfOnOneBooking()) return 'Played 9 holes Sunday morning on Maya’s booking.';
+      if (v === 'devon' && d === 10 && golfOnOneBooking()) return 'On Maya’s roster. Attendance unconfirmed.';
       return QUIET_COPY[v][d];
     }
-
-    function enterParticipantMode() { st.participantMode = true; render(); }
+    function enterParticipantMode() { st.participantMode = true; render(); document.getElementById("timeBar").scrollIntoView(); }
     function exitParticipantMode() { st.participantMode = false; render(); }
     function resetToWaiting() {
-      const keep = { day: st.day, viewer: st.viewer, participantMode: st.participantMode };
+      const keep = { participantMode: st.participantMode };
       st = { ...waitingState(), ...keep };
-      document.getElementById('briefPushToggle').checked = false;
-      render();
+      document.getElementById('briefPushToggle').checked = st.pushedBrief;
+      setViewer('maya');
     }
     function loadReferenceReplay() {
       const keep = { day: st.day, viewer: st.viewer, participantMode: st.participantMode };
       st = { ...referenceReplayState(), ...keep };
-      document.getElementById('briefPushToggle').checked = false;
+      document.getElementById('briefPushToggle').checked = st.pushedBrief;
       render();
     }
     function togglePushedBrief(v) { st.pushedBrief = v; render(); }
@@ -344,6 +541,11 @@
       render();
     }
     function selectDay(d) {
+      advanceClockTo(d);
+      if(d>=5 && st.second==='set') st.secondSent=true;
+      if(d>st.firstDay && st.firstStep==='preview') st.firstStep='on';
+      if(d>21) st.jan21Clock='6:01 PM';
+      if(d>8) st.jan8Clock='5:00 PM';
       st.day = d;
       st.cafeReviewOpen = false;
       st.apexReviewOpen = false;
@@ -356,11 +558,19 @@
     }
     function stepDay(delta) { selectDay(Math.max(1, Math.min(31, st.day + delta))); }
     // Non-destructive scene jump — never resets Maya's offer!
-    function jumpScene(d, v) { st.day = d; setViewer(v); }
-
+    function startOrganizer() {
+      if(st.satMode==='confirmed' || st.walkNote!=='none') {
+        jumpScene(8,'maya');
+        return;
+      }
+      setSatMode('no_merchant');
+      jumpScene(8,'maya');
+    }
+    function jumpScene(d, v) { selectDay(d); setViewer(v); }
     function advanceLaterToday() {
-      if (st.day === 1) {
-        st.jan1Clock = '6:00 PM';
+      if (st.day===st.firstDay && st.firstActive) {
+        firstDeadline();
+        if(st.firstStep==='preview') st.firstStep='on';
       } else if (st.day === 8) {
         if (st.jan8Clock === '10:45 AM') st.jan8Clock = '2:00 PM';
         else if (st.jan8Clock === '11:35 AM') st.jan8Clock = '2:00 PM';
@@ -369,78 +579,85 @@
       } else if (st.day === 21) {
         if (st.jan21Clock === '2:00 PM') {
           st.jan21Clock = '6:01 PM';
-          if (st.samBinsDecision === 'waiting' && !st.mayaBinsHandled) {
-            st.bins6pmPushDelivered = true; // Sticky: push was actually sent at 6:00 PM!
+          if (st.samBinsDecision !== 'accepted' && !st.mayaBinsHandled) {
+            st.bins6pmPushDelivered = true; // Keep the simulated fallback even after ownership changes.
           }
         }
       }
       render();
     }
-
+    // Scenario projections, not delivery logs. Each row has one person and channel.
+    function advanceClockTo(day) {
+      if (st.firstActive && day > st.firstDay) firstDeadline();
+      if (day > 21 && st.samBinsDecision !== 'accepted' && !st.mayaBinsHandled)
+        st.bins6pmPushDelivered = true;
+    }
+    function firstDeadline() {
+      if (!st.firstActive || st.firstSent) return;
+      st.jan1Clock = '6:00 PM';
+      st.firstSent = doneFirst() || !backup() && !guestAlert() ? 'none' : guestAlert() ? 'sam' : 'maya';
+    }
     function computeMetrics() {
-      let mPushes = 0, sPushes = 0, dPushes = 0;
-      let mQuiet = 0, sQuiet = 0, dQuiet = 0, allQuiet = 0, mMax = 0, askedTotal = 0;
+      const events = [];
+      function emit(day, who, reason, channel='phone') {
+        events.push({day, who, reason, channel});
+      }
+      // Later stories are fixtures for older users, independent of Maya's onboarding.
+      for (const day of [13,15,19,20,22,29,31]) emit(day,'m',({13:'Errands',15:'Dinner timing',19:'Crew offer',20:'Storm',22:'Travel change',29:'Range alternative',31:'Monthly recap'})[day]);
+      for (const day of [7,8,29,31]) emit(day,'d',({7:'Coffee exception',8:'Golf update',29:'Range update',31:'Monthly recap'})[day]);
+      if (!['incoming_to_cafe','no_reply','no_merchant'].includes(st.satMode)) emit(8,'m','Café response');
+      emit(8,'m','Golf decision');
+      emit(21,'s','Household request');
+      if (st.bins6pmPushDelivered || (st.samBinsDecision!=='accepted' && !st.mayaBinsHandled))
+        emit(21,'m','Owner fallback at 6');
+      if (st.apexDecision==='tuesday_approved') emit(26,'m','Gate access');
+      if (st.firstActive) {
+        const destination = st.firstSent || (doneFirst()?'none':guestAlert()?'sam':backup()?'maya':'none');
+        if (destination==='maya') emit(st.firstDay,'m','First reminder',st.firstChannel);
+        if (destination==='sam') emit(st.firstDay,'s','Guest reminder','email');
+        if (st.repeat) for (const day of (st.firstKind==='holiday'?[7,14,28]:[8,15,22,29]))
+          emit(day,'m','Recurring pickup',st.firstChannel);
+        if (st.secondSent || ['set','done'].includes(st.second)) emit(5,'m','Second task',st.firstChannel);
+      }
+      for (const day of [10,17,24,31]) {
+        if (st.weekChannel!=='none' && day!==31)
+          emit(day,'m','Your week',st.weekChannel);
+      }
+      if (st.pushedBrief) for (let day=1; day<=31; day++) emit(day,'m','Useful morning brief');
       const perDay = {};
-
-      for (let d = 1; d <= 31; d++) {
-        // The night before pickup (Fridays; New Year's week it was Saturday). Jan 21 belongs to the ask to Sam.
-        const samHasJan1 = d === 1 && st.firstSamAnswer === 'yes';
-        const asked = st.firstStep === 'on' && [1, 7, 14, 28].includes(d) && !samHasJan1 ? 1 : 0;
-        askedTotal += asked;
-        const base = BASE_PUSHES[d] || { m:0, s:0, d:0 };
-        let m = base.m, s = base.s, dv = base.d;
-
-        if (d === 8) {
-          const golfArrived = st.day > 8 || jan8Minutes() >= 840; // 2:00 PM golf alert
-          const cafePush = 1; // sent when the café answered; what Maya does next never takes it back
-          m = cafePush + (golfArrived ? 1 : 0);
-        }
-        if (d === 1 && st.firstAskedSam) s += samHasJan1 && (st.day > 1 || st.jan1Clock === '6:00 PM') ? 2 : 1; // Maya's ask, and the reminder once Sam has the bins
-        // Sticky 6 PM push: stays counted once sent even after Maya acts on it!
-        if (d === 21 && st.bins6pmPushDelivered) m += 1;
-        if (d === 26 && st.apexDecision !== 'tuesday_approved') m = 0;
-        if (st.pushedBrief) m += 1;
-
-        perDay[d] = { m, s, d: dv, asked };
-        mPushes += m; sPushes += s; dPushes += dv;
-        if (m === 0 && !asked) mQuiet++;
-        if (s === 0) sQuiet++;
-        if (dv === 0) dQuiet++;
-        if (m === 0 && !asked && s === 0 && dv === 0) allQuiet++;
-        if (m > mMax) mMax = m;
-      }
-
-      const golfCompletedJan10 = !golfCanceled();
-      const outdoorRounds = golfCompletedJan10 ? 1 : 0;
-      const goalProgress = outdoorRounds + (st.countRangeInGoal ? 1 : 0);
-      const homeGoals = 1 + (st.apexDecision === 'tuesday_approved' ? 1 : 0);
-      const crewSpent = st.apexDecision === 'tuesday_approved' ? 145 : 0;
-      const crewDiff = st.apexDecision === 'tuesday_approved' ? 75 : 0;
-      const recSpent = (golfCompletedJan10 ? (golfOnOneBooking() ? 196 : 49) : 0) + 44 + 24;
-
-      // Devon verified orders & hold state on current day + Jan 31
-      let devonVerifiedOrders = 1; // Jan 12 ($6.25)
-      if (st.coffeeMode === 'late_after_pause') devonVerifiedOrders += 1;
-      if (st.coffeeMode === 'unknown') {
-        if (st.coffeeProcessorVerified === 'settled') devonVerifiedOrders += 1;
-        if (st.coffeeSecondOrderPlaced) devonVerifiedOrders += 1;
-      }
-      const devonCoffeeSpent = devonVerifiedOrders * 6.25;
-      const holdStateNow = coffeeHoldStateOnDay(st.day);
-      const holdStateJan31 = coffeeHoldStateOnDay(31);
-
+      for (let day=1; day<=31; day++) perDay[day]={m:0,s:0,d:0,email:0};
+      for (const e of events) perDay[e.day][e.channel==='email'?'email':e.who]++;
+      const days=Object.values(perDay);
+      const total = who => days.reduce((n,x)=>n+x[who],0);
+      const quiet = who => days.filter(x=>!x[who]).length;
+      const golfCompletedJan10 = !golfCanceled() && st.golfOutcome==='played' && st.day>=10;
+      const outdoorRounds=Number(golfCompletedJan10);
+      const goalProgress=outdoorRounds+Number(st.day>=30 && st.countRangeInGoal);
+      const approved=st.apexDecision==='tuesday_approved' && st.day>=26;
+      const homeGoals=Number(st.day>=9)+Number(approved && st.crewDone);
+      const crewSpent=approved && st.crewPaid ? 145 : 0;
+      const crewDiff=crewSpent && st.crewDone ? 75 : 0;
+      // The booking survives a no-show. A played round alone proves no payment.
+      const golfExposure=st.day>=6 && !golfCanceled() ? (golfOnOneBooking()?196:49) : 0;
+      const recSpent=
+        (st.day>=29?44:0) + (st.day>=30?24:0);
+      const devonVerifiedOrders=Number(st.day>=12)+Number(st.day>=7 && st.coffeeProcessorVerified==='settled');
+      const devonCoffeeSpent=devonVerifiedOrders*6.25;
+      const holdStateNow=coffeeHoldStateOnDay(st.day);
+      const holdStateJan31=coffeeHoldStateOnDay(31);
+      const interruptions = {events,perDay,mPushes:total('m'),sPushes:total('s'),dPushes:total('d'),
+        mQuiet:quiet('m'),sQuiet:quiet('s'),dQuiet:quiet('d'),mMax:Math.max(...days.map(x=>x.m)),
+        allQuiet:days.filter(x=>!x.m&&!x.s&&!x.d&&!x.email).length,emails:total('email')};
       const devonAfternoonText = st.devonAfternoon === 'free_walk' ? 'Free 90-min waterfront walk (nothing booked)'
         : st.devonAfternoon === 'paid_range' ? 'Heated range added to afternoon (est. $18 payable there · nothing booked or charged)'
         : st.devonAfternoon === 'keep_open' ? 'Kept open until 4:30 PM (quiet)'
         : 'Left undecided (no outing scheduled)';
-
       return {
-        askedTotal, perDay, mPushes, sPushes, dPushes, mQuiet, sQuiet, dQuiet, allQuiet, mMax,
-        golfCompletedJan10, outdoorRounds, goalProgress, homeGoals, crewSpent, crewDiff, recSpent,
+        ...interruptions,
+        golfCompletedJan10, golfExposure, outdoorRounds, goalProgress, homeGoals, crewSpent, crewDiff, recSpent,
         devonVerifiedOrders, devonCoffeeSpent, holdStateNow, holdStateJan31, devonAfternoonText,
       };
     }
-
     function switchHtml(ariaLabel, checked, handlerCall) {
       return `<button type="button" role="switch" aria-checked="${checked}" aria-label="${ariaLabel}" onclick="${handlerCall}"
         class="flex items-center gap-2 shrink-0 text-xs cursor-pointer">
@@ -450,30 +667,29 @@
         </span>
       </button>`;
     }
-
     function navBar(viewer) {
       if (viewer === 'business') {
         return `<div class="border-t px-4 py-2 text-xs text-muted flex justify-between" style="border-color: var(--card-border, #e2e8f0);">
           <span>Business reply page</span><span>No account or download required</span>
         </div>`;
       }
+      // Illustrative app with Mail, unified Pulse and Plans enabled.
       const tabs = viewer === 'devon'
-        ? ['Pulse', 'Place', 'Today', 'Mail', 'Plans', 'Profile']
-        : ['Today', 'Place', 'Mail', 'Pulse', 'Plans', 'Profile'];
-      return `<div class="grid grid-cols-6 border-t px-1 py-2 text-center text-xs" style="border-color: var(--card-border, #e2e8f0);">
+        ? ['Place', 'Today', 'Mail', 'Pulse', 'Plans']
+        : ['Today', 'Place', 'Mail', 'Pulse', 'Plans'];
+      return `<div style="grid-template-columns:repeat(5,1fr);border-color:var(--card-border,#e2e8f0)" class="grid border-t px-1 py-2 text-center text-xs">
         ${tabs.map(t => `<span class="${t === 'Today' ? 'font-bold text-brand' : 'text-muted'}">${t}</span>`).join('')}
       </div>`;
     }
-
     function renderPhone(m) {
       const d = st.day;
       const v = st.viewer;
       const dayTitle = `${DAY_NAMES[d - 1]}, Jan ${d}`;
       const dayPush = v === 'business' ? 0 : m.perDay[d][v === 'maya' ? 'm' : v === 'sam' ? 's' : 'd'];
       const satEff = effectiveSatStatus(d);
-
       // 1. BUSINESS VIEW
       if (v === 'business') {
+        if (d===8 && satEff==='no_merchant') return '<div class="p-4">'+flow(note('No request was shared with a business.'))+'</div>';
         if (d === 8) {
           const closed = {
             no_reply: ['Expired', 'This request expired at 11:30 AM.', 'No seats are held. A late reply cannot reopen it.'],
@@ -482,11 +698,9 @@
             kept_walk: ['Closed', 'The customer kept their own plan.', 'Your seats are free again. No reply needed.'],
             handled_self: ['Closed', 'The customer closed this request.', 'No seats are reserved through Pantopus.'],
           }[satEff];
-
           const holdExplain = st.cafeOfferModel === 'guaranteed_hold'
             ? 'Offering holds seven seats until 11:15 AM. If the customer does not confirm by 11:15 AM, the hold releases automatically.'
             : 'Availability indication only: you do not need to hold tables. When the customer accepts, we ask you to confirm availability before locking it in.';
-
           return `
             <div class="p-4 space-y-4">
               <div class="flex items-center justify-between text-xs text-muted">
@@ -547,7 +761,7 @@
               ${satEff === 'confirmed' ? `
                 <div class="rounded-2xl border border-brand surface-subtle p-3.5 text-xs space-y-1">
                   <div class="font-bold">Confirmed for seven at ${st.cafeOfferTime} Saturday.</div>
-                  <div class="text-muted">You just received a customer through Pantopus. Want to set up a free business page for future requests?</div>
+                  <div class="text-muted">Reservation recorded. No account required.</div>
                 </div>
               ` : `<div class="text-xs text-muted px-1">No account or download required.</div>`}
             </div>
@@ -561,7 +775,7 @@
                 <div class="text-sm font-bold">Camas gutter crew route</div>
                 ${apexStatus(d) === 'approved' ? `
                   <div>“Tuesday, Jan 26 at 10:00 AM works. Same gate instructions.”</div>
-                  <div class="text-muted">${d === 26 ? 'Job completed · $145 invoice settled.' : 'Confirmed by homeowner (replaces Thursday; no duplicate charge).'}</div>
+                  <div class="text-muted">${d === 26 ? `${st.crewDone?'Completion reported':'Work unconfirmed'} · ${st.crewPaid?'$145 settled':'Settlement unverified'}` : 'Confirmed by homeowner (replaces Thursday; no duplicate charge).'}</div>
                 ` : apexStatus(d) === 'expired' ? `
                   <div>Thursday canceled due to storm. The Tuesday offer expired at noon Thursday, Jan 21 with no reply. Nothing is scheduled.</div>
                 ` : `
@@ -573,17 +787,11 @@
         }
         return `<div class="p-4"><div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">No active merchant request on ${dayTitle}.</div></div>${navBar('business')}`;
       }
-
       // 2. SAM'S PHONE (Closes request immediately if Maya takes the bins!)
       if (v === 'sam') {
         let body = `<div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('sam', d) || 'A quiet day. No shared requests or pushes.'}</div>`;
-        if (d === 1 && st.firstAskedSam) {
-          body = `<div class="rounded-2xl border border-brand surface-subtle p-4 space-y-2 text-xs"><div class="font-bold text-sm">Can you put the bins out tonight?</div><div class="text-muted">From Maya. Pickup is Saturday this week.</div>
-            <div class="grid grid-cols-2 gap-2">
-              <button onclick="samJan1('yes')" class="py-2 rounded-xl font-semibold ${st.firstSamAnswer === 'yes' ? 'bg-brand' : 'border surface-card'}">I’ve got it</button>
-              <button onclick="samJan1('no')" class="py-2 rounded-xl font-medium ${st.firstSamAnswer === 'no' ? 'border border-warn text-warn surface-card' : 'border surface-card'}">Can’t tonight</button>
-            </div>
-            <div class="text-muted">${st.firstSamAnswer === 'yes' ? 'Thanks. We’ll remind you at 6, and Maya knows.' : st.firstSamAnswer === 'no' ? 'No problem. Maya knows.' : 'You can answer from the message, with no account.'}</div></div>`;
+        if (d === st.firstDay && st.firstAskedSam) {
+          return '<div class="p-4">'+flow(guestScene())+'</div>';
         } else if (d === 20) {
           body = `<div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
             <div class="font-bold">Shared household list</div>
@@ -591,10 +799,10 @@
             <div class="text-muted">${st.prepBatchUndone ? 'Maya undid her prep reminder. Your completed downspout task stayed intact.' : 'Your calendar and whereabouts stay private.'}</div>
           </div>`;
         } else if (d === 21) {
-          body = st.mayaBinsHandled ? `
+          body = st.jan21Clock==='6:01 PM' && st.samBinsDecision!=='accepted' && !st.mayaBinsHandled ? flow(note('Request closed at 6 PM. Maya still has it.')) : st.mayaBinsHandled ? `
             <div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs">
-              <div class="font-bold">Bins tonight · Handled by Maya</div>
-              <div class="text-muted">Maya took care of the bins tonight — nothing needed from you.</div>
+              <div class="font-bold">Bins tonight · Maya has it</div>
+              <div class="text-muted">Maya took responsibility for tonight. Completion is unconfirmed.</div>
             </div>` : `
             <div class="rounded-2xl border border-brand surface-subtle p-4 space-y-3 text-xs">
               <div class="font-bold">Maya asked for help</div>
@@ -611,27 +819,25 @@
         } else if (d === 31) {
           body = `<div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
             <div class="font-bold">Quiet January</div>
-            <div>You received <strong>${m.sPushes} push</strong> all month (${m.sQuiet} quiet days). ${st.samBinsDecision === 'accepted' ? 'You accepted one bins request.' : st.samBinsDecision === 'declined' ? 'You declined the bins request and nothing forced it on you.' : 'No tasks were reassigned without your yes.'}</div>
+            <div>January model · <strong>${m.sPushes} push</strong> (${m.sQuiet} days without push). ${st.samBinsDecision === 'accepted' ? 'You accepted one bins request.' : st.samBinsDecision === 'declined' ? 'You declined the bins request and nothing forced it on you.' : 'No tasks were reassigned without your yes.'}</div>
           </div>`;
         }
-        return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Sam</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'push':'pushes'} today</span></div>${body}</div>${navBar('sam')}`;
+        return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Sam</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'modeled push':'modeled pushes'} today</span></div>${body}</div>${navBar('sam')}`;
       }
-
-      // 3. DEVON'S PHONE ("You reported this to us" + accurate 7-day hold expiry past Jan 14!)
       if (v === 'devon') {
         let body = `<div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('devon', d) || 'A quiet day in Vancouver. No home linked.'}</div>`;
         if (d === 1) {
           body = `<div class="rounded-2xl border surface-subtle p-4 space-y-3 text-xs">
-            <div class="font-bold text-base leading-snug">Tomorrow is dry until 3 PM.</div>
-            <div>The waterfront walk takes 90 minutes and it’s free.</div>
-            ${st.devonSaturday === 'saved' ? `<div class="text-ok font-semibold">✓ Saved for Saturday. Leave by 1:15 PM.</div>`
+            <div class="font-bold text-base leading-snug">A dry window looks likely before 3 tomorrow.</div>
+            <div>Start the free 90-minute waterfront walk by 1:15 for a 15-minute buffer. Allow travel time.</div>
+            ${st.devonSaturday === 'saved' ? `<div class="text-ok font-semibold">✓ Saved for Saturday. Start by 1:15 PM.</div>`
               : `<button onclick="saveDevonSaturday()" class="w-full py-2.5 rounded-xl bg-brand font-semibold">Save it for Saturday</button>`}
             <div class="text-muted">From the forecast for Vancouver. No home or card needed.</div>
           </div>`;
         } else if (d === 2) {
           body = `<div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs">
-            <div class="font-bold">Dry until 3 PM</div>
-            <div>${st.devonSaturday === 'saved' ? 'Leave by 1:15 PM for the waterfront walk and you’re done before the rain.' : 'The waterfront walk still fits if you leave by 1:15 PM.'}</div>
+            <div class="font-bold">Dry weather likely until 3 PM</div>
+            <div>${st.devonSaturday === 'saved' ? 'Start walking by 1:15 PM. Check the forecast before leaving.' : 'The waterfront walk still fits if you start by 1:15 PM.'}</div>
           </div>`;
         } else if (d === 7) {
           body = `
@@ -665,20 +871,19 @@
                     <div class="font-bold">You reported this to us</div>
                     <div>You said staff ${st.coffeeUserReport === 'staff_voided' ? 'voided Ref #CF-4821' : 'made Ref #CF-4821'}.</div>
                     <div><strong>Payment status: $6.25 hold still awaiting payment-provider verification.</strong></div>
-                    <div class="text-muted">Pantopus will keep checking automatically (uncaptured card holds normally drop by Jan 14). You don’t need to keep checking.</div>
+                  <div class="text-muted">Next processor check at 9 AM. If still unclear tomorrow, support takes over. No automatic retry.</div>
                   </div>
                 ` : `
                   <div><strong>7:56 AM · Outcome still unknown</strong></div>
                   <div>The café hasn’t confirmed Ref #CF-4821. Your <strong>$6.25 card hold is still pending</strong>. Ask counter staff using Ref #CF-4821 before ordering again.</div>
-                  <div class="text-muted">Pantopus will re-check automatically at 9:00 AM and again tomorrow (uncaptured holds drop by Jan 14).</div>
+                  <div class="text-muted">Next processor check at 9 AM. If still unclear tomorrow, support takes over. No automatic retry.</div>
                   <div class="grid grid-cols-2 gap-1.5">
                     <button onclick="reportCoffeeStaff('staff_made')" class="py-1.5 px-2 rounded-lg border surface-card font-medium">Staff made it</button>
                     <button onclick="reportCoffeeStaff('staff_voided')" class="py-1.5 px-2 rounded-lg border surface-card font-medium">Staff voided it</button>
                   </div>
                 `}
-
                 ${st.coffeeSecondOrderPlaced ? `
-                  <div class="rounded-xl border border-warn surface-card p-2.5 text-warn font-medium">Separate second order placed ($6.25) and confirmed.</div>
+                  <div class="rounded-xl border border-warn surface-card p-2.5 text-warn font-medium">Separate second order placed ($6.25) · settlement pending.</div>
                 ` : st.coffeeDupConfirmOpen ? `
                   <div class="rounded-xl border border-warn surface-card p-3 space-y-2">
                     <div class="font-bold text-warn">You could receive two coffees</div>
@@ -762,106 +967,62 @@
                 : `<div class="rounded-xl border surface-card p-2.5"><strong>Walk added to your afternoon.</strong> Leave by 2:45 PM, back by 4:15 PM. Free — nothing booked.</div>`}
             </div>`;
         } else if (d === 31) {
-          const holdNote = m.holdStateJan31 === 'expired_window'
-            ? ' · Jan 7 Ref #CF-4821 ($6.25): uncaptured past the 7-day hold window (Jan 14); check your bank statement if you still see it'
-            : '';
+          const holdNote = (m.holdStateJan31==='pending' ? ' · Jan 7 $6.25 unresolved. Support is checking.' : '') +
+            (st.coffeeSecondOrderPlaced?' · Second order $6.25 awaiting settlement.':'');
           body = `
             <div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
               <div class="text-sm font-bold">Your January in Vancouver</div>
-              <div>• Tried <strong>2 new restaurants</strong>${m.golfCompletedJan10 ? ' and played golf with Maya' : ''}.</div>
+              <div>• Tried <strong>2 new restaurants</strong>.</div>
               <div>• Verified coffee orders: <strong>${m.devonVerifiedOrders} order${m.devonVerifiedOrders===1?'':'s'} ($${m.devonCoffeeSpent.toFixed(2)})</strong>${holdNote}.</div>
               <div>• Jan 27 afternoon: <strong>${m.devonAfternoonText}</strong>.</div>
-              <div class="pt-2 border-t text-muted" style="border-color: var(--card-border, #e2e8f0);">Total pushes in January: <strong>${m.dPushes}</strong> (${m.dQuiet} quiet days).</div>
+              <div class="pt-2 border-t text-muted" style="border-color: var(--card-border, #e2e8f0);">Modeled pushes in January · <strong>${m.dPushes}</strong> (${m.dQuiet} quiet days).</div>
             </div>`;
         }
-        return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Vancouver, WA</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'push':'pushes'} today</span></div>${body}</div>${navBar('devon')}`;
+        return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Vancouver, WA</div></div><span class="text-xs text-muted">${dayPush} ${dayPush===1?'modeled push':'modeled pushes'} today</span></div>${body}</div>${navBar('devon')}`;
       }
-
       // What is ready when there is no table: it needs only Maya and the six friends already coming.
-      const walkNext = () => st.walkNote === 'jacket' ? `<div class="text-ok font-semibold">✓ All 6 friends know: rain likely, bring a jacket.</div>`
-        : st.walkNote === 'off' ? `<div class="text-ok font-semibold">✓ All 6 friends know the walk is off.</div>`
-        : `<div class="rounded-xl border surface-card p-3 space-y-2">
-            <div class="font-bold">Ready to send</div>
-            <div>“Rain looks likely tomorrow. We’re still on for 9, so bring a jacket.”</div>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button onclick="setWalkNote('jacket')" class="py-2 rounded-lg bg-brand font-semibold">Send to 6 friends</button>
-              <button onclick="setWalkNote('off')" class="py-2 rounded-lg border surface-card font-medium">Call it off</button>
-            </div>
-            <div class="text-muted">Nobody has been told about the rain yet.</div>
-          </div>`;
-
+      const names='Jordan, Lou, Ash, Taylor, River and Sky';
+      function guestUpdate() {
+        if(d>8) return note('No guest update sent before the walk. Draft expired. Attendance unknown.');
+        if(!st.guestReview) return note('No guest update sent. Your friends still have the old location.') +
+          act('Review update for six',"pilot({guestReview:true})",true);
+        return note(`To ${names}<br>“We’re meeting at Tidewren Café Saturday at ${st.cafeOfferTime} instead of walking. See you there!”`) +
+          act('Send to 6',"pilot({guestsSent:true,guestReview:false})",true) +
+          act('Leave as draft',"pilot({guestReview:false})");
+      }
+      const walkNext = () => flow(st.walkNote!=='none' ?
+        note(`Sent to six · ${st.walkNote==='off'?'Walk canceled.':'Bring a jacket.'} Reading unconfirmed.`,true) :
+        note(`To ${names}<br>${st.walkReview?'“Let’s skip the walk tomorrow because of the rain.”':'“Rain looks likely tomorrow. We’re still on for 9, so bring a jacket.”'}`) +
+        act(st.walkReview?'Cancel walk and send to 6':'Send to 6 friends',st.walkReview?"setWalkNote('off')":"setWalkNote('jacket')",true) +
+        act(st.walkReview?'Keep the walk':'Review cancellation',"pilot({walkReview:!st.walkReview})"));
       // 4. MAYA'S PHONE
       let body = `<div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('maya', d) || 'Quiet day in Camas.'}</div>`;
+      if (d===1 || (d===2 && st.firstActive && st.firstDay===2)) {
+        return '<div class="p-4">'+flow(firstScene())+'</div>';
+      } else if(d===2 && st.firstActive) {
+        body=flow(note(doneFirst()?'First task complete.':'No completion reported. ' + (st.firstSent==='none'?'No alert scheduled.':'Yesterday’s reminder was sent.'))+secondScene());
+      } else if(d===3) {
+        body=flow(sunday());
+      } else if(d===5 && st.firstActive) {
+        body=flow(secondScene() || note('No second reminder scheduled.'));
+      } else if(d===10 && !golfCanceled()){
+        body=flow(hero('Sunday · Golf','Did you play?',st.golfOutcome==='unknown'?'The booking alone won’t count toward your goal.':st.golfOutcome==='played'?'You reported playing.':'No round counted.')+
+          act('I played',"pilot({golfOutcome:'played'})",true)+act('Didn’t play',"pilot({golfOutcome:'missed'})"));
 
-      if (d === 1) {
-        const evening = st.jan1Clock === '6:00 PM';
-        body = st.firstStep === 'address' ? `
-          <div class="rounded-2xl border surface-subtle p-4 space-y-3 text-xs">
-            <div class="font-bold text-base leading-snug">What does your home need this week?</div>
-            <label class="block space-y-1"><span class="text-muted">Your address</span>
-              <input type="text" value="Camas, WA (sample address)" readonly class="w-full rounded-xl border surface-card px-3 py-2.5" /></label>
-            <button onclick="firstMinute('answer')" class="w-full py-2.5 rounded-xl bg-brand font-semibold">Show my week</button>
-            <div class="text-muted">Free. No account needed to look.</div>
-          </div>`
-          : st.firstStep === 'answer' ? `
-          <div class="rounded-2xl border border-brand surface-subtle p-4 space-y-3 text-xs">
-            <div class="font-bold text-base leading-snug">Garbage is Saturday this week, not Friday.</div>
-            <div class="text-muted">The city moved it for New Year’s Day.</div>
-            <button onclick="firstMinute('where')" class="w-full py-2.5 rounded-xl bg-brand font-semibold">Remind me the night before</button>
-          </div>
-          <div class="rounded-2xl border surface-subtle p-3.5 space-y-1 text-xs">
-            <div class="font-bold">Also good this weekend</div>
-            <div>Change the furnace filter. It’s on the winter list for homes in your area.</div>
-          </div>`
-          : st.firstStep === 'where' ? `
-          <div class="rounded-2xl border surface-subtle p-4 space-y-3 text-xs">
-            <div class="font-bold text-base leading-snug">Where should we send it?</div>
-            <button onclick="firstMinute('on','phone')" class="w-full py-2.5 rounded-xl bg-brand font-semibold">My phone</button>
-            <button onclick="firstMinute('on','email')" class="w-full py-2.5 rounded-xl border surface-card font-semibold">My email</button>
-            <div class="text-muted">This makes your free account. We’ll send this reminder and your week on Sundays. You can stop either one.</div>
-          </div>`
-          : `
-          <div class="space-y-3 text-xs">
-            <div class="text-muted px-1">Friday, Jan 1 · <strong>${st.jan1Clock}</strong></div>
-            ${evening && st.firstSamAnswer === 'yes' ? `
-              <div class="rounded-2xl border surface-subtle p-4 space-y-1.5">
-                <div class="font-bold text-sm">Sam’s got the bins</div>
-                <div>Sam got tonight’s reminder, so you didn’t need one.</div>
-              </div>` : evening ? `
-              <div class="rounded-2xl border border-brand surface-subtle p-4 space-y-2.5">
-                <div class="font-bold text-sm">Garbage goes out tonight</div>
-                <div class="text-muted">Pickup is tomorrow, a day later than usual. Sent to your ${st.firstChannel === 'phone' ? 'phone' : 'email'}.</div>
-                ${st.jan1BinsDone ? `<div class="text-ok font-semibold">✓ Done</div>` : `<button onclick="binsOutJan1()" class="w-full py-2 rounded-xl bg-brand font-semibold">Done</button>`}
-              </div>` : `
-              <div class="rounded-2xl border surface-subtle p-4 space-y-1.5">
-                <div class="font-bold text-sm">You’re set</div>
-                <div>We’ll remind you tonight at 6, and the night before every pickup.</div>
-              </div>`}
-            <div class="rounded-2xl border surface-subtle p-4 space-y-2">
-              <div class="font-bold">Who’s got the bins?</div>
-              ${st.firstSamAnswer === 'yes' ? `<div class="text-ok font-semibold">✓ Sam’s got it tonight.</div>`
-                : st.firstSamAnswer === 'no' ? `<div>Sam can’t tonight. The bins are yours, and we’ll remind you at 6.</div>`
-                : st.firstAskedSam ? `<div>You asked Sam. The bins are yours until Sam says yes.</div>`
-                : `<div class="text-muted">Live with someone? Ask them. They can answer from the message, with no account.</div>
-                   <button onclick="askSamJan1()" class="w-full py-2 rounded-xl border surface-card font-semibold">Ask Sam</button>`}
-            </div>
-          </div>`;
-      } else if (d === 2 && st.firstStep === 'on') {
-        body = `<div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs"><div class="font-bold">Garbage day</div><div>${st.firstSamAnswer === 'yes' ? 'Sam had the bins last night.' : st.jan1BinsDone ? 'You marked the bins out last night.' : 'Last night’s reminder was sent. You haven’t marked the bins out.'}</div></div>
-          <div class="rounded-2xl border surface-subtle p-4 text-xs">${quietCopy('maya', 2)}</div>`;
       } else if (d === 8) {
         const mins = jan8Minutes();
         const showGolfCard = mins >= 840; // Golf dropout happens at 2:00 PM!
         const golfRemaining = st.jan8Clock === '2:00 PM' ? '18 hrs 20 min left' : '15 hrs 20 min left';
-
         body = `
           <div class="space-y-3 text-xs">
             <div class="text-muted px-1">Friday, Jan 8 · <strong>${st.jan8Clock}</strong></div>
-
             <!-- Saturday walk card (strictly synchronized with jan8Clock & cafeOfferModel!) -->
             <div class="rounded-2xl border surface-subtle p-4 space-y-2.5">
               <div class="font-bold text-sm">Saturday walk · Rain likely</div>
-              ${satEff === 'incoming_to_cafe' ? `
+              ${satEff === 'no_merchant' ? `
+                <div>No café contacted. You can keep the walk at 9 or cancel with one update.</div>
+                ${walkNext()}
+              ` : satEff === 'incoming_to_cafe' ? `
                 <div><strong>Asked Tidewren for a table.</strong> We’ll know by 11:30. The walk is still at 9.</div>
               ` : satEff === 'offer_lapsed' ? `
                 <div><strong>No table.</strong> Tidewren’s offer ended at 11:15. The walk is still at 9.</div>
@@ -887,13 +1048,14 @@
                   <div class="font-bold">Review offer before confirming</div>
                   <div>Tidewren · Sat Jan 9 at <strong>${st.cafeOfferTime}</strong> · 7 seats · $0 fee · Offer valid until 11:15 AM.</div>
                   <div class="text-muted">${st.cafeOfferModel === 'guaranteed_hold'
-                    ? 'Tidewren is holding seven seats until 11:15 AM. Only time and group size were shared.'
-                    : 'Availability indication only (seats are not held). Tapping below asks Tidewren to re-check and lock seven seats before telling your friends.'}</div>
+                    ? 'Tidewren is holding seven seats until 11:15 AM. Only time and group size were shared. Guest messages require a separate Send.'
+                    : 'Availability indication only (seats are not held). Tapping below asks Tidewren to re-check and lock seven seats only.'}</div>
                   <button onclick="confirmCafe()" class="w-full py-2 rounded-xl bg-brand font-semibold">${st.cafeOfferModel === 'guaranteed_hold' ? `Confirm 7 seats at ${st.cafeOfferTime}` : `Ask Tidewren to lock ${st.cafeOfferTime}`}</button>
+                  <button onclick="pilot({cafeReviewOpen:false})" class="w-full py-2 rounded-xl border surface-card">Back to offer</button>
                 </div>
               ` : satEff === 'confirmed' ? `
                 <div><strong>Tidewren confirmed · Saturday at ${st.cafeOfferTime}</strong> (7 seats reserved · $0)</div>
-                ${st.guestJordanFailed && !st.guestJordanRetried ? `
+                ${!st.guestsSent ? flow(guestUpdate()) : st.guestJordanFailed && !st.guestJordanRetried ? `
                   <div class="space-y-1">
                     <div class="text-ok">✓ 5 friends received the update</div>
                     <div class="text-warn font-semibold">⚠️ Jordan’s Pantopus message wasn’t delivered</div>
@@ -915,16 +1077,15 @@
                   ` : ''}
                 ` : `<div class="text-ok">✓ All 6 friends received the update once.</div>`}
               ` : `
-                <div class="text-sm"><strong>Tidewren can seat 7 at ${st.cafeOfferTime.replace(':00 AM', '').replace(' AM', '')}.</strong> No fee.${st.cafeOfferModel === 'guaranteed_hold' ? '' : ' They’ll check again before it’s yours.'}</div>
+                <div class="text-sm"><strong>Tidewren can seat 7 at ${st.cafeOfferTime}.</strong> No fee.${st.cafeOfferModel === 'guaranteed_hold' ? ' Held until 11:15 AM.' : ' Availability only. Recheck by 11:15 AM.'}</div>
                 <div class="grid grid-cols-2 gap-2">
-                  <button onclick="${st.cafeOfferModel === 'guaranteed_hold' ? 'confirmCafe()' : 'openCafeReview()'}" class="py-2 rounded-xl bg-brand font-semibold">Take it</button>
+                  <button onclick="openCafeReview()" class="py-2 rounded-xl bg-brand font-semibold">Review offer</button>
                   <button onclick="setSatMode('kept_walk')" class="py-2 rounded-xl border surface-card font-medium">Keep the walk</button>
                 </div>
                 <div class="text-muted">Offer ends 11:15. If you do nothing, the walk stays at 9.</div>
                 <button onclick="setSatMode('handled_self')" class="text-link font-medium">I already sorted this</button>
               `}
             </div>
-
             <!-- Golf card (appears at 2:00 PM / 5:00 PM — explicit "You kept all four" confirmation!) -->
             ${showGolfCard ? `
             <div class="rounded-2xl border surface-subtle p-3.5 space-y-2">
@@ -959,7 +1120,7 @@
             <div class="font-bold">Saturday gathering</div>
             ${satEff === 'confirmed' ? `
               <div>Tidewren confirmed seven seats at ${st.cafeOfferTime}.</div>
-              ${st.guestJordanFailed && !st.guestJordanRetried && !st.guestJordanReachedDirectly ? `
+              ${!st.guestsSent ? flow(guestUpdate()) : st.guestJordanFailed && !st.guestJordanRetried && !st.guestJordanReachedDirectly ? `
                 <div class="text-warn font-semibold">⚠️ Jordan still hasn’t received the new meeting spot.</div>
                 <div class="grid grid-cols-2 gap-1.5">
                   <button onclick="retryJordan()" class="py-2 rounded-xl bg-brand font-semibold">Retry Jordan now</button>
@@ -985,9 +1146,9 @@
             ` : satEff === 'handled_self' ? `
               <div>You noted you handled Tidewren yourself (no café receipt on file).</div>
             ` : `
-              <div>${st.walkNote === 'off' ? 'You called off the walk on Friday. All 6 friends were told.'
-                : st.walkNote === 'jacket' ? 'The walk was at 9:00 AM. All 6 friends were told to bring a jacket.'
-                : 'The walk was at 9:00 AM. Nobody was told about the rain.'}</div>
+              <div>${st.walkNote === 'off' ? 'You called off the walk on Friday. Sent to six friends.'
+                : st.walkNote === 'jacket' ? 'The walk was scheduled for 9. Jacket note sent to six.'
+                : 'The walk was scheduled for 9. No rain update sent.'}</div>
             `}
           </div>
           ${golfOnOneBooking() && !golfCanceled() ? `
@@ -1026,7 +1187,7 @@
                 ${st.apexReviewOpen ? `
                   <div class="rounded-xl border surface-card p-3 space-y-2">
                     <div class="font-bold">Review Tuesday, Jan 26 · $145</div>
-                    <div>One-time approval needed ($145 is above your $75 automatic limit). Replaces Thursday with no duplicate charge.</div>
+                    <div>Fernhollow · $145 total due after the visit. Tuesday replaces Thursday. One-time approval above your $75 limit. Confirm only if you can open the gate.</div>
                     <button onclick="approveApexTue()" class="w-full py-2 rounded-xl bg-brand font-semibold">Approve Tuesday at 10 ($145)</button>
                   </div>
                 ` : `<button onclick="openApexReview()" class="w-full py-2 rounded-xl bg-brand font-semibold">Review Tuesday</button>`}
@@ -1052,7 +1213,6 @@
           : st.mayaBinsHandled ? 'Bins · You’re handling them'
           : st.jan21Clock === '6:01 PM' ? 'Bins · 6:01 PM · No answer from Sam'
           : 'Bins · Waiting for Sam';
-
         body = `
           <div class="space-y-3 text-xs">
             <div class="text-muted px-1">Thursday, Jan 21 · <strong>${st.jan21Clock}</strong></div>
@@ -1070,7 +1230,7 @@
               ${st.samBinsDecision === 'accepted' ? `
                 <div class="text-ok">Sam accepted for tonight only. Future Thursdays stay unchanged.</div>
               ` : st.samBinsDecision === 'declined' ? `
-                <div>Sam can’t tonight. Bins stay yours unless someone else accepts.</div>
+                <div>Sam can’t tonight. Bins stay yours. ${st.bins6pmPushDelivered?'Fallback sent at 6.':st.mayaBinsHandled?'':'Backup at 6.'}</div>
                 ${st.mayaBinsHandled ? `<div class="text-ok font-semibold">Marked as yours for tonight.</div>` : `<button onclick="mayaHandleBins()" class="px-3 py-1.5 rounded-xl bg-brand font-semibold">I’ll handle them</button>`}
               ` : st.mayaBinsHandled ? `
                 <div class="text-ok">Marked as yours for tonight. Sam’s open request was closed so you don’t both do them.</div>
@@ -1093,7 +1253,12 @@
           <div class="rounded-2xl border surface-subtle p-4 text-xs text-muted">${quietCopy('maya', 24)}</div>`;
       } else if (d === 26) {
         body = st.apexDecision === 'tuesday_approved'
-          ? `<div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs"><div class="font-bold">Tuesday gutter visit · Completed</div><div>One access reminder sent before arrival. Fernhollow finished and one <strong>$145</strong> invoice settled ($75 below solo quote).</div></div>`
+          ? flow(hero('Tuesday · Fernhollow','Gutter visit', 'One access alert. No work or payment inferred from scheduling.')+
+              note(st.crewDone?'You reported completion.':'Completion unknown.') +
+              act(st.crewDone?'Correct report':'Mark work done','pilot({crewDone:!st.crewDone})')+
+              note(st.crewPaid?'$145 settled.':'No verified invoice.')+
+              act(st.crewPaid?'Remove sample settlement':'Load $145 settled invoice','pilot({crewPaid:!st.crewPaid})')+
+              (m.crewDiff?note('$75 below the comparable $220 solo quote.',true):''))
           : `<div class="rounded-2xl border surface-subtle p-4 space-y-1.5 text-xs"><div class="font-bold">Quiet Tuesday</div><div class="text-muted">No crew is coming today. ${st.gutterNext === 'asked' ? 'Fernhollow hasn’t answered about a new date.' : 'The gutters are in your Sunday plan.'}</div></div>`;
       } else if (d === 28) {
         body = `<div class="rounded-2xl border surface-subtle p-4 space-y-2 text-xs">
@@ -1106,40 +1271,39 @@
             <div class="text-sm font-bold">Maya, you got everyone together for Mom’s birthday.</div>
             <div class="rounded-xl border surface-card p-3 space-y-1">
               <div class="font-bold">What Pantopus caught this month</div>
-              ${st.firstStep === 'on' ? '<div>✓ Garbage moved to Saturday on New Year’s week</div>' : ''}
+              ${st.firstActive ? `<div>${doneFirst()?'✓':'•'} ${firstJob()} · ${doneFirst()?'Reported complete':'No report'}</div>` : ''}
+              ${st.secondTitle?`<div>${st.second==='done'?'✓':'•'} ${st.secondTitle} · ${st.second==='done'?'Reported complete':st.second==='removed'?'Reminder removed':'No report'}</div>`:''}
+              ${st.firstActive && st.firstKind==='holiday' ? '<div>✓ Garbage moved to Saturday on New Year’s week</div>' : ''}
               <div>✓ Rain, a day before your Saturday walk</div>
               <div>✓ Marcus dropping out of golf, while changes were still free</div>
-              ${st.bins6pmPushDelivered ? '<div>✓ No answer from Sam about the bins, in time to put them out</div>' : ''}
+              ${st.bins6pmPushDelivered ? '<div>✓ Sent your 6 PM bins fallback</div>' : ''}
               <div>✓ The storm that moved your gutter crew${st.apexDecision === 'tuesday_approved' ? '' : ', and that they still need a date'}</div>
             </div>
             <div class="rounded-xl border surface-card p-3 space-y-1">
               <div class="font-bold">Golf goal · ${m.goalProgress} of 2</div>
-              <div>${m.outdoorRounds ? '✓ One outdoor round (Jan 10)' : '• Zero outdoor rounds completed'}</div>
+              <div>${m.outdoorRounds ? '✓ One outdoor round (Jan 10)' : '• No outdoor rounds confirmed'}</div>
               <div>${st.countRangeInGoal ? '✓ One range session (Jan 30), counted by you' : '• One range session (Jan 30) — not counted toward outdoor rounds'}</div>
               <button onclick="toggleCountRange()" class="mt-1.5 px-3 py-1 rounded-lg border surface-subtle font-medium text-link">${st.countRangeInGoal ? 'Change what counts' : 'Count the range too'}</button>
             </div>
             <div class="space-y-1 text-muted">
-              <div>• Home goals: <strong>${m.homeGoals} of 2</strong> ${m.crewDiff ? '($75 below solo quote)' : '(gutters still open · $0 charged)'}</div>
+              <div>• Home goals: <strong>${m.homeGoals} of 2</strong> ${m.crewDiff ? '($75 below solo quote)' : `(gutters ${st.crewDone?'done':'unconfirmed'} · ${st.crewPaid?'$145 settled':'payment unverified'})`}</div>
               <div>• Protected Sundays: <strong>4 of 5</strong> (Jan 24 was return travel)</div>
-              <div>• Tracked recreation: <strong>$${m.recSpent} of $600</strong>${golfOnOneBooking() && !golfCanceled() ? ' (includes the full $196 golf booking)' : ''}</div>
+              <div>• Reported recreation · <strong>$${m.recSpent} of $600</strong></div>
+              <div>• Golf · ${m.golfExposure ? `$${m.golfExposure} booking commitment, settlement unverified`:'Canceled for $0'}</div>
               <div>• Still following up: <strong>Seattle ride credit</strong> (next check Feb 2)</div>
             </div>
           </div>`;
       }
-
-      if (st.firstStep === 'on' && [7, 14, 28].includes(d)) {
+      if (st.repeat && (st.firstKind==='holiday'?[7,14,28]:[8,15,22,29]).includes(d)) {
         body = `<div class="rounded-2xl border border-brand surface-subtle p-4 space-y-1 text-xs"><div class="font-bold text-sm">Garbage goes out tonight</div><div class="text-muted">The reminder you asked for. Pickup is tomorrow.</div></div>${body}`;
       }
-      const seen = dayPush + (m.perDay[d].asked && (d !== 1 || st.jan1Clock === '6:00 PM') ? 1 : 0);
-
-      return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Camas, WA</div></div><span class="text-xs text-muted">${seen} ${seen===1?'notification':'notifications'} today</span></div>${body}</div>${navBar('maya')}`;
+      const seen = dayPush;
+      return `<div class="p-4 space-y-4"><div class="flex justify-between items-center"><div><div class="text-base font-bold">Today</div><div class="text-xs text-muted">${dayTitle} · Camas, WA</div></div><span class="text-xs text-muted">${seen} ${seen===1?'modeled push':'modeled pushes'} today</span></div>${body}</div>${navBar('maya')}`;
     }
-
     function renderDrawer(m) {
       const d = st.day;
       const satEff = effectiveSatStatus(d);
-      let ctrl = `<div class="text-xs text-muted">Jump to Jan 1, 7, 8, 13, 18, 20, 21, 27, or 31 to test live branches.</div>`;
-
+      let ctrl = `<div class="text-xs text-muted">Start with a normal week. Try a denied alert or an existing reminder. Ask Sam, choose a backup and advance past 6. After completion, add a second responsibility and revisit Jan 5.</div>`;
       if (d === 8) {
         ctrl = `
           <div class="space-y-2 text-xs">
@@ -1197,10 +1361,9 @@
             </div>` : ''}
           </div>`;
       }
-
       document.getElementById('reviewerControls').innerHTML = `<div class="text-xs font-bold uppercase tracking-wider text-brand">Reviewer Drawer · Scene Controls</div>${ctrl}`;
-
       const cafeHold = d < 8 ? null
+        : satEff === 'no_merchant' ? 'No inquiry sent'
         : satEff === 'incoming_to_cafe' ? 'Tidewren request sent (unanswered)'
         : satEff === 'awaiting_recheck' ? `Tidewren re-checking ${st.cafeOfferTime} (not booked yet)`
         : satEff === 'confirmed' ? `Tidewren confirmed (${st.cafeOfferTime})`
@@ -1209,51 +1372,52 @@
         : satEff === 'cafe_declined' ? 'Tidewren declined'
         : satEff === 'offer_waiting' ? `Tidewren offered (${st.cafeOfferModel==='guaranteed_hold'?'guaranteed hold till 11:15':'availability only'})`
         : 'Tidewren expired (nothing reserved)';
-
       const coffeeHold = d < 7 ? null
-        : m.holdStateNow === 'pending_within_7d' ? `Devon Ref #CF-4821 ($6.25 awaiting processor verification)`
-        : m.holdStateNow === 'expired_window' ? `Devon Ref #CF-4821 (past 7-day hold window Jan 14 · uncaptured)`
+        : m.holdStateNow === 'pending' ? `Devon Ref #CF-4821 ($6.25 unresolved until processor evidence)`
         : null;
-
-      const answers = [
+      const answers = d<=2 ? [
+        ['1. Responsibility',st.firstActive?firstJob():'None saved'],
+        ['2. Occurrence',st.firstActive?`Jan ${st.firstDay} · 8 PM Pacific`:'Preview only'],
+        ['3. Permission',st.firstActive?'One confirmed route'+(st.repeat?' + repeat':''):'No destination verified'],
+        ['4. Next actor', doneFirst()?'Closed':!st.firstActive?'Visitor':agreed()?'Link holder':'Maya'],
+        ['5. Liability','No payment or reservation'],
+        ['6. Alert',st.firstSent?`At 6 · ${st.firstSent}`:!st.firstActive||doneFirst()?'None':guestAlert()?'Guest email at 6':backup()?`Maya · ${channelLabel()} at 6`:'Off'],
+        ['7. Outcome',doneFirst()?`Reported by ${st.firstDoneBy==='Sam'?'link holder':'Maya'}`:'Unconfirmed']
+      ] : [
         ['1. Ongoing wish', `Maya golf goal: ${m.goalProgress}/2 (${m.outdoorRounds} outdoor) · Home: ${m.homeGoals}/2`],
         ['2. This attempt', `${DAY_NAMES[d-1]}, Jan ${d}`],
         ['3. Permission', `Devon Loc: ${st.devonLocationOn?'On':'Off'} · Wallet: ${st.devonWalletOn?'On':'Off'} · Resumed: ${st.devonResumedAfterReview?'Yes':'No'}`],
         ['4. Provider hold', [cafeHold, coffeeHold].filter(Boolean).join(' · ') || 'No unresolved holds'],
-        ['5. Liability', `Maya rec: $${m.recSpent}/$600 · Gutters: $${m.crewSpent} · Devon coffee: $${m.devonCoffeeSpent.toFixed(2)}`],
-        ['6. Delivery', satEff === 'confirmed' && st.guestJordanFailed && !st.guestJordanRetried ? `5 reached, Jordan failed${st.guestJordanReachedDirectly?' (Maya contacted directly)':''}` : 'Per-recipient receipts'],
+        ['5. Liability', `Reported recreation $${m.recSpent}/$600 · Golf commitment $${m.golfExposure} · Gutters settled $${m.crewSpent} · Devon coffee settled $${m.devonCoffeeSpent.toFixed(2)}`],
+        ['6. Delivery', satEff === 'confirmed' && !st.guestsSent ? 'Draft only' : satEff === 'confirmed' && st.guestJordanFailed && !st.guestJordanRetried ? `5 reached, Jordan failed${st.guestJordanReachedDirectly?' (Maya contacted directly)':''}` : 'Per-recipient receipts'],
         ['7. Outcome', `Sat attendance: ${st.satAttendance}`],
       ];
       document.getElementById('sevenAnswers').innerHTML = `
         <div class="text-xs font-bold uppercase tracking-wider text-muted">7 Independent Truth Answers</div>
         <div class="space-y-1.5 text-xs">${answers.map(([k,val]) => `<div><strong>${k}:</strong> <span class="text-muted">${val}</span></div>`).join('')}</div>`;
-
       document.getElementById('crossVisibility').innerHTML = `
         <div class="text-xs font-bold uppercase tracking-wider text-muted">Cross-Person Isolation Check</div>
         <div class="space-y-1 text-xs text-muted">
-          <div>• <strong>Maya:</strong> Single clock synced across café &amp; golf; $196 clearly existing commitment.</div>
+          <div>• <strong>Maya:</strong> One clock for café and golf. Confirming a booking never sends an update.</div>
           <div>• <strong>Sam:</strong> Zero absence info; Maya taking bins closes Sam’s open request.</div>
-          <div>• <strong>Devon:</strong> 7-day hold window expires Jan 14; user reports never overwrite processor state.</div>
+          <div>• <strong>Devon</strong> · Reports never resolve processor state.</div>
           <div>• <strong>Business:</strong> Non-destructive switching; availability-only requires merchant re-check.</div>
         </div>`;
     }
-
     function render() {
       const m = computeMetrics();
       document.getElementById('dayHeaderChip').textContent = `${DAY_NAMES[st.day - 1]}, Jan ${st.day}`;
-
       // Show "Later today →" button when there's a meaningful later clock step on Jan 8 or Jan 21!
-      const canAdvance = (st.day === 1 && st.viewer === 'maya' && st.jan1Clock !== '6:00 PM') || (st.day === 8 && st.jan8Clock !== '5:00 PM') || (st.day === 21 && st.jan21Clock === '2:00 PM');
+      const canAdvance = (st.day===st.firstDay && st.firstActive && !pastCutoff() && ['maya','sam'].includes(st.viewer)) || (st.day === 8 && st.jan8Clock !== '5:00 PM') || (st.day === 21 && st.jan21Clock === '2:00 PM');
       const laterBtn = document.getElementById('laterTodayBtn');
       laterBtn.classList.toggle('hidden', !canAdvance);
-      if (st.day === 1) {
+      if (st.day===st.firstDay) {
         laterBtn.textContent = 'Later today (6 PM) →';
       } else if (st.day === 8) {
         laterBtn.textContent = st.jan8Clock === '2:00 PM' ? 'Later today (5 PM) →' : 'Later today (2 PM) →';
       } else if (st.day === 21) {
         laterBtn.textContent = 'Later today (6:01 PM) →';
       }
-
       // Clean minimal Participant Mode (hides version, facilitator card, calendar, drawer & other phones!)
       document.querySelectorAll('.reviewer-only').forEach(el => {
         el.style.display = st.participantMode ? 'none' : '';
@@ -1265,42 +1429,40 @@
       document.getElementById('phoneCol').className = st.participantMode
         ? 'lg:col-span-12 flex flex-col items-center gap-3 min-w-0'
         : 'lg:col-span-5 flex flex-col items-center gap-3 min-w-0';
-
       let cal = '';
       for (let i = 0; i < 5; i++) cal += '<div></div>';
       for (let d = 1; d <= 31; d++) {
         const pd = m.perDay[d];
-        const hasPush = pd.m + pd.s + pd.d + pd.asked > 0;
+        const hasPush = pd.m + pd.s + pd.d + pd.email > 0;
         cal += `<button onclick="selectDay(${d})" data-selected="${st.day === d}" class="cal-cell rounded-lg py-1.5 text-center text-xs border surface-subtle hover:border-brand cursor-pointer">
           <div class="font-semibold">${d}</div>
           <div class="h-1.5 flex justify-center mt-0.5">${hasPush ? '<span class="w-1.5 h-1.5 rounded-full bg-dot inline-block"></span>' : ''}</div>
         </button>`;
       }
       document.getElementById('calGrid').innerHTML = cal;
-
+      const people={m:'Maya',s:'Sam',d:'Devon'};
       document.getElementById('livePushSummary').innerHTML = `
-        <div class="font-bold">Live Pushes (All 31 Days)</div>
-        <div class="flex justify-between"><span>Maya</span><strong class="font-mono">${m.mPushes} (${(m.mPushes/31).toFixed(2)}/d · max ${m.mMax})</strong></div>
-        <div class="flex justify-between"><span>Sam</span><strong class="font-mono">${m.sPushes} (${(m.sPushes/31).toFixed(2)}/d)</strong></div>
-        <div class="flex justify-between"><span>Devon</span><strong class="font-mono">${m.dPushes} (${(m.dPushes/31).toFixed(2)}/d)</strong></div>
-        <div class="flex justify-between"><span>Reminders Maya asked for</span><strong class="font-mono">${m.askedTotal}</strong></div>
-        <div class="text-muted pt-1">Quiet for all three: <strong>${m.allQuiet} / 31 days</strong></div>`;
-
+        <div class="font-bold">31-day projection · All stories</div>
+        ${Object.entries(people).map(([key,name])=>`<div class="flex justify-between"><span>${name}</span>
+          <strong>${m[key+'Pushes']} push · ${m.events.filter(e=>e.who===key && e.channel==='email').length} email</strong></div>`).join('')}
+        <div>Maya’s peak · ${m.mMax} pushes in one day</div>
+        <div>Quiet for everyone · ${m.allQuiet} of 31 days</div>
+        <details><summary>See every modeled alert</summary>
+          ${m.events.sort((a,b)=>a.day-b.day).map(e=>`<p>Jan ${e.day} · ${people[e.who]} · ${e.channel==='email'?'email':'push'} · ${e.reason}</p>`).join('')}
+        </details>
+        <p>Includes requested reminders and future events. Excludes personal shares, manual messages and in-app views. No delivery evidence.</p>`;
       document.getElementById('phoneStage').innerHTML = renderPhone(m);
       renderDrawer(m);
     }
-
     // Handlers
-    function firstMinute(step, channel) { st.firstStep = step; if (channel) st.firstChannel = channel; render(); }
-    function samJan1(a) { st.firstSamAnswer = a; render(); }
-    function askSamJan1() { st.firstAskedSam = true; render(); }
-    function binsOutJan1() { st.jan1BinsDone = true; render(); }
     function saveDevonSaturday() { st.devonSaturday = 'saved'; render(); }
     function setWalkNote(n) { st.walkNote = n; render(); }
     function askNewGutterDate() { st.gutterNext = 'asked'; render(); }
     function setJan8Clock(c) { st.jan8Clock = c; st.cafeReviewOpen = false; render(); }
     function setSatMode(mode) {
       st.satMode = mode;
+      Object.assign(st,{guestReview:false, guestsSent:false, guestJordanRetried:false,
+        guestJordanReachedDirectly:false, satAttendance:'unconfirmed', walkNote:'none',walkReview:false});
       st.cafeReviewOpen = false;
       st.cafePickerOpen = false;
       // Keep clock strictly consistent with the chosen café branch!
@@ -1308,24 +1470,25 @@
       if ((mode === 'offer_waiting' || mode === 'incoming_to_cafe') && jan8Minutes() > 675) st.jan8Clock = '10:45 AM';
       render();
     }
-    function toggleOfferModel() { st.cafeOfferModel = st.cafeOfferModel === 'guaranteed_hold' ? 'availability_only' : 'guaranteed_hold'; render(); }
+    function toggleOfferModel() { st.cafeReviewOpen=false; st.cafeOfferModel = st.cafeOfferModel === 'guaranteed_hold' ? 'availability_only' : 'guaranteed_hold'; render(); }
     function openCafeReview() { st.cafeReviewOpen = true; render(); }
     function confirmCafe() {
+      if(!st.cafeReviewOpen || effectiveSatStatus(st.day)!=='offer_waiting') return;
       st.cafeReviewOpen = false;
       st.satMode = st.cafeOfferModel === 'guaranteed_hold' ? 'confirmed' : 'awaiting_recheck';
       render();
     }
-    function cafeFinalConfirm() { st.satMode = 'confirmed'; render(); }
+    function cafeFinalConfirm() { if(effectiveSatStatus(st.day)!=='awaiting_recheck') return; st.satMode = 'confirmed'; render(); }
     function openCafePicker() { st.cafePickerOpen = true; render(); }
-    function pickCafeTime(t) { st.cafeOfferTime = t; st.cafePickerOpen = false; st.satMode = 'offer_waiting'; st.jan8Clock = '10:45 AM'; render(); }
+    function pickCafeTime(t) { if(st.satMode==='confirmed') return; st.cafeOfferTime=t; setSatMode('offer_waiting'); }
     function toggleCafeQuiet() { st.cafeQuietFuture = !st.cafeQuietFuture; render(); }
     function toggleJordanFail() { st.guestJordanFailed = !st.guestJordanFailed; st.guestJordanRetried = false; st.guestJordanReachedDirectly = false; render(); }
     function retryJordan() { st.guestJordanRetried = true; st.guestJordanContactOpen = false; render(); }
     function toggleContactJordan() { st.guestJordanContactOpen = !st.guestJordanContactOpen; render(); }
     function markJordanReached() { st.guestJordanReachedDirectly = true; st.guestJordanContactOpen = false; render(); }
     function setSatAttendance(val) { st.satAttendance = val; render(); }
-    function toggleGolfLiability() { st.golfIndividualLiability = !st.golfIndividualLiability; st.mayaGolfDecision = 'waiting'; render(); }
-    function setGolfDec(val) { st.mayaGolfDecision = val; render(); }
+    function toggleGolfLiability() { st.golfOutcome='unknown'; st.golfIndividualLiability = !st.golfIndividualLiability; st.mayaGolfDecision = 'waiting'; render(); }
+    function setGolfDec(val) { st.mayaGolfDecision = val; st.golfOutcome='unknown'; render(); }
     function setCoffeeMode(mode) {
       st.coffeeMode = mode;
       st.coffeeUserReport = 'none';
@@ -1352,20 +1515,19 @@
     function closeResumeDevon() { st.devonResumeReviewOpen = false; render(); }
     function confirmResumeDevon() { st.devonResumedAfterReview = true; st.devonResumeReviewOpen = false; render(); }
     function toggleManualMenu() { st.devonManualMenuOpen = !st.devonManualMenuOpen; render(); }
-    function setApex(val) { st.apexDecision = val; st.apexReviewOpen = false; render(); }
+    function setApex(val) { st.crewPaid=false; st.crewDone=false; st.apexDecision = val; st.apexReviewOpen = false; render(); }
     function openApexReview() { st.apexReviewOpen = true; render(); }
     function approveApexTue() { st.apexDecision = 'tuesday_approved'; st.apexReviewOpen = false; render(); }
     function undoPrepBatch() { st.prepBatchUndone = true; render(); }
     function setSamBins(v) { st.samBinsDecision = v; render(); }
     function setJan21Clock(c) {
       st.jan21Clock = c;
-      if (c === '6:01 PM' && st.samBinsDecision === 'waiting' && !st.mayaBinsHandled) st.bins6pmPushDelivered = true;
+      if (c === '6:01 PM' && st.samBinsDecision !== 'accepted' && !st.mayaBinsHandled) st.bins6pmPushDelivered = true;
       render();
     }
     function mayaHandleBins() { st.mayaBinsHandled = true; render(); }
     function setDevonAfternoon(v) { st.devonAfternoon = v; render(); }
     function toggleCountRange() { st.countRangeInGoal = !st.countRangeInGoal; render(); }
-
     render();
   </script>
 </body>
