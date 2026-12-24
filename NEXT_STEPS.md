@@ -683,7 +683,7 @@ The plan, decisions and status are in [docs/research/provider-replacement/](docs
 
 - [ ] ATTOM and Clark County: your steps, in order, are on your private list, outside Git.
 - [ ] Send the public-records letters and pay fees of $500 or less ([requests](docs/research/provider-replacement/public-records-requests.md)).
-- [ ] `ADDRESS_POSTAL_PROVIDER=google` in staging. Production has had it since December 24.
+- [x] `ADDRESS_POSTAL_PROVIDER=google` in staging and production, with the Google keys already there (December 24).
 - [ ] PostGrid test account and the written questions to PostGrid and Lob; the real-mail pilot ([pilot](docs/research/provider-replacement/mail-pilot.md)).
 
 ## Moment heights (added November 12)
@@ -908,7 +908,7 @@ What the builders can't check: real texts and phone-company records, the device 
 Decided November 21 (section 0). Built November 21 from one written contract by a coordinating session and one builder each for the web (with the server switch), the iPhone and Android, on Fable 5.2 as you chose. That evening the work moved to a second Claude account, which finished it. Each builder used its changes in the real app against a local backend and database with made-up people, and the coordinator read every pull request against the contract before it merged.
 
 - [ ] **Yours: the ten-person test.** Five first-time people per journey, a second person playing the host, seven requests, on staging. Request 7 ("Tell people near you about a yard sale on Saturday", no hint) decides whether the parked three doors come back. The requests are in the build's contract (`~/pantopus-journeys/SPEC.md`, section 5, on this Mac).
-- [ ] **Yours before that test: adding a home must work on staging.** The address-lookup key the local test setup borrows answers "Active subscription required", and no builder could walk Add Home from start to finish; test homes were placed in the test database. The local setup's address check answers again with `ADDRESS_POSTAL_PROVIDER=google` (the step already listed under "Replacing ATTOM, Smarty and Lob"). Checked December 24: staging's Smarty account has no active subscription either and its Google key works, so staging needs that setting too.
+- [ ] **Yours before that test: adding a home must work on staging.** The address-lookup key the local test setup borrows answers "Active subscription required", and no builder could walk Add Home from start to finish; test homes were placed in the test database. The local setup's address check answers again with `ADDRESS_POSTAL_PROVIDER=google` (the step already listed under "Replacing ATTOM, Smarty and Lob"). Repaired December 24: staging's Smarty account has no active subscription either, so staging now has that setting too. Adding a home in the app there is still to be tried.
 - [ ] **Yours: try it on staging.** The web's part is on staging with the house on. The phones need staging builds made from `dev`. For the dinner journey, staging needs the bring list switched on (`plans_bring_list`; guests answering in a browser, `plans_guest_answers`, is on there since November 15, and the bring list was not on there when last recorded on November 17). Hosted staging was not opened by any builder.
 - [ ] **Yours: the switches in production.** `TODAY_HOUSE=1` on the production server for the house (unset is off there). The dinner journey also needs `plans_guest_answers` and `plans_bring_list` on in production's switch table (the statement is under "Plans for the holidays").
 - Found, not changed:
