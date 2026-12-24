@@ -414,7 +414,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const giftCardsOn = await require('./giftCards').enabledFor(viewer.id ? viewer : null);
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
-    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn });
+    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
     return { status, body: { order: view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
 
@@ -1271,7 +1271,7 @@ async function listMine(userId, { status = 'all', cursor = null, limit = null } 
     supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true }).eq('customer_user_id', userId).in('status', views.OPEN),
   ]);
   if (active.error) throw unavailable();
-  return { orders: await views.buyerViews(found.rows, { withReview: true, giftCards }), next_cursor: found.next_cursor, active_count: active.count || 0 };
+  return { orders: await views.buyerViews(found.rows, { withReview: true, giftCards, viewerId: userId }), next_cursor: found.next_cursor, active_count: active.count || 0 };
 }
 
 /** The order a buyer may open: their account's, or the one their guest receipt token opens. Null otherwise. */
@@ -1289,8 +1289,8 @@ async function orderOfReceipt(guestToken) {
   return found?.row || null;
 }
 
-async function viewForBuyer(order, { giftCards = false } = {}) {
-  const [view] = await views.buyerViews([order], { withReview: true, giftCards });
+async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
+  const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId });
   return view;
 }
 

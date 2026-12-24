@@ -452,10 +452,11 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
 }
 
 /**
- * What became of a new time the business suggested, to its people: the customer keeps the old one, or said yes and the time
- * was gone (`taken`). A yes that moved the booking is told as any move is. `booking`: as it was before the answer.
+ * What became of a new time the business suggested, to its people: the customer keeps the old one (`no`), or said yes and the
+ * time can't be booked (`not_free`). A yes that moved the booking is told as any move is. `booking`: as it was before the answer.
  */
-async function notifyNewTimeAnswer({ booking: given, taken }) {
+async function notifyNewTimeAnswer({ booking: given, answer }) {
+  const kept = answer === 'no';
   try {
     const { booking } = await withCurrentTeam(given, { orOwners: true });
     const { data: eventType } = await supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle();
@@ -467,11 +468,11 @@ async function notifyNewTimeAnswer({ booking: given, taken }) {
       if (!(await notifyPrefs.hostWants(userId, 'rescheduled'))) continue;
       await notifyAppUser(userId, {
         type: 'booking_rescheduled',
-        title: taken ? `The new time was taken: ${eventName}` : `New time declined: ${eventName}`,
-        body: taken ? `${who} said yes, but it isn't free any more. It stays ${when}.` : `${who} keeps ${when}.`,
+        title: kept ? `New time declined: ${eventName}` : `The new time couldn't be booked: ${eventName}`,
+        body: kept ? `${who} keeps ${when}.` : `${who} said yes, but it isn't free. It stays ${when}.`,
         link: hostBookingLink(booking),
         metadata: { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reschedule_answered' },
-        idempotencyKey: `booking-new-time:${booking.id}:${Date.parse(booking.proposed_start_at)}:${taken ? 'taken' : 'no'}:${userId}`,
+        idempotencyKey: `booking-new-time:${booking.id}:${Date.parse(booking.proposed_start_at)}:${answer}:${userId}`,
       });
     }
   } catch (err) {

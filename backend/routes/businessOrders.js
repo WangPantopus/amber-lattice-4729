@@ -108,6 +108,8 @@ const previewLimiter = rateLimit({
 
 /** Whether this reader may see what a gift card paid of an order (Phase C1; the key is absent otherwise). Never throws. */
 const giftView = async (req) => ({ giftCards: await giftCards.enabledFor(req.user || null) });
+/** The same for the buyer's own views, which also say who is looking (orderHelp.js). */
+const buyerSees = async (req) => ({ ...await giftView(req), viewerId: req.user?.id || null });
 // A gift-card code is typed by hand: thirty a minute for one person (or network), over preview and create, as for a
 // coupon code; a person's wrong codes are counted on top of that (giftCards.tooManyWrong).
 const giftCodeLimiter = rateLimit({
@@ -372,7 +374,7 @@ buyerRouter.get('/:orderId', knownViewer, tokenLimiter, async (req, res) => {
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(order, await giftView(req)) });
+    res.json({ order: await orders.viewForBuyer(order, await buyerSees(req)) });
   } catch (err) {
     sendError(res, err, 'Order read error');
   }
@@ -382,7 +384,7 @@ buyerRouter.post('/:orderId/confirm-auth', knownViewer, tokenLimiter, async (req
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await giftView(req)) });
+    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await buyerSees(req)) });
   } catch (err) {
     sendError(res, err, 'Order confirm error');
   }
@@ -392,7 +394,7 @@ buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res)
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await giftView(req)) });
+    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await buyerSees(req)) });
   } catch (err) {
     sendError(res, err, 'Order cancel error');
   }
@@ -423,9 +425,14 @@ async function helpedOrder(req, res) {
 
 const helpRoute = (act) => async (req, res) => {
   try {
-    const order = await helpedOrder(req, res);
+    let order;
+    try {
+      order = await helpedOrder(req, res);
+    } catch (err) {
+      return await refusedHelp(res, err, async () => null);
+    }
     if (!order) return;
-    const view = async () => orders.viewForBuyer(order, await giftView(req));
+    const view = async () => orders.viewForBuyer(order, await buyerSees(req));
     try {
       await act(order, req.body);
     } catch (err) {

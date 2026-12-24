@@ -22,6 +22,9 @@ Anything that changes after this page is agreed is listed here with its date and
   - **Business Home** reads `refund_asks` from the dashboard: `{ "count", "line", "order_id" }`. It is missing while nobody waits.
   - **Two weeks after a refund** the title says "Your $6.25 was refunded" instead of "is coming back".
   - **Each answer to a new time** carries `booking`, as My bookings shows it, also when it refuses. If the time was taken, the business is told too, and the suggestion is gone.
+  - **A request the shop can't answer any more**, because the customer's bank has the payment, or it was paid out after all, goes to `support`.
+  - **Only the person who ordered, signed in, gets these fields.** A receipt link from before the order was saved to an account doesn't.
+  - **With the switch off**, nothing is left on an order once its request was taken back.
 
 ---
 
@@ -276,7 +279,7 @@ The answer is the whole order. "Take it back" is `DELETE /api/orders/{id}/help`,
 
 ### 7.4 When it can't be done
 
-Every answer that refuses carries the order as it stands, so the app shows that.
+Every answer that refuses carries the order as it stands, so the app shows that. Except `404`, `429`, and when the order can't be read.
 
 | Status | Code | When |
 |---|---|---|
@@ -284,7 +287,7 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 | 404 | | Not their order, or the switch is off |
 | 409 | `CANT_ASK_NOW` | The state isn't `can_ask` any more |
 | 409 | `ALREADY_ASKED` | From another phone. The same request again is answered as the first was. |
-| 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered |
+| 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered, or after the time ran out |
 | 429 | `RATE_LIMITED` | |
 | 503 | `HELP_UNAVAILABLE` | "That didn't send. Try again." |
 
@@ -327,7 +330,7 @@ A business can already suggest another time for a booking, on the server. Needs 
 |---|---|
 | `title` | "Gutter cleaning, new time" |
 | `line` | "Monday, March 8 at 10:00 AM" |
-| `facts` | "Clearwater Gutters suggested it" · "It was Thursday, March 4 at 9:00 AM" · "$145, the same price" |
+| `facts` | "Clearwater Gutters suggested it" · "It was Thursday, March 4 at 9:00 AM" · "$145.00, the same price" |
 | `nothing_line` | "If you do nothing, it stays on Thursday." |
 | `start_at` | the suggested time |
 | `actions` | "Take Monday" (`booking_new_time_yes`) and "Keep Thursday" (`booking_new_time_no`), each with `booking_id` and `start_at`. On one day they name the hours; a week or more apart on the same weekday, the dates. |
@@ -335,7 +338,8 @@ A business can already suggest another time for a booking, on the server. Needs 
 Both send `POST /api/scheduling/my-bookings/{id}/new-time` with `{ "start_at", "accept": true }` or `false`. The answer is `{ "booking" }`, as the list shows it, and a refusal carries it too. A second tap on the same yes is answered like the first.
 
 - **`409 NEW_TIME_CHANGED`:** the business has changed or withdrawn it since. The answer goes through only for the time that was on the screen. Read again.
-- **`409 TIME_TAKEN`:** someone else has it now. "That time was just taken. Your booking stays on Thursday."
+- **`409 TIME_TAKEN`:** someone else has it now. "That time was just taken. Your booking stays on Thursday." Or "That time can't be booked any more. …", when the business isn't open then.
+- **A suggestion goes away** when the booking is moved in any other way.
 - **"Keep Thursday" tells the business.** Today a no reaches nobody. It is told too when a yes came too late.
 - **Only for a business's bookings**, and only until either time has passed.
 - **Not said:** the weather, unless the business wrote it. "See other days" is left out, because a business suggests one time.

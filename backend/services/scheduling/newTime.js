@@ -18,7 +18,9 @@ const { describeBookings } = require('./bookingPlace');
 const { schedulingOn } = require('./schedulingShared');
 
 const SWITCH = 'booking_new_time';
-const TAKEN = ['SLOT_UNAVAILABLE', 'SLOT_TAKEN', 'SLOT_FULL', 'DAILY_CAP_REACHED'];
+const TAKEN = ['SLOT_TAKEN', 'SLOT_FULL', 'DAILY_CAP_REACHED'];
+// Not free for any other reason: another booking, but also hours that changed, or a time the service never has.
+const NOT_FREE = [...TAKEN, 'SLOT_UNAVAILABLE'];
 
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
 const CHANGED = () => fail(409, 'NEW_TIME_CHANGED', 'The suggested time has changed. Your booking has been brought up to date.');
@@ -28,7 +30,8 @@ const isOn = async (user) => schedulingOn() && isFeatureEnabled(SWITCH, user).ca
 /** A time somebody else suggested for a business's booking that hasn't started, and hasn't passed itself. */
 const isOpen = (booking, userId, now) => booking.owner_type === 'business' && !booking.cohost_of_booking_id && ['pending', 'confirmed'].includes(booking.status)
   && Boolean(booking.proposed_start_at) && String(booking.proposed_by) !== String(userId)
-  && Date.parse(booking.proposed_start_at) > now && Date.parse(booking.start_at) > now;
+  && Date.parse(booking.proposed_start_at) > now && Date.parse(booking.start_at) > now
+  && Date.parse(booking.proposed_start_at) !== Date.parse(booking.start_at);
 
 /** What tells the two times apart in a word: the clock on one day, the date a week or more apart, else the weekday. */
 function apart(from, to, now) {
@@ -122,16 +125,16 @@ async function answer(user, bookingId, { startAt, accept }) {
   }
   const notify = require('./bookingNotifyService');
   if (!accept) {
-    await notify.notifyNewTimeAnswer({ booking, taken: false });
+    await notify.notifyNewTimeAnswer({ booking, answer: 'no' });
     return;
   }
   try {
-    await bookingService.rescheduleBooking(booking.id, user.id, booking.proposed_start_at, 'system', booking.proposed_host_id);
+    await bookingService.rescheduleBooking(booking.id, user.id, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true });
   } catch (err) {
-    if (TAKEN.includes(err.code)) {
-      await notify.notifyNewTimeAnswer({ booking, taken: true });
+    if (NOT_FREE.includes(err.code)) {
+      await notify.notifyNewTimeAnswer({ booking, answer: 'not_free' });
       const { stays } = wordsOf(booking, { zone: booking.invitee_timezone || await zoneFor(user.id), now: new Date() });
-      throw fail(409, 'TIME_TAKEN', `That time was just taken. Your booking stays ${stays}.`);
+      throw fail(409, 'TIME_TAKEN', `${TAKEN.includes(err.code) ? 'That time was just taken' : "That time can't be booked any more"}. Your booking stays ${stays}.`);
     }
     await putBack(booking);
     throw err;

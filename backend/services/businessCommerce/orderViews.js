@@ -507,12 +507,15 @@ async function reviewFor(order, businessName, asked = new Map()) {
   }
 }
 
-/** Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each). */
-async function buyerViews(orders, { withReview = false, giftCards = false } = {}) {
+/**
+ * Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each).
+ * `viewerId`: the signed-in person who is looking; none for a guest's receipt link.
+ */
+async function buyerViews(orders, { withReview = false, giftCards = false, viewerId = null } = {}) {
   if (!orders.length) return [];
   const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
   const asked = new Map();
-  const helped = await require('./orderHelp').forBuyer(orders, businesses);
+  const helped = await require('./orderHelp').forBuyer(orders, businesses, viewerId);
   return Promise.all(orders.map(async (order) => ({ ...buyerView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, business: businesses.get(order.id),
     gift: gifts.get(order.id) || null, giftCards,

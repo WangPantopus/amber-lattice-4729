@@ -268,7 +268,7 @@ function askRow(ask, { now }) {
  */
 function refundRow({ order, request, m, name }, { now }) {
   const until = dayAndTime(inZone(request.due_at, now.zoneName), now);
-  const amount = money(m.paid);
+  const amount = money(m.left);
   return row({
     id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: `${amount}. Waiting for ${name} until ${until}.`,
     sentence: `You asked ${name} for your ${amount} back.`, next: `${name} can answer until ${until}`,
