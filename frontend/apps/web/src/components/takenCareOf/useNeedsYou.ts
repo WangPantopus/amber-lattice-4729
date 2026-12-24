@@ -4,7 +4,7 @@
 // what is left out are the server's; this keeps the first item still while someone is looking at it, takes an item off
 // when its time has passed or its task was marked done, and runs the buttons.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
@@ -40,6 +40,12 @@ const lookOf = (item: ai.NeedItem): Look => {
   return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
 };
 
+/** After the person acts, the next thing takes the same place, under the same finger. For this long a press was meant for the one before. */
+const SETTLE_MS = 500;
+
+/** Spread on what holds the buttons. */
+export interface Settling { onClickCapture: (event: MouseEvent) => void; onKeyDownCapture: (event: KeyboardEvent) => void }
+
 interface Shown { answer: ai.NeedsYouToday; homeId: string | null; readAt: number }
 
 export interface NeedsYou {
@@ -60,6 +66,8 @@ export interface NeedsYou {
   /** The task that can still be undone. */
   undoing: { title: string } | null;
   undo: () => void;
+  /** Keeps a double click, or a held Enter, from pressing what has just moved into its place. */
+  settling: Settling;
   retry: () => void;
   trying: boolean;
   /** When what is shown was read (ms), and whether it is being read again. */
@@ -91,7 +99,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   // From when a new answer may bring another first item: since the page appeared, or since a refresh or an act.
   const takeFrom = useRef<number | null>(openedAt);
   const takeNext = useCallback(() => { takeFrom.current = Date.now(); }, []);
-  const { undo: undoing, gone, done, undoIt } = useDoneTask(takeNext);
+  const acted = useRef(false);
+  const act = useCallback(() => { acted.current = true; takeNext(); }, [takeNext]);
+  const { undo: undoing, gone, done, undoIt } = useDoneTask(act);
   const [now, setNow] = useState(openedAt);
   const stillThere = (from: Shown) => [...(from.answer.lead ? [from.answer.lead] : []), ...from.answer.more].filter((item) => {
     const told = gone.get(item.id);
@@ -144,6 +154,22 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     return () => clearTimeout(timer);
   }, [nextHide, leadHide, takeNext, refetch]);
 
+  // ── A second press isn't for the next one ──
+  // Counted from when the list changes on the screen: a plan's answer brings the next one only after the server's.
+  const settledAt = useRef(0);
+  const listed = `${undoing?.itemId ?? ''}|${left.map((item) => item.id).join('|')}`;
+  useLayoutEffect(() => {
+    if (!acted.current) return;
+    acted.current = false;
+    settledAt.current = performance.now() + SETTLE_MS;
+  }, [listed]);
+  const settling = useMemo<Settling>(() => ({
+    onClickCapture: (event) => { if (event.timeStamp < settledAt.current) { event.preventDefault(); event.stopPropagation(); } },
+    // A held Enter keeps pressing whatever has the keyboard, for as long as it is held.
+    onKeyDownCapture: (event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); },
+  }), []);
+  const undo = useCallback(() => { acted.current = true; undoIt(); }, [undoIt]);
+
   // ── Buttons ──
   const [busy, setBusy] = useState<string | null>(null);
   const showPickupDays = useCallback(() => {
@@ -158,7 +184,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     try {
       await plans.stillComing(action.plan_id as string, action.coming === true);
       void client.invalidateQueries({ queryKey: ['plans'] });
-      takeNext();
+      act();
       await refetch();
     } catch {
       toast.error(DID_NOT_SAVE);
@@ -209,7 +235,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
     takingCare: latest?.taking_care ?? null,
     undoing: undoing ? { title: undoing.title } : null,
-    undo: undoIt,
+    undo,
+    settling,
     retry: refresh,
     trying: query.isFetching,
     readAt: dataUpdatedAt,
