@@ -1,5 +1,6 @@
 import { buildCanonicalShareUrlForPost } from '@pantopus/utils';
 import * as api from '@pantopus/api';
+import { shareStore } from '@/components/chat/send/share-store';
 
 type PostShareAccess = {
   read_scope?: string | null;
@@ -26,26 +27,22 @@ export function canSharePost(post: PostShareAccess): boolean {
   return !CLOSED_AUDIENCES.has(post.visibility ?? '') && !CLOSED_AUDIENCES.has(post.audience ?? '');
 }
 
-/** Preserve native cancel; fall back to a copied link when native sharing is unavailable. */
-export async function sharePostLink(post: PostShareAccess & {
+/** Whether its author's people could get it in a chat: a post for connections has no link to hand out, but can be sent. */
+export function canSendPost(post: PostShareAccess): boolean {
+  return canSharePost(post) || (post.archive_reason !== 'moderation' && (post.moderation_state == null || post.moderation_state === 'live')
+    && post.read_scope == null && ['connections', 'followers'].some((one) => post.visibility === one || post.audience === one));
+}
+
+/** Opens the share dialog: in a chat, and by its link when the post is public. `onShared` counts it. */
+export function sharePost(post: PostShareAccess & {
   id: string;
   title?: string | null;
   content?: string | null;
   ref_task_id?: string | null;
   ref_listing_id?: string | null;
-}): Promise<boolean> {
-  if (!canSharePost(post) || !(await api.posts.checkPostSharePermission(post.id)).canShare) {
-    throw new Error("This post can't be shared outside Pantopus.");
-  }
-  const url = buildCanonicalShareUrlForPost(post);
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: post.title || 'Post', text: post.content?.slice(0, 120), url });
-      return true;
-    } catch (error) {
-      if ((error as { name?: string } | null)?.name === 'AbortError') return false;
-    }
-  }
-  await navigator.clipboard.writeText(url);
-  return true;
+}, onShared?: () => void): void {
+  shareStore.open({
+    kind: 'post', id: post.id, title: post.title || 'Post', text: post.content?.slice(0, 120), onShared,
+    ...(canSharePost(post) ? { url: buildCanonicalShareUrlForPost(post), mayLink: async () => (await api.posts.checkPostSharePermission(post.id)).canShare } : {}),
+  });
 }

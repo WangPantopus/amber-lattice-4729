@@ -17,7 +17,6 @@ import ErrorState from '@/components/ui/ErrorState';
 import ChatInput from './ChatInput';
 import ChatHeaderActions from './ChatHeaderActions';
 import { useChatAttachments } from './attach/useChatAttachments';
-import ImageLightbox from './ImageLightbox';
 import MessageReactionBar from './MessageReactionBar';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -64,7 +63,6 @@ export default function ChatRoomView({
   const [historicalMessages, setHistoricalMessages] = useState<ChatMessage[]>([]);
   const [historicalRoomId, setHistoricalRoomId] = useState<string | null>(null);
 
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string; roomId?: string; messageId?: string } | null>(null);
 
   // ── Load current user ─────────────────────────────────
   useEffect(() => {
@@ -256,11 +254,7 @@ export default function ChatRoomView({
     [chat, preBidStatus, loadPreBidStatus, lockedNote],
   );
 
-  const attach = useChatAttachments({ chat });
-
-  const handleImageClick = useCallback((url: string, title?: string, roomId?: string, messageId?: string) => {
-    setLightboxImage({ url, title, roomId, messageId });
-  }, []);
+  const attach = useChatAttachments({ chat, roomId, asBusinessUserId });
 
   const openMessage = useCallback((messageId: string) => {
     router.push(chatReplyRoomHref(roomId, asBusinessUserId, messageId));
@@ -528,7 +522,6 @@ export default function ChatRoomView({
           onReturnToLatest={initialMessageId ? () => router.replace(`/app/chat/${roomId}${asBusinessUserId ? `?asBusinessUserId=${encodeURIComponent(asBusinessUserId)}` : ''}`) : undefined}
           isOwnMessage={isOwnMessage}
           headerContent={historicalHeader}
-          onImageClick={handleImageClick}
           onReact={roomReadOnlyNote ? undefined : handleReact}
           onRetry={chat.retryMessage}
           onRemovePending={chat.removePendingMessage}
@@ -604,15 +597,6 @@ export default function ChatRoomView({
 
       {attach.dialogs}
 
-      {/* Image Lightbox */}
-      <ImageLightbox
-        currentUserId={currentUserId}
-        roomId={lightboxImage?.roomId}
-        messageId={lightboxImage?.messageId}
-        imageUrl={lightboxImage?.url || null}
-        title={lightboxImage?.title}
-        onClose={() => setLightboxImage(null)}
-      />
     </div>
   );
 }

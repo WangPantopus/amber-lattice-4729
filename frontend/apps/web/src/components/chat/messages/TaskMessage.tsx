@@ -1,8 +1,10 @@
 import { entityIdFromText } from './entityId';
+import { plainFields } from './plainFields';
 import type { ChatMessageView } from './types';
 
 /** A shared task. */
-export default function TaskMessage({ view: { metadata: meta, text: msgText, isMine } }: { view: ChatMessageView }) {
+export default function TaskMessage({ view: { metadata, text: msgText, isMine } }: { view: ChatMessageView }) {
+  const meta = plainFields(metadata);
   const gigId = meta.gigId || meta.gig_id || entityIdFromText(msgText, 'gigs');
   const title = meta.title || msgText || 'Task';
   const category = meta.category;

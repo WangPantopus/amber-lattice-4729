@@ -13,6 +13,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { formatSlotWindow } from '@/components/support-trains/scheduleUtils';
 import { contributionSummary, trainStatusLabel } from '@/components/support-trains/contributionLabels';
 import { refreshSupportTrains, supportTrainQuery } from '@/components/support-trains/supportTrainQueries';
+import { shareStore } from '@/components/chat/send/share-store';
 import {
   formatTrainTime,
   isSlotPast,
@@ -391,15 +392,7 @@ export default function SupportTrainDetailPage() {
     toast.info('Choose an open slot to sign up.');
   };
 
-  const handleCopyLink = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(buildSupportTrainShareUrl(id));
-      toast.success('Link copied');
-    } catch {
-      toast.error('Could not copy link');
-    }
-  };
+  const handleShare = () => shareStore.open({ kind: 'support_train', id, title: 'Support Train', url: buildSupportTrainShareUrl(id) });
 
   const handleReserve = async () => {
     if (!reserveSlot || !reserveMode) return;
@@ -597,11 +590,11 @@ export default function SupportTrainDetailPage() {
               {isOrganizer ? 'View signups' : isRecipient ? 'See who’s coming' : closedReason ?? 'Sign up for a slot'}
             </button>
             <button
-              onClick={handleCopyLink}
+              onClick={handleShare}
               className="w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-app-border rounded-lg text-sm text-app-text-secondary hover:bg-app-surface-sunken transition"
             >
               <Share2 className="w-4 h-4" />
-              Copy link
+              Share
             </button>
             {/* The train's chat, for the people in it (organizers, the recipient, helpers with a signup). */}
             {data.chat_thread_id && (

@@ -1,7 +1,9 @@
+import { plainFields } from './plainFields';
 import type { ChatMessageView } from './types';
 
 /** A place on the map, opened in a maps app. */
-export default function LocationMessage({ view: { metadata: meta, text: msgText, isMine } }: { view: ChatMessageView }) {
+export default function LocationMessage({ view: { metadata, text: msgText, isMine } }: { view: ChatMessageView }) {
+  const meta = plainFields(metadata);
   const address = meta.address || msgText || 'Shared location';
   const lat = meta.latitude;
   const lng = meta.longitude;
