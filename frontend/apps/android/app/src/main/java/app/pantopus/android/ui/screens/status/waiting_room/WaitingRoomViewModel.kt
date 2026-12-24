@@ -346,26 +346,20 @@ class WaitingRoomViewModel
                     _phase.value = WaitingRoomPhase.Notice(WaitingRoomNotice.LoadFailed)
                     return
                 }
-            if (access.currentVerificationKind() == null) {
-                _leavesToMyHomes.value = access.sharedAccess() == null
-                val progress = if (_leavesToMyHomes.value) turnedDownProgress() else null
-                if (progress != null) {
-                    _phase.value =
-                        WaitingRoomPhase.Verification(
-                            HomeVerificationContent.make(
-                                status = HomeVerificationStatus.SuspendedChallenged,
-                                mailAvailable = progress.mailAvailable,
-                            ),
-                        )
-                    return
-                }
+            val kind = access.currentVerificationKind()
+            _leavesToMyHomes.value = kind == null && access.sharedAccess() == null
+            val progress = if (_leavesToMyHomes.value || kind == "residency") turnedDownProgress() else null
+            if (progress != null) {
+                _phase.value = WaitingRoomPhase.Verification(HomeVerificationContent.turnedDown(progress))
+                return
+            }
+            if (kind == null) {
                 _phase.value =
                     WaitingRoomPhase.Notice(
                         if (_leavesToMyHomes.value) WaitingRoomNotice.NoClaim.leavingToMyHomes() else WaitingRoomNotice.NoClaim,
                     )
                 return
             }
-            _leavesToMyHomes.value = false
             val options = verificationOptions()
             _phase.value =
                 WaitingRoomPhase.Verification(
@@ -378,11 +372,11 @@ class WaitingRoomViewModel
         }
 
         /**
-         * The person's own residency status, when someone in the household said they don't live here. Their Home access
-         * answer says only that they have none.
+         * The person's own residency status, when the household said no to them. Their Home access answer doesn't say
+         * so: it's "none", or still "pending approval" after a declined request.
          */
         private suspend fun turnedDownProgress(): PersonalHomeResidencyProgress? =
-            (residency.progress(homeId) as? NetworkResult.Success)?.data?.takeIf { it.wasTurnedDown }
+            (residency.progress(homeId) as? NetworkResult.Success)?.data?.takeIf { it.wasTurnedDown || it.sendsRequestAgain }
 
         private suspend fun verificationOptions(): TenantHomeStatusResponse? =
             (tenantRepo.homeStatus(homeId) as? NetworkResult.Success)?.data?.takeIf { it.matches(homeId) }

@@ -201,16 +201,16 @@ public final class WaitingRoomViewModel {
     /// Pending residents have denied Home access with a safe verification context.
     private func applyVerificationFallback() async throws {
         let access = try await authority.read()
+        leavesToMyHomes = access.verificationKind == nil && access.access == nil
+        if leavesToMyHomes || access.verificationKind == "residency",
+           let progress = await PersonalHomeResidencyProgress.turnedDown(homeId: homeId, api: api) {
+            phase = .verification(.turnedDown(progress))
+            return
+        }
         guard access.verificationKind != nil else {
-            leavesToMyHomes = access.access == nil
-            if leavesToMyHomes, let progress = await PersonalHomeResidencyProgress.turnedDown(homeId: homeId, api: api) {
-                phase = .verification(.make(status: .suspendedChallenged, mailAvailable: progress.mailAvailable == true))
-                return
-            }
             phase = .notice(leavesToMyHomes ? WaitingRoomNotice.noClaim.leavingToMyHomes() : .noClaim)
             return
         }
-        leavesToMyHomes = false
         let options = await verificationOptions()
         phase = .verification(
             HomeVerificationContent.make(

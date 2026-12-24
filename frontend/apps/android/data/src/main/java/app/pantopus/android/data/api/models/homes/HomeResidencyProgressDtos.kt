@@ -68,8 +68,11 @@ data class PersonalHomeResidencyProgress(
     /** Someone in the household said they don't live here, and their access is off. */
     val wasTurnedDown: Boolean get() = probation in setOf("ended", "review", "declined")
 
-    /** The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again. */
-    val canProveAfterDecline: Boolean get() = nextStep == "resubmit" && probation == null && mailAvailable
+    /** The household declined the request before any proof, so there's nothing left to wait for. */
+    val sendsRequestAgain: Boolean get() = nextStep == "resubmit" && probation == null
+
+    /** Proof by mail goes to Pantopus instead of asking the household again. */
+    val canProveAfterDecline: Boolean get() = sendsRequestAgain && mailAvailable
 
     fun matches(home: String): Boolean =
         homeId == home && homeTaskUUID(homeId) &&

@@ -155,9 +155,14 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
         return probation != .active
     }
 
-    /// The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again.
+    /// The household declined the request before any proof, so there's nothing left to wait for.
+    var sendsRequestAgain: Bool {
+        nextStep == .resubmit && probation == nil
+    }
+
+    /// Proof by mail goes to Pantopus instead of asking the household again.
     var canProveAfterDecline: Bool {
-        nextStep == .resubmit && probation == nil && mailAvailable == true
+        sendsRequestAgain && mailAvailable == true
     }
 
     var title: String {
@@ -207,14 +212,15 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
 }
 
 extension PersonalHomeResidencyProgress {
-    /// The person's own residency status, when someone in the household said they don't live here; nil otherwise, or when
-    /// it can't be read. Their Home access answer says only that they have none.
+    /// The person's own residency status, when the household said no to them; nil otherwise, or when it can't be read.
+    /// Their Home access answer doesn't say so: it's "none", or still "pending approval" after a declined request.
     @MainActor
     static func turnedDown(homeId: String, api: APIClient) async -> PersonalHomeResidencyProgress? {
         let progress: PersonalHomeResidencyProgress? = try? await api.request(Endpoint(
             method: .get, path: "/api/homes/\(homeId)/my-residency", cachePolicy: .reloadIgnoringLocalCacheData
         ))
-        guard let progress, progress.matches(homeId.lowercased()), progress.wasTurnedDown else { return nil }
+        guard let progress, progress.matches(homeId.lowercased()),
+              progress.wasTurnedDown || progress.sendsRequestAgain else { return nil }
         return progress
     }
 }

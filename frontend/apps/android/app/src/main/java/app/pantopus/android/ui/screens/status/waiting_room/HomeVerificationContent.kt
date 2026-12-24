@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.status.waiting_room
 
 import androidx.compose.runtime.Immutable
+import app.pantopus.android.data.api.models.homes.PersonalHomeResidencyProgress
 import app.pantopus.android.ui.components.HaloCircleTone
 import app.pantopus.android.ui.screens.status.StatusHalo
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -130,6 +131,12 @@ data class HomeVerificationContent(
                     countdown(status, isInChallengeWindow, challengeWindowEndsAt, postcardExpiresAt),
                 actions = actions(status, offersLandlord, mailAvailable),
             )
+
+        /** The household said no. A request declined before any proof takes the Residency status page's words. */
+        fun turnedDown(progress: PersonalHomeResidencyProgress): HomeVerificationContent {
+            val frame = make(HomeVerificationStatus.SuspendedChallenged, mailAvailable = progress.mailAvailable)
+            return if (progress.sendsRequestAgain) frame.copy(headline = progress.title, body = progress.explanation) else frame
+        }
 
         private fun halo(
             status: HomeVerificationStatus,

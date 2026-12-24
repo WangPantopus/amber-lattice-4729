@@ -164,6 +164,19 @@ public extension HomeVerificationContent {
         )
     }
 
+    /// The household said no. A request declined before any proof takes the Residency status page's words.
+    internal static func turnedDown(_ progress: PersonalHomeResidencyProgress) -> HomeVerificationContent {
+        let frame = make(status: .suspendedChallenged, mailAvailable: progress.mailAvailable == true)
+        guard progress.sendsRequestAgain else { return frame }
+        return HomeVerificationContent(
+            status: frame.status,
+            halo: frame.halo,
+            headline: progress.title,
+            body: progress.explanation,
+            actions: frame.actions
+        )
+    }
+
     // MARK: Halo / copy
 
     private static func halo(
