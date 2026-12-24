@@ -31,6 +31,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// What Share and ⋯ open, drawn behind them: a bubble at the button on an iPad. Nil where the page has it.
     var shareSheet: AnyView?
     var moreDialog: AnyView?
+    /// A tap on the top of the page: the picture there, or setting one up on your own page. Nil where there is nothing
+    /// to open.
+    var onOpenCover: ((ProfileCoverTop) -> Void)?
     /// "Shake hands" in the top bar, while the server offers it (a verified home, the switch on); nil otherwise.
     var onShakeHands: (@MainActor () -> Void)?
     var shakeHandsLabel = "Shake hands"
@@ -128,9 +131,24 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         content.header.place.map { ProfileSky($0.sky) }
     }
 
-    /// The bar is solid (the page's surface, plain buttons) once the sky has gone under it, and always without one.
+    private var hasBand: Bool {
+        sky != nil || content.header.cover != nil
+    }
+
+    private var belowBar: CGFloat {
+        content.header.cover == nil ? ProfileSourcesHeader<Actions>.skyBelowBar : ProfileCoverTop.belowBar(pageWidth, topRoom)
+    }
+
+    /// What a pull past the top shows: more sky, or the header's surface.
+    private var aboveTop: Color {
+        guard content.header.cover == nil else { return Theme.Color.appSurfaceSunken }
+        return sky.map { SkyPalette.sky($0.phase, $0.weather).top.color } ?? Theme.Color.appSurface
+    }
+
+    /// The bar is solid (the page's surface, plain buttons) once the picture or the sky has gone under it, and always
+    /// without one.
     private var barSolid: Bool {
-        sky == nil || headerTop < -(ProfileSourcesHeader<Actions>.skyBelowBar - 24)
+        !hasBand || headerTop < -(belowBar - 24)
     }
 
     /// On a window that holds two phone-wide columns (an iPad, the open Duo held sideways), the page takes the whole
@@ -161,9 +179,8 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     var body: some View {
         ScrollViewReader { scroller in
             ZStack(alignment: .top) {
-                // What a pull past the top shows: more sky, or the header's surface.
-                (sky.map { SkyPalette.sky($0.phase, $0.weather).top.color } ?? Theme.Color.appSurface)
-                    .frame(height: topRoom + ProfileSourcesHeader<Actions>.skyBelowBar)
+                aboveTop
+                    .frame(height: topRoom + belowBar)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .ignoresSafeArea(edges: .top)
                     .accessibilityHidden(true)
@@ -179,8 +196,11 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                             topRoom: topRoom,
                             onOpenRecord: content.tab(.record) == nil ? nil : { select(.record, scroller) },
                             onOpenLink: context.openLink,
+                            onOpenCover: onOpenCover.map { open in { open(coverTop) } },
+                            belowBar: belowBar,
                             // The name moves into the top bar once it has gone under it.
                             onNameMoved: { headerGone = $0 < topRoom },
+                            canSetCover: content.isOwner && leading != nil,
                             actions: actions
                         )
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { headerTop = $0 }
@@ -376,6 +396,16 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     }
 }
 
+// MARK: - A picture at the top
+
+extension ProfileSourcesPage {
+    /// The top as it is with a picture in it, for framing one to it.
+    private var coverTop: ProfileCoverTop {
+        let height = hasBar ? topRoom + ProfileCoverTop.belowBar(pageWidth, topRoom) : 170
+        return ProfileCoverTop(shape: pageWidth / height, mark: (typeSize.isAccessibilitySize ? 120 : 140) / max(1, pageWidth))
+    }
+}
+
 // MARK: - Top bar
 
 extension ProfileSourcesPage {
@@ -463,34 +493,5 @@ extension ProfileSourcesPage {
             }
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// Beside a list, cuts the page at its own top: only the top, and only there (a page never moves in or out of a list).
-private struct ProfilePageStaysUnderListBar: ViewModifier {
-    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
-
-    func body(content: Content) -> some View {
-        if isOpenedBesideList { content.clipShape(TopEdge()) } else { content }
-    }
-
-    private struct TopEdge: Shape {
-        func path(in rect: CGRect) -> Path {
-            let room: CGFloat = 2000
-            return Path(CGRect(x: rect.minX - room, y: rect.minY, width: rect.width + 2 * room, height: rect.height + room))
-        }
-    }
-}
-
-enum ProfileWidth {
-    /// The profile's column: Apple's reading width, as the web holds its profile.
-    static let reading: CGFloat = 672
-}
-
-extension View {
-    /// The profile's screens on a wide screen (an iPad, the open iPhone Duo): one centred column of Apple's reading
-    /// width, as the web holds its profile, instead of the app's wider iPad column. On a phone nothing changes.
-    @MainActor func profileColumn() -> some View {
-        readableColumn(width: ProfileWidth.reading)
     }
 }

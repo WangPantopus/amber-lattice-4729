@@ -7,6 +7,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isUnpublishedBusiness } = require('../../utils/visibilityPolicy');
 const { relationshipStatus } = require('./sources');
+const { COVER_SELECT } = require('./cover');
 const { isMadeUpUsername, chosenUsernameOrNull } = require('../../utils/personalUsername');
 
 // Lazy: routes/users.js requires this folder for rule 4.7.
@@ -35,9 +36,10 @@ async function findPerson({ username, id }) {
   let userData = null;
   let localProfileRouteMatch = null;
   const byId = id !== undefined;
+  const columns = `${PUBLIC_USER_PROFILE_SELECT}, ${COVER_SELECT}`;
   const first = await supabaseAdmin
     .from('User')
-    .select(PUBLIC_USER_PROFILE_SELECT)
+    .select(columns)
     .eq(byId ? 'id' : 'username', byId ? id : username)
     .maybeSingle();
   if (first.error && !(byId && isNotAnIdError(first.error))) throw first.error;
@@ -47,7 +49,7 @@ async function findPerson({ username, id }) {
     if (localProfileRouteMatch?.user_id) {
       const second = await supabaseAdmin
         .from('User')
-        .select(PUBLIC_USER_PROFILE_SELECT)
+        .select(columns)
         .eq('id', localProfileRouteMatch.user_id)
         .maybeSingle();
       if (second.error) throw second.error;

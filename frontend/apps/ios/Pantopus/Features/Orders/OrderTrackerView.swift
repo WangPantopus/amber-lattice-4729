@@ -74,20 +74,6 @@ struct OrderTrackerView: View {
         .accessibilityIdentifier("orderTracker")
     }
 
-    private var helpDecision: Binding<Decision?> {
-        Binding(
-            get: { model.order.flatMap(model.help.decision) },
-            set: { if $0 == nil { model.help.close() } }
-        )
-    }
-
-    /// What is being written: to the shop, or to the team.
-    private var helpText: Binding<String> {
-        @Bindable var help = model.help
-        if case .team = help.step { return $help.letter }
-        return $help.own
-    }
-
     @ViewBuilder private var content: some View {
         switch model.state {
         case .loading:
@@ -351,6 +337,20 @@ struct OrderTrackerView: View {
 // MARK: - Where it stands
 
 private extension OrderTrackerView {
+    var helpDecision: Binding<Decision?> {
+        Binding(
+            get: { model.order.flatMap(model.help.decision) },
+            set: { if $0 == nil { model.help.close() } }
+        )
+    }
+
+    /// What is being written: to the shop, or to the team.
+    var helpText: Binding<String> {
+        @Bindable var help = model.help
+        if case .team = help.step { return $help.letter }
+        return $help.own
+    }
+
     func standing(_ order: StorefrontOrderDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(headline(order))

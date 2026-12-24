@@ -63,6 +63,8 @@ public struct ProfilePageHeaderDTO: Decodable, Sendable, Hashable {
     public let firstName: String
     public let headline: String?
     public let portraitURL: URL?
+    /// Their own picture for the top of the page; nil draws the sky.
+    public let cover: ProfileCoverDTO?
     public let seenAs: String?
     public let place: ProfilePagePlaceDTO?
     public let rings: ProfilePageRingsDTO
@@ -75,7 +77,7 @@ public struct ProfilePageHeaderDTO: Decodable, Sendable, Hashable {
         case headline
         case portraitURL = "portrait_url"
         case seenAs = "seen_as"
-        case place, rings
+        case cover, place, rings
     }
 
     public init(from decoder: any Decoder) throws {
@@ -87,6 +89,7 @@ public struct ProfilePageHeaderDTO: Decodable, Sendable, Hashable {
         firstName = (try? c.decode(String.self, forKey: .firstName)) ?? ""
         headline = try? c.decodeIfPresent(String.self, forKey: .headline)
         portraitURL = (try? c.decodeIfPresent(String.self, forKey: .portraitURL)).flatMap { $0.flatMap(URL.init(string:)) }
+        cover = try? c.decodeIfPresent(ProfileCoverDTO.self, forKey: .cover)
         seenAs = try? c.decodeIfPresent(String.self, forKey: .seenAs)
         place = try? c.decodeIfPresent(ProfilePagePlaceDTO.self, forKey: .place)
         rings = (try? c.decode(ProfilePageRingsDTO.self, forKey: .rings)) ?? ProfilePageRingsDTO.empty

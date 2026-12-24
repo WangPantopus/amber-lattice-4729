@@ -57,6 +57,13 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileAskRecordScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverChanges
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverEditor
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverRemovalViewModel
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverSaved
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverStart
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverTop
+import app.pantopus.android.ui.screens.profile.sources.ProfileCoverViewer
 import app.pantopus.android.ui.screens.profile.sources.ProfileDoorsEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakeSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileHandshakesList
@@ -86,6 +93,7 @@ import app.pantopus.android.ui.screens.profile.sources.SourcesFrameSlots
 import app.pantopus.android.ui.screens.profile.sources.SourcesType
 import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
 import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
+import app.pantopus.android.ui.screens.profile.sources.hasCamera
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
 import app.pantopus.android.ui.screens.profile.sources.withOwnDoors
 import app.pantopus.android.ui.screens.profile.sources.withOwnShelf
@@ -222,6 +230,16 @@ internal fun ProfileSourcesPage(
     var handshakesList by rememberSaveable { mutableStateOf<String?>(null) }
     // "You and Maria have met" opened (board 19): the viewer's own handshake with the person.
     var youMet by rememberSaveable { mutableStateOf<String?>(null) }
+    // The picture at the top: open on the whole screen, and the window that sets, changes or adjusts your own. What was
+    // just saved shows at once, until the page has read itself again.
+    var coverOpen by rememberSaveable { mutableStateOf(false) }
+    var coverEditor by rememberSaveable { mutableStateOf<String?>(null) }
+    var coverStart by rememberSaveable { mutableStateOf(ProfileCoverStart.None) }
+    var coverTop by remember { mutableStateOf(ProfileCoverTop(shape = 2.4f, mark = 0.34f)) }
+    var coverSaved by remember(page) { mutableStateOf<ProfileCoverSaved?>(null) }
+    val cover = coverSaved.let { if (it != null) it.cover else header.cover }
+    val coverRemoval: ProfileCoverRemovalViewModel? = if (owner != null && preview == null) hiltViewModel() else null
+    val coverRemoving = collectedOrNull(coverRemoval?.state)
     val ownFace = HandshakeFace(header.name, header.portraitUrl)
     // Ask the record (P5.3): its screen over the page, on someone else's page only.
     var askRecord by rememberSaveable { mutableStateOf<String?>(null) }
@@ -239,13 +257,23 @@ internal fun ProfileSourcesPage(
     // A signed-in visitor on a page with a username to leave the card at.
     val canLeaveCard = viewerId != null && header.username != null
     // The owner's first tab has a shelf and doors to fill even where the server sent none.
-    val drawnPage = remember(page, ownPage) { if (ownPage) page.withOwnShelf().withOwnDoors() else page }
+    val drawnPage =
+        remember(page, ownPage, coverSaved) {
+            (if (ownPage) page.withOwnShelf().withOwnDoors() else page).let { p ->
+                if (coverSaved == null) p else p.copy(header = p.header.copy(cover = cover))
+            }
+        }
 
     fun openEditor(
         pieceId: String?,
         offer: PieceOffer?,
     ) {
         editor = PieceEditorRequest(UUID.randomUUID().toString(), pieceId, offer)
+    }
+
+    fun openCoverEditor(start: ProfileCoverStart) {
+        coverStart = start
+        coverEditor = UUID.randomUUID().toString()
     }
     val onOpenLink: (ProfilePageLink) -> Unit = { link ->
         when (link) {
@@ -445,6 +473,15 @@ internal fun ProfileSourcesPage(
                     owner != null -> host.onOpenShareSheet
                     else -> shareUrl?.let { url -> { host.onShareLink(url) } }
                 },
+            onOpenCover =
+                if (cover != null || ownPage) {
+                    { top ->
+                        coverTop = top
+                        if (cover != null) coverOpen = true else openCoverEditor(ProfileCoverStart.None)
+                    }
+                } else {
+                    null
+                },
             onBack = {
                 if (selectedTab != null && selectedTab != page.tabs.firstOrNull()?.key) {
                     host.onSelectTab(
@@ -471,6 +508,7 @@ internal fun ProfileSourcesPage(
                 handshakesList,
                 youMet,
                 askRecord,
+                coverEditor,
             ).isNotEmpty()
         Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
@@ -547,6 +585,25 @@ internal fun ProfileSourcesPage(
                             result == PieceEditorResult.Removed -> host.onClosePiece()
                             else -> host.onRetryPiece()
                         }
+                    }
+                },
+            )
+        }
+        coverEditor?.let { session ->
+            ProfileCoverEditor(
+                session = session,
+                current = cover,
+                top = coverTop,
+                start = coverStart,
+                name = header.name,
+                portraitUrl = header.portraitUrl,
+                userId = header.userId,
+                onClose = { saved ->
+                    coverEditor = null
+                    if (saved != null) {
+                        coverSaved = ProfileCoverSaved(saved)
+                        coverOpen = false
+                        host.onPiecesChanged()
                     }
                 },
             )
@@ -637,6 +694,34 @@ internal fun ProfileSourcesPage(
                 },
             )
         }
+    }
+    // The whole picture; while it is being changed or moved the window for that has its place, and leaving it comes back.
+    if (coverOpen && coverEditor == null && cover != null) {
+        ProfileCoverViewer(
+            cover = cover,
+            label = if (ownPage) "Your picture at the top" else "${header.firstName}'s picture at the top",
+            changes =
+                coverRemoval?.let { removal ->
+                    ProfileCoverChanges(
+                        onChoose = { openCoverEditor(ProfileCoverStart.Library) },
+                        onTake = if (context.hasCamera()) ({ openCoverEditor(ProfileCoverStart.Camera) }) else null,
+                        onAdjust = { openCoverEditor(ProfileCoverStart.None) },
+                        onRemove = {
+                            removal.remove {
+                                coverSaved = ProfileCoverSaved(null)
+                                coverOpen = false
+                                host.onPiecesChanged()
+                            }
+                        },
+                        removing = coverRemoving?.removing == true,
+                        problem = coverRemoving?.problem,
+                    )
+                },
+            onClose = {
+                coverOpen = false
+                coverRemoval?.dismiss()
+            },
+        )
     }
     leaveCard?.let { session ->
         header.username?.let { username ->

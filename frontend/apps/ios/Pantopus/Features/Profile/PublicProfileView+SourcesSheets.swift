@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  The profile with sources' sheets: a month of the record, a piece, today's portfolio, the posts, the share sheet,
-//  Known for's full list and "Leave your card".
+//  Known for's full list, "Leave your card" and the picture at the top.
 //
 
 import SwiftUI
@@ -71,6 +71,12 @@ struct SourcesSheets: ViewModifier {
                     .presentationSizingPageOnIPad()
             }
             .sheet(isPresented: view.$showProfileShare) { share }
+            .modifier(ProfileCoverSheets(
+                page: page,
+                header: content.header,
+                avatarColor: payload.header.avatarColor,
+                canChange: content.isOwner && view.viewModel.previewAudience == nil
+            ))
     }
 
     /// Share your profile. What it leads to (the username, a preview, Edit profile) opens once the sheet has gone.
