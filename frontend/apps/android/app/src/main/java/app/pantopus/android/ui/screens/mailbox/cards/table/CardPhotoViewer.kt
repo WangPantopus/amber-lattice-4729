@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -396,7 +397,9 @@ internal fun Modifier.photoGestures(view: PhotoView): Modifier =
                     }
                     if (past) {
                         if (fingers > 1 || view.enlarged) {
-                            view.transform(event.calculateCentroid(useCurrent = false), pan, zoom)
+                            // The last finger lifting has no middle to work from, and the photo would be lost.
+                            val middle = event.calculateCentroid(useCurrent = false)
+                            if (middle.isSpecified) view.transform(middle, pan, zoom)
                         } else {
                             view.pull(pan.y)
                             // How fast it's going down, in px a second, for a flick.
