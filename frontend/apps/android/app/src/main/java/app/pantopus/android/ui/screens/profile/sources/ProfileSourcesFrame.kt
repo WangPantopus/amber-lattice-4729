@@ -1048,7 +1048,7 @@ private object SkyBandOwner {
  * page, a page above this one going away) paints it again.
  */
 @Composable
-private fun SkyUnderStatusBar(
+internal fun SkyUnderStatusBar(
     color: Color?,
     darkIcons: Boolean = false,
 ) {

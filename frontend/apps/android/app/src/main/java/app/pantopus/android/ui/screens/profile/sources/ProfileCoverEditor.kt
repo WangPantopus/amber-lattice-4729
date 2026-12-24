@@ -586,7 +586,12 @@ private fun ZoomSlider(
                 onValueChange = { onPlace(s.crop.changed(s.ratio, shape, scale = it / s.crop.zoom)) },
                 valueRange = ProfileCoverCrop.ZOOMS,
                 enabled = !s.saving,
-                colors = SliderDefaults.colors(thumbColor = PantopusColors.primary600, activeTrackColor = PantopusColors.primary600),
+                colors =
+                    SliderDefaults.colors(
+                        thumbColor = PantopusColors.primary600,
+                        activeTrackColor = PantopusColors.primary600,
+                        inactiveTrackColor = PantopusColors.appBorderStrong,
+                    ),
                 modifier =
                     Modifier
                         .weight(1f)

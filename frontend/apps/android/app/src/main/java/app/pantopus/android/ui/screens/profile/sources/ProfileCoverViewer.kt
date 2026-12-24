@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoView
 import app.pantopus.android.ui.screens.mailbox.cards.table.photoGestures
 import app.pantopus.android.ui.theme.PantopusColors
@@ -85,10 +87,15 @@ internal fun ProfileCoverViewer(
     changes: ProfileCoverChanges?,
     onClose: () -> Unit,
 ) {
+    // The window over the page stops at the status bar: the strip behind the clock is black with it, its icons light.
+    SkyUnderStatusBar(Color.Black)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         // As the media viewer: the window itself fills the screen, so the buttons at the bottom stay in it.
-        SideEffect { window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+        SideEffect {
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window?.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightStatusBars = false }
+        }
         val scope = rememberCoroutineScope()
         val close by rememberUpdatedState(onClose)
         val view = remember(cover.url) { PhotoView(scope) }
@@ -98,6 +105,7 @@ internal fun ProfileCoverViewer(
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .drawBehind { drawRect(Color.Black, alpha = 1f - view.pulledShare * 0.75f) }
                 .testTag("profileCoverWhole"),
         ) {
