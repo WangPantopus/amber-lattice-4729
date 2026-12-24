@@ -222,12 +222,13 @@ struct ProfileShelfBlock: View {
         }
     }
 
-    /// One size for the whole shelf: small enough that its longest word stays in one piece, from 12 down to 10 on the
-    /// screen. In larger text each object has a row of its own, with room for any word.
+    /// One size for the whole shelf, in points on the screen: 12 grown with the reader's text size, or small enough
+    /// that its longest word stays in one piece, down to 10. In larger text each object has a row of its own, with room
+    /// for any word. Set as it is: `scaledFont` grows a smaller size by another system style, past what's measured here.
     private var captionSize: CGFloat {
-        guard captionsWidth > 0, typeSize < .xxLarge else { return 12 }
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
         let plain = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 12, compatibleWith: traits))
+        guard captionsWidth > 0, typeSize < .xxLarge else { return plain.pointSize }
         let italic = plain.fontDescriptor.withDesign(.serif)?.withSymbolicTraits(.traitItalic)
         let serif = UIFont(descriptor: italic ?? plain.fontDescriptor, size: plain.pointSize)
         var longest: CGFloat = 0
@@ -238,7 +239,7 @@ struct ProfileShelfBlock: View {
             }
         }
         let place = (captionsWidth - 4 * CGFloat(objects.count - 1)) / CGFloat(objects.count) - 1
-        return longest > place ? max(120 / max(12, plain.pointSize), 12 * place / longest) : 12
+        return longest > place ? max(10, plain.pointSize * place / longest) : plain.pointSize
     }
 
     /// Each object's ink, and the one ink when they all share it (then it is written once, under the shelf).
@@ -255,12 +256,12 @@ struct ProfileShelfBlock: View {
     private func caption(_ object: ProfileShelfObjectDTO, ink: ProfileInk) -> some View {
         if ink == .said {
             Text(object.caption)
-                .profileSaidFont(captionSize)
+                .font(.system(size: captionSize, design: .serif).italic())
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(object.caption)
-                .scaledFont(captionSize)
+                .font(.system(size: captionSize))
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
         }
