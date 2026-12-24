@@ -56,7 +56,7 @@ function Row({ thing, to, shut }: { thing: SharedThing; to: Recipient; shut: boo
       </span>
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm font-medium ${shut ? 'text-app-text-secondary' : 'text-app-text'}`}>{to.name}</span>
-        {missing && !send.data && !failure && <span className="block text-xs text-app-text-secondary" role="status">{missing} can&rsquo;t open this</span>}
+        {missing && !send.data && !failure && <span className="block text-xs text-app-text-secondary" role="status">{missing} can&rsquo;t open this. They&rsquo;ll only see that something was sent.</span>}
         {(shut || failure) && <span className={`block text-xs ${shut ? 'text-app-text-secondary' : 'text-red-600'}`} role={failure ? 'alert' : undefined}>{shut ? 'Can’t open this' : failure?.message || 'It wasn’t sent. Try again.'}</span>}
       </span>
       {send.data ? (

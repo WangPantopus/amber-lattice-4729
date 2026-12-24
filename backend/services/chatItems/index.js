@@ -80,19 +80,16 @@ async function askCard(message, ask, identityUserId, people) {
   if (!mine && !asked) return null;
   const settled = ask.state === 'open' && kind.settled ? await kind.settled({ message }).catch(() => false) : false;
   const state = settled ? 'accepted' : ask.state;
-  const other = people.get(String(mine ? ask.asked : message.user_id))?.displayName?.split(/\s+/)[0] || 'them';
+  const other = people.get(String(mine ? ask.asked : message.user_id))?.displayName?.split(/\s+/)[0] || 'They';
   // A changed time goes back to the one who asked: whoever didn't write it last answers it.
   const turn = same(ask.turn || ask.asked, identityUserId);
-  const NOTES = {
-    accepted: settled ? 'Quote sent' : same(ask.answered_by, identityUserId) ? 'You said yes' : `${other} said yes`,
-    declined: same(ask.answered_by, identityUserId) ? 'You said no' : `${other} said no`,
-    cancelled: 'Taken back',
-    open: turn ? null : `Waiting for ${other}`,
-  };
   const open = state === 'open';
+  const ended = () => kind.outcome(!settled && same(ask.answered_by, identityUserId) ? 'You' : other, state);
+  const note = state === 'cancelled' ? 'Taken back' : !open ? ended()
+    : !turn ? `Waiting for ${other}` : ask.turn ? `${other} suggested this time` : 'Needs your answer';
   return {
-    kind: 'ask', id: message.id, available: true, label: kind.cardLabel, icon: kind.icon,
-    title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: null, note: NOTES[state] ?? null, tone: state === 'accepted' ? 'good' : 'neutral',
+    kind: 'ask', id: message.id, available: true, label: mine ? kind.mine : kind.heading(other), icon: kind.icon,
+    title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: null, note, tone: state === 'accepted' ? 'good' : open && turn ? 'warn' : 'neutral',
     image_url: null, starts_at: ask.starts_at || null, href: null, action_label: null,
     actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }] : [],
   };
@@ -255,6 +252,8 @@ async function save(message, before, changes) {
 
 // ─── The + menu ─────────────────────────────────────────────────────────────
 
+const firstName = async (id) => (await loadChatPeople([id])).get(String(id))?.displayName?.split(/\s+/)[0] || 'They';
+
 /** What someone can send and ask for in a room: { can_share, reason, send: [{ kind, label, icon }], ask: [...] }. */
 async function menu({ room, senderUserId }) {
   const members = await membersOf(room.id);
@@ -268,12 +267,21 @@ async function menu({ room, senderUserId }) {
     can_share: true,
     reason: null,
     send: entries(allKinds()),
-    ask: room.type === 'direct' && others.length === 1 && !asBusiness ? menuFor(others[0].isBusiness ? 'business' : 'person') : [],
+    ask: room.type === 'direct' && others.length === 1 && !asBusiness ? menuFor(others[0].isBusiness ? 'business' : 'person', await firstName(others[0].id)) : [],
   };
 }
 
-/** The viewer's own things to pick from, each saying whether the others here could open it. */
-async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like }) {
+/** "moment" finds every Moment: a kind's own name works in the search, for the ones with no words to look through too. */
+const namesKind = (kind, like) => {
+  const typed = like.replace(/%/g, '').toLowerCase();
+  return typed.length > 2 && `${kind.label} ${kind.plural}`.toLowerCase().includes(typed);
+};
+
+/**
+ * The viewer's own things to pick from, each under its kind's name (`group`) and saying whether the others here could
+ * open it. `toInvite`: the ones they can invite someone to, who can't open it yet.
+ */
+async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like, toInvite = false }) {
   const viewer = viewerFor(actorUserId);
   const members = room ? await membersOf(room.id) : [];
   const other = room?.type === 'direct' ? members.find((member) => !same(member.id, senderUserId)) : null;
@@ -281,7 +289,7 @@ async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like
   const chosen = allKinds().filter((kind) => kind.mine && (!limited || kind.anyChat) && (!kinds?.length || kinds.includes(kind.kind)));
   const lists = await Promise.all(chosen.map(async (kind) => {
     try {
-      return (await kind.mine(viewer, like, other?.id)).map((id) => ({ kind: kind.kind, id: String(id).toLowerCase() }));
+      return (await kind.mine(viewer, like && !namesKind(kind, like) ? like : null, other?.id, toInvite)).map((id) => ({ kind: kind.kind, id: String(id).toLowerCase() }));
     } catch (error) {
       logger.warn('chat_items.mine_unread', { kind: kind.kind, error: error.message });
       return [];
@@ -290,8 +298,9 @@ async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like
   // One kind: all of it. Everything: a few of each, so no kind pushes the others out.
   const refs = lists.flatMap((list) => (chosen.length === 1 ? list : list.slice(0, like ? 8 : 4)));
   const cards = await cardsForRefs(refs, viewer);
-  const shown = refs.map((ref) => cards.get(keyOf(ref))).filter((card) => card?.available);
-  if (!other) return shown;
+  const shown = refs.map((ref) => cards.get(keyOf(ref))).filter((card) => card?.available)
+    .map((card) => ({ ...card, group: kindOf(card.kind).plural }));
+  if (!other || toInvite) return shown;
   const theirs = await cardsForRefs(shown, viewerFor(other.id));
   return shown.map((card) => ({ ...card, they_can_see: theirs.get(keyOf(card))?.available === true }));
 }

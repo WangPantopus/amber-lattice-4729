@@ -30,6 +30,8 @@ export default function TextMessage({ view }: { view: ChatMessageView }) {
   // A Pantopus link is the thing itself: alone it is just the card, with words around it the card sits under them.
   const card = useItemCard(msg);
   const linkAlone = Boolean(card) && /^https?:\/\/\S+$/.test(text.trim());
+  // With the card under them, the words don't need the address of the same thing.
+  const words = card && !linkAlone ? text.replace(/\s*https?:\/\/\S+/, '').trim() || text : text;
   const outside = showText && !msg._optimistic ? outsideLink(text) : null;
   const emojiOnly = showText && isEmojiOnly(text) && attachments.length === 0;
 
@@ -42,16 +44,21 @@ export default function TextMessage({ view }: { view: ChatMessageView }) {
           <div className={`text-4xl leading-snug ${pendingClass}`}>{text}</div>
         </>
       ) : linkAlone ? <><ReplyQuote reply={reply} /><ItemMessage view={view} /></> : (
-        <div
-          className={`px-3.5 py-2 rounded-2xl text-sm whitespace-pre-wrap ${
-            isMine
-              ? 'bg-primary-600 text-white rounded-br-md'
-              : 'bg-surface text-app border border-app rounded-bl-md'
-          } ${pendingClass}`}
-        >
-          <ReplyQuote reply={reply} onPrimary={isMine} />
-          {showText && <span className="[&_a]:text-inherit"><PostLinkContent content={text} /></span>}
+        // Photos and files stand on their own, with the words sent along right under them.
+        <div className={`flex flex-col gap-1 rounded-2xl ${isMine ? 'items-end' : 'items-start'} ${pendingClass}`}>
           {attachments.length > 0 && <MessageAttachments view={view} />}
+          {(showText || reply || attachments.length === 0) && (
+            <div
+              className={`max-w-full px-3.5 py-2 rounded-2xl text-sm whitespace-pre-wrap ${
+                isMine
+                  ? 'bg-primary-600 text-white rounded-br-md'
+                  : 'bg-surface text-app border border-app rounded-bl-md'
+              }`}
+            >
+              <ReplyQuote reply={reply} onPrimary={isMine} />
+              {showText && <span className="[&_a]:text-inherit"><PostLinkContent content={words} /></span>}
+            </div>
+          )}
         </div>
       )}
       {card && !linkAlone && <div className={`mt-1 flex ${isMine ? 'justify-end' : ''}`}><ItemMessage view={view} /></div>}

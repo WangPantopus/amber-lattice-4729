@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import {
   Briefcase, CalendarDays, ChevronRight, Clock, HandHelping, Heart, Home, MapPin, MessageCircle, Newspaper, Radio, Receipt,
-  ShoppingBag, Sparkles, Store, Tag, User, type LucideIcon,
+  ShoppingBag, Sparkles, Store, Tag, User, Users, type LucideIcon,
 } from 'lucide-react';
 import type { chatItems } from '@pantopus/api';
 
@@ -12,7 +12,7 @@ type Card = chatItems.ChatItemCard;
 const ICONS: Record<string, LucideIcon> = {
   calendar: CalendarDays, clock: Clock, message: MessageCircle, moment: Sparkles, store: Store, tag: Tag, heart: Heart,
   briefcase: Briefcase, bag: ShoppingBag, user: User, broadcast: Radio, newspaper: Newspaper, receipt: Receipt, home: Home,
-  hand: HandHelping, pin: MapPin,
+  hand: HandHelping, pin: MapPin, users: Users,
 };
 export const itemIcon = (name: string): LucideIcon => ICONS[name] ?? Sparkles;
 
@@ -78,7 +78,7 @@ export default function ItemCard({ card, isMine, busy = null, problem = null, on
           <Icon className="h-3.5 w-3.5 shrink-0 text-primary-600" aria-hidden /> <span className="truncate">{card.label}</span>
         </span>
         <div className="mt-1.5 flex items-start gap-3">
-          {small && <ItemThumb card={card} />}
+          {small && card.image_url && <ItemThumb card={card} />}
           <div className="min-w-0 flex-1">
             <span className="line-clamp-2 text-sm font-semibold text-app-text [overflow-wrap:anywhere]">{card.title}</span>
             {card.detail && <span className="mt-0.5 line-clamp-2 text-xs text-app-text-secondary [overflow-wrap:anywhere]">{card.detail}</span>}
@@ -108,10 +108,11 @@ export default function ItemCard({ card, isMine, busy = null, problem = null, on
         : body}
       {card.actions.length > 0 && onAction && (
         <div className="border-t border-app-border px-3 py-2.5">
-          <div className="flex flex-wrap gap-2">
+          {/* The answer they most likely want across the card, the others side by side under it. */}
+          <div className={`grid gap-2 ${card.actions.length > 1 ? 'grid-cols-2' : ''}`}>
             {card.actions.map((action) => (
               <button key={action.id} type="button" disabled={busy !== null} onClick={() => onAction(action)} data-testid={`chat-item-${action.id}`}
-                className={`min-h-9 flex-1 whitespace-nowrap rounded-full px-3 text-xs font-semibold disabled:opacity-60 ${action.style === 'primary'
+                className={`min-h-11 whitespace-nowrap rounded-full px-3 text-xs font-semibold disabled:opacity-60 sm:min-h-9 ${action.style === 'primary' && card.actions.length > 2 ? 'col-span-2' : ''} ${action.style === 'primary'
                   ? 'bg-primary-600 text-white hover:bg-primary-700' : 'border border-app-border-strong text-app-text-strong hover:bg-app-hover'}`}>
                 {busy === action.id ? 'One moment…' : action.label}
               </button>

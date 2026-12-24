@@ -1,0 +1,113 @@
+'use client';
+
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Headphones, Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
+import { getInitials } from '@pantopus/ui-utils';
+import { answerCall, chooseOutput, current, hangUp, soundOutputs, subscribe, toggleMute, type CallView } from './callStore';
+
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const two = (n: number) => String(n).padStart(2, '0');
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+
+/** Counts from when the sound came through; its own component, so only the digits redraw each second. */
+function Length({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <span className="tabular-nums">{clock((now - since) / 1000)}</span>;
+}
+
+function statusOf(view: CallView) {
+  if (view.phase === 'over') return view.note;
+  if (view.phase === 'incoming') return view.note ?? 'Incoming voice call';
+  if (view.phase === 'calling') return view.ringing ? 'Ringing…' : 'Calling…';
+  if (view.phase === 'connecting') return 'Connecting…';
+  if (view.phase === 'reconnecting') return 'Reconnecting…';
+  return view.since ? <Length since={view.since} /> : null;
+}
+
+const ROUND = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 '
+  + 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600';
+
+function Outputs() {
+  const [outputs, setOutputs] = useState<Awaited<ReturnType<typeof soundOutputs>>>([]);
+  useEffect(() => {
+    let on = true;
+    const read = () => { void soundOutputs().then((found) => { if (on) setOutputs(found); }, () => {}); };
+    read();
+    navigator.mediaDevices?.addEventListener?.('devicechange', read);
+    return () => { on = false; navigator.mediaDevices?.removeEventListener?.('devicechange', read); };
+  }, []);
+  if (outputs.length < 2) return null;
+  return (
+    <label className={`${ROUND} relative bg-app-surface-sunken text-app-text hover:bg-app-hover`} title="Speaker or headset">
+      <Headphones className="h-5 w-5" aria-hidden />
+      <select aria-label="Speaker or headset" data-testid="call-output" className="absolute inset-0 cursor-pointer opacity-0"
+        value={outputs.find((output) => output.chosen)?.id ?? outputs[0].id}
+        onChange={(event) => {
+          const { value } = event.target;
+          void chooseOutput(value).then(() => setOutputs((all) => all.map((output) => ({ ...output, chosen: output.id === value }))));
+        }}>
+        {outputs.map((output) => <option key={output.id} value={output.id}>{output.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** The call, over whatever page is open: who it is, how it stands, and what can be done about it. */
+export default function CallPanel() {
+  const view = useSyncExternalStore(subscribe, current, () => null);
+  if (!view) return null;
+  const { other, phase } = view;
+  const live = phase === 'connecting' || phase === 'connected' || phase === 'reconnecting';
+  return (
+    <section aria-label={`Voice call with ${other.name}`} data-testid="call-panel" data-phase={phase}
+      className="fixed inset-x-3 top-3 z-[1000] rounded-2xl border border-app-border bg-app-surface p-4 text-app-text shadow-2xl sm:left-auto sm:right-6 sm:top-6 sm:w-[22rem]">
+      <div className="flex items-center gap-3">
+        {other.photo_url
+          // eslint-disable-next-line @next/next/no-img-element -- drawn outside the page's tree, where next/image has no config
+          ? <img src={other.photo_url} alt="" width={48} height={48} className="h-12 w-12 shrink-0 rounded-full bg-app-surface-sunken object-cover" />
+          : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white" aria-hidden>
+              {getInitials(other.name)}
+            </div>
+          )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold">{other.name}</p>
+          <p className="text-sm text-app-text-secondary" role={phase === 'connected' ? undefined : 'status'} data-testid="call-status">{statusOf(view)}</p>
+        </div>
+        {live && (
+          <>
+            <button type="button" onClick={toggleMute} aria-pressed={view.muted} aria-label={view.muted ? 'Unmute' : 'Mute'} title={view.muted ? 'Unmute' : 'Mute'}
+              data-testid="call-mute" className={`${ROUND} ${view.muted ? 'bg-app-text text-app-surface' : 'bg-app-surface-sunken text-app-text hover:bg-app-hover'}`}>
+              {view.muted ? <MicOff className="h-5 w-5" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
+            </button>
+            <Outputs />
+          </>
+        )}
+        {(live || phase === 'calling') && (
+          <button type="button" onClick={() => void hangUp()} aria-label={live ? 'Hang up' : 'Cancel call'} title={live ? 'Hang up' : 'Cancel call'}
+            data-testid="call-end" className={`${ROUND} bg-red-600 text-white hover:bg-red-700`}>
+            <PhoneOff className="h-5 w-5" aria-hidden />
+          </button>
+        )}
+      </div>
+      {phase === 'incoming' && (
+        <div className="mt-4 flex gap-3">
+          <button type="button" onClick={() => void hangUp()} data-testid="call-decline"
+            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-semibold text-white hover:bg-red-700">
+            <PhoneOff className="h-4 w-4" aria-hidden /> Decline
+          </button>
+          <button type="button" onClick={() => void answerCall()} disabled={view.busy} data-testid="call-answer"
+            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+            <Phone className="h-4 w-4" aria-hidden /> {view.busy ? 'Answering…' : 'Answer'}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

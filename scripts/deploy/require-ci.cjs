@@ -14,6 +14,8 @@ const touchesBackend = (file) => BACKEND_PATHS.some((pattern) => pattern.test(fi
 // default branch's context, so nothing else on the run says which commit it released.
 const RELEASE_TITLE = /\((?:master|dev) ([0-9a-f]{40})\)$/;
 const ROLLOUT_STEP = 'Deploy API and worker';
+const RELEASE_WORKFLOW = '.github/workflows/deploy-backend.yml';
+const ROLLBACK_WORKFLOW = '.github/workflows/rollback-backend.yml';
 // CI takes longer than the gap between merges on a busy branch, so its head is rarely still the head when
 // its run goes green. Once the environment's last rollout is this old, a green commit releases even though
 // newer merges have superseded it. See "Deployment sequence" in docs/ci-cd.md for what that allows.
@@ -88,8 +90,8 @@ async function requireGreenCi({ github, core, owner, repo, branch, sha, rereadSe
 
 // Whether a superseded `sha` may release anyway: the last rollout is old enough, `sha` is a descendant of the
 // commit it released, so a release never goes backwards, and `sha` is still on the branch, which only a head
-// used to guarantee. An unknown last release (a rollback, a failed rollout) or an unreadable time keeps the
-// skip, because then nothing says what `sha` would replace.
+// used to guarantee. An unknown last release (a rollback to another image, a failed rollout) or an unreadable
+// time keeps the skip, because then nothing says what `sha` would replace.
 async function releaseOverdue({ github, owner, repo, released, sha, head }) {
   if (!released || !(Date.now() - Date.parse(released.at) >= RELEASE_OVERDUE_MS)) return false;
   for (const basehead of [`${released.sha}...${sha}`, `${sha}...${head}`]) {
@@ -123,11 +125,16 @@ async function backendUnchangedSinceLastRelease({ github, owner, repo, released,
 // those whose rollout step didn't run or hasn't started (during the release job's
 // rechecks the newest job is that job itself, its rollout step still pending), and
 // read the first real rollout's commit from its run name and its finish time from
-// the step. null when that rollout was a rollback or failed, or when its run
-// predates commit run names.
+// the step. null when that rollout failed or its run predates commit run names.
+//
+// A rollback names no commit. When it put back the very image of the release before
+// it, nothing changed but a restart, so that release still counts, with its own finish
+// time: a restart doesn't make the environment any newer. A rollback to any other
+// image, or one whose image can't be read, gives null.
 async function lastRelease({ github, owner, repo, target }) {
   const { data: deployments } = await github.rest.repos.listDeployments({ owner, repo, environment: target, per_page: 30 });
   const jobs = deployments.filter((deployment) => deployment.performed_via_github_app?.slug === 'github-actions');
+  let putBack = null; // The image the newest rollout, a rollback, left running.
   for (const deployment of jobs.slice(0, 10)) {
     const { data: statuses } = await github.rest.repos.listDeploymentStatuses({
       owner, repo, deployment_id: deployment.id, per_page: 10,
@@ -140,8 +147,30 @@ async function lastRelease({ github, owner, repo, target }) {
     if (!rollout || rollout.conclusion === 'skipped' || !rollout.started_at) continue;
     if (rollout.conclusion !== 'success') return null;
     const { data: run } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: Number(link[1]) });
-    const title = run.path === '.github/workflows/deploy-backend.yml' && RELEASE_TITLE.exec(run.display_title || '');
+    const rollback = run.path === ROLLBACK_WORKFLOW;
+    if (rollback || putBack) {
+      const image = await deployedImage({ github, owner, repo, jobId: Number(link[2]), target });
+      if (!image || (putBack && putBack !== image)) return null;
+      putBack = image;
+      if (rollback) continue;
+    }
+    const title = run.path === RELEASE_WORKFLOW && RELEASE_TITLE.exec(run.display_title || '');
     return title ? { sha: title[1], at: rollout.completed_at } : null;
   }
   return null;
+}
+
+// The digest a rollout job put live, from the line scripts/deploy/backend.sh ends with. No API field holds
+// it. null when the log can't be read (GitHub deletes logs in time) or doesn't name exactly one image: a
+// release must never fail over this, only go without the overdue rule.
+async function deployedImage({ github, owner, repo, jobId, target }) {
+  try {
+    const { data } = await github.rest.actions.downloadJobLogsForWorkflowRun({ owner, repo, job_id: jobId });
+    const log = typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
+    const line = new RegExp(`^\\S+Z Deployed \\S+@(sha256:[0-9a-f]{64}) to ${target} \\(API and worker\\)\\.\\r?$`, 'gm');
+    const images = new Set([...log.matchAll(line)].map((match) => match[1]));
+    return images.size === 1 ? [...images][0] : null;
+  } catch {
+    return null;
+  }
 }

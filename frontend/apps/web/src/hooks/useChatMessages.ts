@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { messageChanged } from '@/components/chat/items/itemCards';
 import { isRoomEcho } from '@/lib/chatEcho';
 import * as api from '@pantopus/api';
 import type { ChatMessage as BaseChatMessage, ChatRoomWithDetails, User } from '@pantopus/types';
@@ -1118,6 +1119,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
         ? mergeMessageRecord(m, updated)
         : m
     ));
+    messageChanged(updated, String(data.messageId));
   }, [isCurrentScope, noteLiveChange]);
 
   type ReactionUpdatedPayload = {
