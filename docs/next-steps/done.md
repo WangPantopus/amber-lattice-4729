@@ -1210,4 +1210,5 @@ Also checked:
 - [x] **Everybody you know can be found.** Connections, New message, Pay and Support Train invites looked at the newest 50 connections only.
 - [x] **Typing in Pulse's search** no longer uses up the 60 changes a minute a person may make, and "Best Buy" finds Best Buy, not "buy".
 - [x] **A typed address on the first screen** can be kept through sign-up without choosing a suggestion.
+- [x] **A plan's place** is found by its words in any order ("library camas"), and saved task and listing searches tell you about the same things the search itself finds.
 

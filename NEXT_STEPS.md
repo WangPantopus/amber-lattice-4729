@@ -1465,6 +1465,7 @@ You asked on December 24 that every search work as designed and be simple: an ad
 - [ ] **Yours, on real phones:** type an address on the Pulse map, press Search, and see the map go there. Then type a name with an apostrophe (O'Brien, Joe's) in Mail and in Messages.
 - Not checked here: Google's and Apple's real maps on phones, and the address service with a real key on our own server (a stand-in answered with rows like the real ones).
 - Left as they are: tasks and the Marketplace match every word but don't forgive typing mistakes, as people and businesses do. A business inbox searches only the conversations it has loaded, and says so.
+- Also left, both in features that are off for now: on the phones the Marketplace searches when you press Search, not as you type; and the Tasks search box offers "areas", which it can't look up.
 
 ## Upgrades due (added December 21)
 
