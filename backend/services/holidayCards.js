@@ -1129,12 +1129,34 @@ function mediaView(mail, sealed) {
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The next 7 a.m. comes within a day of sending a letter, an hour more when the clocks go back; one to spare. */
+const ROUND_WITHIN_MS = 26 * 60 * 60 * 1000;
+/** A morning postcard (services/pulse/postcards) is written in the hour before its round. */
+const POSTCARD_WITHIN_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * The delivery a piece was sent for: the one time everything its sender reads goes by (Sent, its page and trail, the
+ * mailbox's flag, take-back, the assistant). `delivered_at` is the reader's: when the piece is in their own mailbox. The
+ * two are the same for a card or a letter somebody claimed. A letter goes with the next 7 a.m. round after it was sent;
+ * where the piece doesn't keep that time (postcards written before December 24, 2026) it is found by going back a day at a
+ * time from the one it has.
+ */
+function usualDelivery(mail) {
+  const kept = mail?.mail_extracted?.natural_delivered_at;
+  const at = (kept && !Number.isNaN(Date.parse(kept)) ? kept : mail?.delivered_at) || null;
+  if (!at || mail.escrow_status || isCard(mail) || !mail.created_at) return at;
+  const within = String(mail.mail_extracted?.pantopus_letter || '').startsWith('morning:') ? POSTCARD_WITHIN_MS : ROUND_WITHIN_MS;
+  const later = Date.parse(at) - Date.parse(mail.created_at);
+  return later > within ? new Date(Date.parse(at) - Math.floor(later / DAY_MS) * DAY_MS).toISOString() : at;
+}
+
 /**
  * When the carrier picks up a card to a person: their next 7 a.m. after it was sent, which is also the last moment to
  * take it back. A morning or sealed card is delivered at its pickup; a Christmas-morning card waits for Dec 25.
  */
 function pickupAt(mail) {
-  return mail?.mail_extracted?.card?.take_back_until || mail?.delivered_at || null;
+  return mail?.mail_extracted?.card?.take_back_until || usualDelivery(mail);
 }
 
 /**
@@ -1146,11 +1168,11 @@ function sentSummary(mail, now = new Date()) {
   const byEmail = Boolean(mail.escrow_status);
   let status;
   if (byEmail) status = mail.escrow_status === 'pending' ? 'waiting' : mail.escrow_status;
-  else status = Date.parse(mail.delivered_at) > now.getTime() ? 'waiting' : 'delivered';
+  else status = Date.parse(usualDelivery(mail)) > now.getTime() ? 'waiting' : 'delivered';
   const takeBackUntil = byEmail ? null : pickupAt(mail);
   const canTakeBack = byEmail
     ? mail.escrow_status === 'pending'
-    : Boolean(takeBackUntil) && Date.parse(takeBackUntil) > now.getTime() && Date.parse(mail.delivered_at) > now.getTime();
+    : Boolean(takeBackUntil) && Date.parse(takeBackUntil) > now.getTime() && Date.parse(usualDelivery(mail)) > now.getTime();
   return {
     id: mail.id,
     design: card.design || null,
@@ -1163,7 +1185,7 @@ function sentSummary(mail, now = new Date()) {
     // By email, set to go at 7 a.m. or on Christmas morning: when (older apps read it as waiting for them).
     ...(emailSendAt(mail) ? { email_send_at: emailSendAt(mail) } : {}),
     arrival: card.arrival || null,
-    arrives_at: byEmail ? null : mail.delivered_at,
+    arrives_at: byEmail ? null : usualDelivery(mail),
     // The day it reaches them by their clock (cards sent before this was kept: null; the apps read arrives_at).
     arrives_on: byEmail ? null : card.arrives_on || null,
     opens_at: card.sealed_until || null,
@@ -1214,7 +1236,7 @@ function sentStatus(mail, now = new Date()) {
     if (mail.escrow_status === 'expired' || Date.parse(mail.escrow_expires_at) <= t) return 'expired';
     return 'email_waiting';
   }
-  if (Date.parse(mail.delivered_at) <= t) return 'delivered';
+  if (Date.parse(usualDelivery(mail)) <= t) return 'delivered';
   return Date.parse(pickupAt(mail)) <= t ? 'picked_up' : 'waiting';
 }
 
@@ -1277,8 +1299,8 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
     ...(isHolidayCard && status === 'email_waiting' && emailSendAt(mail) ? { email_send_at: emailSendAt(mail) } : {}),
     arrival: card.arrival || null,
     status,
-    arrives_at: byEmail ? null : instant(mail.delivered_at),
-    arrives_on: byEmail ? null : card.arrives_on || dayIn(mail.delivered_at, zone),
+    arrives_at: byEmail ? null : instant(usualDelivery(mail)),
+    arrives_on: byEmail ? null : card.arrives_on || dayIn(usualDelivery(mail), zone),
     opens_on: dayIn(card.sealed_until, zone),
     sealed: isSealed(mail, now),
     // The same rule as take-back: to a person until the pickup, by email until they open it.
@@ -1343,7 +1365,8 @@ function sentTrail(mail, { zone, now = new Date() }) {
   if (card.arrival === 'christmas_morning') {
     trail.push({ step: 'picked_up', on: dayIn(pickupAt(mail), zone), done: reached(pickupAt(mail)) });
   }
-  trail.push({ step: 'delivered', on: card.arrives_on || dayIn(mail.delivered_at, zone), done: reached(mail.delivered_at) });
+  const arrives = usualDelivery(mail);
+  trail.push({ step: 'delivered', on: card.arrives_on || dayIn(arrives, zone), done: reached(arrives) });
   if (card.arrival === 'sealed_christmas' && card.sealed_until) {
     trail.push({ step: 'opens', on: dayIn(card.sealed_until, zone), done: reached(card.sealed_until) });
   }
@@ -1358,7 +1381,7 @@ function sentTrail(mail, { zone, now = new Date() }) {
 async function sentLine(userId, now = new Date()) {
   const [any, coming] = await Promise.all([
     sentCards(userId, 'id').limit(1),
-    sentCards(userId, 'id, delivered_at, escrow_status, mail_extracted').is('escrow_status', null)
+    sentCards(userId, 'id, created_at, delivered_at, escrow_status, mail_extracted').is('escrow_status', null)
       .gt('delivered_at', now.toISOString()),
   ]);
   if (any.error || coming.error) throw new Error((any.error || coming.error).message);
@@ -1406,5 +1429,5 @@ module.exports = {
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,
   designById, pickableDesign, RETIRED_DESIGNS, RETIRED_COLLECTION_SLUGS, isCard, isByLink, cardLinkToken, cardEmailToken, EMAIL_TRIES, emailTrouble, emailPicture, emailWent, emailSendAt, requestRowId, requestDigest, isSealed, sealedView, christmasMorning, seasonOpen, dayStart,
   daysBetween, arrivalsFor,
-  personDelivery, emailDelivery, cardView, pickupAt, sentSummary, sentCards, notDeliveredOf, sentStatus, sentPiece, sentTrail, sentLine,
+  personDelivery, emailDelivery, cardView, usualDelivery, pickupAt, sentSummary, sentCards, notDeliveredOf, sentStatus, sentPiece, sentTrail, sentLine,
 };

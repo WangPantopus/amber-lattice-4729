@@ -71,6 +71,7 @@ function connectionReadUnavailable(res) {
 async function blockSomeoneWhoBlockedYou(req, res, userId, otherUserId, reason) {
   // Follows go before and after the block is recorded, as on every block route (blockService.removeFollowsBetween).
   await blockService.removeFollowsBetween(userId, otherUserId);
+  await require('../services/mailVacation').settleForBlock(userId, otherUserId);
   const { error } = await supabaseAdmin
     .from('UserBlock')
     .upsert(
