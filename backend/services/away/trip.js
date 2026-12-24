@@ -7,7 +7,6 @@
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { holdWindows, holding } = require('../mailVacation');
 const { homesOf, zoneOr } = require('../ai/assistantKit');
 const { resolveHomeTimezone } = require('../../utils/timezone');
 const store = require('./store');
@@ -29,24 +28,29 @@ async function homeWithZone(id) {
  * `mail_until` the day their letters come: a later one when the next trip begins as this one ends (services/mailVacation.js).
  */
 async function tripOf(userId, at = new Date()) {
-  const windows = await holdWindows(userId);
-  if (!windows.length) return null;
+  // Also one that Mail has just closed by the person's own clock, which may be far ahead of the home's.
+  const { data: holds, error } = await supabaseAdmin.from('VacationHold').select('id, home_id, start_date, end_date').eq('user_id', userId)
+    .in('status', ['scheduled', 'active', 'completed']).gte('end_date', new Date(at.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)).order('start_date').order('id').limit(50);
+  if (error) throw new Error(`Travel dates read failed: ${error.message}`);
+  if (!holds.length) return null;
   const { homes } = await homesOf(userId, { orThrow: true });
   const mine = new Set(homes.map((home) => home.id));
-  const here = windows.filter((one) => mine.has(one.hold.home_id));
-  const homeOf = new Map(await Promise.all([...new Set(here.map((one) => one.hold.home_id))].map(async (id) => [id, await homeWithZone(id)])));
+  const here = holds.filter((hold) => mine.has(hold.home_id));
+  const homeOf = new Map(await Promise.all([...new Set(here.map((hold) => hold.home_id))].map(async (id) => [id, await homeWithZone(id)])));
   // By the clock of the home, wherever the person's own clock is.
-  const trips = here.filter((one) => homeOf.get(one.hold.home_id)).map((one) => {
-    const home = homeOf.get(one.hold.home_id);
+  const trips = here.filter((hold) => homeOf.get(hold.home_id)).map((hold) => {
+    const home = homeOf.get(hold.home_id);
     const start = (value) => DateTime.fromISO(day(value), { zone: home.zone });
-    return { one, home, now: DateTime.fromJSDate(at, { zone: home.zone }), first: start(one.hold.start_date), back: start(one.hold.end_date) };
+    return { hold, home, now: DateTime.fromJSDate(at, { zone: home.zone }), first: start(hold.start_date), back: start(hold.end_date) };
   }).filter(({ now, back }) => now < back.set({ hour: MORNING_HOUR }));
   const chosen = trips.find(({ now, first }) => first <= now) || trips[0];
   if (!chosen) return null;
-  const { one, home, now, first, back } = chosen;
+  const { hold, home, now, first, back } = chosen;
+  let until = day(hold.end_date);
+  for (const next of holds) if (day(next.start_date) <= until && day(next.end_date) > until) until = day(next.end_date);
   return {
-    id: store.recordId(userId, one.hold.id), hold_id: one.hold.id, home, zone: home.zone, now, first, back, state: now < first ? 'ahead' : 'away',
-    mail_until: DateTime.fromISO(day(holding(windows, one.from)?.hold.end_date || one.hold.end_date), { zone: home.zone }),
+    id: store.recordId(userId, hold.id), hold_id: hold.id, home, zone: home.zone, now, first, back, state: now < first ? 'ahead' : 'away',
+    mail_until: DateTime.fromISO(until, { zone: home.zone }),
   };
 }
 

@@ -19,7 +19,6 @@ const store = require('./store');
 
 const MOST_DAYS = 200;
 const OPEN = ['open', 'in_progress'];
-const HAS = ['accepted', 'done'];
 // Who may be given a task sees these; for the others the task itself says who may.
 const SEEN_BY_ALL = ['public', 'members'];
 // What somebody gets who is given a task: the fixed words of that notice.
@@ -123,7 +122,7 @@ function taskRows({ tasks, trip, me, names, people, there }) {
 
 // ─── The bins ──────────────────────────────────────────────────────────────
 
-/** The household's standing reminders that somebody else really gets: [{ name, kinds }]. */
+/** The household's standing reminders that somebody else really gets: [{ id, name, kinds }]. */
 async function remindersAt(homeId, me, names) {
   const { data, error } = await supabaseAdmin.from('AgentRule').select('user_id, config').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(20);
   if (error) throw new Error(`Standing reminders read failed: ${error.message}`);
@@ -136,7 +135,7 @@ async function remindersAt(homeId, me, names) {
   if (prefsError) throw new Error(`Preferences read failed: ${prefsError.message}`);
   const off = new Set((prefs || []).filter((row) => row.home_reminders_enabled === false).map((row) => String(row.user_id)));
   return others.filter((rule) => !paused.has(String(rule.user_id)) && !off.has(String(rule.config.member_user_id)))
-    .map((rule) => ({ name: names.get(String(rule.config.member_user_id)), kinds: rule.config.kinds || null }));
+    .map((rule) => ({ id: String(rule.config.member_user_id), name: names.get(String(rule.config.member_user_id)), kinds: rule.config.kinds || null }));
 }
 
 /** The pickups whose evening before falls in the trip and isn't over. */
@@ -148,7 +147,7 @@ async function pickupsIn(trip, userId, homeId = trip.home.id) {
     .filter(({ evening, due }) => evening >= trip.first && evening < trip.back && due > trip.now);
 }
 
-async function binRows({ pickups, asks, tasks, trip, me, names, people, canAsk }) {
+async function binRows({ pickups, asks, tasks, trip, me, names, people, there, canAsk }) {
   if (!pickups.length) return [];
   const reminders = await remindersAt(trip.home.id, me, names);
   const free = canAsk ? people.filter((one) => one.may_ask).map(homeAsks.faceOf) : [];
@@ -156,7 +155,9 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, canAsk }
     const before = asks.filter((ask) => ask.date === date);
     const row = { id: `bins:${date}:${trip.now.toISODate()}`, kind: 'bins', title: 'The bins', day: dayOf(evening) };
     const out = (who, state, actions = []) => ({ at: evening.set({ hour: 20 }).toMillis(), row: { ...row, who, state, actions } });
-    const has = before.find((ask) => HAS.includes(ask.state));
+    // Whoever has them must still live or stay there on that evening.
+    const night = evening.set({ hour: 20 });
+    const has = before.find((ask) => ask.state === 'done' || (ask.state === 'accepted' && (ask.holder === me || there(ask.holder, night))));
     // A yes this person gave to somebody else at home: they are theirs, and only the two of them can change that.
     if (has?.state === 'accepted' && has.holder === me) return out('Yours', 'open', [button('open', 'Open the chat', { link: `pantopus://chat/${has.room_id}`, note: null }), button('away_hide', 'It can wait')]);
     // A yes between two others is named only where the household's list of tasks names it.
@@ -164,7 +165,7 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, canAsk }
     if (has) return out(has.state === 'done' ? 'Done' : `${(known && names.get(has.holder)) || 'Somebody at home'} has them`, 'covered');
     const waiting = before.find((ask) => ask.state === 'asked' && ask.user_id === me);
     if (waiting) return out(names.has(waiting.asked) ? `Waiting for ${names.get(waiting.asked)}` : NO_NAME, 'waiting', [button('take_back_ask', 'Take it back', { message_id: waiting.message_id })]);
-    const reminded = reminders.find((one) => !one.kinds || kinds.every((kind) => one.kinds.includes(kind)));
+    const reminded = reminders.find((one) => there(one.id, night) && (!one.kinds || kinds.every((kind) => one.kinds.includes(kind))));
     if (reminded) return out(`${reminded.name} gets a reminder`, 'covered');
     const last = before.filter((ask) => ask.user_id === me && ask.state !== 'cancelled').pop();
     const said = !last ? "Nobody's yet" : last.state === 'closed' ? `${names.get(last.asked) || 'They'} didn't answer` : `${names.get(last.asked) || 'They'} can't take them`;
@@ -201,7 +202,7 @@ async function rowsFor({ userId, trip, record, canAsk }) {
   const [read, asks] = await Promise.all([localDisplayNames(others), homeAsks.asksFor(trip.home.id, pickups.map(({ date }) => date))]);
   const names = new Map(others.map((id) => [id, firstNameOf({ name: read.get(id) }) || 'Somebody at home']));
   const tasks = list?.records || [];
-  const bins = await binRows({ pickups, asks, tasks, trip, me, names, people, canAsk });
+  const bins = await binRows({ pickups, asks, tasks, trip, me, names, people, there, canAsk });
   const found = [...taskRows({ tasks, trip, me, names, people, there }), ...bins].sort((a, b) => a.at - b.at);
   const hidden = new Set(record?.outcome.hidden || []);
   const shown = ({ row }) => (row.state === 'open' && hidden.has(store.fingerprint(trip.id, keyOf(row.id)))

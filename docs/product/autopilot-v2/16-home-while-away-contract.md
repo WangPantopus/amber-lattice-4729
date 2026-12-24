@@ -29,7 +29,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **After a cancellation** the reminder lasts three days from when the server sees it, within the hour.
 - **December 24, after a review of the server:**
   - **Who has something** is somebody who still lives there or stays there on that day: a yes or a task of somebody who left counts no more, and a guest's only for as long as the stay lasts.
-  - **Today counts only the days that are left.** On the page a task from yesterday that nobody did is still there; a past day of one that comes back isn't.
+  - **Today counts only the days that are left.** On the page a task from yesterday that nobody did is still there; a past day of one that comes back isn't. While such a task is open, `away` is `null` instead of "Everything on the list has someone".
   - **"Turn these back on?"** asks only about what is still off from that trip. Turning something on ends it for every trip, and pausing it again for the next one doesn't bring the last one's question back.
   - **Two trips in a row:** the letters wait until the end of the second, and `mail_line` says so.
   - **The log** says neither who opened or used this page nor from where.

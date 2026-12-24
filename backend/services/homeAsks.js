@@ -62,7 +62,12 @@ async function dropTask(homeId, messageId) {
   try {
     await homeRecordService.mutate({ homeId, actorId: task.created_by, kind: 'task', action: 'delete', recordId: task.id });
   } catch (err) {
-    if (err.code !== 'HOME_RECORD_NOT_FOUND') throw err;
+    if (err.code === 'HOME_RECORD_NOT_FOUND') return;
+    if (err.statusCode !== 403 && err.statusCode !== 404) throw err;
+    // Whoever made it has left the home and may not touch it any more: it is called off, or the household would have it twice.
+    const { error } = await supabaseAdmin.from('HomeTask').update({ status: 'canceled', updated_at: new Date().toISOString() })
+      .eq('id', task.id).eq('details->>ref', String(messageId)).in('status', ['open', 'in_progress']);
+    if (error) throw new Error(`Task cancel failed: ${error.message}`);
   }
 }
 
@@ -285,7 +290,7 @@ async function withState(rows) {
   const messageOf = new Map((messages.data || []).map((message) => [message.id, message]));
   const taskFor = new Map((tasks.data || []).map((task) => [task.details.ref, task]));
   const { stateOf } = require('./chatItems');
-  const yes = sent.filter((row) => messageOf.get(row.outcome.message_id)?.metadata?.ask?.state === 'accepted');
+  const yes = sent.filter((row) => (messageOf.get(row.outcome.message_id)?.metadata?.ask || row.outcome).state === 'accepted');
   const places = yes.length ? await placesAt([...new Set(yes.map((row) => row.home_id))]) : [];
   const livesAt = (homeId, id) => places.some((place) => place.home_id === homeId && String(place.user_id) === id && currentOccupancy(place));
   return sent.map((row) => {

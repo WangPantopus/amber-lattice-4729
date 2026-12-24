@@ -213,13 +213,13 @@ async function done(user, { id }, { now: at = new Date() }) {
 // ─── On Today ──────────────────────────────────────────────────────────────
 
 /** One line about home for someone who is away (contract, section 7). Never rests on half of what there is. */
-function todayLine({ left: rows, unseen }, trip) {
+function todayLine({ rows: all, left: rows, unseen }, trip) {
   const count = (state) => rows.filter((row) => row.state === state).length;
   if (count('open')) return things(count('open'), 'on the list');
   const waiting = rows.find((row) => row.state === 'waiting');
   if (waiting) return `${waiting.who === NO_NAME ? waiting.who : `${waiting.who}'s answer`} about the bins`;
-  // Of tasks they may not see nothing is said.
-  if (unseen) return null;
+  // Of tasks they may not see nothing is said, nor while one of a day that went by is still nobody's.
+  if (unseen || all.some((row) => row.state === 'open')) return null;
   if (rows.length) return count('hidden') ? 'Everything has someone, or can wait' : 'Everything on the list has someone';
   return `Nothing is on the list until ${dayWords(trip.back, trip.now)}`;
 }
