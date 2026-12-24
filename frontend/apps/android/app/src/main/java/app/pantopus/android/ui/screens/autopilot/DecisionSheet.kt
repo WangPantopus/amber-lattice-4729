@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -110,11 +112,13 @@ fun DecisionSheet(
     onClose: () -> Unit,
     /** The picture of what is sent: a card's front and words. */
     picture: (@Composable () -> Unit)? = null,
+    /** [picture] has a box to type in. */
+    takesKeyboard: Boolean = false,
 ) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
     if (largestText) {
-        DecisionFullPage(onClose) { DecisionPage(ui, onButton, onClose, picture) }
+        DecisionFullPage(onClose, takesKeyboard) { DecisionPage(ui, onButton, onClose, picture) }
     } else {
-        DecisionBottomSheet(ui, onButton, onClose, picture)
+        DecisionBottomSheet(ui, onButton, onClose, picture, takesKeyboard)
     }
 }
 
@@ -123,6 +127,7 @@ fun DecisionSheet(
 @Composable
 private fun DecisionFullPage(
     onClose: () -> Unit,
+    takesKeyboard: Boolean,
     content: @Composable () -> Unit,
 ) {
     ModalBottomSheet(
@@ -132,6 +137,7 @@ private fun DecisionFullPage(
         shape = RectangleShape,
         containerColor = PantopusColors.appSurface,
         dragHandle = null,
+        modifier = if (takesKeyboard) Modifier.sheetKeyboardRules() else Modifier,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) { content() }
 }
@@ -143,15 +149,16 @@ private fun DecisionBottomSheet(
     onButton: (DecisionButton) -> Unit,
     onClose: () -> Unit,
     picture: (@Composable () -> Unit)?,
+    takesKeyboard: Boolean,
 ) {
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appSurface,
-        modifier = Modifier.testTag("decision.sheet"),
+        modifier = (if (takesKeyboard) Modifier.sheetKeyboardRules() else Modifier).testTag("decision.sheet"),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DecisionContent(ui, onButton, picture)
@@ -203,6 +210,7 @@ private fun DecisionPage(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
                 .testTag("decision.page"),
         verticalArrangement = Arrangement.spacedBy(18.dp),

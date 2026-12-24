@@ -76,6 +76,9 @@ sealed interface OrdersSheet {
     data class Decline(val orderId: String) : OrdersSheet
 
     data class Refund(val orderId: String) : OrdersSheet
+
+    /** "We can't refund this", to a customer who asked for the money. */
+    data class SayNo(val orderId: String) : OrdersSheet
 }
 
 data class StockRow(
@@ -441,6 +444,30 @@ class BusinessOrdersViewModel
             }
         }
 
+        /** "We can't refund this": a word to the customer, never money. The same no a second time is one no. */
+        fun sayNo(
+            orderId: String,
+            note: String,
+        ) {
+            if (orderId in _ui.value.working) return
+            val name = _ui.value.order(orderId)?.customer?.firstName?.takeIf { it.isNotBlank() } ?: "Your customer"
+            _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
+            viewModelScope.launch {
+                val answer = orders.declineRefundAsk(businessId, orderId, note.trim().ifEmpty { null })
+                val error = answer.error
+                val conflict = error?.code == CONFLICT
+                // Someone on the team was faster, or it ended meanwhile: the order as it is now.
+                val now = answer.order ?: if (conflict) (orders.businessOrder(businessId, orderId) as? NetworkResult.Success)?.data?.order else null
+                now?.let(::put)
+                val closes = error == null || now != null || conflict
+                val words = error?.let { if ((it.code ?: 0) in REFUSALS) it.message else UNSURE }
+                _ui.update {
+                    it.copy(working = it.working - orderId, sheet = if (closes) null else it.sheet, sheetError = words.takeUnless { closes })
+                }
+                if (closes) _notices.emit(OrdersNotice(words ?: "$name knows you can't.", bad = words != null))
+            }
+        }
+
         private fun act(
             orderId: String,
             done: String?,
@@ -618,6 +645,9 @@ class BusinessOrdersViewModel
             const val FAST_READ_MS = 12_000L
             const val MAX_PAGES = 4
             const val READ_FAILED = "Couldn't read your orders. Check your connection and try again."
+            const val UNSURE = "We couldn't tell if that went through. Try again."
+            const val CONFLICT = 409
+            val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."
             const val NOT_HERE = "Pickup orders aren't available for this business yet."
         }

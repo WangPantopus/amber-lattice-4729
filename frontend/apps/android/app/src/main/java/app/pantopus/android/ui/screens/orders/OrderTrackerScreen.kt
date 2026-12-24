@@ -59,6 +59,7 @@ import app.pantopus.android.ui.screens.businesses.BusinessActionLink
 import app.pantopus.android.ui.screens.businesses.BusinessActionViewModel
 import app.pantopus.android.ui.screens.businesses.BusinessChat
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -79,6 +80,9 @@ fun OrderTrackerScreen(
     viewModel: OrderTrackerViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     messages: BusinessActionViewModel = hiltViewModel(),
+    /** "Write to Pantopus": the feedback form, about this order. */
+    onWrite: (about: String) -> Unit = {},
+    help: OrderHelpViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -92,7 +96,8 @@ fun OrderTrackerScreen(
     LaunchedEffect(Unit) { messages.problems.collect { toast.error(it) } }
     LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
     LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
-    Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("orderTracker")) {
+    LaunchedEffect(Unit) { help.changed.collect(viewModel::take) }
+    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(help, help::justChanged).background(commercePalette.background).testTag("orderTracker")) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = "Your pickup pass", onBack = onBack)
             val order = ui.order
@@ -103,6 +108,7 @@ fun OrderTrackerScreen(
                         Tracker(
                             order = order,
                             cancelling = ui.cancelling,
+                            help = { OrderHelp(order, help, onWrite) },
                             actions =
                                 OrderTrackerActions(
                                     message = {
@@ -165,6 +171,7 @@ private fun Tracker(
     order: BuyerOrderDto,
     cancelling: Boolean,
     actions: OrderTrackerActions,
+    help: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     var asksCancel by remember { mutableStateOf(false) }
@@ -218,6 +225,7 @@ private fun Tracker(
                 }
             }
         }
+        if (order.help != null) help()
         ReceiptCard(order)
         if (!order.isOpen && order.status != OrderStatus.COMPLETED) {
             CommerceButton(
@@ -452,6 +460,9 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             if ((order.refundedCents ?: 0) > 0) {
                 CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
             }
+        }
+        listOfNotNull(order.paidWith, order.receiptLine).forEach {
+            Text(it, color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("orderTracker.paidLine"))
         }
     }
 }

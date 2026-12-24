@@ -121,6 +121,12 @@ data class BuyerOrderDto(
     @Json(name = "amount_due_text") val amountDueText: String? = null,
     /** What its card on the lock screen says; null for one never sent, and from an older server. */
     val card: LiveCardDto? = null,
+    /** "Paid with Visa ending 4242", once the card was charged (`order_help`, as the two below). */
+    @Json(name = "paid_with") val paidWith: String? = null,
+    /** "Picked up at 7:42 AM · $6.25". */
+    @Json(name = "receipt_line") val receiptLine: String? = null,
+    /** "Something was wrong": what can be done, and how it stands. */
+    val help: OrderHelpDto? = null,
 ) {
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
@@ -222,6 +228,8 @@ data class BusinessOrderDto(
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */
     @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
+    /** Its customer asks for the money back, or left a note. */
+    @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
 ) {
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }

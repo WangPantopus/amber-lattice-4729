@@ -80,6 +80,7 @@ internal fun BusinessOrdersSheets(
             }
         is OrdersSheet.Decline -> ui.order(sheet.orderId)?.let { DeclineSheet(it, ui, viewModel) }
         is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, ui, viewModel) }
+        is OrdersSheet.SayNo -> ui.order(sheet.orderId)?.let { SayNoSheet(it, ui, viewModel) }
     }
 }
 
@@ -381,6 +382,8 @@ private fun OrderRefundSheet(
                 fieldTestTag = "businessOrders.refund.amount",
             )
         }
+        // "A full refund cancels this order."
+        order.refundAsk?.refundNote?.takeIf { cents == left }?.let { CommerceBanner(it, CommerceTone.Wait) }
         CommerceButton(
             title = if (cents != null) "Refund ${MoneyText.money(cents)}" else "Refund",
             onClick = { viewModel.refund(order.id, cents.takeIf { part }) },
@@ -388,6 +391,45 @@ private fun OrderRefundSheet(
             loading = working,
             enabled = cents != null && cents > 0,
             modifier = Modifier.fillMaxWidth().testTag("businessOrders.refund.confirm"),
+        )
+    }
+}
+
+/** "We can't refund this": the customer reads the note, if there is one. */
+@Composable
+private fun SayNoSheet(
+    order: BusinessOrderDto,
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    var note by rememberSaveable(order.id) { mutableStateOf("") }
+    val working = order.id in ui.working
+    val name = order.customer?.firstName?.takeIf { it.isNotBlank() } ?: "your customer"
+    OrdersSheetFrame(
+        title = order.refundAsk?.decline?.label ?: "We can't refund this",
+        text = "Order ${order.orderNumber}",
+        onDismiss = { if (!working) viewModel.open(null) },
+        tag = "businessOrders.sayNoSheet",
+        error = ui.sheetError,
+    ) {
+        PantopusTextField(
+            label = "Why not? (optional)",
+            value = note,
+            onValueChange = { note = it.take(MAX_NOTE) },
+            minLines = 3,
+            enabled = !working,
+            fieldTestTag = "businessOrders.sayNo.note",
+        )
+        Text(
+            "${name.replaceFirstChar(Char::uppercase)} reads this.",
+            color = commercePalette.textSecondary,
+            fontSize = 13.sp,
+        )
+        CommerceButton(
+            title = "Tell $name",
+            onClick = { viewModel.sayNo(order.id, note) },
+            loading = working,
+            modifier = Modifier.fillMaxWidth().testTag("businessOrders.sayNo.send"),
         )
     }
 }

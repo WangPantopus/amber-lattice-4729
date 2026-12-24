@@ -1,0 +1,161 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.orders
+
+import android.os.SystemClock
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.OrderHelpDto
+import app.pantopus.android.data.api.models.orders.OrderHelpReasonDto
+import app.pantopus.android.data.api.models.orders.OrderHelpRequest
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.orders.OrderAnswer
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+/** What the sheet over the order shows. */
+sealed interface OrderHelpStep {
+    /** "Was something wrong?", with the choices. */
+    data object Why : OrderHelpStep
+
+    /** The exact words for one of them, and what can be done with them. */
+    data class Words(val reason: String) : OrderHelpStep
+
+    /** The shop was told, and nothing else was asked. */
+    data class Told(val title: String) : OrderHelpStep
+}
+
+data class OrderHelpUi(
+    val step: OrderHelpStep? = null,
+    /** Their own words for "Something else", kept while they look at another choice. */
+    val own: String = "",
+    /** [OrderHelpDto.ASK_REFUND], [OrderHelpDto.TELL_SHOP] or [OrderHelpDto.TAKE_BACK]: being sent. */
+    val busy: String? = null,
+    val problem: String? = null,
+)
+
+/**
+ * "Something was wrong" with an order (`order_help`; docs/product/autopilot-v2/14-ordering-contract.md, section 7). Nothing
+ * here moves money: it asks the shop, or only tells it. A lost answer isn't a no: the order as it is now says whether it
+ * went through, and the same request sent again is one.
+ */
+@HiltViewModel
+class OrderHelpViewModel
+    @Inject
+    constructor(
+        private val orders: StorefrontOrdersRepository,
+        network: NetworkMonitor,
+    ) : ViewModel() {
+        val online: StateFlow<Boolean> = network.isOnline
+
+        private val _ui = MutableStateFlow(OrderHelpUi())
+        val ui: StateFlow<OrderHelpUi> = _ui.asStateFlow()
+
+        private val _changed = MutableSharedFlow<BuyerOrderDto>(extraBufferCapacity = 2)
+
+        /** The order as an answer left it. */
+        val changed: SharedFlow<BuyerOrderDto> = _changed.asSharedFlow()
+
+        private var changedAt = -REST_MS
+
+        /** What stands under the finger has just changed: "Take it back" takes the place of what was pressed. */
+        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS
+
+        private fun rest() {
+            changedAt = SystemClock.uptimeMillis()
+        }
+
+        fun open() = _ui.update { it.copy(step = OrderHelpStep.Why, problem = null) }
+
+        fun pick(reason: String) = _ui.update { it.copy(step = OrderHelpStep.Words(reason), problem = null) }
+
+        /** Back from the words to the choices. */
+        fun back() {
+            if (_ui.value.busy == null) open()
+        }
+
+        fun close() {
+            if (_ui.value.busy != null) return
+            rest()
+            _ui.update { it.copy(step = null, problem = null) }
+        }
+
+        fun type(words: String) = _ui.update { it.copy(own = words.take(MOST_WORDS), problem = null) }
+
+        /** Sends the words that were on the screen; with [ask] it asks for the money back too. */
+        fun send(
+            orderId: String,
+            reason: OrderHelpReasonDto,
+            ask: Boolean,
+        ) {
+            val words = (reason.words ?: _ui.value.own).trim().ifEmpty { return }
+            run(
+                orderId,
+                if (ask) OrderHelpDto.ASK_REFUND else OrderHelpDto.TELL_SHOP,
+                went = { help -> if (ask) help?.isChoosing != true else help?.toldLine != null },
+                done = { order ->
+                    // Asked: the page itself says how it stands. Told: that is all there is to it.
+                    val told = OrderHelpStep.Told(order.help?.toldLine ?: "${order.businessName} has your note")
+                    _ui.update { it.copy(step = told.takeUnless { ask }, own = if (ask) "" else it.own) }
+                },
+            ) { orders.askHelp(orderId, OrderHelpRequest(reason.key, words, ask)) }
+        }
+
+        fun takeBack(orderId: String) =
+            run(orderId, OrderHelpDto.TAKE_BACK, went = { it?.state != "asked" }, done = {}) { orders.takeBackHelp(orderId) }
+
+        private fun run(
+            orderId: String,
+            name: String,
+            went: (OrderHelpDto?) -> Boolean,
+            done: (BuyerOrderDto) -> Unit,
+            send: suspend () -> OrderAnswer<BuyerOrderDto>,
+        ) {
+            if (_ui.value.busy != null || !online.value || justChanged()) return
+            _ui.update { it.copy(busy = name, problem = null) }
+            viewModelScope.launch {
+                // Once pressed it is sent, also when the page is left meanwhile.
+                val answer = withContext(NonCancellable) { send() }
+                val error = answer.error
+                val now =
+                    when {
+                        answer.order != null -> answer.order
+                        error != null && error.isRefusal && error.code != CONFLICT -> null
+                        else -> (orders.order(orderId) as? NetworkResult.Success)?.data
+                    }
+                rest()
+                now?.let { _changed.tryEmit(it) }
+                val worked = now != null && (error == null || went(now.help))
+                val problem = if (worked) null else error?.takeIf { it.isRefusal }?.message ?: if (now != null) NOT_SENT else UNSURE
+                _ui.update { it.copy(busy = null, problem = problem) }
+                if (worked && now != null) done(now)
+            }
+        }
+
+        /** The server said no in words; anything else may have gone through all the same. */
+        private val NetworkError.isRefusal: Boolean get() = (code ?: 0) in REFUSALS && code != TIMED_OUT
+
+        companion object {
+            const val MOST_WORDS = 200
+            private const val REST_MS = 500L
+            private const val CONFLICT = 409
+            private const val TIMED_OUT = 408
+            private val REFUSALS = 400..499
+            private const val NOT_SENT = "That didn't send. Try again."
+            private const val UNSURE = "We couldn't tell if that went through. Sending it again is safe."
+        }
+    }

@@ -86,6 +86,12 @@ class OrderTrackerViewModel
             read()
         }
 
+        /** The order as an answer to "Something was wrong" left it; a read that began before it can't put the older one back. */
+        fun take(order: BuyerOrderDto) {
+            readJob?.cancel()
+            _ui.update { it.copy(order = order, failed = null, refreshing = false) }
+        }
+
         fun retry() {
             _ui.update { it.copy(failed = null) }
             read()

@@ -228,6 +228,7 @@ private fun Queue(
                         setStatus = { viewModel.setStatus(order, it) },
                         decline = { viewModel.open(OrdersSheet.Decline(order.id)) },
                         refund = { viewModel.open(OrdersSheet.Refund(order.id)) },
+                        sayNo = { viewModel.open(OrdersSheet.SayNo(order.id)) },
                     ),
             )
         }

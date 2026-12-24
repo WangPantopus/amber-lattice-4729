@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
@@ -34,6 +35,9 @@ import javax.inject.Inject
 /** What was asked of someone at home (contract 12, section 7.1): its id is the message in their chat. */
 private const val TAKE_BACK = "take_back_ask"
 private const val TAKEN_BACK = "Yours again"
+
+/** Asking a shop for money back (contract 14, section 10): its id is the order. */
+private const val TAKE_BACK_REFUND = "take_back_refund"
 private const val NOT_SAVED = "That didn't save. Try again."
 
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
@@ -41,12 +45,12 @@ internal val AICareControlDto.isKnown: Boolean
     get() =
         when (kind) {
             "open" -> link?.let(DeepLinkRouter::canRoute) == true
-            "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK -> id != null
+            "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
             else -> false
         }
 
 /** Controls that take the thing away: its own page closes with it. */
-private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK)
+private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND)
 
 /** What is being saved now, on the page or on one thing. */
 data class TakenCareWork(
@@ -69,6 +73,7 @@ class TakenCareViewModel
         private val repo: AITakenCareRepository,
         private val feature: TakenCareFeature,
         private val chatItems: ChatItemRepository,
+        private val orders: StorefrontOrdersRepository,
         network: NetworkMonitor,
         savedState: SavedStateHandle,
     ) : ViewModel() {
@@ -159,12 +164,15 @@ class TakenCareViewModel
                         "delete_alert" -> repo.deleteAlert(id)
                         // Taken back on the card itself, for both of them.
                         TAKE_BACK -> chatItems.act(id, "cancel", emptyMap(), base = null)
+                        // Until the shop has answered; the order says what is so after that.
+                        TAKE_BACK_REFUND -> orders.takeBackHelp(id).error?.let { NetworkResult.Failure(it) } ?: NetworkResult.Success(Unit)
                         else -> NetworkResult.Success(Unit)
                     }
                 val error = (result as? NetworkResult.Failure)?.error
                 // Already gone counts as done: the page is read again either way.
                 val ends = control.kind in ENDS_IT && (error == null || error == NetworkError.NotFound)
                 if (ends && control.kind == TAKE_BACK) repo.sayOnTheList(TAKEN_BACK)
+                if (ends && control.kind == TAKE_BACK_REFUND) repo.sayOnTheList("Taken back")
                 if (ends && thingId != null) _gone.value = true
                 // A refusal says why ("You already have a weekly plan…"); anything else, that it didn't save.
                 if (error != null && error != NetworkError.NotFound) {
