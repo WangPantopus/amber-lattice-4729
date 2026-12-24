@@ -7,7 +7,6 @@ import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatItemHomeDto
 import app.pantopus.android.data.api.models.chats.ChatItemMenuDto
 import app.pantopus.android.data.api.net.NetworkResult
-import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.ui.screens.inbox.conversation.ChatItemBubble
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -33,7 +32,6 @@ class ChatItemsViewModel
     @Inject
     constructor(
         private val repo: ChatItemRepository,
-        private val tokens: TokenStorage,
     ) : ViewModel() {
         val entries = repo.entries
         val picked = repo.picked
@@ -126,9 +124,6 @@ class ChatItemsViewModel
         suspend fun homes(): List<ChatItemHomeDto>? = (repo.homes() as? NetworkResult.Success)?.data
 
         fun remember(card: ChatItemCardDto) = repo.remember(card)
-
-        /** A chat's own files are read with the person's sign-in; nothing else gets it. */
-        suspend fun mediaHeaders(): Map<String, String> = tokens.accessToken()?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
 
         private companion object {
             const val GATHER_MS = 60L

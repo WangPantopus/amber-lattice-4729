@@ -286,6 +286,8 @@ data class ChatQueuedAttachment(
     val bytes: ByteArray? = null,
     /** Where the picked file is on the phone (its content:// address): a photo sent to the assistant shows from it. */
     val sourceUri: String? = null,
+    /** A video's still, for the others in the chat to see before it plays. */
+    val poster: ByteArray? = null,
 )
 
 /**
@@ -391,6 +393,8 @@ data class ChatOpenFile(
     val file: File,
     val mimeType: String,
     val liveFile: File? = null,
+    /** A video played from our server as it arrives; [file] is then not on the phone. */
+    val streamUrl: String? = null,
 )
 
 /** Body of a single bubble. */

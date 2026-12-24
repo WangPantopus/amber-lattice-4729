@@ -1061,6 +1061,7 @@ class ChatConversationViewModel
             mimeType: String,
             bytes: ByteArray,
             sourceUri: String? = null,
+            poster: ByteArray? = null,
         ) {
             // The assistant reads a PDF of up to 10 MB (`POST /api/upload/ai-media`); a bigger one is turned away here.
             if (mode is ChatThreadMode.Ai && mimeType == PDF_MIME && bytes.size > AIPdfCheck.MAX_BYTES) {
@@ -1075,6 +1076,7 @@ class ChatConversationViewModel
                     mimeType = mimeType,
                     bytes = bytes,
                     sourceUri = sourceUri,
+                    poster = poster,
                 ),
             )
         }
@@ -1116,6 +1118,44 @@ class ChatConversationViewModel
                 offeredDraft = words
                 _composerText.value = words
             }
+        }
+
+        private var attachmentJob: Job? = null
+        private var sendWhenReady = false
+        private var picksUnderWay = 0
+        private val _isPreparingFiles = MutableStateFlow(false)
+
+        /** Picked files are being made ready, which takes a moment for a video. */
+        val isPreparingFiles: StateFlow<Boolean> = _isPreparingFiles.asStateFlow()
+
+        /**
+         * Adds the files of one pick once [read] (off the main thread) has them ready: together, in their order, after
+         * those of the pick before. Send waits for them.
+         */
+        internal fun addPickedFiles(read: () -> Pair<List<PickedChatFile>, String?>) {
+            val previous = attachmentJob
+            picksUnderWay += 1
+            _isPreparingFiles.value = true
+            attachmentJob =
+                viewModelScope.launch {
+                    previous?.join()
+                    val (files, problem) = withContext(Dispatchers.IO) { read() }
+                    files.forEach { picked ->
+                        val file = picked.file
+                        val isPhoto = file.mimeType.startsWith("image/")
+                        queueAttachment(
+                            kind = if (isPhoto) ChatQueuedAttachmentKind.Image else ChatQueuedAttachmentKind.Document,
+                            filename = file.filename,
+                            mimeType = file.mimeType,
+                            bytes = file.bytes,
+                            sourceUri = picked.source.toString(),
+                            poster = file.poster,
+                        )
+                    }
+                    problem?.let(::refuseAttachment)
+                    picksUnderWay -= 1
+                    _isPreparingFiles.value = picksUnderWay > 0
+                }
         }
 
         /** A picked file the assistant can't take: the reason, in the server's words, and nothing queued. */
@@ -1335,6 +1375,17 @@ class ChatConversationViewModel
         }
 
         fun send() {
+            // Files still being made ready belong to this message.
+            attachmentJob?.takeIf { it.isActive }?.let { preparing ->
+                if (sendWhenReady) return
+                sendWhenReady = true
+                viewModelScope.launch {
+                    preparing.join()
+                    sendWhenReady = false
+                    send()
+                }
+                return
+            }
             if (outbox != null && mode !is ChatThreadMode.Ai && _editingMessageId.value == null) {
                 enqueueComposer()
             } else {
@@ -1574,7 +1625,7 @@ class ChatConversationViewModel
                             asBusinessUserId = target.asBusinessUserId,
                         ),
                 )
-            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes)) }
+            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes), poster = it.poster) }
             val attachmentIds = attachments.mapTo(mutableSetOf()) { it.id }
             draftSaveJob?.cancel()
             val savedDraft = composerDraft(target, _selectedTopicId.value, attachments)
@@ -2249,8 +2300,11 @@ class ChatConversationViewModel
          */
         fun canDiscardMessage(messageId: String): Boolean {
             val id = messageId.removePrefix("client_")
-            return id in outboxClientIds && id in failedClientIds
+            return id in outboxClientIds && (id in failedClientIds || outbox?.canTakeBack(id) == true)
         }
+
+        /** How much of each waiting message's files has left, by client id. */
+        val uploadProgress: StateFlow<Map<String, Float>> = outbox?.uploadProgress ?: MutableStateFlow(emptyMap())
 
         fun discardMessage(messageId: String) {
             if (canDiscardMessage(messageId)) outbox?.discard(messageId.removePrefix("client_"))
@@ -2283,6 +2337,13 @@ class ChatConversationViewModel
             _actionFailure.value = null
         }
 
+        /** Online, a video starts at once and arrives as it plays. Offline, a copy kept on the phone may still open. */
+        private fun streamUrlOf(attachment: ChatBubbleBody.Attachment): String? {
+            val isVideo = attachment.mimeType?.startsWith("video/") == true && attachment.liveVideoFileId == null
+            if (!isVideo || socket.connectionState.value != SocketManager.ConnectionState.Connected) return null
+            return ChatMediaUrl.resolve(attachment.fileUrl)
+        }
+
         /**
          * Download [attachment] into [directory] and hand it to the screen to
          * open in another app (a PDF viewer, video player, …).
@@ -2301,6 +2362,11 @@ class ChatConversationViewModel
                 return
             }
             if (openAttachmentJob?.isActive == true) return
+            val stream = streamUrlOf(attachment)
+            if (stream != null) {
+                _openFile.value = ChatOpenFile(File(""), attachment.mimeType ?: "video/mp4", streamUrl = stream)
+                return
+            }
             openAttachmentJob =
                 viewModelScope.launch {
                     val name = File(attachment.filename).name.takeUnless { it.isBlank() || it == "." || it == ".." }
@@ -2501,7 +2567,7 @@ class ChatConversationViewModel
                 clearTransientPresence()
                 emitTypingStop()
                 activeChatThread.clear()
-                markReadJob?.cancel()
+                sendUnsentReadMark()
                 stopFallbackPolling()
                 resetRoomSubscriptions()
             }
@@ -2533,23 +2599,46 @@ class ChatConversationViewModel
             val throughIds =
                 visibleReadThroughByRoom.mapValues { it.value.id }
                     .filter { (room, id) -> room in activeRoomIds && acknowledgedReadByRoom[room] != id }
-            if (mode is ChatThreadMode.Person) {
-                if (throughIds.isEmpty()) return
-            } else if (throughId == lastReadMessageId || messages.none { it.id == throughId } || throughId.startsWith("client_")) {
-                return
-            }
+            val nothingNew =
+                if (mode is ChatThreadMode.Person) {
+                    throughIds.isEmpty()
+                } else {
+                    throughId == lastReadMessageId || messages.none { it.id == throughId } || throughId.startsWith("client_")
+                }
+            if (nothingNew) return
             val context = historyContext()
+            val mark = ReadMark(context, throughId, throughIds)
+            // The same mark is already on its way: starting its wait again would only put it off.
+            if (mark == pendingReadMark && markReadJob?.isActive == true) return
             markReadJob?.cancel()
+            pendingReadMark = mark
             markReadJob =
                 viewModelScope.launch {
                     delay(600)
                     if (!isForeground || context != historyContext()) return@launch
                     val result = submitVisibleRead(context, throughId, throughIds)
+                    if (pendingReadMark == mark) pendingReadMark = null
                     if (result is NetworkResult.Success && context == historyContext()) {
                         lastReadMessageId = throughId
                         acknowledgedReadByRoom.putAll(throughIds)
                     }
                 }
+        }
+
+        private data class ReadMark(
+            val context: HistoryReadContext,
+            val throughId: String,
+            val throughIds: Map<String, String>,
+        )
+
+        private var pendingReadMark: ReadMark? = null
+
+        /** Leaving within a moment of reading used to call the mark off, and the chat stayed unread on every device. */
+        private fun sendUnsentReadMark() {
+            markReadJob?.cancel()
+            val mark = pendingReadMark ?: return
+            pendingReadMark = null
+            repo.afterLeaving { submitVisibleRead(mark.context, mark.throughId, mark.throughIds) }
         }
 
         private suspend fun submitVisibleRead(
@@ -2584,7 +2673,7 @@ class ChatConversationViewModel
             emitTypingStop()
             // Leaving the screen — chat pushes for these rooms notify again.
             activeChatThread.clear()
-            markReadJob?.cancel()
+            sendUnsentReadMark()
             connectionJob?.cancel()
             messageJob?.cancel()
             updateJob?.cancel()
@@ -2647,7 +2736,7 @@ class ChatConversationViewModel
             val attachments = _queuedAttachments.value.filter { it.bytes != null }
             val draft = composerDraft(target, topic, attachments)
             if (draft == submittingDraft) return
-            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes)) }
+            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes), poster = it.poster) }
             val untouched = draft.text == offeredDraft && attachments.isEmpty()
             outbox?.saveDraft(if (untouched) draft.copy(text = "") else draft, files) { message ->
                 if (sendTarget() == target && !draftSaveFailed) {
@@ -3395,13 +3484,22 @@ class ChatConversationViewModel
          */
         private fun changeLogCatchesUp(): Boolean = contextMessageId == null && messages.none { it.moment?.ended == false }
 
+        private var catchUpAgain = false
+        private var catchUpFailures = 0
+
         /**
          * Re-read every loaded page after reconnect. New-message-only backfill cannot repair a missed edit,
          * reaction or deletion, and a fixed newest-page window can leave a gap after a busy disconnection.
          * Apply once at the end so the reader keeps the same timeline and scroll anchor during recovery.
          */
         private fun catchUpMessages() {
-            if (catchUpJob?.isActive == true || mode is ChatThreadMode.Ai) return
+            if (mode is ChatThreadMode.Ai) return
+            if (catchUpJob?.isActive == true) {
+                // Asked again while one is on its way: what this request is about may be newer than that answer.
+                catchUpAgain = true
+                return
+            }
+            catchUpAgain = false
             val context = historyContext()
             val oldest = messages.minWithOrNull(messageOrder)
             changedDuringCatchUp.clear()
@@ -3424,11 +3522,7 @@ class ChatConversationViewModel
                                 if (before == null) applyCaughtUpHistory(authoritative.values, oldest, page)
                             }
                             is NetworkResult.Failure -> {
-                                if (contextMessageId != null && result.error == NetworkError.NotFound) {
-                                    returnToLatestMessages()
-                                } else if (historyAccessEnded(result.error)) {
-                                    refuseHistory(result.error)
-                                }
+                                catchUpRefused(result.error)
                                 return@launch
                             }
                         }
@@ -3442,7 +3536,27 @@ class ChatConversationViewModel
                     refreshComposerNote(context, firstPage)
                     joinActiveRoomsIfPossible()
                     scheduleMarkRead()
+                }.also { job ->
+                    job.invokeOnCompletion { cause -> if (cause == null) viewModelScope.launch { afterCatchUp(context) } }
                 }
+        }
+
+        private fun catchUpRefused(error: NetworkError) {
+            if (contextMessageId != null && error == NetworkError.NotFound) {
+                returnToLatestMessages()
+            } else if (historyAccessEnded(error)) {
+                refuseHistory(error)
+            }
+        }
+
+        /** Runs the catch-up asked for meanwhile, or tries one that failed again, a little later each time. */
+        private suspend fun afterCatchUp(context: HistoryReadContext) {
+            if (catchUpFailures > 0 && !catchUpAgain) {
+                delay((CATCH_UP_RETRY_MS shl (catchUpFailures - 1).coerceAtMost(MAX_CATCH_UP_BACKOFF)))
+                catchUpAgain = true
+            }
+            if (!catchUpAgain || catchUpJob?.isActive == true) return
+            if (isForeground && context == historyContext()) catchUpMessages()
         }
 
         /** Apply a complete, fixed server revision window before advancing the durable recovery anchor. */
@@ -3462,9 +3576,10 @@ class ChatConversationViewModel
                 val result = readChanges(context, cursor, until)
                 if (context != historyContext()) return true
                 if (result is NetworkResult.Failure) {
-                    if (historyAccessEnded(result.error)) refuseHistory(result.error)
+                    if (historyAccessEnded(result.error)) refuseHistory(result.error) else catchUpFailures++
                     return true
                 }
+                catchUpFailures = 0
                 val page = (result as NetworkResult.Success).data
                 val newlyRemoved = page.removedRoomIds.toSet() - removedRooms
                 if (newlyRemoved.isNotEmpty()) {
@@ -5084,6 +5199,8 @@ private fun <T> NetworkResult<T>.orThrow(): T =
     }
 
 private const val MAX_CHANGE_PAGES = 100
+private const val CATCH_UP_RETRY_MS = 2_000L
+private const val MAX_CATCH_UP_BACKOFF = 4
 private const val MAX_TOMBSTONES = 2000
 private const val MAX_TIMELINE_MESSAGES = 500
 

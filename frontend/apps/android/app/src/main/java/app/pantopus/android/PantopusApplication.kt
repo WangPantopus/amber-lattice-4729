@@ -21,6 +21,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.components.SingletonComponent
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.io.File
@@ -115,6 +116,9 @@ class PantopusApplication :
                 .okHttpClient()
                 .newBuilder()
                 .cache(null)
+                // Its own line to the server: a screen full of photos took every one of the five connections a host gets,
+                // and a message waited for one of them to finish.
+                .dispatcher(Dispatcher())
                 .build()
         return ImageLoader
             .Builder(this)

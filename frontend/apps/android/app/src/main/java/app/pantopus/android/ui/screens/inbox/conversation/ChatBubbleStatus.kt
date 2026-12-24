@@ -17,8 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -31,12 +33,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+
+/** "Sending..." and, while a photo, video or file goes out, how far it is. Read here, so only this line redraws. */
+@Composable
+private fun sendingLabel(
+    id: String,
+    uploadProgress: StateFlow<Map<String, Float>>?,
+): String {
+    val progress = uploadProgress?.collectAsStateWithLifecycle() ?: return "Sending..."
+    val percent by remember(id, progress) { derivedStateOf { progress.value[id.removePrefix("client_")]?.let { (it * 100).toInt() } } }
+    return percent?.takeIf { it < 100 }?.let { "Sending... $it%" } ?: "Sending..."
+}
 
 /** A send that is accepted sooner shows "Sending..." and then its check, without a spinner flashing in between. */
 internal const val SENDING_INDICATOR_DELAY_MS = 600L
@@ -188,6 +203,7 @@ internal fun SendingIndicator(id: String) {
 internal fun StampRow(
     content: ChatBubbleContent,
     onRetry: () -> Unit,
+    uploadProgress: StateFlow<Map<String, Float>>? = null,
 ) {
     val stamp = content.stamp ?: return
     val raw =
@@ -195,7 +211,7 @@ internal fun StampRow(
             ChatDeliveryState.Read -> "Read $stamp"
             // Delivered is conveyed by the small check icon, not a loud word (RN).
             ChatDeliveryState.Sent, ChatDeliveryState.Delivered -> stamp
-            ChatDeliveryState.Sending -> "Sending..."
+            ChatDeliveryState.Sending -> sendingLabel(content.id, uploadProgress)
             ChatDeliveryState.Queued -> "Queued · retrying"
             ChatDeliveryState.Failed -> "Failed to send"
             ChatDeliveryState.Refused -> "Not sent"
