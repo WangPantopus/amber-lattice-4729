@@ -34,6 +34,9 @@ Anything that changes after this page is agreed is listed here with its date and
   - **`look`** is `food`, or `shop` for something that isn't food. `care_line` is `null` then, unless they named something they avoid. A grocery counts as food.
   - **`by` after midnight,** said in the evening, is tonight's: "00:00" at 6 PM.
   - **Three are priced at a time** (4.3), until one can really be ordered. A shop that can't take this person's order at all doesn't hide the next one.
+  - **`answer_line` for a later pickup** has the time the shop really gets: "They answer within 40 minutes.", or "They answer by 11:30 PM." from an hour on.
+  - **When the time is up before every shop near them was looked at,** the answer is `503` ("We couldn't look just now"), never "nothing".
+  - **A pickup time that ends within ten minutes of being shown** isn't suggested.
 
 ---
 
