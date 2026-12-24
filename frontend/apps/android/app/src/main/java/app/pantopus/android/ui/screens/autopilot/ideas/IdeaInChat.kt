@@ -54,7 +54,11 @@ fun IdeaInChat(
             PlaceQuestion(ideas, state, locate, Modifier.padding(16.dp), kept = true)
             // Asked from an answer: the way back to it.
             if (state.answer != null) {
-                CareTextAction("Not now", ideas::closeQuestion, Modifier.padding(start = 12.dp, bottom = 8.dp).testTag("ideaCard.where.close"))
+                CareTextAction(
+                    "Not now",
+                    ideas::closeQuestion,
+                    Modifier.padding(start = 12.dp, bottom = 8.dp).testTag("ideaCard.where.close"),
+                )
             }
         }
         return
@@ -64,7 +68,12 @@ fun IdeaInChat(
         return
     }
     val answer = state.answer ?: return
-    val elsewhere = DecisionButton(IdeaWords.ELSEWHERE, "elsewhere", enabled = online).takeIf { answer.near != null && answer.want != "done" }
+    val elsewhere =
+        DecisionButton(
+            IdeaWords.ELSEWHERE,
+            "elsewhere",
+            enabled = online,
+        ).takeIf { answer.near != null && answer.want != "done" }
     val idea = answer.idea
     if (idea != null) {
         val another = DecisionButton(IdeaWords.ANOTHER, "another", enabled = online && !state.busy).takeIf { state.canAnother }
@@ -89,10 +98,12 @@ fun IdeaInChat(
         status = state.status(ideas::stop),
         buttons =
             ways.buttons(answer.nearest?.actions.orEmpty()) +
-                (if (said == null) {
-                    listOf(IdeaButton(DecisionButton(IdeaWords.TRY_AGAIN, "try_again", busy = state.busy), filled = false, onClick = ideas::again))
-                } else {
-                    ways.buttons(answer.actions)
-                }) + listOfNotNull(elsewhere?.let { IdeaButton(it, filled = false, onClick = ideas::askWhere) }),
+                (
+                    if (said == null) {
+                        listOf(IdeaButton(DecisionButton(IdeaWords.TRY_AGAIN, "try_again", busy = state.busy), filled = false, onClick = ideas::again))
+                    } else {
+                        ways.buttons(answer.actions)
+                    }
+                ) + listOfNotNull(elsewhere?.let { IdeaButton(it, filled = false, onClick = ideas::askWhere) }),
     )
 }

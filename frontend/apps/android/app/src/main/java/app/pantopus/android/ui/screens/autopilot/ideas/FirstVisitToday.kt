@@ -265,7 +265,11 @@ internal fun PassedCard(
     status = state.status(ideas::stop),
     buttons =
         listOf(
-            IdeaButton(DecisionButton(IdeaWords.ANOTHER, "another", busy = state.busy, enabled = online), filled = true, onClick = ideas::another),
+            IdeaButton(
+                DecisionButton(IdeaWords.ANOTHER, "another", busy = state.busy, enabled = online),
+                filled = true,
+                onClick = ideas::another,
+            ),
         ),
 )
 

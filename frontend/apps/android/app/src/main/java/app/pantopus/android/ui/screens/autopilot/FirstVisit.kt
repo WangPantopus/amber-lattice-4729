@@ -83,7 +83,11 @@ fun FirstVisitQuestion(
 /** In the arrow's place while a choice opens. */
 @Composable
 internal fun ChoiceOpening() =
-    CircularProgressIndicator(color = PantopusColors.appTextMuted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp).testTag("firstVisit.opening"))
+    CircularProgressIndicator(
+        color = PantopusColors.appTextMuted,
+        strokeWidth = 2.dp,
+        modifier = Modifier.size(16.dp).testTag("firstVisit.opening"),
+    )
 
 /** "Where are you?", asked only when the answer needs it, and what happens to what they say. */
 @OptIn(ExperimentalMaterial3Api::class)
