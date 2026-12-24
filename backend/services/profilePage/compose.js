@@ -7,6 +7,7 @@
 const { reaches, readShare } = require('./parts');
 const { offerFor, nameOf } = require('./linkSites');
 const { wallBlock } = require('./wall');
+const { coverOf } = require('./cover');
 
 const INK_LEVEL = { said: 1, signed: 2, seen: 3 };
 const LEVEL_INK = { 1: 'said', 2: 'signed', 3: 'seen' };
@@ -1000,6 +1001,8 @@ function composePage(ctx, sources, extras, { now = new Date(), wall: withWall = 
     first_name: ctx.firstName,
     headline: String(ctx.shown.tagline || '').trim() || null,
     portrait_url: ctx.shown.profile_picture_url || null,
+    // Their own picture for the top, whoever may open the page; the apps draw the sky when there is none.
+    cover: coverOf(ctx.userData),
     seen_as: view === 'member' && ctx.distanceKnown ? SEEN_FROM[ctx.distance] : {
       owner: 'This is your page', household: 'Seen as someone you live with', connection: 'Seen as a connection',
       member: 'Seen as someone on Pantopus', link: null,

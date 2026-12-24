@@ -458,7 +458,7 @@ export type {
   ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileLinkPiece, ProfileShareLink, ProfileMark,
   ProfileLinkCard, ProfileLinkSignIn, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
-  ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
+  ProfileCircleRead, ProfileCircleGroup, ProfileCover, ProfileCoverFrame, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
   ProfileMet, ProfileHandshakeThem, ProfileDistance, ProfileAskBox, ProfileAskAnswer,
 } from './endpoints/profilePage';
 export type { RecordWatch, RecordWatchEvaluation } from './endpoints/recordWatch';

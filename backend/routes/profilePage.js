@@ -5,6 +5,7 @@
  *
  *   GET /api/profile-page/me/share               the owner's parts and what a visitor sees
  *   PUT /api/profile-page/me/share               save the parts of the main link
+ *   PUT | DELETE /api/profile-page/me/cover      the part of the top's picture that shows, or no picture
  *   GET /api/profile-page/id/:id                 the page, by account id
  *   GET /api/profile-page/:username              the page, by the name in the person's link
  *   GET …/piece/:pieceId, …/month/:month         one piece, one month, under the same viewer rules
@@ -32,6 +33,7 @@ const pieces = require('../services/profilePage/pieces');
 const linkSignIn = require('../services/profilePage/linkSignIn');
 const ties = require('../services/profilePage/ties');
 const shelf = require('../services/profilePage/shelf');
+const cover = require('../services/profilePage/cover');
 const knownFor = require('../services/profilePage/knownFor');
 const doorsService = require('../services/profilePage/doors');
 const handshakes = require('../services/profilePage/handshakes');
@@ -51,7 +53,7 @@ function handle(label, run, status = 200) {
       return res.status(status).json(await run(req));
     } catch (err) {
       if (err instanceof profilePage.PageRefusal || err instanceof profilePage.LinkRefusal || err instanceof pieces.PieceRefusal
-        || err instanceof ties.TieRefusal || err instanceof shelf.ShelfRefusal || err instanceof knownFor.KnownForRefusal
+        || err instanceof ties.TieRefusal || err instanceof shelf.ShelfRefusal || err instanceof cover.CoverRefusal || err instanceof knownFor.KnownForRefusal
         || err instanceof doorsService.DoorsRefusal || err instanceof handshakes.HandshakeRefusal
         || err instanceof askService.AskRefusal) {
         return res.status(err.status).json({ error: err.message, code: err.code });
@@ -75,6 +77,9 @@ router.put('/me/work', verifyToken, handle('work-save', (req) => pieces.saveWork
 // The shelf (CONTRACT P3.1).
 router.get('/me/shelf', verifyToken, handle('shelf', (req) => shelf.getShelf(String(req.user.id))));
 router.put('/me/shelf', verifyToken, handle('shelf-save', (req) => shelf.putShelf(String(req.user.id), req.body)));
+// The picture at the top of the page: another part of it, or none (a new one is POST /api/upload/profile-cover).
+router.put('/me/cover', verifyToken, handle('cover-move', (req) => cover.moveCover(String(req.user.id), req.body)));
+router.delete('/me/cover', verifyToken, handle('cover-remove', (req) => cover.removeCover(String(req.user.id))));
 router.get('/me/pieces', verifyToken, handle('pieces', (req) => pieces.listMine(String(req.user.id))));
 router.post('/me/pieces/preview', verifyToken, handle('piece-preview', (req) => pieces.previewPiece(String(req.user.id), req.body)));
 router.post('/me/pieces', verifyToken, handle('piece-make', (req) => pieces.createPiece(String(req.user.id), req.body), 201));
