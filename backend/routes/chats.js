@@ -45,6 +45,9 @@ const {
 } = require('../services/chatGigRoomAccess');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { cardsForChat, withoutCardMarks } = require('../services/chatCards');
+const { react } = require('../services/chatReactions');
+const { clientMetadata } = require('../services/chatMetadata');
+const { chatAttachmentDetails, PREVIEWED_IMAGES } = require('../services/chatAttachments');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
@@ -393,6 +396,7 @@ async function retryMessage(clientMessageId, roomId, senderUserId, actorUserId) 
 
 // `roomRead`: the room's own read (readRoomForWrite, settled) when the caller has one under way.
 async function roomMembership(roomId, userId, asBusinessUserId, { activeOnly = false, roomRead = null } = {}) {
+  if (!isUuid(roomId)) return null; // a bad link, not an outage to retry
   const named = asBusinessUserId && String(asBusinessUserId) !== String(userId);
   // The caller's own row and, when no business is named, the task's business don't depend on each other.
   const taskBusinessRead = named ? null : settle(roomRead
@@ -959,6 +963,7 @@ function loadMessageSenders(messages) {
 
 // The shared direct and task rooms, each with its sync revisions (chatSyncSnapshot).
 async function personChatRooms(userId, otherUserId, asBusinessUserId) {
+  if (!isUuid(otherUserId)) throw Object.assign(new Error('Conversation not found'), { status: 404 });
   if (asBusinessUserId && !await canReplyAsBusiness(asBusinessUserId, userId)) {
     const error = new Error('Access denied');
     error.status = 403;
@@ -2540,6 +2545,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
           file_type: f.file_type,
           ...(f.metadata?.live_video_file_id ? { live_video_file_id: f.metadata.live_video_file_id } : {}),
           ...(f.metadata?.live_photo_file_id ? { live_photo_file_id: f.metadata.live_photo_file_id } : {}),
+          ...(f.metadata?.poster_file_id ? { poster_file_id: f.metadata.poster_file_id } : {}),
+          ...chatAttachmentDetails(f.id, f.mime_type, f.metadata),
         };
       });
     }
@@ -2643,9 +2650,10 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (metadata && typeof metadata === 'object') {
       // Only a reply sent through POST /api/moments/:id/reply names a Moment; a client can't attach a Moment's quote
       // (and with it a link to its picture) to a message of its own.
-      const { moment: _quotedMoment, ...clientMetadata } = metadata;
-      // Nor a card's marks (services/chatCards.js): only the server writes a card.
-      messageData.metadata = withoutCardMarks(clientMetadata);
+      const { moment: _quotedMoment, ...given } = metadata;
+      // Plain values only (services/chatMetadata.js), and no card's marks (services/chatCards.js): only the server
+      // writes a card.
+      messageData.metadata = withoutCardMarks(clientMetadata(given));
     }
     if (replyToId) {
       messageData.reply_to_id = replyToId;
@@ -2784,12 +2792,14 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
       return res.status(400).json({ error: 'Message text is too long' });
     }
     
+    if (!isUuid(messageId)) return res.status(404).json({ error: 'Message not found' });
     // Verify ownership: the person who wrote it, for themselves or for a business they still act for.
-    const { data: message } = await supabaseAdmin
+    const { data: message, error: messageError } = await supabaseAdmin
       .from('ChatMessage')
       .select('user_id, actor_user_id, room_id, type')
       .eq('id', messageId)
-      .single();
+      .maybeSingle();
+    if (messageError) throw chatAccessUnavailable();
 
     const writerIdentities = await messageWriterIdentities(message, userId);
     if (!writerIdentities) {
@@ -2800,21 +2810,24 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     // Someone who left or was removed can no longer rewrite what they said there (a delete still goes through).
     // A business's message already needs the business's active membership (messageWriterIdentities).
     // Read the room and other direct-room members alongside so a block either way stops edits as it stops sends.
-    const [membershipRead, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+    // Its writer's name goes with it, so it is read alongside too.
+    const senderPeople = loadChatPeople([message.user_id], { required: true });
+    senderPeople.catch(() => {});
+    const [membershipRead, room, { data: others, error: othersError }, directMembers] = await Promise.all([
       writerIdentities.length === 0
         ? supabaseAdmin.from('ChatParticipant')
           .select('id').eq('room_id', message.room_id).eq('user_id', userId).eq('is_active', true).maybeSingle()
         : Promise.resolve({ data: { id: true }, error: null }),
-      supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+      readRoomForWrite(message.room_id),
       supabaseAdmin.from('ChatParticipant').select('user_id')
         .eq('room_id', message.room_id).neq('user_id', message.user_id).limit(2),
+      readDirectRoomMembers(message.room_id),
     ]);
     if (membershipRead.error) throw chatAccessUnavailable();
     if (!membershipRead.data) return res.status(403).json({ error: 'Not authorized' });
-    if (await isGigRoomClosedTo(message.room_id, userId, writerIdentities)) {
+    if (!room || (await closedGigRoomIds([room], userId, writerIdentities)).size) {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    if (roomError) throw blockCheckUnavailable();
     if (await isRoomClosedForWrites(message.room_id, room)) {
       return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
     }
@@ -2828,7 +2841,8 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
       }
     }
     // An edit writes too: not in a direct room with a draft or closed business (a delete still goes through).
-    const unpublishedRefusal = await unpublishedRoomRefusal(message.room_id, message.user_id);
+    const unpublishedRefusal = room.type === 'direct'
+      ? await unpublishedDirectRoomRefusal(message.user_id, directMembers.ids, directMembers.unpublished) : null;
     if (unpublishedRefusal) return res.status(403).json(unpublishedRefusal);
 
     const { data: updated, error } = await supabaseAdmin
@@ -2852,12 +2866,12 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
 
     incCounter('chat.message.edited');
     // The edited row names its sender as the room's messages do, so the edit doesn't blank the bubble's name.
-    const [people, moments] = await Promise.all([loadMessageSenders([updated]), momentQuotes([updated])]);
+    const [people, moments] = await Promise.all([senderPeople.catch(() => new Map()), momentQuotes([updated])]);
     // Broadcast via socket
     const io = req.app.get('io');
     if (io && message.room_id) {
       chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: messageId, op: 'UPDATE', v: updated.sync_version },
-        { message: updated, people });
+        { message: updated, room, ...(people.size ? { people } : {}) });
     }
 
     res.json({ message: serializeChatMessageForViewer(updated, { people, viewerId: userId, moments }) });
@@ -2881,13 +2895,15 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
 
     // Prefer explicit soft-delete so message records remain available for audit/disputes.
     // Keep RPC path as fallback for environments that already rely on it.
+    if (!isUuid(messageId)) return res.status(404).json({ error: 'Message not found' });
     const { data: message, error: messageErr } = await supabaseAdmin
       .from('ChatMessage')
-      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type')
+      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type, room:room_id(id, type, gig_id, gig:gig_id(id, user_id, accepted_by))')
       .eq('id', messageId)
-      .single();
+      .maybeSingle();
 
-    if (messageErr || !message) {
+    if (messageErr) throw chatAccessUnavailable();
+    if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
     // A line the server wrote (a plan's note, a money card) stays.
@@ -2897,16 +2913,17 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     if (!writerIdentities) {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    if (await isGigRoomClosedTo(message.room_id, userId, writerIdentities)) {
+    if ((await closedGigRoomIds(message.room ? [message.room] : [], userId, writerIdentities)).size) {
       return res.status(403).json({ error: 'Not authorized' });
     }
     // A deleted message's files go with it: the file route answers 410 for a deleted file, so the
     // other people in the chat can't open them from an old link either. They go first: the message is
     // deleted only once all of them are, so a failure leaves it in place and a repeat delete finishes it.
     const fileIds = [...new Set((Array.isArray(message.attachments) ? message.attachments : [])
-      .map((attachment) => attachment?.id).filter((id) => typeof id === 'string'))];
-    for (const fileId of fileIds) {
-      const { data, error } = await supabaseAdmin.rpc('soft_delete_file', { p_file_id: fileId, p_user_id: userId });
+      .flatMap((attachment) => [attachment?.id, attachment?.poster_file_id]).filter((id) => typeof id === 'string'))];
+    const removals = await Promise.all(fileIds.map((fileId) => supabaseAdmin.rpc('soft_delete_file', { p_file_id: fileId, p_user_id: userId })));
+    for (const [index, { data, error }] of removals.entries()) {
+      const fileId = fileIds[index];
       if (error || (!data?.success && data?.error !== 'File not found or already deleted')) {
         logger.error('Chat attachment delete failed', { requestId: req.requestId, messageId, fileId, error: error?.message || data?.error });
         return res.status(503).json({ error: "Couldn't delete this message's files. Please try again." });
@@ -2941,6 +2958,7 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     res.json({ message: 'Message deleted successfully', sync_version: deletedMessage.sync_version });
     
   } catch (err) {
+    if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Message delete error', { requestId: req.requestId, userId: req.user?.id, messageId: req.params.messageId, error: err.message });
     res.status(500).json({ error: 'Failed to delete message' });
   }
@@ -3537,7 +3555,8 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
 router.get('/conversations/:otherUserId/topics', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
-    const { otherUserId } = req.params;
+    if (!isUuid(req.params.otherUserId)) return res.status(400).json({ error: 'Invalid user' });
+    const otherUserId = req.params.otherUserId.toLowerCase();
 
     const uid1 = userId < otherUserId ? userId : otherUserId;
     const uid2 = userId < otherUserId ? otherUserId : userId;
@@ -3572,98 +3591,13 @@ router.get('/conversations/:otherUserId/topics', verifyToken, async (req, res) =
  */
 router.post('/messages/:messageId/react', verifyToken, reactionLimiter, validate(reactToMessageSchema), async (req, res) => {
   try {
-    const userId = req.user.id;
-    const { messageId } = req.params;
     const { reaction, reacted } = req.body;
-
-    // Verify message exists and is not deleted
-    const { data: message, error: msgErr } = await supabaseAdmin
-      .from('ChatMessage')
-      .select('id, room_id')
-      .eq('id', messageId)
-      .eq('deleted', false)
-      .maybeSingle();
-
-    if (msgErr || !message) {
-      return res.status(404).json({ error: 'Message not found' });
-    }
-
-    // Verify user is an active participant of the room. The room and its other members are read alongside: in a
-    // direct chat, a block either way stops reactions as it stops messages, whether or not the other person is
-    // still active in it.
-    const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
-      supabaseAdmin
-        .from('ChatParticipant')
-        .select('id')
-        .eq('room_id', message.room_id)
-        .eq('user_id', userId)
-        .eq('is_active', true)
-        .maybeSingle(),
-      supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
-      supabaseAdmin.from('ChatParticipant').select('user_id')
-        .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
-    ]);
-
-    if (!participant) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    if (await isGigRoomClosedTo(message.room_id, userId)) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    if (roomError) throw blockCheckUnavailable();
-    if (await isRoomClosedForWrites(message.room_id, room)) {
-      return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
-    }
-    if (room?.type === 'direct') {
-      if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
-      for (const other of others) {
-        if (await isBlocked(userId, other.user_id)) {
-          return res.status(403).json({ error: 'Unable to message this user' });
-        }
-      }
-    }
-
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('MessageReaction')
-      .select('id')
-      .eq('message_id', messageId)
-      .eq('user_id', userId)
-      .eq('reaction', reaction)
-      .maybeSingle();
-    if (existingError) throw existingError;
-
-    // A repeat of the same request (a retry after a lost reply) leaves the asked-for state in place.
-    const wanted = typeof reacted === 'boolean' ? reacted : !existing;
-    if (existing && !wanted) {
-      const { error } = await supabaseAdmin
-        .from('MessageReaction')
-        .delete()
-        .eq('id', existing.id);
-      if (error) throw error;
-    } else if (!existing && wanted) {
-      const { error } = await supabaseAdmin
-        .from('MessageReaction')
-        .insert({ message_id: messageId, user_id: userId, reaction });
-      // A concurrent repeat may have inserted the requested reaction already.
-      if (error && error.code !== '23505') throw error;
-    }
-
+    const { refusal, reactions } = await react({ userId: req.user.id, messageId: req.params.messageId, reaction, reacted });
+    if (refusal) return res.status(refusal.status).json({ error: refusal.error, ...(refusal.code ? { code: refusal.code } : {}) });
     incCounter('chat.reaction.toggled');
-
-    // Build updated reaction summary
-    const summaryMap = await buildReactionSummary([messageId], userId);
-    const reactions = summaryMap.get(messageId) || [];
-
-    // Broadcast via socket
-    const io = req.app.get('io');
-    if (io) {
-      const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', messageId).maybeSingle();
-      if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: messageId, op: 'UPDATE', v: current.sync_version });
-    }
-
     res.json({ reactions });
   } catch (err) {
-    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
+    if (err.status === 503) return res.status(503).json({ error: err.message, code: err.code });
     logger.error('React to message error', { requestId: req.requestId, userId: req.user?.id, messageId: req.params.messageId, error: err.message });
     res.status(500).json({ error: 'Failed to toggle reaction' });
   }
@@ -3723,7 +3657,7 @@ router.get('/messages/:messageId/reactions', verifyToken, async (req, res) => {
 // Allow auth token via query param for contexts where headers can't be set
 // (e.g. React Native <Image source={{ uri }}> or <a href> downloads).
 // The chat image types an upload accepts (s3Service ALLOWED_IMAGE_TYPES; never SVG): served from this API.
-const STREAMED_CHAT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
+const STREAMED_CHAT_IMAGE_TYPES = PREVIEWED_IMAGES;
 
 function tokenFromQuery(req, _res, next) {
   if (!req.headers.authorization && !req.cookies?.pantopus_access && req.query.token) {
@@ -3757,13 +3691,15 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     if (req.query.variant !== undefined && !thumbnail) {
       return res.status(400).json({ error: 'Unknown file variant' });
     }
+    if (!isUuid(fileId)) return res.status(404).json({ error: 'File not found' });
 
     // Look up the file record
-    const { data: file, error: fileErr } = await supabaseAdmin
+    const readFile = (id) => supabaseAdmin
       .from('File')
       .select('id, file_path, file_url, original_filename, mime_type, file_size, metadata, is_deleted, file_type, access_count')
-      .eq('id', fileId)
+      .eq('id', id)
       .maybeSingle();
+    const { data: file, error: fileErr } = await readFile(fileId);
 
     if (fileErr) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
     if (!file) return res.status(404).json({ error: 'File not found' });
@@ -3780,34 +3716,39 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
 
     // Verify the requesting user is an active participant in the room, or acts for a business that is (its inbox
     // shows the room's photos; owners and staff aren't members of their business's rooms)
-    const { data: participant, error: membershipError } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('id')
-      .eq('room_id', roomId)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .maybeSingle();
+    // Every picture in a conversation waits for these, so they are read together and answered in this order.
+    const poster = thumbnail && !STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type) ? file.metadata?.poster_file_id : null;
+    const [{ data: participant, error: membershipError }, room, { data: deletedWith, error: deletedWithError }, posterRead] = await Promise.all([
+      supabaseAdmin
+        .from('ChatParticipant')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .maybeSingle(),
+      readRoomForWrite(roomId),
+      // A deleted message's files are gone for everyone, from a link saved before the delete too, even where the
+      // file itself wasn't marked deleted (an older delete that failed partway, or a file someone else uploaded).
+      // Matched by the stored id (the path's may differ in case, which a JSON match would miss), as a JSON string:
+      // supabase-js sends an array as a Postgres array literal, which a jsonb column refuses.
+      supabaseAdmin
+        .from('ChatMessage')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('deleted', true)
+        .contains('attachments', JSON.stringify([{ id: file.id }]))
+        .limit(1),
+      poster ? readFile(poster) : null,
+    ]);
     if (membershipError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
     const actingFor = participant ? null : await actingBusinessInRoom(roomId, userId);
 
     if (!participant && !actingFor) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
-    if (await isGigRoomClosedTo(roomId, userId, actingFor ? [actingFor] : [])) {
+    if (!room || (await closedGigRoomIds([room], userId, actingFor ? [actingFor] : [])).size) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
-
-    // A deleted message's files are gone for everyone, from a link saved before the delete too, even where the
-    // file itself wasn't marked deleted (an older delete that failed partway, or a file someone else uploaded).
-    // Matched by the stored id (the path's may differ in case, which a JSON match would miss), as a JSON string:
-    // supabase-js sends an array as a Postgres array literal, which a jsonb column refuses.
-    const { data: deletedWith, error: deletedWithError } = await supabaseAdmin
-      .from('ChatMessage')
-      .select('id')
-      .eq('room_id', roomId)
-      .eq('deleted', true)
-      .contains('attachments', JSON.stringify([{ id: file.id }]))
-      .limit(1);
     if (deletedWithError) {
       logger.error('Chat file message check failed', { requestId: req.requestId, fileId, error: deletedWithError.message });
       return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
@@ -3816,8 +3757,15 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
       return res.status(410).json({ error: 'File has been deleted' });
     }
 
+    // A video's preview is the still its sender's app made: a file of its own, in this same room.
+    let preview = file;
     if (thumbnail && !STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type)) {
-      return res.status(415).json({ error: 'Thumbnails are available only for images' });
+      preview = posterRead?.data;
+      if (posterRead?.error) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
+      if (!preview || preview.is_deleted || preview.metadata?.poster_of_file_id !== file.id
+        || String(preview.metadata?.room_id) !== String(roomId) || !STREAMED_CHAT_IMAGE_TYPES.has(preview.mime_type)) {
+        return res.status(415).json({ error: 'This file has no preview' });
+      }
     }
 
     const trackAccess = () => supabaseAdmin
@@ -3830,11 +3778,11 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     // Received media belongs in each client's explicit encrypted,
     // account-scoped store. Generic HTTP/OS image caches must not retain a
     // plaintext copy that outlives sign-out or a room's access generation.
-    if (STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type)) {
+    if (thumbnail || STREAMED_CHAT_IMAGE_TYPES.has(file.mime_type)) {
       let object;
       try {
         if (thumbnail) {
-          const buffer = await require('../services/chatThumbnails').getThumbnail(file);
+          const buffer = await require('../services/chatThumbnails').getThumbnail(preview);
           if (res.destroyed) return;
           trackAccess();
           return res.type('image/webp').set('Content-Length', String(buffer.length)).end(buffer);
