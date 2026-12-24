@@ -12,6 +12,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import { formatCents } from '@/components/money/money';
 
 type Refund = api.admin.ReturnedRefundRow;
 
@@ -88,7 +89,7 @@ function OneRefund({ refund, onChanged, onStale }: { refund: Refund; onChanged: 
   const [problem, setProblem] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const save = async (settled: { settled: true; note: string } | { settled: false }) => {
+  const save = async (settled: { settled: true; owed_cents: number; note: string } | { settled: false }) => {
     if (busy) return;
     setBusy(true);
     setProblem('');
@@ -113,19 +114,22 @@ function OneRefund({ refund, onChanged, onStale }: { refund: Refund; onChanged: 
   };
 
   return (
-    <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid={`admin-refund-${refund.owed > 0 ? 'owed' : refund.settled ? 'settled' : 'done'}`}>
+    <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid={`admin-refund-${refund.owed_cents > 0 ? 'owed' : refund.settled ? 'settled' : 'done'}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 ref={heading} tabIndex={-1} className="text-base font-semibold text-app-text outline-none">{refund.about}</h2>
-        <p className={`text-sm font-semibold ${refund.owed > 0 ? 'text-app-warning' : 'text-app-text-secondary'}`}>
-          {refund.owed > 0 ? `${refund.owed_text} still owed` : refund.settled ? 'Settled another way' : refund.again > 0 ? 'Repaid, waiting for Stripe' : 'Repaid'}
+        <p className={`text-sm font-semibold ${refund.owed_cents > 0 ? 'text-app-warning' : 'text-app-text-secondary'}`}>
+          {refund.owed_cents > 0 ? `${refund.owed_text} still owed` : refund.settled ? 'Settled another way' : refund.again > 0 ? 'Repaid, waiting for Stripe' : 'Repaid'}
         </p>
       </div>
       <p className="mt-1 text-sm text-app-text">{refund.cents_text} came back{refund.returned_at ? ` on ${day(refund.returned_at)}` : ''}.</p>
+      {refund.settled && refund.owed_cents > 0 && <p className="mt-1 text-sm text-app-text">{formatCents(refund.settled_cents)} was settled another way.</p>}
+      {refund.over > 0 && <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-refund-over">{formatCents(refund.over)} may have been paid twice. Check at Stripe.</p>}
+      {refund.dispute && <p className="mt-1 text-sm font-semibold text-app-warning">There is a dispute about this payment: {refund.dispute.replace(/_/g, ' ')}. Look at it before you repay.</p>}
       {refund.repaid.length > 0 && <ul className="mt-1 text-sm text-app-text">{refund.repaid.map((part) => <li key={part.refund_id} className="break-all">{part.text} {REPAID[part.status] ?? part.status} <span className="text-app-text-secondary">({part.refund_id})</span></li>)}</ul>}
       <p className="mt-2 break-all text-xs text-app-text-secondary">Refund {refund.refund_id ?? 'without a Stripe number'} · Payment {refund.payment_id}</p>
-      {refund.log.length > 0 && <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text">{refund.log.map((step) => <li key={`${step.at}${step.did}`} className="break-words">{step.did === 'undone' ? 'Undone' : 'Settled another way'} by {step.by}, {day(step.at)}{step.note ? `: “${step.note}”` : ''}</li>)}</ul>}
+      {refund.log.length > 0 && <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text">{refund.log.map((step) => <li key={`${step.at}${step.did}`} className="break-words">{step.did === 'undone' ? 'Undone' : `${step.text ? `${step.text} settled` : 'Settled'} another way`} by {step.by}, {day(step.at)}{step.note ? `: “${step.note}”` : ''}</li>)}</ul>}
       {writing && refund.can_settle ? (
-        <form className="mt-3" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim()) void save({ settled: true, note: note.trim() }); }}>
+        <form className="mt-3" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim()) void save({ settled: true, owed_cents: refund.owed_cents, note: note.trim() }); }}>
           <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">How was the {refund.owed_text} settled?</label>
           <textarea id={`${id}-note`} autoFocus rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setProblem(''); }} placeholder="Paid by check" className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" />
           <p className="mt-1 text-xs text-app-text-secondary">Only admins read this. The customer’s order says “Settled another way”.</p>
@@ -134,8 +138,12 @@ function OneRefund({ refund, onChanged, onStale }: { refund: Refund; onChanged: 
             <button type="button" disabled={busy} onClick={() => { setWriting(false); setProblem(''); }} className="min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50">Not now</button>
           </div>
         </form>
-      ) : refund.can_settle ? <button type="button" disabled={busy} onClick={() => setWriting(true)} className="mt-3 min-h-[44px] rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover">Settled another way</button>
-        : refund.settled ? <button type="button" disabled={busy} onClick={() => { void undo(); }} className="mt-3 min-h-[44px] rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover">{busy ? 'Saving…' : 'Undo'}</button> : null}
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+          {refund.can_settle ? <button type="button" disabled={busy} onClick={() => setWriting(true)} className="min-h-[44px] rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover">Settled another way</button> : null}
+          {refund.settled ? <button type="button" disabled={busy} onClick={() => { void undo(); }} className="min-h-[44px] rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover">{busy ? 'Saving…' : 'Undo'}</button> : null}
+        </div>
+      )}
       {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
     </li>
   );

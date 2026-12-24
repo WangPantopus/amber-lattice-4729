@@ -960,15 +960,21 @@ export interface ReturnedRefundRow {
   payment_id: string;
   returned_at: string | null;
   cents_text: string;
-  /** Cents nobody has repaid yet. */
-  owed: number;
+  /** Cents nobody has repaid or settled yet. */
+  owed_cents: number;
   owed_text: string;
   /** Cents repaid at Stripe that aren't confirmed yet. */
   again: number;
   settled: boolean;
+  settled_cents: number;
+  /** Cents that may have been paid twice. */
+  over: number;
+  /** Stripe's word for a dispute about the payment. */
+  dispute: string | null;
+  /** Also beside `settled`: what came back later is owed again. */
   can_settle: boolean;
   repaid: { refund_id: string; status: string; text: string }[];
-  log: { did: string; at: string; by: string; note: string | null }[];
+  log: { did: string; text: string | null; at: string; by: string; note: string | null }[];
 }
 
 /** Those still owed first; with `refundId` only that one. */
@@ -976,7 +982,7 @@ export async function getReturnedRefunds(refundId?: string | null): Promise<{ re
   return get('/api/admin/payment-ops/returned-refunds', refundId ? { refund: refundId } : undefined);
 }
 
-/** "Settled another way", with how, or its undo. It moves no money. */
-export async function settleReturnedRefund(id: string, settled: { settled: true; note: string } | { settled: false }): Promise<{ refund: ReturnedRefundRow }> {
+/** "Settled another way", with how and the amount that was on the page (409 OWED_CHANGED when it is another by now), or the undo of all of it. It moves no money. */
+export async function settleReturnedRefund(id: string, settled: { settled: true; owed_cents: number; note: string } | { settled: false }): Promise<{ refund: ReturnedRefundRow }> {
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
