@@ -311,6 +311,13 @@ fun TodayTabScreen(
         },
         pause = viewModel::suspendContent,
     )
+    // The switch went off with Today on show: the older Needs you hasn't been read yet.
+    val simplerOn = simplerToday != null
+    var simplerWasOn by remember { mutableStateOf(simplerOn) }
+    LaunchedEffect(simplerOn) {
+        if (simplerWasOn && !simplerOn) needsYou.load()
+        simplerWasOn = simplerOn
+    }
     RefreshOnStoreChange {
         viewModel.load()
         if (simplerToday != null) simplerToday.recheck() else needsYou.load()
@@ -719,6 +726,7 @@ internal data class TodayEditionUi(
 
 /** The title, date and address, with the side menu at the end of the title line. */
 @Composable
+@Suppress("LongParameterList")
 internal fun TodayHeader(
     placeNow: ZonedDateTime,
     state: TodayTabUiState,

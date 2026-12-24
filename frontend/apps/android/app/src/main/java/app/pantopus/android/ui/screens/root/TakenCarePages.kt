@@ -81,20 +81,23 @@ fun rememberTakenCareHost(
 private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
 /**
- * What a row or a button opens. A plan opens over the page it was tapped on, so Back returns there; the app's own way
- * for a plan's link, made for notifications, moves to the Plans tab.
+ * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were
+ * tapped on, so Back returns there; the app's own way for these links, made for notifications, moves to another tab.
  */
 private fun NavHostController.openLink(link: String) {
-    val plan =
-        when (val to = DeepLinkRouter.resolveString(link).takeIf { DeepLinkRouter.plansEnabled() }) {
-            is DeepLinkRouter.Destination.Plan -> PlansRoutes.plan(to.id, invite = to.invite, open = to.open, spot = to.spot)
-            is DeepLinkRouter.Destination.PlanRequests -> PlansRoutes.requests(to.id)
-            is DeepLinkRouter.Destination.PlanGuests -> PlansRoutes.guests(to.id)
-            is DeepLinkRouter.Destination.PlanCheck -> PlansRoutes.check(to.id)
-            else -> null
-        }
-    if (plan != null) openOnce(plan) else DeepLinkRouter.handle(link)
+    val to = DeepLinkRouter.resolveString(link)
+    val route = to.planRoute() ?: takenCareLinkRoute(to)
+    if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
+
+private fun DeepLinkRouter.Destination.planRoute(): String? =
+    when (val plan = takeIf { DeepLinkRouter.plansEnabled() }) {
+        is DeepLinkRouter.Destination.Plan -> PlansRoutes.plan(plan.id, invite = plan.invite, open = plan.open, spot = plan.spot)
+        is DeepLinkRouter.Destination.PlanRequests -> PlansRoutes.requests(plan.id)
+        is DeepLinkRouter.Destination.PlanGuests -> PlansRoutes.guests(plan.id)
+        is DeepLinkRouter.Destination.PlanCheck -> PlansRoutes.check(plan.id)
+        else -> null
+    }
 
 private fun takenCareRoutes(nav: NavHostController) =
     TakenCareRoutes(
@@ -125,7 +128,9 @@ fun NavGraphBuilder.takenCarePages(
         arguments = listOf(navArgument(TakenCareViewModel.THING_KEY) { type = NavType.StringType }),
     ) { WhileOn(host, back) { CareThingScreen(host.routes) } }
     composable(TakenCarePages.EARLIER) { WhileOn(host, back) { CareEarlierScreen(host.routes) } }
-    composable(TakenCarePages.NEEDS_YOU) { WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink) } }
+    composable(TakenCarePages.NEEDS_YOU) {
+        WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink) }
+    }
 }
 
 @Composable

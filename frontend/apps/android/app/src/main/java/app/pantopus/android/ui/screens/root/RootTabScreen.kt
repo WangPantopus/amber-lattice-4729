@@ -710,6 +710,19 @@ internal fun settingsMemoryRoute(): String = ChildRoutes.SETTINGS_MEMORY
 
 internal fun askAboutTodayRoute(): String = ChildRoutes.askPantopus(AIScreenContext.today(null))
 
+/** The address of what [to] opens, for a link that opens over the page it was tapped on (null: the router's own way). */
+internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
+    when (to) {
+        is DeepLinkRouter.Destination.Assistant ->
+            ChildRoutes.assistantThread(
+                to.nudgeId,
+                to.conversationId,
+            ).takeIf { to.starter == null && to.compose == null && to.surface == null }
+        is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
+        DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        else -> null
+    }
+
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
     const val MY_HOMES = "homes/my-homes"

@@ -64,7 +64,10 @@ data class NeedsNowState(
 
     /** Tasks shown here: "Coming up at home" leaves them out. The one just marked done stays out of both. */
     val taskIds: Set<String>
-        get() = answer?.let { listOfNotNull(it.lead) + it.more }.orEmpty().filter { it.subject?.type == "task" }.mapNotNull { it.subject?.id }.toSet()
+        get() =
+            answer?.let {
+                listOfNotNull(it.lead) + it.more
+            }.orEmpty().filter { it.subject?.type == "task" }.mapNotNull { it.subject?.id }.toSet()
 }
 
 private fun String.epochMs(): Long? = runCatching { Instant.parse(this).toEpochMilli() }.getOrNull()
@@ -107,6 +110,9 @@ class NeedsNow
         private var reading: Job? = null
         private var overTimer: Job? = null
 
+        /** The time the switch turned on ([TakenCareFeature.turns]) that the newest answer belongs to. */
+        private var turnRead = 0
+
         /** The next answer may change what leads: the page has just appeared, was pulled, or the person did something. */
         private var mayMove = true
 
@@ -133,8 +139,10 @@ class NeedsNow
             if (id == homeId) return
             homeId = id
             mayMove = true
+            // The other home's read would only be set aside, and would keep this home's from starting.
+            reading?.cancel()
             val copy = repo.needsTodayCopy(id, OPENS)
-            _state.update { it.copy(answer = null, moreLine = null, fetchedAt = 0L, failed = false) }
+            _state.update { it.copy(answer = null, moreLine = null, fetchedAt = 0L, refreshing = false, failed = false) }
             copy.data?.let { take(it, copy.fetchedAt) }
         }
 
@@ -162,7 +170,9 @@ class NeedsNow
             _state.update { it.copy(refreshing = true) }
             reading =
                 scope.launch {
-                    var stored = repo.needsToday(home, OPENS, force)
+                    // Just switched on: the copy kept may be the old list's, from before.
+                    val turn = feature.turns
+                    var stored = repo.needsToday(home, OPENS, force || turn != turnRead)
                     // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
                     if (stored.data == null && stored.failure == null) stored = repo.needsToday(home, OPENS, force = true)
                     if (asked != account || home != homeId) return@launch
@@ -171,6 +181,7 @@ class NeedsNow
                         feature.serverSaysOff()
                         return@launch
                     }
+                    if (data != null) turnRead = turn
                     _state.update { it.copy(refreshing = false, failed = stored.failure != null) }
                     if (data != null) take(data, stored.fetchedAt)
                 }
@@ -230,6 +241,8 @@ class NeedsNow
         ) {
             val home = action.homeId ?: return
             val task = action.taskId ?: return
+            // A second tap before the page has drawn: this one is done already, and its Undo stands.
+            if (item.id in _state.value.hidden) return
             sendPending()
             val timer =
                 scope.launch {
@@ -277,7 +290,7 @@ class NeedsNow
         ) {
             val plan = action.planId ?: return
             val coming = action.coming ?: return
-            if (_state.value.busy != null) return
+            if (_state.value.busy != null || item.id in _state.value.hidden) return
             val asked = account
             _state.update { it.copy(busy = busyKey(item, action), message = null) }
             scope.launch {
@@ -329,6 +342,13 @@ class NeedsNow
                 )
 
             /** What this build really opens, by its own router: nothing it can't open may lead. */
-            val OPENS: String by lazy { (LINKS.filter { (_, link) -> DeepLinkRouter.opensInApp(link) }.map { it.first } + "pickup_days").joinToString(",") }
+            val OPENS: String by lazy {
+                (
+                    LINKS.filter {
+                            (_, link) ->
+                        DeepLinkRouter.opensInApp(link)
+                    }.map { it.first } + "pickup_days"
+                ).joinToString(",")
+            }
         }
     }

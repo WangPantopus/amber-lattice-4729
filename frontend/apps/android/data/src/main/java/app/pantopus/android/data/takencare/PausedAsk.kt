@@ -33,4 +33,10 @@ class PausedAsk
         fun close() {
             _open.value = false
         }
+
+        /** Another account, or the switch went off: what the last one's answers said says nothing here. */
+        fun reset() {
+            everythingPaused = false
+            close()
+        }
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -48,6 +49,7 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -108,6 +110,7 @@ class NeedsYouActions internal constructor(
                 label = action.label,
                 filled = action.style == "filled",
                 busy = busy == NeedsNow.busyKey(item, action),
+                sends = action.kind in SENDS,
                 enabled = busy == null && (online || action.kind !in SENDS),
                 onClick = { run(item, action) },
             )
@@ -165,7 +168,11 @@ fun rememberNeedsYouActions(
             onDismissRequest = { cantCome = null },
             containerColor = PantopusColors.appSurface,
             title = { Text("Can't make it?") },
-            text = { Text("We'll tell your host, and your spot goes to the next person waiting. You'll lose the plan's details and the chat.") },
+            text = {
+                Text(
+                    "We'll tell your host, and your spot goes to the next person waiting. You'll lose the plan's details and the chat.",
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -224,10 +231,11 @@ class SimplerToday internal constructor(
     fun Card(modifier: Modifier) {
         val ui = nowUi()
         val line = state.takingCare?.line
+        val settled = rememberSettled(state.items.firstOrNull()?.id)
         if (ui == null && line == null) return
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ui?.let { NeedsYouNow(it) }
-            line?.let { TakingCareLine(it, routes.onOpenTakenCare) }
+            line?.let { TakingCareLine(it, settled(routes.onOpenTakenCare)) }
         }
     }
 
@@ -247,7 +255,12 @@ class SimplerToday internal constructor(
                 NeedsYouNowUi.Lead(
                     lead.toLead(actions.buttons(lead, state.busy, online), actions.open(lead)),
                     // The app's own count once it took something away: no "next by", which only the server knows.
-                    (if (state.tookAway) "$rest more" else state.moreLine)?.takeIf { rest > 0 }?.let { NeedsYouMoreUi(it, routes.onOpenNeeds) },
+                    (if (state.tookAway) "$rest more" else state.moreLine)?.takeIf { rest > 0 }?.let {
+                        NeedsYouMoreUi(
+                            it,
+                            routes.onOpenNeeds,
+                        )
+                    },
                     unchecked(COULDNT_CHECK_ALL, null).takeIf { answer.state == PARTIAL },
                 )
             // Everything it had was done or has passed: what is left to say is the next answer's.
@@ -325,8 +338,15 @@ fun rememberSimplerToday(
             needs.appeared()
         }
     }
-    LifecycleResumeEffect(needs) { onPauseOrDispose { needs.leftPage() } }
+    SendDoneOnLeaving(needs)
     return SimplerToday(needs, known, state, actions, routes, online)
+}
+
+/** The person left the page or the app, so a task marked done is done. Turning the phone isn't leaving. */
+@Composable
+internal fun SendDoneOnLeaving(needs: NeedsNow) {
+    val activity = LocalContext.current.activity()
+    LifecycleResumeEffect(needs) { onPauseOrDispose { if (activity?.isChangingConfigurations != true) needs.leftPage() } }
 }
 
 /** "Done" with Undo, and "That didn't save": over the bottom of the page. */
@@ -399,7 +419,10 @@ fun SkyShape(
     house: Boolean = false,
 ) {
     Box(
-        modifier = modifier.fillMaxWidth().height(if (house) 320.dp else 188.dp).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
+        modifier =
+            modifier.fillMaxWidth().height(
+                if (house) 320.dp else 188.dp,
+            ).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
         contentAlignment = Alignment.Center,
     ) {
         if (failed) PantopusIconImage(PantopusIcon.CloudOff, null, size = 34.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)

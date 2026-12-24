@@ -1044,7 +1044,11 @@ private fun DrawerRow(
             modifier = Modifier.weight(1f),
         )
         if (item.count > 0) {
-            DrawerCount(count = item.count, tag = "navDrawer.item.${item.slug}.count")
+            DrawerCount(
+                count = item.count,
+                tag = "navDrawer.item.${item.slug}.count",
+                plain = item.destination == NavigationDrawerDestination.TakenCareOf,
+            )
         }
         if (item.isActive) {
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(PantopusColors.primary600))
@@ -1102,12 +1106,18 @@ private fun DrawerGroupRow(
     }
 }
 
-/** The number beside a row: a filled pill, "99+" past 99. */
+/** The number beside a row: a filled pill, "99+" past 99. [plain]: only how many there are, with nothing waiting. */
 @Composable
 private fun DrawerCount(
     count: Int,
     tag: String,
+    plain: Boolean = false,
 ) {
+    val words = if (count > 99) "99+" else count.toString()
+    if (plain) {
+        Text(words, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.magic, modifier = Modifier.testTag(tag))
+        return
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -1119,7 +1129,7 @@ private fun DrawerCount(
                 .testTag(tag),
     ) {
         Text(
-            text = if (count > 99) "99+" else count.toString(),
+            text = words,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appTextInverse,

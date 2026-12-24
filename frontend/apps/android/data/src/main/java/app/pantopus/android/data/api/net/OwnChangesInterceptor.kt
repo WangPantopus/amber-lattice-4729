@@ -7,9 +7,10 @@ import okhttp3.Response
 import javax.inject.Provider
 
 /**
- * What the person has just done on this phone with an order, a booking, a bill, a letter or something Pantopus does for them, told to the screens' store in
- * one place: the server's `sync:changed` names no such topic, and those screens call their routes directly. After a write
- * the server accepted, the entries that list such things (Today's Needs you) are read again when they are next on show.
+ * What the person has just done on this phone with an order, a booking, a bill, a letter or something Pantopus does
+ * for them, told to the screens' store in one place: the server's `sync:changed` names no such topic, and those
+ * screens call their routes directly. After a write the server accepted, the entries that list such things (Today's
+ * Needs you) are read again when they are next on show.
  */
 class OwnChangesInterceptor(
     private val origin: ApiOrigin,

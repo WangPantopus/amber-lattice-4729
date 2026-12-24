@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming")
+@file:Suppress("PackageNaming", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.settings.rules
 
@@ -84,7 +84,11 @@ fun TakenCareScreen(
             modifier = Modifier.testTag("takenCare.page"),
             refreshing = false,
             onRefresh = viewModel::load,
-            action = data?.takeIf { it.count > 0 || it.paused != null }?.let { page -> { place -> PauseAll(page, work, online, place, viewModel) { asksPause = true } } },
+            action =
+                data?.takeIf { it.count > 0 || it.paused != null }?.let {
+                        page ->
+                    { place -> PauseAll(page, work, online, place, viewModel) { asksPause = true } }
+                },
         ) {
             when {
                 // Offline with nothing kept, there is nothing to wait for.
@@ -163,6 +167,7 @@ private fun PauseAll(
 
 /** The page about one thing: what it does, what happens next, its buttons, and what happened lately. */
 @Composable
+@Suppress("CyclomaticComplexMethod") // each part of the page is there or not
 fun CareThingScreen(
     routes: TakenCareRoutes,
     viewModel: TakenCareViewModel = hiltViewModel(),
@@ -249,7 +254,8 @@ fun CareEarlierScreen(
             state.items.isEmpty() ->
                 Text("Nothing here yet", fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary)
             else -> {
-                val actions = TakenCareActions({ row -> state.items.firstOrNull { it.id == row.id }?.link?.let(routes.onOpenLink) }, {}, {}, {})
+                val actions =
+                    TakenCareActions({ row -> state.items.firstOrNull { it.id == row.id }?.link?.let(routes.onOpenLink) }, {}, {}, {})
                 daysOf(state.items).forEach { (day, items) ->
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text(
@@ -339,7 +345,11 @@ fun CareQuestion(
         text = words.body?.let { { Text(it) } },
         confirmButton = {
             TextButton(onClick = onYes, modifier = Modifier.testTag("care.question.yes")) {
-                Text(words.yes, color = if (destructive) PantopusColors.error else PantopusColors.primary600, fontWeight = FontWeight.SemiBold)
+                Text(
+                    words.yes,
+                    color = if (destructive) PantopusColors.error else PantopusColors.primary600,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         },
         dismissButton = {
@@ -387,36 +397,35 @@ private fun AICareReceiptDto.toUi() =
 private fun AICareRowDto.toThing(
     work: TakenCareWork,
     online: Boolean,
-) =
-    CareThingUi(
-        title = title,
-        sentence = detail?.sentence.orEmpty(),
-        // Off, or with no time of its own, the line of its row says where it stands.
-        nextTitle = detail?.next ?: line,
-        nextWords = detail?.note,
-        controls =
-            controls.filter { it.isKnown }.map { control ->
-                CareControlUi(
-                    key = control.kind,
-                    label = if (work.control == TakenCareViewModel.workKey(this, control)) "Saving…" else control.label,
-                    filled = control.style == "filled",
-                    destructive = control.style == "destructive",
-                    busy = work.control == TakenCareViewModel.workKey(this, control),
-                    enabled = work.control == null && (online || control.kind == "open"),
-                )
-            },
-        lately =
-            lately.mapIndexed { index, run ->
-                CareRowUi(
-                    index.toString(),
-                    careIcon(kind),
-                    CareTone.Sky,
-                    run.day,
-                    run.line,
-                    opens = run.link?.let(DeepLinkRouter::canRoute) == true,
-                )
-            },
-    )
+) = CareThingUi(
+    title = title,
+    sentence = detail?.sentence.orEmpty(),
+    // Off, or with no time of its own, the line of its row says where it stands.
+    nextTitle = detail?.next ?: line,
+    nextWords = detail?.note,
+    controls =
+        controls.filter { it.isKnown }.map { control ->
+            CareControlUi(
+                key = control.kind,
+                label = if (work.control == TakenCareViewModel.workKey(this, control)) "Saving…" else control.label,
+                filled = control.style == "filled",
+                destructive = control.style == "destructive",
+                busy = work.control == TakenCareViewModel.workKey(this, control),
+                enabled = work.control == null && (online || control.kind == "open"),
+            )
+        },
+    lately =
+        lately.mapIndexed { index, run ->
+            CareRowUi(
+                index.toString(),
+                careIcon(kind),
+                CareTone.Sky,
+                run.day,
+                run.line,
+                opens = run.link?.let(DeepLinkRouter::canRoute) == true,
+            )
+        },
+)
 
 /** A kind this build doesn't know gets the assistant's own sign and works like any other. */
 private fun careIcon(kind: String): PantopusIcon =

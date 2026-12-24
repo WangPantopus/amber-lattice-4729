@@ -19,9 +19,13 @@ import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -68,7 +72,15 @@ class TakenCareViewModel
         /** The one thing this page is about; null on the list. */
         val thingId: String? = savedState.get<String>(THING_KEY)
 
-        val page: StateFlow<Stored<AITakenCareResponse>> = repo.pageState()
+        /** Moves when the page is read, so it follows the entry the store holds now, not one it has let go. */
+        private val looks = MutableStateFlow(0)
+
+        /** Collected for as long as this page exists: the store trims, in the background, what nobody is looking at. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val page: StateFlow<Stored<AITakenCareResponse>> =
+            looks
+                .flatMapLatest { repo.pageState() }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, repo.pageState().value)
 
         private val _work = MutableStateFlow(TakenCareWork())
         val work: StateFlow<TakenCareWork> = _work.asStateFlow()
@@ -91,6 +103,7 @@ class TakenCareViewModel
         }
 
         private suspend fun readNow(force: Boolean) {
+            looks.update { it + 1 }
             val stored = repo.page(force)
             if (stored.failure == NetworkError.NotFound) feature.serverSaysOff()
         }
@@ -212,7 +225,12 @@ class CareEarlierViewModel
                     is NetworkResult.Success ->
                         _state.update { old ->
                             val kept = if (before == null) emptyList() else old.items
-                            CareEarlierState((kept + result.data.items).distinctBy { it.id }, result.data.nextBefore, loading = false, loaded = true)
+                            CareEarlierState(
+                                (kept + result.data.items).distinctBy { it.id },
+                                result.data.nextBefore,
+                                loading = false,
+                                loaded = true,
+                            )
                         }
                     is NetworkResult.Failure -> {
                         if (result.error == NetworkError.NotFound) feature.serverSaysOff()

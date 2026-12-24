@@ -1,3 +1,5 @@
+@file:Suppress("MagicNumber")
+
 package app.pantopus.android.ui.components
 
 import androidx.compose.foundation.background
@@ -158,7 +160,7 @@ fun CareTextAction(
 
 /** One thing in a list: what it is, one line about it, and the way to it (or a quiet action of its own). */
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "CyclomaticComplexMethod") // each part is optional
 fun CareRow(
     /** Null: words alone, as in "Lately". */
     icon: PantopusIcon?,
@@ -222,7 +224,13 @@ fun CareRow(
         if (!large) note?.let { RowNote(it) }
         when {
             trailing != null -> if (!large && !trailingBelow) trailing()
-            onClick != null && chevron -> PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
+            onClick != null && chevron ->
+                PantopusIconImage(
+                    PantopusIcon.ChevronRight,
+                    null,
+                    size = 18.dp,
+                    tint = PantopusColors.appTextMuted,
+                )
         }
     }
 }

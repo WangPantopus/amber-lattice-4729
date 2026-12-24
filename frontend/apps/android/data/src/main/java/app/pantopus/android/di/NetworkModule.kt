@@ -345,6 +345,7 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // one per interceptor
     fun provideOkHttpClient(
         authInterceptor: AuthInterceptor,
         deviceIdentityInterceptor: DeviceIdentityInterceptor,

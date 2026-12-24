@@ -56,8 +56,7 @@ private val AI_CARDS =
  * [AI_CARDS] with the drafts this build opens in the app's own composers: a Moment, a letter and a Christmas card
  * (Pantopus AI everywhere contract, section 3). The chat and the history requests send the same list.
  */
-private fun aiCards(askBar: Boolean): List<String> =
-    AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar }
+private fun aiCards(askBar: Boolean): List<String> = AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar }
 
 /**
  * Added to `cards` while `taken_care_of` is on: Today has the one Ask bar and the Taken care of page, so the assistant

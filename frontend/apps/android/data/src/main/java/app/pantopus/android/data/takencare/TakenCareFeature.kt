@@ -32,6 +32,7 @@ class TakenCareFeature
     constructor(
         private val api: MomentsApi,
         private val auth: AuthRepository,
+        private val pausedAsk: PausedAsk,
         @ApplicationContext context: Context,
     ) {
         private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -46,6 +47,16 @@ class TakenCareFeature
         /** The simpler Today is on for the signed-in person (off while signed out). */
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
+        /** How many times it has turned on: what was read before the latest may still be in the old shape. */
+        @Volatile var turns: Int = 0
+            private set
+
+        @Synchronized
+        private fun set(on: Boolean) {
+            if (on && !_on.value) turns++
+            _on.value = on
+        }
+
         /** Starts following sign-in and sign-out. Safe to call more than once. */
         @Synchronized
         fun start() {
@@ -57,7 +68,8 @@ class TakenCareFeature
                     if (id == userId) return@collect
                     userId = id
                     reading?.cancel()
-                    _on.value = id != null && prefs.getBoolean(id, false)
+                    pausedAsk.reset()
+                    set(id != null && prefs.getBoolean(id, false))
                     if (id != null) refresh()
                 }
             }
@@ -65,14 +77,16 @@ class TakenCareFeature
 
         /**
          * The server answered one of the new requests as if the switch were off (contract section 1): the old screens come
-         * back at once, and the switch is read again.
+         * back at once and stay until the app next comes to the foreground: two servers that disagree for a moment, as
+         * during a release, must not turn Today over and back.
          */
         fun serverSaysOff() {
             val id = userId ?: return
             if (!_on.value) return
+            reading?.cancel()
+            pausedAsk.reset()
             prefs.edit().putBoolean(id, false).apply()
-            _on.value = false
-            refresh()
+            set(false)
         }
 
         /** The app came to the foreground: read the switch again. */
@@ -88,7 +102,7 @@ class TakenCareFeature
                     // An account switch while the read ran: its answer isn't this account's.
                     if (userId != id) return@launch
                     prefs.edit().putBoolean(id, answer).apply()
-                    _on.value = answer
+                    set(answer)
                 }
         }
 

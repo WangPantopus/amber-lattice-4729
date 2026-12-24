@@ -47,8 +47,8 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 
 /**
  * Everything that needs the person, by when (`taken_care_of`; contract section 3): the page behind "2 more, next by 7:40".
- * The order, the headings and the sentences are the server's. A row with one button does what it says; a row with two
- * opens in place to show them.
+ * The order, the headings and the sentences are the server's. A row whose one button only opens something is that
+ * button; any other opens in place to show them.
  */
 @Composable
 fun NeedsYouScreen(
@@ -72,8 +72,9 @@ fun NeedsYouScreen(
         )
     LifecycleResumeEffect(needs) {
         needs.appeared()
-        onPauseOrDispose { needs.leftPage() }
+        onPauseOrDispose {}
     }
+    SendDoneOnLeaving(needs)
     RefreshOnStoreChange { needs.recheck() }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var pulled by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +135,15 @@ private fun NeedsYouGroups(
 ) {
     val titles = state.answer?.groups.orEmpty()
     val known = titles.map { it.key }.toSet()
-    val groups = titles.map { it.title to state.items.filter { item -> item.group == it.key } } + (null to state.items.filterNot { it.group in known })
+    val groups =
+        titles.map {
+            it.title to
+                state.items.filter {
+                        item ->
+                    item.group == it.key
+                }
+        } + (null to state.items.filterNot { it.group in known })
+    val settled = rememberSettled(state.items.map { it.id })
     groups.filter { it.second.isNotEmpty() }.forEach { (title, items) ->
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             title?.let {
@@ -147,12 +156,21 @@ private fun NeedsYouGroups(
                     modifier = Modifier.padding(horizontal = 2.dp).semantics { heading() },
                 )
             }
-            CareRows(items) { item -> NeedsYouListRow(item, actions.buttons(item, state.busy, online), actions.open(item), open == item.id) { onToggle(item.id) } }
+            CareRows(items) { item ->
+                NeedsYouListRow(
+                    item,
+                    actions.buttons(item, state.busy, online).map { it.copy(onClick = settled(it.onClick)) },
+                    actions.open(item)?.let(settled),
+                    open == item.id,
+                    settled { onToggle(item.id) },
+                )
+            }
         }
     }
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod") // folded or opened, one button or two
 private fun NeedsYouListRow(
     item: AINeedsTodayItemDto,
     buttons: List<NeedsYouButtonUi>,
@@ -161,13 +179,14 @@ private fun NeedsYouListRow(
     onToggle: () -> Unit,
 ) {
     val words = item.line ?: item.subtitle
-    if (buttons.size < 2) {
+    // One button that only opens something is the row itself; one that changes something is always a button of its own.
+    if (buttons.size < 2 && buttons.none { it.sends }) {
         CareRow(
             needsNowIcon(item.type),
             needsNowTone(item.type),
             item.title,
             words,
-            buttons.firstOrNull()?.onClick ?: onOpen,
+            onOpen ?: buttons.firstOrNull()?.onClick,
             Modifier.testTag("needsYou.row.${item.type}"),
         )
         return
@@ -179,7 +198,11 @@ private fun NeedsYouListRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = toggleWords(open).takeIf { opens == null } ?: "Open it", onClick = opens ?: onToggle)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = toggleWords(open).takeIf { opens == null } ?: "Open it",
+                        onClick = opens ?: onToggle,
+                    )
                     .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
                     .padding(horizontal = 16.dp)
                     .heightIn(min = 56.dp)
