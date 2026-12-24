@@ -7,8 +7,15 @@ import { getApiBaseUrl, linkPreview } from '@pantopus/api';
 const FIRST_LINK = /https?:\/\/[^\s<>"']+/i;
 const OURS = /^(www\.)?pantopus\.com$/i;
 
+/** A link without the punctuation a sentence ends it with. Counted from the end: a pattern takes far longer on a run of ")". */
+function withoutEnding(link: string): string {
+  let end = link.length;
+  while (end > 0 && '.,!?;:)]}'.includes(link[end - 1])) end -= 1;
+  return link.slice(0, end);
+}
+
 export function outsideLink(text: string): string | null {
-  const found = FIRST_LINK.exec(text)?.[0].replace(/[.,!?;:)\]}]+$/, '');
+  const found = withoutEnding(FIRST_LINK.exec(text)?.[0] ?? '');
   if (!found) return null;
   try {
     const { host, href } = new URL(found);

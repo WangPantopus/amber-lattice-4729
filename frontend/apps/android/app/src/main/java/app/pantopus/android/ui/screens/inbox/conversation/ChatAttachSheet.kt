@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -51,8 +50,11 @@ internal class ChatAttachActions(
     val onPhotos: () -> Unit,
     val onDocument: () -> Unit,
     val onLocation: () -> Unit,
-    val onGig: () -> Unit,
-    val onListing: () -> Unit,
+    /** Anything of the person's in Pantopus, and asking the other person for something: not in the assistant's or a fan's chat. */
+    val onPantopus: (() -> Unit)? = null,
+    val onAsk: (() -> Unit)? = null,
+    /** The other person's first name, in a one-to-one chat. */
+    val otherName: String? = null,
     /** A business's chat with a customer: "Send invoice" (money loop, Dec 3). */
     val onSendInvoice: (() -> Unit)? = null,
     /** A business's chat with a customer: "Send quote" (Wave C). */
@@ -71,12 +73,23 @@ internal fun chatAttachItems(actions: ChatAttachActions): List<ChatAttachItem> =
             ChatAttachItem("Photos", PantopusIcon.Image, successBg, success, onSelect = actions.onPhotos),
             ChatAttachItem("Location", PantopusIcon.MapPin, errorBg, error, onSelect = actions.onLocation),
             ChatAttachItem("Document", PantopusIcon.FileText, primary50, primary600, onSelect = actions.onDocument),
-            // Launch cut #4 (Open Gigs): no task offers into a chat.
-            ChatAttachItem("Task", PantopusIcon.Briefcase, businessBg, business, onSelect = actions.onGig)
-                .takeIf { LaunchFeatures.openGigs },
-            // Launch cut #3 (Marketplace): no listing offers into a chat.
-            ChatAttachItem("Marketplace", PantopusIcon.ShoppingBag, successBg, success, onSelect = actions.onListing)
-                .takeIf { LaunchFeatures.marketplace },
+            // Everything else in Pantopus is behind these two: the server lists it, so a new kind needs no entry here.
+            actions.onPantopus?.let {
+                ChatAttachItem("Send from Pantopus", PantopusIcon.LayoutGrid, primary50, primary600, "chatAttach.pantopus", it)
+            },
+            actions.onAsk?.let {
+                ChatAttachItem(
+                    actions.otherName?.let {
+                            name ->
+                        "Ask $name for something"
+                    } ?: "Ask for something",
+                    PantopusIcon.Hand,
+                    businessBg,
+                    business,
+                    "chatAttach.ask",
+                    it,
+                )
+            },
             actions.onRequestMoney?.let {
                 ChatAttachItem("Request money", PantopusIcon.ReceiptText, primary50, primary600, "chatAttach.requestMoney", it)
             },
@@ -170,8 +183,9 @@ private fun AttachGridOption(
             text = item.label,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
             color = PantopusColors.appTextStrong,
-            maxLines = 1,
+            maxLines = 3,
         )
     }
 }

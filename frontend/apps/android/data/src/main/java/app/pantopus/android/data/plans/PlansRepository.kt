@@ -55,6 +55,7 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.data.store.StoreTopics
 import app.pantopus.android.data.store.Stored
+import app.pantopus.android.data.takencare.PausedAsk
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.delay
 import okhttp3.MediaType.Companion.toMediaType
@@ -85,6 +86,8 @@ class PlansRepository
         private val store: ScreenStore,
         private val tokens: TokenStorage,
         private val moshi: Moshi,
+        // Nullable so tests can construct without it; Hilt always supplies the singleton.
+        private val pausedAsk: PausedAsk? = null,
     ) {
         /** Public cards seen lately, so a plan opened from the map or a list shows its card at once. */
         private val cards =
@@ -372,7 +375,10 @@ class PlansRepository
 
         suspend fun create(body: CreatePlanBody): NetworkResult<PlanDto> {
             val session = cacheSession()
-            return write { api.create(body) }.also { rememberResult(it, session) }
+            return write { api.create(body) }.also {
+                rememberResult(it, session)
+                if (body.repeat != null) startedRepeating(it)
+            }
         }
 
         suspend fun update(
@@ -380,7 +386,15 @@ class PlansRepository
             body: UpdatePlanBody,
         ): NetworkResult<PlanDto> {
             val session = cacheSession()
-            return write(id) { api.update(id, body) }.also { rememberResult(it, session) }
+            return write(id) { api.update(id, body) }.also {
+                rememberResult(it, session)
+                if (body.repeat != null) startedRepeating(it)
+            }
+        }
+
+        /** A plan of the person's own set to repeat while everything is paused waits with the rest (`taken_care_of`). */
+        private fun startedRepeating(result: NetworkResult<PlanDto>) {
+            if (result is NetworkResult.Success && result.data.business == null) pausedAsk?.repeatStarted()
         }
 
         suspend fun cancel(

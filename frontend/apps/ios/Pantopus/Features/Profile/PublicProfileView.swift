@@ -33,6 +33,7 @@ public struct PublicProfileView: View {
     @State var shareURL: URL?
     /// The profile's link is being shared from the top bar's own Share, or on an iPad from its ⋯ (`linkShareSheet`).
     @State var sharesTheirProfile = false
+    @State var sendingInChat: ChatItemRef?
     /// The "Pick a username for your link" sheet, asked before the first share.
     @State var usernameShare: UsernameShareSheetModel?
     /// The Connect sheet: the note, Send request, or just follow.
@@ -171,6 +172,7 @@ public struct PublicProfileView: View {
         } message: {
             Text("You'll be able to see each other's posts and message each other again. They aren't notified.")
         }
+        .sendsInChat($sendingInChat)
         .sheet(isPresented: $showReportSheet) {
             reportSheet
         }
@@ -738,6 +740,10 @@ public struct PublicProfileView: View {
             isPresented: place.isPresented($viewModel.showOverflow),
             titleVisibility: .hidden
         ) {
+            if !viewModel.isOwnProfileLoaded, viewModel.hasSignedInViewer, viewModel.connection != .blocked,
+               let id = viewModel.postCards.profileUserId {
+                Button("Send in a chat") { sendingInChat = ChatItemRef(kind: "person", id: id) }
+            }
             // The header's "Share profile" opens this sheet, so it shares first.
             if let url = viewModel.profileShareURL {
                 Button("Share profile") {

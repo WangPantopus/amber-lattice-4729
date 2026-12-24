@@ -170,11 +170,15 @@ function weeklyRow(rule, { plan, runs, now, state }) {
 
 function pickupRow(rule, { name, next, runs, now, state }) {
   const day = next && dayWords(next.day, now);
+  // A day that needs its date is said by its evening: "Wednesday evening, December 30".
+  const evening = next && day.includes(',') ? inZone(next.at, now.zoneName) : null;
+  const when = evening && `${evening.toFormat('cccc')} evening, ${monthDay(evening, now)}`;
+  const kinds = next && listed(next.kinds.map((kind) => PICKUP_WORDS[kind]));
   return row({
     id: `rule:${rule.id}`, kind: 'pickup_reminder', title: `Pickup reminder for ${name}`, at: next?.at || null,
-    line: !next ? 'The evening before each pickup day' : `The evening before ${day}'s pickup`,
+    line: !next ? 'The evening before each pickup day' : when || `The evening before ${day}'s pickup`,
     sentence: sentence(rule.summary),
-    next: next ? `Next: the evening before ${day}, ${listed(next.kinds.map((kind) => PICKUP_WORDS[kind]))}` : null,
+    next: !next ? null : when ? `Next: ${when}, for ${kinds}` : `Next: the evening before ${day}, ${kinds}`,
     note: `${capital(name)} gets a notification and sees that you set it. Only days your household set count.`,
     lately: latelyOf(rule.kind, runs, now),
     controls: [

@@ -485,52 +485,6 @@ public struct ChatListingOfferCard: Sendable, Hashable {
     }
 }
 
-/// Share-sheet row for attaching a gig to chat.
-public struct ChatShareGigOption: Identifiable, Sendable, Hashable {
-    public let id: String
-    public let title: String
-    public let category: String?
-    public let price: Double?
-    public let status: String?
-
-    public init(id: String, title: String, category: String?, price: Double?, status: String?) {
-        self.id = id
-        self.title = title
-        self.category = category
-        self.price = price
-        self.status = status
-    }
-}
-
-/// Share-sheet row for attaching a listing to chat.
-public struct ChatShareListingOption: Identifiable, Sendable, Hashable {
-    public let id: String
-    public let title: String
-    public let category: String?
-    public let price: Double?
-    public let isFree: Bool
-    public let condition: String?
-    public let imageURL: String?
-
-    public init(
-        id: String,
-        title: String,
-        category: String?,
-        price: Double?,
-        isFree: Bool,
-        condition: String?,
-        imageURL: String?
-    ) {
-        self.id = id
-        self.title = title
-        self.category = category
-        self.price = price
-        self.isFree = isFree
-        self.condition = condition
-        self.imageURL = imageURL
-    }
-}
-
 /// A file sent to the assistant: its name and size for the bubble's chip.
 /// The file itself isn't kept; the server deletes it once it has read it.
 public struct ChatSentFile: Sendable, Hashable {
@@ -544,6 +498,14 @@ public struct ChatSentFile: Sendable, Hashable {
 }
 
 /// Per-bubble render model.
+/// A message about something in Pantopus: what it points to, the card it carried, and its words for when there is none.
+public struct ChatItemBubble: Sendable, Hashable {
+    public let messageId: String
+    public let ref: ChatItemRef?
+    public let card: ChatItemCardDTO?
+    public let words: String
+}
+
 public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
     public enum Body: Sendable, Hashable {
         case text(String)
@@ -565,6 +527,8 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
         case locationCard(ChatLocationCard)
         case gigOfferCard(ChatGigOfferCard)
         case listingOfferCard(ChatListingOfferCard)
+        /// Anything else in Pantopus someone sent or asked for.
+        case item(ChatItemBubble)
         case systemLink(label: String, sub: String, accent: SystemLinkAccent)
         /// Structured AI reply: prose plus an optional inline estimate
         /// card. Renders wider than a plain bubble with a "Pantopus AI"
@@ -612,6 +576,8 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
     public let aiLinks: [ChatAILink]
     /// A reply to a Moment: the quote above the text.
     public let momentQuote: ChatMomentQuote?
+    /// The card of a Pantopus link in the message's words, under them.
+    public let linkedItem: ChatItemBubble?
 
     public init(
         id: String,
@@ -630,7 +596,8 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
         senderAvatarURL: URL? = nil,
         aiLinks: [ChatAILink] = [],
         attachments: [ChatAttachmentDTO] = [],
-        momentQuote: ChatMomentQuote? = nil
+        momentQuote: ChatMomentQuote? = nil,
+        linkedItem: ChatItemBubble? = nil
     ) {
         self.id = id
         self.side = side
@@ -649,6 +616,7 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
         self.aiLinks = aiLinks
         self.attachments = attachments
         self.momentQuote = momentQuote
+        self.linkedItem = linkedItem
     }
 }
 

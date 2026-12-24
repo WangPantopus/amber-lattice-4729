@@ -15,11 +15,12 @@ const logger = require('../../utils/logger');
  *
  * @param {number} latitude
  * @param {number} longitude
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy: for a place someone gave for one answer
  * @returns {Promise<import('./providerInterfaces').AlertResult & {source: string}>}
  */
-async function fetchAlerts(latitude, longitude) {
+async function fetchAlerts(latitude, longitude, { keep = true } = {}) {
   // 1. Try WeatherKit first
-  const wkResult = await weatherkit.fetchAlerts(latitude, longitude);
+  const wkResult = await weatherkit.fetchAlerts(latitude, longitude, { keep });
 
   if (wkResult && wkResult.source !== 'error') {
     logger.debug('alertsProvider: served by WeatherKit', { source: wkResult.source });
@@ -37,13 +38,10 @@ async function fetchAlerts(latitude, longitude) {
     logger.debug('alertsProvider: WeatherKit unavailable, using NOAA');
   } else {
     // WeatherKit returned an error
-    logger.warn('alertsProvider: WeatherKit failed, falling back to NOAA', {
-      lat: latitude,
-      lng: longitude,
-    });
+    logger.warn('alertsProvider: WeatherKit failed, falling back to NOAA');
   }
 
-  const noaaResult = await noaa.fetchAlerts(latitude, longitude);
+  const noaaResult = await noaa.fetchAlerts(latitude, longitude, { keep });
   return {
     alerts: noaaResult.alerts || [],
     provider: 'NOAA',
