@@ -348,7 +348,7 @@ async function getBlockBenchmark({ home, userId }) {
     readCellReports(geohash6),
     userId ? getReport({ homeId: home.id, userId }) : Promise.resolve(null),
   ]);
-  if (rows === null) return null;
+  if (rows === null) throw new Error('Rent reports unavailable');
 
   const bedrooms = normalizeBedrooms(own && own.bedrooms, home);
   const benchmark = computeBlockRent(rows, bedrooms, home.id);
