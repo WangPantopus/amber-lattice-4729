@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -257,7 +258,7 @@ private fun AnswerButton(
                 .background(if (primary) PantopusColors.primary600 else PantopusColors.appSurface)
                 .border(1.dp, if (primary) PantopusColors.primary600 else PantopusColors.appBorderStrong, CircleShape)
                 .clickable(enabled = busy == null, role = Role.Button) { onAction(action) }
-                .padding(horizontal = 10.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("chatItemAction_${action.id}"),
         contentAlignment = Alignment.Center,
     ) {
@@ -266,8 +267,8 @@ private fun AnswerButton(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (primary) PantopusColors.appTextInverse else PantopusColors.appTextStrong,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
         )
     }
 }

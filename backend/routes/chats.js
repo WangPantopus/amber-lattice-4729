@@ -466,7 +466,7 @@ function getVisibleMessagePreview(message) {
     return getAttachmentPreviewLabel(message.attachments || []);
   }
   if (message.message && !/^\[[^\]]*attachment\]$/i.test(message.message)) {
-    return message.message.substring(0, 100);
+    return chatItems.withoutLink(message.message).substring(0, 100);
   }
   return getAttachmentPreviewLabel(message.attachments || []);
 }

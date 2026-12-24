@@ -309,7 +309,7 @@ class SendInChatViewModel
                                     roomId = room.data,
                                     messageText = _state.value.card?.label ?: "Shared from Pantopus",
                                     messageType = "text",
-                                    clientMessageId = "client_${UUID.randomUUID()}",
+                                    clientMessageId = UUID.randomUUID().toString(),
                                     metadata = mapOf("item" to mapOf("kind" to shown.kind, "id" to shown.id)),
                                 ),
                             )

@@ -104,7 +104,14 @@ internal fun ChatItemSheet(
                             .clickable(role = Role.Button, onClick = back)
                             .semantics { contentDescription = "Back" },
                         contentAlignment = Alignment.CenterStart,
-                    ) { PantopusIconImage(PantopusIcon.ChevronLeft, contentDescription = null, size = 20.dp, tint = PantopusColors.appText) }
+                    ) {
+                        PantopusIconImage(
+                            PantopusIcon.ChevronLeft,
+                            contentDescription = null,
+                            size = 20.dp,
+                            tint = PantopusColors.appText,
+                        )
+                    }
                 }
                 Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
             }
@@ -206,7 +213,14 @@ internal fun ChatAskSheet(
         failed = menu == null
     }
     val ask = chosen
-    ChatItemSheet(ask?.label ?: otherName?.let { "Ask $it" } ?: "Ask for something", "chatAskSheet", onDismiss, onBack = { chosen = null }.takeIf { ask != null }) {
+    ChatItemSheet(
+        ask?.label ?: otherName?.let {
+            "Ask $it"
+        } ?: "Ask for something",
+        "chatAskSheet",
+        onDismiss,
+        onBack = { chosen = null }.takeIf { ask != null },
+    ) {
         val found = menu
         when {
             ask != null -> AskForm(ask, host) { onSend(ask, it) }
@@ -478,7 +492,13 @@ private fun PickRow(
         }
         when {
             chosen -> PantopusIconImage(PantopusIcon.Check, contentDescription = null, size = 18.dp, tint = PantopusColors.primary600)
-            opens -> PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
+            opens ->
+                PantopusIconImage(
+                    PantopusIcon.ChevronRight,
+                    contentDescription = null,
+                    size = 18.dp,
+                    tint = PantopusColors.appTextMuted,
+                )
         }
     }
 }
