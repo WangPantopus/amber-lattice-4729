@@ -26,7 +26,8 @@ public struct LeaveHomeView: View {
                 if viewModel.acknowledgedSelfRemoval(original) { onLeft() } else { close() }
             }
         )
-        // The screens underneath belong to a Home the person has left, so a swipe back would open one that can't load.
+        // The screens underneath belong to a Home the person has left, so going back would open one that can't load.
+        .navigationBarBackButtonHidden(finished != nil)
         .swipeBackDisabled(finished != nil, onlyStepsBack: true)
         .hidesTabBar()
         .accessibilityIdentifier("leaveHome")
