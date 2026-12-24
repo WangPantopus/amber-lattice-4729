@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CHAT_DOCUMENT_ACCEPT, MAX_CHAT_FILES, prepareChatFiles } from './chatFiles';
 import ChatAttachmentMenu, { type ChatAttachEntry } from './ChatAttachmentMenu';
 import EmojiPickerPopover, { preloadEmojiPicker } from './EmojiPickerPopover';
 import type { ChatReplyQuote } from './ChatMessageBubble';
@@ -148,11 +149,14 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
     if (replyingTo) inputRef.current?.focus();
   }, [replyingTo]);
 
+  // Enter pressed while the message before it is still being saved: it goes as soon as that is done.
+  const sendNextRef = useRef(false);
   const handleSend = async () => {
     if (editingMessage) { await saveEdit(); return; }
     const trimmed = text.trim();
     const hasFiles = selectedFiles.length > 0;
-    if ((!trimmed && !hasFiles) || retainingRef.current || sending || inputDisabled) return;
+    if ((!trimmed && !hasFiles) || sending || inputDisabled || preparing) return;
+    if (retainingRef.current) { sendNextRef.current = true; return; }
     retainingRef.current = true;
     onTypingChange?.(false);
 
@@ -171,7 +175,8 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
     });
 
     try {
-      const committedDraft = await retainDraft(true, savedDraft);
+      // Another tab of this conversation may hold a newer draft. That is no reason not to send what was typed here.
+      const committedDraft = await retainDraft(true, savedDraft).catch(() => undefined);
       await onSend(savedText, savedFiles.length > 0 ? savedFiles : undefined, committedDraft);
       if (draftWriter.current.snapshot) draftWriter.current.snapshot = { ...draftWriter.current.snapshot, saved: null };
       draftWriter.current.signature = undefined;
@@ -180,19 +185,29 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
       setError(errMsg);
       setText((current) => current ? `${savedText} ${current}`.trim() : savedText);
       setSelectedFiles((current) => [...savedFiles, ...current]);
+      sendNextRef.current = false;
     } finally { retainingRef.current = false; if (mountedRef.current) setDraftWake((value) => value + 1); }
   };
+  const handleSendRef = useRef(handleSend);
+  handleSendRef.current = handleSend;
+  useEffect(() => {
+    if (!sendNextRef.current || retainingRef.current) return;
+    sendNextRef.current = false;
+    void handleSendRef.current();
+  }, [draftWake]);
 
-  const handlePickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const [preparing, setPreparing] = useState(false);
+  const handlePickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const incoming = Array.from(e.target.files || []) as File[];
-    if (incoming.length === 0) return;
-    const valid = incoming.filter(file => {
-      const limit = file.type.startsWith('video/') ? 100 : file.type.startsWith('image/') ? 10 : 25;
-      return file.size > 0 && file.size <= limit * 1024 * 1024;
-    });
-    setError(valid.length !== incoming.length ? 'Some files could not be added. Images: 10 MB, videos: 100 MB, documents: 25 MB maximum; empty files are not supported.' : null);
-    setSelectedFiles(prev => [...prev, ...valid].slice(0, 5));
     e.target.value = '';
+    if (incoming.length === 0) return;
+    setPreparing(true);
+    try {
+      const { files, problem } = await prepareChatFiles(incoming, selectedFiles.length);
+      if (!mountedRef.current) return;
+      setError(problem);
+      setSelectedFiles(prev => [...prev, ...files].slice(0, MAX_CHAT_FILES));
+    } finally { if (mountedRef.current) setPreparing(false); }
   };
 
   const removeFile = (idx: number) => {
@@ -208,7 +223,7 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
   const attachEntries: ChatAttachEntry[] = [
     ...attachExtras,
     { key: 'photos', icon: '📷', label: 'Photos & Videos', color: 'bg-green-50 text-green-700', onSelect: () => pickFiles('image/*,video/*') },
-    { key: 'documents', icon: '📄', label: 'Documents', color: 'bg-blue-50 text-blue-700', onSelect: () => pickFiles('') },
+    { key: 'documents', icon: '📄', label: 'Documents', color: 'bg-blue-50 text-blue-700', onSelect: () => pickFiles(CHAT_DOCUMENT_ACCEPT) },
     ...attachments,
   ];
 
@@ -226,6 +241,7 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
     <footer className="bg-surface border-t border-app shrink-0 pb-[env(safe-area-inset-bottom)]">
       <div className={compact ? 'px-2 py-2' : 'max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-3'}>
         {typingPeerCount > 0 && <p role="status" className="mb-1 text-xs text-app-muted">{typingPeerCount > 1 ? 'People are typing…' : 'Typing…'}</p>}
+        {preparing && <p role="status" className="mb-1 text-xs text-app-muted">Preparing photos…</p>}
         {draftSaving && <p role="status" className="mb-1 text-xs text-app-muted">Saving draft…</p>}
         {(error || draftError) && (
           <div className="mb-2 text-xs text-red-600">{error || draftError}</div>
@@ -295,7 +311,7 @@ export default function ChatInput({ onSend, draft, sending, disabled = false, pl
             onChange={e => { setVisibleText(e.target.value); onTypingChange?.(!editingMessage && Boolean(e.target.value.trim())); }}
             onFocus={() => onTypingChange?.(!editingMessage && Boolean(visibleText.trim()))}
             onBlur={() => onTypingChange?.(false)}
-            maxLength={editingMessage ? 10000 : undefined}
+            maxLength={10000}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();

@@ -539,6 +539,7 @@ app.use('/api/reinvented', require('./routes/reinvented'));  // Pulse, reinvente
 app.use('/api/profile-page', require('./routes/profilePage'));  // A profile with sources (on; 404 PROFILE_SOURCES_OFF only after the emergency off, PROFILE_SOURCES=0)
 app.use('/api/sports', require('./routes/sports'));  // Sports topic lane (active events)
 app.use('/api/files', fileRoutes);
+app.use('/api/chat/items', require('./routes/chatItems'));
 app.use('/api/chat', chatRoutes);
 app.use('/api/calls', require('./routes/calls')); // Voice calls between two people
 app.use('/api/payments', payRoutes);

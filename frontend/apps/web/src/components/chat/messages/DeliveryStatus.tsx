@@ -9,7 +9,7 @@ export default function DeliveryStatus({ msg, isMine, time, onRetry, onRemovePen
   onRetry?: (messageId: string) => void;
   onRemovePending?: (messageId: string) => void;
 }) {
-  const pending = msg as ChatMessage & { _queued?: boolean; _outbox?: boolean; _error?: string; _replyRoomHref?: string; _canRetryReply?: boolean };
+  const pending = msg as ChatMessage & { _queued?: boolean; _outbox?: boolean; _error?: string; _replyRoomHref?: string; _canRetryReply?: boolean; _progress?: number };
   const isFailed = msg._failed;
   const receipt = isMine ? ((msg as ChatMessage & { read_at?: string }).read_at ? 'Read' : 'Sent') : null;
   const isEdited = msg.edited || msg.is_edited;
@@ -33,9 +33,12 @@ export default function DeliveryStatus({ msg, isMine, time, onRetry, onRemovePen
             </button>
           )}
         </span>
-      ) : msg._optimistic ? (pending._queued ? 'Queued' : 'Sending…') : <>{isEdited && <span>edited · </span>}{time}{receipt && ` · ${receipt}`}</>}
+      ) : msg._optimistic ? (pending._queued ? 'Queued' : pending._progress !== undefined && pending._progress < 1 ? `Sending… ${Math.floor(pending._progress * 100)}%` : 'Sending…') : <>{isEdited && <span>edited · </span>}{time}{receipt && ` · ${receipt}`}</>}
       {pending._outbox && (isFailed || pending._queued) && onRemovePending && (
         <button type="button" className="ml-2 underline" onClick={() => onRemovePending(msg.id)}>Remove</button>
+      )}
+      {pending._outbox && !isFailed && !pending._queued && pending._progress !== undefined && pending._progress < 1 && onRemovePending && (
+        <button type="button" className="ml-2 underline" onClick={() => onRemovePending(msg.id)}>Cancel</button>
       )}
       {(isFailed || pending._queued && pending._replyRoomHref) && pending._error && (
         <div className="text-red-500">{pending._error}

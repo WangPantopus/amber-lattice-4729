@@ -4,6 +4,7 @@
 // ============================================================
 
 import apiClient, { get, del } from '../client';
+import { uploadAdapter } from '../http';
 import type { OwnLocalProfile } from './localProfiles';
 import { assertHomeTaskSession, taskSessionHeaders, rethrowTaskSessionError, type HomeTaskSessionScope } from '../taskSessionScope';
 
@@ -308,12 +309,14 @@ export async function uploadHomeTaskMedia(
 }
 
 /**
- * Upload attachments for a chat room (documents/images).
+ * Upload attachments for a chat room (photos, videos, documents). `posters` holds a still for each video that has one,
+ * by the video's place in `files`: it is drawn before the video plays and isn't an attachment of its own.
  */
 export async function uploadChatMedia(
   roomId: string,
   files: File[],
-  clientRequestId?: string
+  clientRequestId?: string,
+  { posters, signal, onProgress }: { posters?: Array<File | null | undefined>; signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}
 ): Promise<{
   message: string;
   media: Array<{
@@ -323,6 +326,10 @@ export async function uploadChatMedia(
     mime_type: string;
     file_size: number;
     file_type: string;
+    width?: number;
+    height?: number;
+    duration_ms?: number;
+    thumbnail_url?: string;
   }>;
 }> {
   const formData = new FormData();
@@ -342,12 +349,22 @@ export async function uploadChatMedia(
       await appendMultipartFile(formData, 'files', file, 'chat-media');
     }
   }
+  const stills = files.map((_, index) => posters?.[index] ?? null);
+  if (stills.some(Boolean)) {
+    let next = files.length;
+    const slots = files.map((_, fileIndex) => (stills[fileIndex] ? { fileIndex, posterIndex: next++ } : { fileIndex }));
+    for (const [index, still] of stills.entries()) if (still) formData.append('files', still, `poster-${index}.jpg`);
+    formData.append('media', JSON.stringify(slots));
+  }
   if (clientRequestId) formData.append('client_request_id', clientRequestId);
 
   // Must explicitly set multipart/form-data so axios doesn't use the default
   // application/json content-type which causes multer to skip file parsing.
   const response = await apiClient.post(`/api/upload/chat-media/${roomId}`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    adapter: uploadAdapter,
+    signal,
+    onUploadProgress: onProgress,
   });
   return response.data;
 }

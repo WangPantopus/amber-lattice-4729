@@ -17,6 +17,7 @@ const { closedGigRoomIds, gigRoomRecipients, isGigRoomClosedTo, isRoomClosedForW
 const { chatAccessUnavailable, actingBusinessInRoom, UNPUBLISHED_BUSINESS_REFUSAL } = require('../services/chatBusinessAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const chatItems = require('../services/chatItems');
 const { markChatRead } = require('../services/chatReadState');
 const { buildReactionSummary } = require('../services/chatSync');
 const { react } = require('../services/chatReactions');
@@ -693,6 +694,7 @@ module.exports = (io) => {
             ...message,
             sender: chatPersonRow(message.sender, people),
             reactions: reactionMap.get(String(message.id)) || [],
+            ...(chatItems.hasCard(message) ? { has_item: true } : {}),
           })),
           roomId
         });
