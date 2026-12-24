@@ -351,6 +351,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
+  // Before the button it is about, in the bag and again beside the card.
+  const cancelLine = wayIn === 'assistant' && priced?.cancel_line
+    ? <p className="mb-2 text-center text-sm font-semibold text-app-text" data-testid="bag-cancel-line">{priced.cancel_line}</p> : null;
+
   if (paying) {
     const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     return (
@@ -363,6 +367,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
             Your card is authorized now and charged only when {businessName} accepts. If it can’t take the order, the hold is released.
           </p>
+          {cancelLine}
           <PayWithStripe
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
             payLabel={`Authorize ${paying.totalText} and place order`}
@@ -427,11 +432,11 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       ) : (
         <>
           {said}
+          {cancelLine}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
             {busy ? 'One moment…' : button}
           </button>
-          {wayIn === 'assistant' && priced?.cancel_line ? <p className="mt-2 text-center text-sm font-semibold text-app-text" data-testid="bag-cancel-line">{priced.cancel_line}</p> : null}
           {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
             {mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
               // A reward that covers the whole order leaves no card to charge.
