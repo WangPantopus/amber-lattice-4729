@@ -5517,7 +5517,7 @@ router.get('/:id/activity', verifyToken, async (req, res) => {
         .eq('home_id', homeId),
     ]);
 
-    const entries = (dataRes.status === 'fulfilled' ? dataRes.value.data : null) || [];
+    const entries = await homeClaimRoutingService.withoutClaimants(dataRes.status === 'fulfilled' ? dataRes.value.data : null);
     const total = (countRes.status === 'fulfilled' ? countRes.value.count : null) ?? 0;
 
     res.json({
@@ -5773,7 +5773,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
     const [dataRes, countRes] = await Promise.allSettled([
       excludeHiddenHomeActivity(supabaseAdmin
         .from('HomeAuditLog')
-        .select('id, action, actor_user_id, metadata, created_at, actor:actor_user_id(id, username, name, first_name, middle_name, last_name)')
+        .select('id, action, actor_user_id, target_type, target_id, metadata, created_at, actor:actor_user_id(id, username, name, first_name, middle_name, last_name)')
         .eq('home_id', homeId))
         // Rows written in one transaction share created_at; id breaks the tie
         // so offset pages neither repeat nor skip a row.
@@ -5789,7 +5789,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
     if ([dataRes, countRes].some(result => result.status !== 'fulfilled' || !result.value || result.value.error)) {
       return res.status(503).json({ error: 'Current home activity could not be loaded.', code: 'HOME_TIMELINE_UNAVAILABLE' });
     }
-    const rows = (dataRes.status === 'fulfilled' ? dataRes.value.data : null) || [];
+    const rows = await homeClaimRoutingService.withoutClaimants(dataRes.value.data);
     const total = (countRes.status === 'fulfilled' ? countRes.value.count : null) ?? 0;
     // Actors go by the Local Profile name they show neighbors (services/chatPeople.js).
     const people = await loadChatPeople(rows.map(row => row.actor?.id));

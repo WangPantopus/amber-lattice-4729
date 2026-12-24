@@ -12,6 +12,7 @@ const authority = require('./homeAuthorityService');
 const { getHealthScore, canReadHealthScore } = require('./homeHealthService');
 const { describeHomeActivity } = require('../utils/homeActivityLabels');
 const { isLaunchFeatureEnabled, excludeHiddenHomeActivity } = require('../utils/featureFlags');
+const { withoutClaimants } = require('./homeClaimRoutingService');
 const { loadChatPeopleAndNames } = require('./chatPeople');
 
 const MESSAGES = {
@@ -282,7 +283,7 @@ async function read({ homeId, actorId, includeHealthScore = false }) {
       events_upcoming: upcomingEvents.length, members_active: members.length, pets: petCount },
     // Each row carries the same readable sentence as the Home activity timeline
     // (`description`), so the apps don't have to show audit codes.
-    members: enrichedMembers, recent_activity: activity.map((row) => ({ ...row, description: describeHomeActivity(row) })),
+    members: enrichedMembers, recent_activity: (await withoutClaimants(activity)).map((row) => ({ ...row, description: describeHomeActivity(row) })),
     ...(healthScore !== undefined && { health_score: healthScore }),
   };
 }

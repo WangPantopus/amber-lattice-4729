@@ -531,8 +531,8 @@ router.get('/:id/ownership-claims', verifyToken, async (req, res) => {
     // Mask claimant details by default
     const maskedClaims = (claims || []).filter(c => homeClaimRoutingService.isOpenForReview(c)).map(c => ({
       ...c,
-      // Pantopus reviews a claim against the household; the documents and what Pantopus asked stay with the claimant.
-      ...(homeClaimRoutingService.isAgainstHousehold(c) ? { evidence: [], review_note: null } : {}),
+      // Pantopus reviews a claim against the household; who made it, the documents and what Pantopus asked stay private.
+      ...(homeClaimRoutingService.isAgainstHousehold(c) ? { claimant_user_id: null, evidence: [], review_note: null } : {}),
       claimant: {
         masked: true,
         account_age_days: c.claimant?.created_at
@@ -595,11 +595,11 @@ router.get('/:id/ownership-claims/:claimId', verifyToken, async (req, res) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     const result = await homeClaimReviewService.read({ homeId: req.params.id, claimId: req.params.claimId, actorId: req.user.id });
-    // Pantopus reviews a claim against the household, so what approval needs, the name on the claimant's ID included, stays
-    // with Pantopus.
-    const approval = homeClaimRoutingService.isAgainstHousehold(result.claim)
-      ? null : await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
-    res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
+    // Pantopus reviews a claim against the household, so who made it and what approval needs, the name on their ID
+    // included, stay with Pantopus.
+    const against = homeClaimRoutingService.isAgainstHousehold(result.claim);
+    const approval = against ? null : await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
+    res.json({ claim: { ...result.claim, ...(against ? { claimant_user_id: null } : {}), evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
 

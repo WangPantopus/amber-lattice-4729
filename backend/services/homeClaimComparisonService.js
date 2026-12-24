@@ -89,11 +89,13 @@ async function buildHomeClaimComparison(homeId, { forAdmin = false } = {}) {
     user: claimantFor(usersById[owner.subject_id] || null, forAdmin),
   }));
 
+  // Pantopus reviews a claim against the household: the people there learn neither who made it nor what they sent.
+  const keptBack = (claim) => !forAdmin && homeClaimRoutingService.isAgainstHousehold(claim);
   const comparisonClaims = claims.map((claim) => ({
     id: claim.id,
     home_id: claim.home_id,
-    claimant_user_id: claim.claimant_user_id,
-    claimant: claimantFor(usersById[claim.claimant_user_id] || null, forAdmin),
+    claimant_user_id: keptBack(claim) ? null : claim.claimant_user_id,
+    claimant: keptBack(claim) ? null : claimantFor(usersById[claim.claimant_user_id] || null, forAdmin),
     claim_type: claim.claim_type,
     state: claim.state,
     claim_phase_v2: claim.claim_phase_v2 || homeClaimRoutingService.mapLegacyStateToPhaseV2(claim.state),
@@ -108,7 +110,7 @@ async function buildHomeClaimComparison(homeId, { forAdmin = false } = {}) {
     risk_score: claim.risk_score,
     created_at: claim.created_at,
     updated_at: claim.updated_at,
-    evidence: !forAdmin && homeClaimRoutingService.isAgainstHousehold(claim) ? [] : evidenceByClaimId[claim.id] || [],
+    evidence: keptBack(claim) ? [] : evidenceByClaimId[claim.id] || [],
   }));
 
   return {
