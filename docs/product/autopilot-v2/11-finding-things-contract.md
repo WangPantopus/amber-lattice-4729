@@ -1,12 +1,15 @@
 # Finding things: what we can honestly suggest, and what the server gives
 
 **For:** the sessions that build "Finding things", the next part in section 9 of [the build plan](./09-build-plan-first-part.md).
-**Status:** a proposal of December 24, 2026. Nothing on this page is built. It becomes the contract once it has been read and section 13 is answered.
+**Status:** agreed on December 24, 2026, with the three defaults of section 13. Built behind a switch that is off everywhere.
+**Server code:** `backend/services/ideas/`, `backend/routes/ideas.js`.
 **The screens:** first-visit, where, answer, around, idea, ask-looking and ask-nothing in the drawings (08), under the rules of 07.
 
 ## Changes
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
+
+- **December 24, on reading it: the line under listed hours** says "Listed hours, as of November 5. They may have changed." Where the list comes from is in `credit`, which is always shown. Before, the line named OpenStreetMap.
 
 ---
 
@@ -211,7 +214,7 @@ To make that sentence true:
 
 **Words that must stay honest**
 
-- A place: "Open until 3 PM", with "Hours as listed on OpenStreetMap, November 5. They may have changed."
+- A place: "Open until 3 PM", with "Listed hours, as of November 5. They may have changed."
 - A business on Pantopus: "Open until 3 PM", with "Hours from Mill Café".
 - An event: "Listed by Vancouver Library, read at 11:40 AM". Used only if its calendar still had it within the last 3 hours, so a canceled event goes. "Take me there" only when its place matches one place on our map by its exact name; otherwise "See the details".
 - A plan: its area and distance as Plans gives them. Never the exact place.
@@ -341,7 +344,7 @@ Thursday, January 14, 2027. The places, people and small town are made up.
     "title": "Mill Café", "line": "A café, about 0.4 miles away",
     "facts": ["Open until 3 PM", "Outdoor seating"],
     "source": {
-      "line": "Hours as listed on OpenStreetMap, November 5. They may have changed.",
+      "line": "Listed hours, as of November 5. They may have changed.",
       "credit": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright"
     },
     "starts_at": null, "hide_after": "2027-01-14T21:15:00.000Z", "link": null,
@@ -363,7 +366,7 @@ Thursday, January 14, 2027. The places, people and small town are made up.
   "nearest": {
     "id": "place:osm:node/100200301", "kind": "place", "look": "food", "title": "Rim Diner",
     "line": "A restaurant, about 0.3 miles from the middle of Alder Creek", "facts": [],
-    "source": { "line": "Place as listed on OpenStreetMap, November 5.", "credit": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright" },
+    "source": { "line": "Listed as of November 5.", "credit": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright" },
     "starts_at": null, "hide_after": "2027-01-14T21:15:00.000Z", "link": null,
     "actions": [ { "kind": "directions", "label": "See where it is", "style": "plain", "name": "Rim Diner", "address": null, "latitude": 44.1002, "longitude": -120.2003 } ]
   },
