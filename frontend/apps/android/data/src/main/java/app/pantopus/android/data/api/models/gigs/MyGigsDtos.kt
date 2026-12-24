@@ -41,6 +41,8 @@ data class MyGigDto(
     @Json(name = "accepted_at") val acceptedAt: String? = null,
     @Json(name = "scheduled_start") val scheduledStart: String? = null,
     @Json(name = "pay_type") val payType: String? = null,
+    /** How its price works: one of [GigPriceStyle], or `open_bids` for the older bidding. */
+    @Json(name = "price_style") val priceStyle: String? = null,
     @Json(name = "bid_count") val bidCount: Int? = null,
     @Json(name = "top_bid_amount") val topBidAmount: Double? = null,
     @Json(name = "top_bidders") val topBidders: List<TopBidderDto>? = null,

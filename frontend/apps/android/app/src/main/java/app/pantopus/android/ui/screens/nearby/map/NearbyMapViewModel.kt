@@ -313,6 +313,7 @@ class NearbyMapViewModel
                         price = priceLabel(gig.price, gig.payType),
                         distanceLabel = distanceLabel(distance),
                         bidCount = gig.bidCount ?: 0,
+                        priceStyle = gig.priceStyle,
                     )
             }
             listings.forEach { listing ->

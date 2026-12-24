@@ -166,47 +166,77 @@ enum class ComposeMode { Magic, Manual }
 /**
  * A12.8 — describe-step engagement tiles (One-time "Done once" /
  * Recurring "Weekly +" / Open-ended "Until done"). They prefill the
- * schedule downstream; the wire `engagement_mode` is a separate control
- * on the Budget & mode step ([GigEngagementMode]).
+ * schedule downstream; how the task is priced is chosen on the price step
+ * ([GigEngagementMode]).
  */
 enum class GigComposeEngagementMode { OneTime, Recurring, OpenEnded }
 
 /**
- * A12.8 — backend `engagement_mode` on `POST /api/gigs/magic-post`.
- * Defaulted by [GigComposeViewModel.inferEngagementMode] and overridable
- * on the Budget & mode step's segmented control.
+ * The three ways to post a task (docs/product/gigs-set-prices), each with its
+ * wire `engagement_mode` and `pay_type`.
  */
 enum class GigEngagementMode(
     val wireValue: String,
+    val payType: String,
     val label: String,
+    val subcopy: String,
+    /** Test-tag suffix: the `price_style` the server gives the task. */
+    val tag: String,
 ) {
-    InstantAccept("instant_accept", "Instant accept"),
-    CuratedOffers("curated_offers", "Curated offers"),
-    Quotes("quotes", "Quotes"),
+    CuratedOffers("curated_offers", "fixed", "Set a price", "People say yes to it and you pick.", "set_price"),
+    InstantAccept("instant_accept", "fixed", "Need now", "The first person with a verified home who accepts gets it.", "need_now"),
+    Quotes("quotes", "offers", "Get quotes", "Each person names a price. Best for licensed or large work.", "quotes"),
     ;
 
+    /** The poster names the price. */
+    val asksPrice: Boolean get() = this != Quotes
+
     companion object {
-        fun fromWire(raw: String?): GigEngagementMode? = entries.firstOrNull { it.wireValue == raw }
+        /**
+         * What the composer opens on: Get quotes for licensed work, Set a price for everything else. Need now is always
+         * the person's own choice, because it holds money on their card as soon as someone accepts.
+         */
+        fun opensOn(
+            category: GigComposeCategory?,
+            taskArchetype: String? = null,
+        ): GigEngagementMode {
+            val pro = GigComposeViewModel.ARCHETYPE_PRO_SERVICE
+            val licensed = taskArchetype == pro || category?.let { GigComposeViewModel.archetypeForCategory(it) } == pro
+            return if (licensed) Quotes else CuratedOffers
+        }
     }
 }
 
-/** Budget-type radio on the Budget & mode step. */
-enum class GigComposeBudgetType(
-    val wireValue: String,
+/** "How long will it take?": the lengths a typical price is known for. [words] finishes "Neighbors paid $35 to $55 for …". */
+enum class GigTaskLength(
+    val hours: Double?,
     val label: String,
+    val words: String,
 ) {
-    Fixed("fixed", "Fixed price"),
-    Hourly("hourly", "Hourly"),
-    Offers("offers", "Open to bids"),
+    HalfHour(0.5, "30 min", "about 30 minutes"),
+    OneHour(1.0, "1 hour", "about an hour"),
+    TwoHours(2.0, "2 hours", "about 2 hours"),
+    HalfDay(4.0, "Half a day", "about half a day"),
+    NotSure(null, "Not sure", ""),
     ;
 
-    fun subcopy(): String =
-        when (this) {
-            Fixed -> "One total price for the whole job."
-            Hourly -> "Pay by the hour worked."
-            Offers -> "Helpers send their own price and you pick."
+    companion object {
+        /** Longer jobs than this have no length on the list (`gigStartingPrices.js`). */
+        private const val LONGEST_HOURS = 6.0
+
+        /** The length on the list nearest to a drafted estimate; null when there is none, or it is off the list. */
+        fun nearest(hours: Double?): GigTaskLength? {
+            if (hours == null || hours <= 0.0 || hours > LONGEST_HOURS) return null
+            return entries.filter { it.hours != null }.minByOrNull { kotlin.math.abs((it.hours ?: 0.0) - hours) }
         }
+    }
 }
+
+/** The saved card a Need now task is held on: its id from `GET /api/payments/methods`, and "Visa ···· 4242". */
+data class GigHoldCard(
+    val id: String,
+    val label: String,
+)
 
 /** Schedule-type radio in the Fill-gaps "When" section. */
 enum class GigComposeScheduleType(
@@ -301,18 +331,6 @@ data class GigComposeIdentityOption(
 data class GigComposePhotoUpload(
     val id: String,
     val failed: Boolean = false,
-)
-
-/**
- * P1.G — projected price-benchmark hint shown under the budget fields.
- * Built from `GET /api/gigs/price-benchmark`; absent (null on the UI
- * state) when the fetch failed or there are no comparable tasks.
- */
-data class GigComposePriceBenchmark(
-    /** "Similar handyman tasks nearby: $40–$120 · median $75" */
-    val hintText: String,
-    /** Humanised `basis` sub-caption, e.g. "completed tasks". */
-    val basis: String?,
 )
 
 /**
@@ -470,11 +488,12 @@ data class GigComposeFormState(
     val title: String = "",
     val description: String = "",
     val photoIds: List<String> = emptyList(),
-    val budgetType: GigComposeBudgetType? = null,
-    val budgetMin: String = "",
-    val budgetMax: String = "",
-    /** A12.8 — optional effort estimate (hours, decimal string). */
-    val estimatedHours: String = "",
+    /** The poster's price in dollars, as typed. Unused for quotes. */
+    val price: String = "",
+    /** How long it will take; null until one is chosen. */
+    val length: GigTaskLength? = null,
+    /** The card a Need now task is held on when someone accepts. */
+    val holdCard: GigHoldCard? = null,
     val scheduleType: GigComposeScheduleType? = null,
     val scheduledStartISO: String? = null,
     val locationMode: GigComposeLocationMode? = null,
@@ -489,7 +508,7 @@ data class GigComposeFormState(
     val isUrgent: Boolean = false,
     /** E.1 — freeform tags (`tags`), stored without the leading `#`. */
     val tags: List<String> = emptyList(),
-    /** A12.8 — user override of the inferred wire `engagement_mode`. */
+    /** The way of posting the person chose; null keeps the one the category opens on. */
     val engagementOverride: GigEngagementMode? = null,
     /** P6c — selected business identity (`beneficiary_user_id`). null = Personal. */
     val beneficiaryUserId: String? = null,
@@ -511,6 +530,18 @@ data class GigComposeFormState(
     val currentStep: GigComposeStep
         get() = GigComposeStep.fromOrdinal(step)
 
+    /** How the task is posted: the person's choice, or what its category opens on. */
+    val way: GigEngagementMode
+        get() = engagementOverride ?: GigEngagementMode.opensOn(category, taskArchetype)
+
+    /** The price as a number above zero, or null. */
+    val priceValue: Double?
+        get() = price.toDoubleOrNull()?.takeIf { it > 0.0 }
+
+    /** The price step is complete: a price for the first two ways, and a card to hold it on for Need now. */
+    val hasValidPrice: Boolean
+        get() = !way.asksPrice || (priceValue != null && (way != GigEngagementMode.InstantAccept || holdCard != null))
+
     /** Describe-step tile selection, derived from the schedule prefill. */
     val engagementMode: GigComposeEngagementMode
         get() =
@@ -528,10 +559,8 @@ data class GigComposeFormState(
                 title.isNotEmpty() ||
                 description.isNotEmpty() ||
                 photoIds.isNotEmpty() ||
-                budgetType != null ||
-                budgetMin.isNotEmpty() ||
-                budgetMax.isNotEmpty() ||
-                estimatedHours.isNotEmpty() ||
+                price.isNotEmpty() ||
+                length != null ||
                 scheduleType != null ||
                 scheduledStartISO != null ||
                 locationMode != null ||

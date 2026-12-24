@@ -170,6 +170,9 @@ sealed class MyBidsFooter {
 
     data object Rebid : MyBidsFooter()
 
+    /** An offer on a set price: take it back here, or open the task for everything else. */
+    data object Offer : MyBidsFooter()
+
     /** Phase 5 — pending counter from the poster: Accept / Decline. */
     data object CounterRespond : MyBidsFooter()
 
@@ -181,6 +184,8 @@ data class WithdrawSheetTarget(
     val id: String,
     val gigId: String,
     val gigTitle: String,
+    /** An offer on a set price, which is taken back rather than withdrawn. */
+    val isOffer: Boolean = false,
 )
 
 /** Transient toast pushed from the VM after a successful mutation. */
@@ -188,6 +193,31 @@ data class MyBidsToast(
     val text: String,
     val isError: Boolean = false,
 )
+
+private fun offerFooter(
+    id: String,
+    onTakeBack: () -> Unit,
+    onView: () -> Unit,
+): RowFooter =
+    RowFooter(
+        actions =
+            listOf(
+                RowFooterAction(
+                    title = "Take it back",
+                    icon = PantopusIcon.X,
+                    variant = CompactButtonVariant.Destructive,
+                    testTag = "myBids.offer_$id.takeBack",
+                    onClick = onTakeBack,
+                ),
+                RowFooterAction(
+                    title = "View details",
+                    icon = PantopusIcon.FileText,
+                    variant = CompactButtonVariant.Primary,
+                    testTag = "myBids.offer_$id.view",
+                    onClick = onView,
+                ),
+            ),
+    )
 
 /**
  * T5.3.1 — My bids. Drives the screen against the shared
@@ -471,6 +501,7 @@ class MyBidsViewModel
                     id = dto.id,
                     gigId = gigId,
                     gigTitle = dto.gig?.title ?: "this task",
+                    isOffer = dto.postedPrice != null,
                 )
         }
 
@@ -775,6 +806,7 @@ class MyBidsViewModel
                                 ),
                             ),
                     )
+                is MyBidsFooter.Offer -> offerFooter(dto.id, onTakeBack = { requestWithdraw(dto) }, onView = { openBidHandler(dto) })
                 is MyBidsFooter.Message ->
                     RowFooter(
                         actions =
@@ -835,7 +867,7 @@ class MyBidsViewModel
                         actions =
                             listOf(
                                 RowFooterAction(
-                                    title = "Bid on similar",
+                                    title = if (dto.postedPrice != null) "Find similar tasks" else "Bid on similar",
                                     icon = PantopusIcon.ArrowsRepeat,
                                     variant = CompactButtonVariant.Ghost,
                                     onClick = { browseTasksHandler() },
@@ -994,7 +1026,12 @@ class MyBidsViewModel
                 val gigStatus = (dto.gig?.status ?: "").lowercase(Locale.ROOT)
                 return when (tab) {
                     MyBidsTab.ACTIVE ->
-                        if (status is MyBidsStatus.Countered) MyBidsFooter.CounterRespond else MyBidsFooter.Edit
+                        when {
+                            // On a set price there is no counter-offer and no other amount to type in.
+                            dto.postedPrice != null -> MyBidsFooter.Offer
+                            status is MyBidsStatus.Countered -> MyBidsFooter.CounterRespond
+                            else -> MyBidsFooter.Edit
+                        }
                     MyBidsTab.ACCEPTED ->
                         if (gigStatus == "in_progress") MyBidsFooter.Complete else MyBidsFooter.Message
                     MyBidsTab.DONE ->

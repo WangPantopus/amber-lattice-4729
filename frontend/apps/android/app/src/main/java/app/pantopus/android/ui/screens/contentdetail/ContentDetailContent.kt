@@ -97,6 +97,8 @@ data class ContentDetailDockButton(
 data class ContentDetailDock(
     val secondary: ContentDetailDockButton? = null,
     val primary: ContentDetailDockButton,
+    /** A text button under the other two, for a second way to answer. */
+    val quiet: ContentDetailDockButton? = null,
 )
 
 // MARK: - Modules

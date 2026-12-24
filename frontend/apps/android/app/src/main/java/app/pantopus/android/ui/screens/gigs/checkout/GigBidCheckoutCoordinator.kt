@@ -60,6 +60,8 @@ class GigBidCheckoutCoordinator(
     private val onAccepted: (String, String) -> Unit,
     private val onCanceled: () -> Unit = {},
     private val admission: GigBidCheckoutAdmission = GigBidCheckoutAdmission.shared,
+    /** What is being accepted: "bid", "offer" or "quote". */
+    val offerWord: () -> String = { "bid" },
 ) {
     private val _state = MutableStateFlow(GigBidCheckoutState())
     val state = _state.asStateFlow()
@@ -105,7 +107,7 @@ class GigBidCheckoutCoordinator(
             _state.value =
                 GigBidCheckoutState(
                     gigId, pending.single().id, GigBidCheckoutPhase.RetryAccept,
-                    message = "Payment setup is pending. Resume or cancel this same bid.",
+                    message = "Payment setup is pending. Resume or cancel this same ${offerWord()}.",
                 )
         }
     }
@@ -261,7 +263,7 @@ class GigBidCheckoutCoordinator(
         if (result !is NetworkResult.Success) {
             if (recoverFinalized(ticket, value)) return
             if (!owns(ticket)) return
-            retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Resume or cancel the same bid.")
+            retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Resume or cancel the same ${offerWord()}.")
             return
         }
         val receipt = result.data
@@ -272,7 +274,7 @@ class GigBidCheckoutCoordinator(
         val cents = receipt.amountCents
         val validAmount = cents != null && cents >= MINIMUM_AMOUNT_CENTS && receipt.currency?.lowercase() == "usd"
         if (!exactBid(receipt, "pending_payment") || !validAmount || receipt.isSetupIntent == true) {
-            retryPhase(GigBidCheckoutPhase.RetryAccept, "Could not confirm the exact agreed payment. Retry this bid.")
+            retryPhase(GigBidCheckoutPhase.RetryAccept, "Could not confirm the exact agreed payment. Retry this ${offerWord()}.")
             return
         }
         _state.value = _state.value.copy(amountCents = cents)
@@ -282,7 +284,7 @@ class GigBidCheckoutCoordinator(
         } else {
             val params = receipt.sheetParams()
             if (receipt.authorizationReady == true || params.clientSecret.isNullOrBlank() || params.paymentIntentId.isNullOrBlank()) {
-                retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Retry the same bid.")
+                retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Retry the same ${offerWord()}.")
                 return
             }
             _state.value =
@@ -319,7 +321,10 @@ class GigBidCheckoutCoordinator(
         if (result is NetworkResult.Success && exactBid(result.data, "accepted")) {
             accepted()
         } else {
-            retryPhase(GigBidCheckoutPhase.RetryFinalize, "Authorization may be complete. Retry confirmation of the same bid.")
+            retryPhase(
+                GigBidCheckoutPhase.RetryFinalize,
+                "Authorization may be complete. Retry confirmation of the same ${offerWord()}.",
+            )
         }
     }
 
@@ -330,7 +335,9 @@ class GigBidCheckoutCoordinator(
 
     private fun accepted() {
         val value = _state.value
-        _state.value = value.copy(phase = GigBidCheckoutPhase.Accepted, presentation = null, message = "Bid acceptance confirmed.")
+        val word = offerWord()
+        val done = if (word == "bid") "Bid acceptance confirmed." else "${word.replaceFirstChar { it.uppercase() }} accepted."
+        _state.value = value.copy(phase = GigBidCheckoutPhase.Accepted, presentation = null, message = done)
         onAccepted(value.gigId.orEmpty(), value.bidId.orEmpty())
     }
 

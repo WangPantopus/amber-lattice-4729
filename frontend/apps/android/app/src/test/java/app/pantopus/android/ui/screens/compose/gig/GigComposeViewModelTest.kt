@@ -156,8 +156,7 @@ class GigComposeViewModelTest {
         vm.selectCategory(GigComposeCategory.Handyman)
         vm.setTitle("Hang 3 shelves in the living room")
         vm.setDescription("Need three IKEA Lack shelves mounted on drywall. Studs marked.")
-        vm.selectBudgetType(GigComposeBudgetType.Fixed)
-        vm.setBudgetMin("60")
+        vm.setPrice("60")
         vm.selectScheduleType(GigComposeScheduleType.OneTime)
         vm.setScheduledStart(Instant.now().plusSeconds(86_400).toString())
         vm.selectLocationMode(GigComposeLocationMode.YourAddress)
@@ -173,8 +172,7 @@ class GigComposeViewModelTest {
                     "composeGig2.category" to "Handyman",
                     "composeGig2.title" to "Hang 3 shelves in the living room",
                     "composeGig2.description" to "Need three IKEA Lack shelves mounted on drywall. Studs marked.",
-                    "composeGig2.budgetType" to "Fixed",
-                    "composeGig2.budgetMin" to "60",
+                    "composeGig2.price" to "60",
                     "composeGig2.scheduleType" to "OneTime",
                     "composeGig2.scheduledStart" to isoFuture,
                     "composeGig2.locationMode" to "YourAddress",
@@ -365,51 +363,56 @@ class GigComposeViewModelTest {
             assertEquals(listOf("https://cdn.pantopus.app/cover.jpg"), vm.buildMagicPostBody()?.draft?.attachments)
         }
 
-    // MARK: - Budget validation
+    // MARK: - The price step
 
     @Test
-    fun budget_offers_enables_continue_without_numbers() {
+    fun quotes_need_no_price() {
         val vm = makeVm()
         seedReviewReady(vm)
-        vm.selectBudgetType(GigComposeBudgetType.Offers)
-        assertNotNull(
-            "Open-to-bids must not require a numeric min.",
-            vm.buildMagicPostBody(),
-        )
+        vm.setPrice("")
+        assertNull(vm.buildMagicPostBody())
+        vm.selectWay(GigEngagementMode.Quotes)
+        val body = vm.buildMagicPostBody()
+        assertEquals("quotes", body?.engagementMode)
+        assertEquals("offers", body?.draft?.payType)
+        assertNull(body?.draft?.budgetFixed)
     }
 
     @Test
-    fun budget_fixed_requires_positive_min() {
+    fun set_price_requires_a_price_above_zero() {
         val vm = makeVm()
         seedReviewReady(vm)
-        vm.selectBudgetType(GigComposeBudgetType.Fixed)
-        vm.setBudgetMin("0")
+        vm.setPrice("0")
         assertNull(vm.buildMagicPostBody())
-        vm.setBudgetMin("25")
+        vm.setPrice("25")
         assertNotNull(vm.buildMagicPostBody())
     }
 
     @Test
-    fun budget_sanitizer_strips_non_digits() {
+    fun price_sanitizer_strips_non_digits() {
         val vm = makeVm()
-        vm.setBudgetMin("\$1,234.50abc")
-        assertEquals("1234.50", vm.state.value.form.budgetMin)
-        vm.setBudgetMin("12.3.4")
-        assertEquals("12.34", vm.state.value.form.budgetMin)
+        vm.setPrice("\$1,234.50abc")
+        assertEquals("1234.50", vm.state.value.form.price)
+        vm.setPrice("12.3.4")
+        assertEquals("12.34", vm.state.value.form.price)
     }
 
     @Test
-    fun hourly_budget_rides_hourly_rate_and_estimated_hours() {
+    fun need_now_waits_for_a_card_and_starts_at_once() {
         val vm = makeVm()
         seedReviewReady(vm)
-        vm.selectBudgetType(GigComposeBudgetType.Hourly)
-        vm.setBudgetMin("35")
-        vm.setEstimatedHours("2.5")
-        val draft = vm.buildMagicPostBody()?.draft
-        assertEquals("hourly", draft?.payType)
-        assertEquals(35.0, draft?.hourlyRate)
-        assertNull(draft?.budgetFixed)
-        assertEquals(2.5, draft?.estimatedHours)
+        vm.selectLength(GigTaskLength.HalfHour)
+        vm.selectWay(GigEngagementMode.InstantAccept)
+        assertNull(vm.buildMagicPostBody())
+        vm.setHoldCard(GigHoldCard(id = "card-1", label = "Visa ···· 4242"))
+        val body = vm.buildMagicPostBody()
+        assertEquals("instant_accept", body?.engagementMode)
+        assertEquals("card-1", body?.holdPaymentMethodId)
+        assertEquals("fixed", body?.draft?.payType)
+        assertEquals(60.0, body?.draft?.budgetFixed)
+        assertEquals(0.5, body?.draft?.estimatedHours)
+        assertEquals("asap", body?.draft?.scheduleType)
+        assertNull(body?.draft?.timeWindowStart)
     }
 
     // MARK: - Schedule / location validation
@@ -695,9 +698,8 @@ class GigComposeViewModelTest {
                     "composeGig2.category" to "Cleaning",
                     "composeGig2.title" to "Deep clean",
                     "composeGig2.description" to "Deep clean a 2BR apartment before move-out day.",
-                    "composeGig2.budgetType" to "Fixed",
-                    "composeGig2.budgetMin" to "180",
-                    "composeGig2.estimatedHours" to "3",
+                    "composeGig2.price" to "180",
+                    "composeGig2.length" to "TwoHours",
                     "composeGig2.engagementMode" to "Quotes",
                 ),
             )
@@ -715,8 +717,8 @@ class GigComposeViewModelTest {
         assertEquals(GigComposeStep.BudgetMode, vm.state.value.form.currentStep)
         assertEquals(GigComposeCategory.Cleaning, vm.state.value.form.category)
         assertEquals("Deep clean", vm.state.value.form.title)
-        assertEquals(GigComposeBudgetType.Fixed, vm.state.value.form.budgetType)
-        assertEquals("3", vm.state.value.form.estimatedHours)
+        assertEquals("180", vm.state.value.form.price)
+        assertEquals(GigTaskLength.TwoHours, vm.state.value.form.length)
         assertEquals(GigEngagementMode.Quotes, vm.state.value.form.engagementOverride)
     }
 
@@ -1028,8 +1030,7 @@ class GigComposeViewModelTest {
             category = GigComposeCategory.Handyman,
             title = "Hang 3 shelves in the living room",
             description = "Need three IKEA Lack shelves mounted on drywall. Studs marked.",
-            budgetType = GigComposeBudgetType.Fixed,
-            budgetMin = "60",
+            price = "60",
             scheduleType = GigComposeScheduleType.OneTime,
             scheduledStartISO = Instant.now().plusSeconds(86_400).toString(),
             locationMode = GigComposeLocationMode.YourAddress,

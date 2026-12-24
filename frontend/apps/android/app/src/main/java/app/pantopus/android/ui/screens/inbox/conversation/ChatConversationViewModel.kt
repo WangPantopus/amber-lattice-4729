@@ -5054,7 +5054,7 @@ private fun JSONObject.optStringValue(key: String): String? = if (isNull(key)) n
 
 /** Banner copy for the pre-bid gig-room send limit (429 `PRE_BID_LIMIT`). */
 private const val PRE_BID_LIMIT_NOTICE =
-    "Message limit reached — place a bid or wait for acceptance to keep chatting."
+    "Message limit reached — make an offer or wait for acceptance to keep chatting."
 
 /** Launch cut #4 (Open Gigs): bidding is hidden, so the limit banner doesn't suggest a bid. */
 private const val PRE_BID_LIMIT_NOTICE_NO_BIDS = "Message limit reached — wait for acceptance to keep chatting."

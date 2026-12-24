@@ -193,8 +193,8 @@ class GigComposeMagicTest {
         val filled = gigMagicModulePrompts(GigComposeMagicSampleData.parsedForm)
         assertEquals(4, filled.count { it.isFilled })
         assertEquals("Photos", filled.first { !it.isFilled }.label)
-        assertEquals("$80–$120", filled.first { it.id == "budget" }.value)
-        assertEquals("~2 hours", filled.first { it.id == "effort" }.value)
+        assertEquals("$80", filled.first { it.id == "budget" }.value)
+        assertEquals("2 hours", filled.first { it.id == "effort" }.value)
     }
 
     @Test
@@ -236,24 +236,25 @@ class GigComposeMagicTest {
         assertEquals(listOf(0..8, 10..12), merged)
     }
 
-    // MARK: - A12.8 Engagement inference
+    // MARK: - The way a task is posted
 
     @Test
-    fun inferEngagementModeMatchesBackendRules() {
-        assertEquals("quotes", GigComposeViewModel.inferEngagementMode("pro_service_quote", "flexible", false))
-        assertEquals("instant_accept", GigComposeViewModel.inferEngagementMode("quick_help", "asap", false))
-        assertEquals("instant_accept", GigComposeViewModel.inferEngagementMode("home_service", "flexible", true))
-        assertEquals("curated_offers", GigComposeViewModel.inferEngagementMode("home_service", "flexible", false))
-        assertEquals("curated_offers", GigComposeViewModel.inferEngagementMode(null, null, false))
+    fun composerOpensOnQuotesOnlyForLicensedWork() {
+        assertEquals(GigEngagementMode.Quotes, GigEngagementMode.opensOn(GigComposeCategory.Plumbing))
+        assertEquals(GigEngagementMode.Quotes, GigEngagementMode.opensOn(GigComposeCategory.Other, "pro_service_quote"))
+        assertEquals(GigEngagementMode.CuratedOffers, GigEngagementMode.opensOn(GigComposeCategory.Handyman, "home_service"))
+        assertEquals(GigEngagementMode.CuratedOffers, GigEngagementMode.opensOn(null))
+        // Urgent alone never holds money on anybody's card.
+        assertEquals(GigEngagementMode.CuratedOffers, GigComposeFormState(isUrgent = true).way)
     }
 
     @Test
-    fun engagementOverrideWinsOverInference() {
+    fun chosenWayWinsOverTheCategory() {
         val vm = makeVm()
         vm.selectCategory(GigComposeCategory.Handyman)
-        assertEquals("curated_offers", vm.resolvedEngagementMode())
-        vm.selectEngagementOverride(GigEngagementMode.Quotes)
-        assertEquals("quotes", vm.resolvedEngagementMode())
+        assertEquals(GigEngagementMode.CuratedOffers, vm.state.value.form.way)
+        vm.selectWay(GigEngagementMode.Quotes)
+        assertEquals(GigEngagementMode.Quotes, vm.state.value.form.way)
     }
 
     // MARK: - A12.8 Templates
@@ -334,10 +335,8 @@ class GigComposeMagicTest {
             assertEquals("home_service", state.form.taskArchetype)
             assertEquals("Assemble an IKEA desk", state.form.title)
             assertEquals("Assemble a desk with drawers — 3 boxes, about 2 hours of work.", state.form.description)
-            assertEquals(GigComposeBudgetType.Fixed, state.form.budgetType)
-            assertEquals("80", state.form.budgetMin)
-            assertEquals("120", state.form.budgetMax)
-            assertEquals("2", state.form.estimatedHours)
+            assertEquals("A suggested range never fills in the price.", "", state.form.price)
+            assertEquals(GigTaskLength.TwoHours, state.form.length)
             assertEquals(GigComposeScheduleType.OneTime, state.form.scheduleType)
             assertEquals(listOf("furniture", "ikea"), state.form.tags)
             assertTrue(state.form.isUrgent)
@@ -380,13 +379,12 @@ class GigComposeMagicTest {
             coEvery { repo.magicDraft(any()) } returns NetworkResult.Success(fullDraftResponse())
             val vm = makeVm()
             vm.setTitle("My own title")
-            vm.setBudgetMin("55")
+            vm.setPrice("55")
             vm.setDescribeText(describeText)
             vm.parseDescribe(describeText)
             val form = vm.state.value.form
             assertEquals("Touched title survives the draft.", "My own title", form.title)
-            assertEquals("Touched budget survives the draft.", "55", form.budgetMin)
-            assertNull("Touched budget type is not prefilled either.", form.budgetType)
+            assertEquals("Touched price survives the draft.", "55", form.price)
             // Untouched fields still prefill.
             assertEquals(GigComposeCategory.Handyman, form.category)
             assertEquals(GigComposeScheduleType.OneTime, form.scheduleType)
@@ -432,18 +430,12 @@ class GigComposeMagicTest {
         }
 
     @Test
-    fun draftBudgetBoundsMapping() {
-        // budget_range wins when present.
-        assertEquals(
-            "80" to "120",
-            GigComposeViewModel.draftBudgetBounds(
-                MagicDraftDto(budgetRange = MagicDraftBudgetRange(80.0, 120.0), budgetFixed = 60.0),
-            ),
-        )
-        // budget_fixed / hourly_rate land in the min field.
-        assertEquals("60" to null, GigComposeViewModel.draftBudgetBounds(MagicDraftDto(budgetFixed = 60.0)))
-        assertEquals("22.5" to null, GigComposeViewModel.draftBudgetBounds(MagicDraftDto(hourlyRate = 22.5)))
-        assertEquals(null to null, GigComposeViewModel.draftBudgetBounds(MagicDraftDto()))
+    fun draftedHoursTakeTheNearestLength() {
+        assertEquals(GigTaskLength.HalfHour, GigTaskLength.nearest(0.25))
+        assertEquals(GigTaskLength.OneHour, GigTaskLength.nearest(1.25))
+        assertEquals(GigTaskLength.HalfDay, GigTaskLength.nearest(5.0))
+        assertNull(GigTaskLength.nearest(8.0))
+        assertNull(GigTaskLength.nearest(null))
     }
 
     @Test

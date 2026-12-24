@@ -43,6 +43,8 @@ data class GigStopState(
     val recoveryAvailable: Boolean = false,
     val recoveryError: String? = null,
     val recoveryOnly: Boolean = false,
+    /** The reason the sheet opens on; the person can still choose another. */
+    val suggestedReason: String? = null,
 ) {
     val maySubmit: Boolean get() =
         visible && !invalidated && !busy && !recoveryOnly && request == null &&
@@ -138,7 +140,8 @@ class GigStopCoordinator(
     fun open(
         gigId: String,
         action: String = "cancel",
-    ) = openTarget(gigId, action, recoveryOnly = false)
+        reason: String? = null,
+    ) = openTarget(gigId, action, recoveryOnly = false, reason = reason)
 
     fun openRecovery(gigId: String) = openTarget(gigId, "cancel", recoveryOnly = true)
 
@@ -146,6 +149,7 @@ class GigStopCoordinator(
         gigId: String,
         action: String,
         recoveryOnly: Boolean,
+        reason: String? = null,
     ) {
         if (_state.value.invalidated || _state.value.busy) return
         val ticket = ++generation
@@ -154,6 +158,7 @@ class GigStopCoordinator(
         _state.value =
             GigStopState(
                 visible = true, busy = true, recoveryAvailable = _state.value.recoveryAvailable, recoveryOnly = recoveryOnly,
+                suggestedReason = reason,
             )
         scope.launch {
             if (!current() || ticket != generation) return@launch

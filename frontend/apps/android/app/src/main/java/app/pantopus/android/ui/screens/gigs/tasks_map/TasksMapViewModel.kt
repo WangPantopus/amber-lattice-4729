@@ -459,6 +459,7 @@ class TasksMapViewModel
                     scheduleType = gig.scheduleType,
                     acceptedBy = gig.acceptedBy,
                     createdAt = gig.createdAt,
+                    priceStyle = gig.priceStyle,
                 )
             }
 
