@@ -433,6 +433,11 @@ public final class RootTabModel {
         return RootTab.barTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
     }
 
+    /// A tab of Personal's own is on screen: not Messages or a plan opened from a chat, which show over a business's tabs.
+    var showsPersonalTab: Bool {
+        !selected.isBusinessTab && selected != .messages && chatReturn == nil
+    }
+
     /// The tabs the container keeps, in this model's order; the Personal ones stay kept in Business Mode, so coming
     /// back finds them as they were.
     func hostedTabs(plans: Bool, moments: Bool) -> [RootTab] {
@@ -1501,8 +1506,8 @@ extension RootTabView {
             }
             // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab. A plan from a
             // chat only shows over the business's tabs, as the chat does.
-            .onChange(of: model.selected) { _, tab in
-                guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages, model.chatReturn == nil else { return }
+            .onChange(of: model.showsPersonalTab) { _, personal in
+                guard model.businessMode != nil, personal else { return }
                 model.businessMode = nil
                 model.businessRequest = nil
                 drawerModel.pick(.personal)

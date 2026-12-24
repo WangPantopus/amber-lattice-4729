@@ -19,6 +19,8 @@ struct ChatReturn: Equatable {
     let messagesReturnTab: RootTab
     /// The chat was in a sheet, which closed for the plan: this room opens again.
     let sheetRoomId: String?
+    /// The plan has opened. Another one after it, from a link or a notification, isn't the chat's.
+    var isOpen = false
 
     /// The tab under the chat.
     var underneath: RootTab {
@@ -38,10 +40,14 @@ extension RootTabModel {
         router.handle(path: path)
     }
 
-    /// Whether the plan about to open goes on top of the chat it was tapped in. Answers once.
+    /// Plans is opening a screen a link asked for. True when it goes on top of the chat it was tapped in, on this stack.
     func takesPlanOverChat() -> Bool {
-        defer { planOpensOverChat = false }
-        return planOpensOverChat
+        if planOpensOverChat {
+            planOpensOverChat = false
+            return true
+        }
+        if chatReturn?.isOpen == true { chatReturn = nil } else { chatReturn?.isOpen = true }
+        return false
     }
 
     /// The Plans stack went back to its first screen: the person is in the chat again when the plan came from one.
