@@ -113,6 +113,11 @@ On December 24 the founder asked for one place to find everything a person saved
 newest first, and put it in the Record tab of their own profile. "Saved" there shows how many of each kind (posts, plans,
 tasks, items, businesses, offers, places, field guide, searches), to its owner alone; each opens the Saved list, as "View"
 does after a save. My posts keeps its Saved tab, and the older pages for saved tasks and saved items open their category.
+On December 24 the founder also said that Back from a plan or a Moment opened in a chat, by its card or by a link to it
+in a message, returns to that chat, where the person was in it with their unsent words. On Android both open over the chat.
+On iOS a Moment plays over the chat, and a plan opens in Plans, whose Back returns to the chat; in Business Mode the
+business's tabs stay under it. Plans and Moments opened from anywhere else (a notification, a shared link, their own
+tabs) go where they went, and so do a chat's other cards.
 The founder doesn't want "Neighborhood" as a name in the app. The side menu
 (☰) is on the top screen of every tab on iOS and Android; web keeps its
 sidebar and menu. New tabs and redesigned tab screens keep the menu button,
