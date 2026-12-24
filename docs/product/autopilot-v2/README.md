@@ -27,4 +27,10 @@ Both examples work offline with fictional data. Reload clears choices. Moving fo
 
 Read the [experience and full vision](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md) and [pilot and decision rules](./06-first-five-households.md) together. The pilot defines what counts as success. The contract defines what can be claimed.
 
-[PR #6969](https://github.com/WangPantopus/amber-lattice-4729/pull/6969) already merged the [six-table foundation](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) into `dev`. This follow-up changes only documents and offline prototypes. The technical contract separates the merged defaults from the proposed behavior. **Keep all four feature switches off** until the relevant permissions, delivery and financial checks are implemented and verified. Any schema adjustment needs a separate additive migration. No rollout, spending or outreach is authorized here.
+## Database scope
+
+[PR #6969](https://github.com/WangPantopus/amber-lattice-4729/pull/6969) introduced the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql). [PR #6982](https://github.com/WangPantopus/amber-lattice-4729/pull/6982) removed the design files and added an [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql). Both migration files remain in history.
+
+This draft brings back the seven revised design files and the [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql). Its SQL is identical to the original. If merged and deployed, it recreates the six server-only tables, functions, trigger, related columns and constraints, and four disabled feature flags. It contains no app or backend implementation.
+
+**Keep all four feature switches off** until the permissions, delivery and financial checks in the [technical contract](./02-technical-contract.md#6-before-activating-the-restored-foundation) are implemented and verified. Future schema changes need their own additive migration.

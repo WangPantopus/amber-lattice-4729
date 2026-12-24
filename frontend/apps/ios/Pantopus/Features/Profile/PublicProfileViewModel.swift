@@ -390,6 +390,15 @@ public final class PublicProfileViewModel {
     /// the header leaves the relationship button out instead of guessing.
     /// Until either answers, it holds the button's place.
     public private(set) var relationshipReadFailed: Bool = false
+
+    /// Message shows on the profiles of people you're connected to or share a home with (founder, 2026-12-24), as the
+    /// server's `canMessageUser` has it. Until the relationship is read, the page's own view says.
+    var mayMessage: Bool {
+        let view = sourcesPage?.content?.page.view
+        if view == "household" { return true }
+        return relationshipLoaded ? connection == .connected : view == "connection"
+    }
+
     /// How many portfolio items the person has, read once so Work shows only
     /// when there's work to show. Nil until read, and after a failed read.
     public private(set) var portfolioCount: Int?

@@ -1,6 +1,6 @@
 # Contracts for the first responsibility and the wider product
 
-**Proposal for review.** This is a design document. This revision adds no runtime or schema changes. The [foundation merged in #6969](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) is the source of truth for the current DDL on `dev`. The last section specifies changes to review before use. Merged code, proposed behavior and a verified deployment are three different states.
+**Proposal for review.** The [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql) reapplies the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) after the [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql) from #6982. The three versions must run in order. Only the last file is added by this draft. The restored SQL matches the second design commit of #6969 and retains its original defaults. This draft implements no application behavior. Section 6 lists the gaps to address before activation.
 
 ## 1. Sequence and reuse
 
@@ -20,7 +20,7 @@ Inventory current task, reminder, plan, notification, account and receipt storag
 - The [nudge engine](../../../backend/services/ai/nudges/engine.js) and [action cards](../../../backend/services/ai/actionCards.js) need a stable server action ID even for background cards with no session scope. Require the same transactional task receipt across old conversation and new batch callers before enabling writes. A null request ID is a release blocker.
 - Reuse [rules](../../../backend/services/ai/rules.js) for established household days and [briefs](../../../backend/services/ai/nudges/brief.js) for presentation. A place lookup never changes a household setting. No new recurring rule from a background proposal alone.
 - Keep [privacy and memory](../../../backend/services/ai/memory.js), [Mail holds](../../../backend/services/mailVacation.js), [Crew Days](../../../backend/services/dispatch/crewDays.js) and [plan chip-in](../../../backend/services/plans/planChipIn.js) boundaries. Chip-in records do not prove separate legal or processor liability.
-- Gate the pilot and weekly surfaces by audience and capability. Existing foundation flags `autopilot_week_plan`, `autopilot_keys`, `autopilot_merchant_inquiry` and `autopilot_spend_mandate` default off. An enabled surface grants no private access. Turning it off blocks new proposals while preserving Stop, receipts and recovery for existing commitments.
+- Gate the pilot and weekly surfaces by audience and capability. The restored flags `autopilot_week_plan`, `autopilot_keys`, `autopilot_merchant_inquiry` and `autopilot_spend_mandate` default off. An enabled surface grants no private access. Turning it off blocks new proposals while preserving Stop, receipts and recovery for existing commitments.
 
 ## 2. Shared invariants
 
@@ -106,9 +106,9 @@ Separate `planned → queued → provider_accepted → delivered` from `suppress
 - Reserve atomically under the mandate lock. A receipt, including a replay, never grants dispatch. At execution revalidate the enabled flag, identity, exact terms, total, current grants, pause, vendor consent, deadline, reversible window and remaining exposure. Atomically claim the still-prepared attempt once with a durable provider idempotency key. Fence cancellation against that claim. No safe provider reconciliation means no automatic execution.
 - Release only after a fenced cancellation before send or authoritative evidence of full release or refund. A missing processor state, partial refund, elapsed window or customer report alone is insufficient. Never delete or reset financial history to regain allowance.
 
-## 6. Before activating the merged foundation
+## 6. Before activating the restored foundation
 
-The merged foundation contains `AgentPermissionKey`, `AgentSpendMandate`, `AgentWatch`, `AgentAttempt`, `DeliveryOutcome` and `MerchantInquiry`. Its reservation function checks a subset of stored facts under locks. It cannot prove their provenance, perform provider dispatch, authenticate the caller’s end user, enforce all transitions or validate a real inventory hold. The contact check requires evidence fields. Actual consent, suppression and expiry remain live service checks. Service-role writes must be restricted to reviewed operations.
+The restored foundation contains `AgentPermissionKey`, `AgentSpendMandate`, `AgentWatch`, `AgentAttempt`, `DeliveryOutcome` and `MerchantInquiry`. Its reservation function checks a subset of stored facts under locks. It cannot prove their provenance, perform provider dispatch, authenticate the caller’s end user, enforce all transitions or validate a real inventory hold. The contact check requires evidence fields. Actual consent, suppression and expiry remain live service checks. Service-role writes must be restricted to reviewed operations.
 
 Before proposing a separate, additive migration, compare current constraints, reuse existing stores, resolve account deletion versus open settlements, specify immutable receipt and outbox storage, guest sessions, channel verification, suppression retention, worker concurrency and migration rollback. Recheck all row ownership links, key scopes, exact offer freezes, deletion paths and transition guards against the real schema. An isolated syntax or function exercise cannot certify these. Keep early pilot storage independent of this later proposal. Each new table needs founder approval.
 
@@ -124,9 +124,9 @@ Before proposing a separate, additive migration, compare current constraints, re
 | Completion without invoice, invoice without completion or unanswered attendance question | Distinct states and no phantom savings or goal credit. |
 
 
-### Obligations that the current migration does not satisfy
+### Requirements still open after the restore
 
-| Merged assumption | Proposed release condition |
+| Restored behavior | Proposed release condition |
 |---|---|
 | Weekly plan and email preference columns default to true, even though audience flags default off. | A default value is no consent evidence. Require an explicit versioned choice of one route, a verified destination and current opt-in. Absent evidence means in-app only. Preserve existing brief choices and unsubscribe history. |
 | `AgentRequest` accepts a week origin. | A widened constraint alone does not surface that origin in Needs you. Keep the existing nudge origin for the compatible pilot. |
@@ -137,7 +137,7 @@ Before proposing a separate, additive migration, compare current constraints, re
 | The release path can accept no processor state or an elapsed window. | Require affirmative proof of fenced non-dispatch or full processor release or refund. Carry unresolved exposure across midnight and renewal. |
 | A watch or account deletion can affect attempt history. | Resolve outstanding money, preserve required settlement evidence with minimal data and prove safe retention and deletion before enabling payments. |
 
-An existing flag, table, or RPC is no proof of a working product. Verify the actual environment before activation. Never modify the merged migration in place. Preserve old function signatures for existing callers, introduce a versioned hardened path, restrict bypasses and retire obsolete permissions through a reviewed rollout.
+An existing flag, table, or RPC is no proof of a working product. Verify the actual environment before activation. Never edit applied migrations in place. Preserve old function signatures for existing callers, introduce a versioned hardened path, restrict bypasses and retire obsolete permissions through a reviewed rollout.
 
 ### Reference predicates for the later financial review
 
