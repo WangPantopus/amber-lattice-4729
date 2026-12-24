@@ -205,6 +205,13 @@ struct PlaceColumnsLayout: Layout {
         return (((width - column) / 2).rounded(.down), column)
     }
 
+    /// Where everything goes in one column as wide as the screen: the largest text sizes' (`splits` false) takes one side
+    /// of the half-folded Duo's crease too, instead of running across it.
+    private func wholeColumn(in width: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        guard !splits, oneSidedKeepsOffFold, hinge?.isHalfFolded == true else { return (0, width) }
+        return oneSidedColumn(in: width)
+    }
+
     /// Which column each balanced section went in, kept while the columns and the sections stay, so a section that
     /// grows or shrinks in use (a toast, a part that loads) doesn't send the ones after it to the other column.
     struct Cache {
@@ -228,7 +235,7 @@ struct PlaceColumnsLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? PlaceColumnsSplit.minimumColumn
         guard splits, let split = split(width: width) else {
-            return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
+            return CGSize(width: width, height: Self.frames(subviews[...], width: wholeColumn(in: width).width, trims: false).height)
         }
         let columns = columns(subviews, split: split, width: width, cache: &cache)
         if oneSided(columns, split: split) {
@@ -241,7 +248,8 @@ struct PlaceColumnsLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard splits, let split = split(width: bounds.width) else {
-            Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
+            let column = wholeColumn(in: bounds.width)
+            Self.place(subviews[...], at: CGPoint(x: bounds.minX + column.x, y: bounds.minY), width: column.width, trims: false)
             return
         }
         let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
