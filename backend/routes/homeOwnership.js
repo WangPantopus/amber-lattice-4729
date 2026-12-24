@@ -595,7 +595,10 @@ router.get('/:id/ownership-claims/:claimId', verifyToken, async (req, res) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     const result = await homeClaimReviewService.read({ homeId: req.params.id, claimId: req.params.claimId, actorId: req.user.id });
-    const approval = await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
+    // Pantopus reviews a claim against the household, so what approval needs, the name on the claimant's ID included, stays
+    // with Pantopus.
+    const approval = homeClaimRoutingService.isAgainstHousehold(result.claim)
+      ? null : await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
     res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
