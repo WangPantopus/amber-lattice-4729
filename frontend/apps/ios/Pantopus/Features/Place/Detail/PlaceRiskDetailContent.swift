@@ -135,7 +135,9 @@ struct PlaceRiskDetailContent: View {
     @ViewBuilder
     private var fridgeCard: some View {
         PlaceDetailSectionLabel(text: "Fridge card")
-        if intel.tier == .t4, let fridge {
+        if intel.tier == .t4, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .heartPulse, title: "The 911-ready household card", proof: proof)
+        } else if intel.tier == .t4, let fridge {
             PlaceFridgeCardSection(vm: fridge)
                 .task(id: vm.refreshes) { await fridge.load() }
         } else {

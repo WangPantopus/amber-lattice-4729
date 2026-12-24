@@ -24,7 +24,7 @@ const { dayAndTime, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
-const { mentionsAny } = require('./avoid');
+const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
 const { gridBox, metersBetween, whereWords } = require('./where');
 const { MINUTE_MS, earliest, shuffle } = require('./words');
@@ -51,7 +51,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order';
+  + 'available_at_location_ids, sort_order, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
@@ -60,13 +60,17 @@ const ordersOn = (user) => isFeatureEnabled(SWITCH, user && user.role === undefi
 
 // ─── The shops ─────────────────────────────────────────────────────────────
 
-/** The places a shop hands orders over at: those with an address it shows and that are nobody's home, else its main one. */
-function placesOf(locations, profile) {
+/**
+ * The places a shop hands orders over at: those with an address it shows and that are nobody's home, else its main one. One whose
+ * address isn't shown is only for a shop that wrote how to pick up (`told`): otherwise nobody would learn where to go, not even
+ * once the order was accepted.
+ */
+function placesOf(locations, profile, told) {
   const shown = locations.map((row) => ({ row, open: toPublicBusinessLocation(row) }));
   const offered = shown.filter(({ row, open }) => open.address && !NOT_OFFERED.has(row.location_type));
   const main = shown.find(({ row }) => row.id === profile.primary_location_id) || shown.find(({ row }) => row.is_primary) || shown[0];
   const places = offered.length ? offered : main ? [main] : [];
-  return places.filter(({ open }) => open.location).map(({ row, open }) => ({
+  return places.filter(({ open }) => open.location && (open.address || told)).map(({ row, open }) => ({
     id: row.id, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
     timezone: locationZone(row), latitude: open.location.latitude, longitude: open.location.longitude, several: offered.length > 1,
   }));
@@ -95,7 +99,7 @@ async function shopsTakingOrders({ user, where, now }) {
     .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', ids).eq('is_active', true).limit(1000), 50);
   return taking.map(({ profile, row, settings }) => {
     const group = groupOf(row.categories);
-    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile)
+    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, Boolean(settings.pickup_instructions))
       .map((place) => ({ ...place, distance_m: metersBetween(where.point, place) }))
       .filter((place) => place.distance_m <= furthest).sort((a, b) => a.distance_m - b.distance_m).slice(0, MOST_PLACES);
     return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), looksFood: FOOD_LOOK.has(group), mayBeFood: MAYBE_FOOD.has(group), near: places };
@@ -166,9 +170,9 @@ async function offersOf(shops, words, now, until) {
   };
 }
 
-/** Whether a thing mentions anything the person avoids: in its name, its description, its tags or its choices. */
-const mentions = (item, avoid) => mentionsAny([item.name, item.description, ...(item.tags || []),
-  ...(Array.isArray(item.modifiers) ? item.modifiers : []).flatMap((group) => [group.name, ...(group.options || []).map((one) => one.name)])], avoid);
+/** What a shop says of a thing beside its name: the part of the menu it is in, its description, its tags and its choices. */
+const textsOf = (item) => [item.section?.name, item.description, ...(item.tags || []),
+  ...(Array.isArray(item.modifiers) ? item.modifiers : []).flatMap((group) => [group.name, ...(group.options || []).map((one) => one.name)])];
 
 /** The cheapest way through the choices a thing needs: { ids, asks }. `asks`: there is really something to choose. */
 function neededChoice(item) {
@@ -274,7 +278,7 @@ async function priced(one, { user, now, by, mostCents }) {
 
 // ─── The words ─────────────────────────────────────────────────────────────
 
-function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { where, now, by, avoid }) {
+function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { where, now, by, avoided }) {
   const card = mode === 'prepaid';
   const { settings } = shop;
   const food = mayBeFood(item, shop);
@@ -307,11 +311,13 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
       total_cents: answer.total_cents, total_text: total,
       total_note: [withTax && 'With tax.', card && 'You can add a tip.'].filter(Boolean).join(' ') || null,
       ready_line: ready, by_line: by ? "We can't tell how long the way takes." : null,
-      pay_line: card ? null : 'You pay at pickup',
+      // The button's own amount reads as if it paid.
+      pay_line: !card ? 'You pay at pickup' : choice.asks ? 'You choose first, and pay after that' : 'You pay on the next page',
       answer_line: atOnce ? `${shop.name} accepts card orders right away.` : card ? `${answers} You pay only if they say yes.` : answers,
       cancel_line: atOnce ? "You can't cancel after you pay." : 'You can cancel until they accept.',
-      // Also where somebody named something they avoid, whatever the shop calls itself.
-      care_line: food || avoid?.length ? `We can't check ingredients. Ask ${shop.name} about allergies.` : null,
+      // Also where somebody named something they avoid, whatever the shop calls itself. It says what was done, never that it is safe.
+      care_line: avoided ? `We left out dishes whose menu mentions ${avoided.named}. We can't check ingredients. Ask ${shop.name}.`
+        : food ? `We can't check ingredients. Ask ${shop.name} about allergies.` : null,
       nothing_line: 'If you do nothing, nothing is ordered.',
     },
     actions: [action],
@@ -343,9 +349,10 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
   if (by && by <= now) return { ...none, late: true };
   const already = new Set(shown);
   const id = ({ item }) => `order:${item.id}`;
+  const avoided = avoiding(asked.avoid);
   /** What of these fits the ask, by what is known before it is priced. */
   const fits = (one) => {
-    if (mentions(one.item, asked.avoid)) return [];
+    if (avoided?.mentions(one.item.name, textsOf(one.item))) return [];
     const choice = neededChoice(one.item);
     const cents = one.item.price_cents + choice.cents;
     if (asked.most_cents && cents + Math.round((cents * one.shop.settings.tax_rate_bps) / 10000) > asked.most_cents) return [];
@@ -367,7 +374,7 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
       // A shop that can't take this person's order at all is left out with everything it sells.
       const shut = new Set(batch.filter((_, i) => tried[i].refused === 'shop').map(({ shop }) => shop.id));
       left = left.slice(PRICED).filter(({ shop }) => !shut.has(shop.id));
-      const ideas = tried.filter((one) => !one.refused).map((one) => ideaOf(one, { where, now, by, avoid: asked.avoid }));
+      const ideas = tried.filter((one) => !one.refused).map((one) => ideaOf(one, { where, now, by, avoided }));
       if (ideas.length) return { ...none, ideas, more: left.length > 0 || offers.left() };
     }
   }
@@ -375,13 +382,7 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
   return { ...none, seen };
 }
 
-/** Whether something to eat could really be suggested right now: the way in from "Something to eat" (contract, 4.4). */
-async function canOrderNear({ user, where, now, until }) {
-  const offers = await offersOf(await shopsTakingOrders({ user, where, now }), null, now, until);
-  for (let some = await offers.next(); some; some = await offers.next()) { // eslint-disable-line no-await-in-loop -- until one is found
-    if (some.some((one) => placeFor({ ...one, choice: neededChoice(one.item) }, { now, by: null }))) return true;
-  }
-  return false;
-}
+/** Whether this person would really be suggested something: the way in from "Something to eat" (contract, 4.4). */
+const canOrderNear = async (ask) => (await toOrder({ ...ask, shown: [], order: {} })).ideas.length > 0;
 
 module.exports = { ordersOn, toOrder, canOrderNear, SWITCH, WAY_IN };

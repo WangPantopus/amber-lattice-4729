@@ -36,8 +36,10 @@ struct PlaceMoneyDetailContent: View {
     private var rateWatchSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             PlaceDetailSectionLabel(text: "Rate watch")
-            if intel.tier == .t4 {
-                RateWatchSection(vm: rateWatch, onMailCode: vm.mailCodeAction)
+            if intel.tier == .t4, let proof = vm.neededProof {
+                PlaceNeededProofCard(icon: .trendingDown, title: "Rate watch", proof: proof)
+            } else if intel.tier == .t4 {
+                RateWatchSection(vm: rateWatch)
                     .task(id: vm.refreshes) { await rateWatch.load() }
             } else {
                 PlaceLockedCard(

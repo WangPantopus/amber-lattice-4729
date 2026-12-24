@@ -272,7 +272,7 @@ async function refundAskItems(read) {
   return mine.filter((_, i) => allowed[i]).map((seat) => {
     const asked = waiting.get(seat.id);
     const until = inZone(asked[0].request.due_at, read.timeZone);
-    const link = asked.length === 1 ? `pantopus://business/${seat.id}/orders/${asked[0].order.id}` : `pantopus://businesses/${seat.id}/orders`;
+    const link = asked.length === 1 ? `pantopus://business/${seat.id}/orders/${asked[0].order.id}` : `pantopus://businesses/${seat.id}/orders?status=refund_asks`;
     return {
       id: `refund_asked:${seat.id}`, type: 'refund_asked', step: STEP.waiting, closes: true, title: `${orderHelp.countWords(asked.length)} at ${seat.name}`,
       subtitle: null, line: `Answer by ${byWords(until, read.now)}`, deadline: until, hideAfter: inZone(asked[asked.length - 1].request.due_at, read.timeZone),
@@ -412,7 +412,8 @@ async function answerItems(read) {
     out.push({
       id: `booking_new_time:${item.id}`, type: 'booking_new_time', step: STEP.waiting, closes: true,
       title: `New time for ${clip(item.title, 60) || 'your booking'}`, subtitle: joined(clip(item.detail_text, 80), clip(item.business?.name, 50)),
-      line: null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id }, actions: [...(answers.get(item.id) || []), open('See the new time', link)],
+      line: answers.get(item.id)?.line || null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id },
+      actions: [...(answers.get(item.id)?.actions || []), open('See the new time', link)],
     });
   }
   return out;

@@ -46,6 +46,7 @@ struct PlaceDetailView: View {
             .refreshFailureToast(Bindable(viewModel).refreshFailureMessage)
             // Coming back shows the last copy; the store asks again only once it is out of date.
             .task { await viewModel.refreshIfStale() }
+            .task { await viewModel.loadNeededProof() }
             .rechecksOldAlerts(checkedAt: viewModel.group == .today ? viewModel.loadedAt : nil) { await viewModel.refreshIfStale() }
             // The home or today's conditions changed: the open page re-reads, its copy staying shown.
             .refreshesOnStoreChange(

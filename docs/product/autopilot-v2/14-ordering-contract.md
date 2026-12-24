@@ -46,6 +46,16 @@ Anything that changes after this page is agreed is listed here with its date and
   - **Open screens hear it:** the shop's (`business:order:updated`) and the customer's (`order:status`), when a request comes, changes or goes, and when a refund is confirmed, sent back, repaid or settled. The app then reads the order again.
   - **For the team at Pantopus:** a list of the refunds that came back, and "settled another way" (section 8.1).
 
+- **December 24, after the check of ordering: suggestions and words.** No new field but two, on the reason `wrong_amount`.
+  - **What somebody avoids** (4.3) is found however it is written ("shell fish", "shell-fish"), and in the dishes it is usually part of: sushi for fish, paella for shellfish, mac and cheese for gluten. `care_line` says what was left out (4.2).
+  - **`pay_line` is always there** (4.2): "You pay on the next page", because the button's amount sounds like paying.
+  - **A shop that hides its address** is suggested only when it wrote how to pick up (4.3).
+  - **`order_instead` leads to an order** (4.4): it is priced for this person first, as the order itself is.
+  - **"I was charged the wrong amount" asks one more thing** (7.1): `question` and `answer_starts`. Words of their own are allowed, not needed.
+  - **Before a request is taken back** (7.2, one more fact) it says whether they could ask again.
+  - **Today says what happens to a booking without an answer** (section 10).
+  - **The orders behind "6 refunds asked for"** (section 8): a filter of the shop's list, its count, and `order_id` on Business Home only when there is one.
+
 ---
 
 ## 1. What we can do today, and what we can't
@@ -153,7 +163,7 @@ The answer of Finding things, with two additions.
 | `total_cents`, `total_text` | `1240`, "$12.40" |
 | `total_note` | "With tax. You can add a tip." Without the first part when the shop adds no tax, without the second when it is paid at pickup. |
 | `ready_line` | "About 15 minutes once they accept" · "Pickup 12:15 to 12:30 PM" |
-| `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. |
+| `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. With something in `avoid`: "We left out dishes whose menu mentions fish or nuts. We can't check ingredients. Ask Pier Kitchen." It says what was done, never that a dish is safe. |
 | `nothing_line` | "If you do nothing, nothing is ordered." |
 | `by_line` | "We can't tell how long the way takes." when there was a `by`, else `null` |
 
@@ -161,8 +171,8 @@ and three lines that depend on how it is paid:
 
 | | `pay_line` | `answer_line` | `cancel_line` |
 |---|---|---|---|
-| **By card** | `null` | "They answer within 15 minutes. You pay only if they say yes." | "You can cancel until they accept." |
-| **By card, at a shop that accepts by itself** | `null` | "Pier Kitchen accepts card orders right away." | "You can't cancel after you pay." |
+| **By card** | "You pay on the next page". For a dish that needs a choice: "You choose first, and pay after that" | "They answer within 15 minutes. You pay only if they say yes." | "You can cancel until they accept." |
+| **By card, at a shop that accepts by itself** | the same | "Pier Kitchen accepts card orders right away." | "You can't cancel after you pay." |
 | **At pickup, where cards aren't taken** | "You pay at pickup" | "They answer within 15 minutes." | "You can cancel until they accept." |
 | **For a chosen pickup time** | as above | "They answer by Tuesday at 10:30 AM." | as above |
 
@@ -179,8 +189,8 @@ The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), the
 ### 4.3 What may be suggested
 
 1. **The shop:** has a page, takes orders, isn't paused, and its hours say it is open now, and long enough to accept and make it. A shop without hours isn't suggested. **On a holiday,** only one that set its hours for that day, as in Finding things. Not one the person blocked or that blocked them, and not their own.
-2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. Distance, hours, time zone and checkout are all that place's.
-3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`.
+2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. One whose address is hidden only when the shop wrote how to pick up: otherwise nobody would learn where to go. The address itself is never named. Distance, hours, time zone and checkout are all that place's.
+3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`, nor anything of its family. The families follow published lists of allergens and the dishes they are found in (`services/ideas/avoid.js` names them). "Vegan", "vegetarian" and the like stand for what they leave out. The part of the menu a dish is in counts too.
 4. **Priced for this person** by the checkout's own rules. If the checkout would refuse it for any reason, it isn't suggested.
 5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. Three are priced at a time, until one can be ordered or the time is up.
 6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. When it would be ready more than 45 minutes before `by`, the last pickup time that ends before `by`, where the shop offers them. The answer adds: "We can't tell how long the way takes."
@@ -195,8 +205,8 @@ An answer to `want: "eat"` gets one more action in its own `actions`, beside tho
 
 `{ "kind": "order_instead", "label": "Order something to pick up", "style": "plain" }`
 
-- **Only with `suggest_orders` on, for someone signed in, and when a shop close by could really be suggested right now** by 4.3, points 1 and 2.
-- **It never slows the answer.** The look for a shop has its own short limit. When it is late or fails, the action isn't there.
+- **Only with `suggest_orders` on, for someone signed in, and when a shop close by could really be suggested to this person right now** by all of 4.3, priced as the order itself is.
+- **It hardly slows the answer.** Where no shop nearby takes orders, not at all. Else a place to eat that is ready waits 0.7 seconds at most. When the look for a shop is late or fails, the action isn't there.
 - **The app** shows it as one quiet line under the card, and sends `want: "order"` for the same place. Today's apps leave out an action they don't know, and don't look at `actions` beside an idea at all.
 - Not on Today, not on Around you, and not among the first visit's four choices.
 
@@ -278,7 +288,7 @@ A button on the order's page, once the shop has accepted the order. `help` on th
 |---|---|
 | `state` | See 7.2 |
 | `title`, `line`, `facts` | The words for that state |
-| `reasons` | The choices: `{ "key", "label", "words" }[]`. Empty when there is nothing left to send. `words` is `null` for the person's own. |
+| `reasons` | The choices: `{ "key", "label", "words" }[]`, and for some `question` and `answer_starts` (7.1). Empty when there is nothing left to send. `words` is `null` for the person's own. |
 | `ask` | With `can_ask`: `{ "title": "Ask for your $6.25 back?", "line": "Mill Café decides", "seen_by": "Only Mill Café sees this", "after": "We'll tell you when they answer" }`. Before pickup the `line` is "Mill Café decides. If they agree, your order is canceled." |
 | `told_line` | "Mill Café has your note" once one was sent, or `null` |
 | `answer_by` | time or `null` |
@@ -290,8 +300,10 @@ A button on the order's page, once the shop has accepted the order. `help` on th
 |---|---|---|
 | `not_ready` | It wasn't ready | "My order wasn't ready at the pickup time." |
 | `wrong_item` | It wasn't what I ordered | "It wasn't what I ordered." |
-| `wrong_amount` | I was charged the wrong amount | "I was charged the wrong amount." |
+| `wrong_amount` | I was charged the wrong amount | "I was charged the wrong amount." With words of their own: "I was charged the wrong amount. It should have been: $4.50" |
 | `other` | Something else | The person's own words, up to 200 letters |
+
+A reason with a `question` ("What should it have been?") opens a field under it, up to 200 letters. It may stay empty. What is typed goes along as `words`, and the shop reads it behind `answer_starts` ("It should have been:").
 
 The exact words are on the screen before anything goes. Then two buttons:
 
@@ -312,7 +324,7 @@ The answer is the whole order. "Take it back" is `DELETE /api/orders/{id}/help`,
 | `sent_back` | Stripe confirmed it, and the bank returned it later | "Your bank sent $3.00 back" | "Pantopus has to look at it." · "$9.40 of your $12.40 is coming back", if some did. Button: "Write to Pantopus" |
 | `settled` | All that came back was settled another way | "$3.00 was settled another way" | "Your bank had sent the refund back, and Pantopus looked at it." Button: "Write to Pantopus" |
 | `agreed` | A refund was made. Stripe hasn't confirmed it. | **"Refund requested"** | "Mill Café agreed to $1.00 of $6.25. We're waiting for the payment to be confirmed." With all of it: "agreed to $6.25". Without a request: "is refunding". |
-| `asked` | Waiting for the shop | **"Refund requested"** | "Waiting for Mill Café to answer" · "$6.25, not refunded yet" · "They can answer until Saturday at 6:45 AM". While the shop refunds it: "Mill Café is refunding it right now", or "… $1.00 of it right now", without "Take it back". If that comes to nothing, it waits again by itself after five minutes at most. |
+| `asked` | Waiting for the shop | **"Refund requested"** | "Waiting for Mill Café to answer" · "$6.25, not refunded yet" · "They can answer until Saturday at 6:45 AM" · "If you take it back, you can ask once more", or "… you can't ask again". While the shop refunds it: "Mill Café is refunding it right now", or "… $1.00 of it right now", without "Take it back". If that comes to nothing, it waits again by itself after five minutes at most. |
 | `said_no` | The shop said no | "Mill Café said no" | Their words, if any. Button: "Write to Pantopus" |
 | `no_answer` | The time ran out | "Mill Café didn't answer in time" | "Pantopus can look at it." Button: "Write to Pantopus" |
 | `cant_refund` | It was asked for, and then the shop was paid out | "Mill Café can't refund this any more" | "Pantopus can look at it." Button: "Write to Pantopus" |
@@ -349,7 +361,7 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 | 409 | `ALREADY_ASKED` | From another phone. The same request again is answered as the first was. |
 | 409 | `ALREADY_ANSWERED` | "Take it back" after the shop answered, after the time ran out, or while the shop is refunding it |
 | 429 | `RATE_LIMITED` | |
-| 503 | `HELP_UNAVAILABLE` | "That didn't send. Try again." |
+| 503 | `HELP_UNAVAILABLE`, or `UNAVAILABLE` when the order can't be read | The sentence in `error`: "That didn't send. Try again." |
 
 ---
 
@@ -377,8 +389,10 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 - **A refund with `ask_id`** goes through only while exactly that request is open. From then on the customer can't take it back. Without `ask_id` it is the shop's own refund, as today.
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
-- **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard, with `order_id` of the one that ends first).
-- The team is told once when it comes, and once more a day before it ends.
+- **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard: `{ "count", "line", "order_id" }`). `order_id` only when `count` is 1, else `null`: then the line opens the orders below.
+- **On Today,** several of them open `pantopus://businesses/{business}/orders?status=refund_asks`, the same list. An app that doesn't know the filter opens the orders.
+- **"Refunds asked for":** `GET /api/businesses/{business}/orders?status=refund_asks` answers the orders whose request waits, the first to end first, up to 100 and all at once. `counts.refund_asks` is beside the other counts in every list. For people who may not refund: `403`, and no such count.
+- The team is told once when it comes, and once more a day before it ends, unless it came less than two hours before that. When its refund fails, it is told that too.
 
 | Status | Code | What the app does |
 |---|---|---|
@@ -430,9 +444,9 @@ Crew days have their own page for a new day, with the price and until when to an
 
 | Needs you, `type` | Step | Words | Link, and its name in `opens` | Until |
 |---|---|---|---|---|
-| `order_help`: the shop said no, didn't answer, or the bank sent the money back | 3 | "Mill Café said no to a refund" · "$6.25" · "See the order" | `pantopus://order/{id}`, `order` | A day |
+| `order_help`: the shop said no, didn't answer, can't refund it any more, or the bank sent the money back | 3 | "Mill Café said no to a refund" · "$6.25" · "See the order" | `pantopus://order/{id}`, `order` | A day |
 | `refund_asked`: for someone on the shop's team who may refund | 3 | "1 refund asked for at Mill Café" · "Answer by Saturday" · "See the order" | `pantopus://business/{business}/orders/{id}`, `business_orders` | It ends |
-| `booking_new_time`, as today | 3 | Two more kinds of action: `booking_new_time_yes` "Take Monday" and `booking_new_time_no` "Keep Thursday", each with `booking_id` and `start_at` | as today | as today |
+| `booking_new_time`, as today, with `line`: "If you do nothing, it stays on Thursday." | 3 | Two more kinds of action: `booking_new_time_yes` "Take Monday" and `booking_new_time_no` "Keep Thursday", each with `booking_id` and `start_at` | as today | as today |
 
 **Taken care of:** a row `refund_ask` in Coming up while it waits: "Refund requested" · "$6.25. Waiting for Mill Café until Saturday at 6:45 AM." with "See the order" and "Take it back" (`take_back_refund`, whose `id` is the order).
 
@@ -516,7 +530,7 @@ Everything else comes from the server.
       "location": { "id": "5d0c…", "name": "Pier Kitchen", "address": null },
       "items": [{ "name": "Ginger bowl", "quantity": 1 }],
       "total_cents": 1240, "total_text": "$12.40", "total_note": "With tax. You can add a tip.",
-      "ready_line": "About 15 minutes once they accept", "pay_line": null,
+      "ready_line": "About 15 minutes once they accept", "pay_line": "You pay on the next page",
       "answer_line": "They answer within 15 minutes. You pay only if they say yes.",
       "cancel_line": "You can cancel until they accept.",
       "care_line": "We can't check ingredients. Ask Pier Kitchen about allergies.",

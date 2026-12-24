@@ -282,14 +282,14 @@ function askRow(ask, { now }) {
  * "Refund requested": asked of a shop (services/businessCommerce/orderHelp.js). It goes on while everything else is paused, since
  * the shop was told when it ends.
  */
-function refundRow({ order, request, m, name }, { now }) {
+function refundRow({ order, request, m, name, after }, { now }) {
   const until = dayAndTime(inZone(request.due_at, now.zoneName), now);
   const amount = money(m.left);
   return row({
-    id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: `${amount}. Waiting for ${name} until ${until}.`,
-    sentence: `You asked ${name} for your ${amount} back.`, next: `${name} can answer until ${until}`,
-    note: 'Nothing has been refunded yet. You get a message when they answer.',
-    controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), control('take_back_refund', 'Take it back', { id: order.id })],
+    id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: after ? `${amount}. Waiting for ${name} until ${until}.` : `${amount}. ${name} is refunding it right now.`,
+    sentence: `You asked ${name} for your ${amount} back.`, next: after ? `${name} can answer until ${until}` : `${name} is refunding it right now`,
+    note: after ? `Nothing has been refunded yet. You get a message when they answer. ${after}.` : 'Nothing has been refunded yet.',
+    controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), ...(after ? [control('take_back_refund', 'Take it back', { id: order.id })] : [])],
   });
 }
 

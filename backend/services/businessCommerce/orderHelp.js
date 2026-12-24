@@ -54,7 +54,7 @@ const FIELDS = 'id, user_id, kind, status, subject, due_at, outcome, created_at,
 const REASONS = [
   { key: 'not_ready', label: "It wasn't ready", words: "My order wasn't ready at the pickup time." },
   { key: 'wrong_item', label: "It wasn't what I ordered", words: "It wasn't what I ordered." },
-  { key: 'wrong_amount', label: 'I was charged the wrong amount', words: 'I was charged the wrong amount.' },
+  { key: 'wrong_amount', label: 'I was charged the wrong amount', words: 'I was charged the wrong amount.', question: 'What should it have been?', answer_starts: 'It should have been:' },
   { key: 'other', label: 'Something else', words: null },
 ];
 
@@ -205,6 +205,9 @@ const helpable = (order, m) => Boolean(order.customer_user_id && order.accepted_
 
 const button = (kind, label, extra = {}) => ({ kind, label, style: 'plain', ...extra });
 
+/** Before they take it back: whether they could ask again. `on`: the switch, which asking again needs. */
+const ifTakenBack = (m, request, now, on) => (on && (request.outcome.asks || 0) < MOST_ASKS && answerBy(m, now) ? 'If you take it back, you can ask once more' : "If you take it back, you can't ask again");
+
 function helpView(order, m, request, { name, zone, now: at, on }) {
   const now = at.getTime();
   const local = DateTime.fromJSDate(at, { zone });
@@ -263,7 +266,7 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
       if (payingNow(request, now)) return { ...out, title: 'Refund requested', line: `${name} is refunding ${m.left > request.outcome.paying.cents && request.outcome.paying.cents > 0 ? `${money(request.outcome.paying.cents)} of it` : 'it'} right now`, facts: [`${left}, not refunded yet`] };
       const by = inZone(request.due_at, zone);
       return { ...out, title: 'Refund requested', line: `Waiting for ${name} to answer`, answer_by: iso(request.due_at),
-        facts: [`${left}, not refunded yet`, `They can answer until ${dayAndTime(by, local)}`], actions: [button('take_back_refund', 'Take it back', { id: order.id })] };
+        facts: [`${left}, not refunded yet`, `They can answer until ${dayAndTime(by, local)}`, ifTakenBack(m, request, now, on)], actions: [button('take_back_refund', 'Take it back', { id: order.id })] };
     }
     case 'said_no':
       return { ...out, title: `${name} said no`, line: request.outcome.note || null, actions: [write] };
@@ -405,10 +408,12 @@ async function standing(order, now = Date.now()) {
 /** What the customer sent, checked: { reason, words }. */
 function reasonFrom(body) {
   const reason = REASONS.find((one) => one.key === body?.reason);
-  const words = reason?.key === 'other' ? String(typeof body.words === 'string' ? body.words : '').trim() : reason?.words;
+  const own = String(typeof body?.words === 'string' ? body.words : '').trim();
+  // Their own words go behind the sentence of a reason that asks a question, as they typed them.
+  const words = reason?.key === 'other' ? own : reason?.question && own && own !== reason.words ? `${reason.words} ${reason.answer_starts} ${own}` : reason?.words;
   if (!reason || typeof body.ask !== 'boolean') throw refuse(400, 'INVALID_REQUEST', 'Choose what was wrong.');
   if (!words) throw refuse(400, 'INVALID_REQUEST', 'Say what was wrong.');
-  if (words.length > MOST_LETTERS) throw refuse(400, 'INVALID_REQUEST', `Use up to ${MOST_LETTERS} letters.`);
+  if ((reason.question ? own : words).length > MOST_LETTERS) throw refuse(400, 'INVALID_REQUEST', `Use up to ${MOST_LETTERS} letters.`);
   return { reason: reason.key, words };
 }
 
@@ -614,11 +619,14 @@ async function standingOf(requests, now) {
   });
 }
 
-/** This person's requests that wait for a shop, for Taken care of. */
+/** This person's requests that wait for a shop, for Taken care of, each with `after`: what taking it back would mean, or null while the shop refunds it. */
 async function waitingOf(userId, now = Date.now()) {
   const rows = await read('Refund requests', supabaseAdmin.from('AgentRequest').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('status', 'waiting')
     .order('due_at', { ascending: true }).limit(20));
-  return (await standingOf(rows, now)).filter(({ state }) => state === 'asked');
+  if (!rows.length) return [];
+  const on = await isOn(userId);
+  return (await standingOf(rows, now)).filter(({ state }) => state === 'asked')
+    .map((one) => ({ ...one, after: payingNow(one.request, now) ? null : ifTakenBack(one.m, one.request, now, on) }));
 }
 
 /** For Needs you, for a day: [{ order, name, state, cents, at, why }] where the shop said no, didn't answer or can't any more, or the bank sent the money back. */
