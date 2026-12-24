@@ -1,7 +1,7 @@
 # Ordering with a yes each time: one order to look at, and asking for your money back
 
 **For:** the sessions that build part 3 of section 9 in [the build plan](./09-build-plan-first-part.md).
-**Status:** agreed on December 24, 2026, with the defaults of section 16. The server is being built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**Status:** agreed on December 24, 2026, with the defaults of section 16. The server is built, behind switches that are off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
 **The screens:** buy, ask, sending, refused, price, declined, offline-order, receipt, wrong, refund, refund-requested, refund-confirmed and book in the drawings (08), under sections 5, 7 and 14 of 07.
 
 ## Changes

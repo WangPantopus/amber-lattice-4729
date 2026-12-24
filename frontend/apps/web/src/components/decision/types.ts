@@ -37,6 +37,8 @@ export interface DecisionView {
   /** A card's picture and words. */
   card?: { picture: ReactNode; words: string };
   facts?: Fact[];
+  /** Something to fill in that belongs to the facts (until when a table is held). */
+  extra?: ReactNode;
   /** Pick one. */
   options?: { list: Option[]; picked: string; onPick: (id: string) => void };
   /** Each one is its own next step. */

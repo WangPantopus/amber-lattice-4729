@@ -78,6 +78,7 @@ export * as penNames from './endpoints/penNames';       // Made-up names for Pul
 export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameCheck, PenNameRefusal } from './endpoints/penNames';
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
+export * as tableRequests from './endpoints/tableRequests'; // Asking a café for a table, and its answers (contract 15; off unless the server says)
 export * as planMessages from './endpoints/planMessages'; // Telling a plan's group about the forecast (contract 15; off unless the server says)
 export * as support from './endpoints/support'; // Writing to the team
 export * as businesses from './endpoints/businesses';       // Business profiles

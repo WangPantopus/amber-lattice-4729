@@ -16,8 +16,12 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { sayNotToday, saidNotToday } from '@/lib/findingThings';
-import { useFindingThings } from '@/lib/takenCareOf';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
+import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
+import { ELSEWHERE, remember } from '@/components/tableRequests/elsewhere';
+import { mayMove, moveTable } from '@/components/tableRequests/moves';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
@@ -33,7 +37,7 @@ const COULD_NOT_CHECK = {
 
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
-  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+  'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', 'chat', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -89,9 +93,11 @@ export interface NeedsYou {
 export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void; /** Whose Today this is: "Not today" is kept for them. Without one, no idea is shown. */ account?: string | null }): NeedsYou {
   const router = useRouter();
   const client = useQueryClient();
+  /** The first item on the screen, for the line under it when a new answer would lead with another. */
+  const firstShown = useRef<string | null>(null);
   const query = useQuery({
     queryKey: [...NEEDS_YOU_KEY, homeId],
-    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS),
+    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS, firstShown.current),
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -118,6 +124,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
 
   // ── Today's idea ──
   const finding = useFindingThings(enabled).on;
+  const online = useOnlineStatus().isOnline;
   const [refused, setRefused] = useState(0);
   const ideaOf = (from: ai.NeedsYouToday | undefined): ai.Idea | null => {
     const idea = finding && from?.state === 'quiet' ? from.idea ?? null : null;
@@ -166,6 +173,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const answer = from?.answer;
   const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
   const left = from ? stillThere(from) : [];
+  const firstId = left[0]?.id ?? null;
+  useEffect(() => { firstShown.current = firstId; }, [firstId]);
   // Wakes up when the next one's time has passed, and reads the list again.
   const idea = ideaOf(answer);
   const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)), idea?.hide_after ? Date.parse(idea.hide_after) : Infinity);
@@ -232,6 +241,22 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       setBusy(null);
     }
   };
+  // A table's answer (contract 15, 6.3). What it leaves to decide, such as moving the plan to the time the café offered, is
+  // on its own page.
+  const table = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    // An offer is refused, a held table is let go: the item's own words say which.
+    if (busy || !(await mayMove(action.kind, /^no\b/i.test(action.label)))) return;
+    setBusy(`${item.id}:${i}`);
+    const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string);
+    if (words) toast.error(words);
+    if (request) {
+      if (!words && request.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${request.id}`);
+      else if (!words) toast.success(request.title);
+      act();
+      await refetch();
+    }
+    setBusy(null);
+  };
   // A business's new time for a booking: a yes counts only for the time that was here to read.
   const newTime = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
     if (busy) return;
@@ -254,7 +279,11 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
           ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
       case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
-      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about) }) }] : []; }
+      case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
+      case 'table_take':
+      case 'table_let_go': return action.request_id ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
+      case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
+      case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
       case 'booking_new_time_yes':
       case 'booking_new_time_no': return action.booking_id && action.start_at ? [{ ...button, onPress: () => { void newTime(item, action, i); } }] : [];
       case 'pickup_days': return [{ ...button, onPress: showPickupDays }];

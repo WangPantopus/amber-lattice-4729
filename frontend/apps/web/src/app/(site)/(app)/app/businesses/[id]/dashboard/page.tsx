@@ -87,6 +87,7 @@ export default function BusinessDashboardPage() {
     features,
     commerceSettings: readSettings,
     pendingOrders,
+    tableRequests,
     refundAsks,
     posConnections,
     loading,
@@ -150,7 +151,7 @@ export default function BusinessDashboardPage() {
   const asked = useBusinessWaiting(businessId, {
     drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
-  const waiting = { ...asked, orders: orders.pending, refunds: refundAsks };
+  const waiting = { ...asked, orders: orders.pending, refunds: refundAsks, tables: tableRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
   // read once; the ticket leaves the address at once.
   // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.
