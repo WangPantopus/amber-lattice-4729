@@ -147,7 +147,7 @@ struct ReinventedPulseList: View {
         // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
         // and so do the day's own photos and the town's film of Moments.
         let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments
-        if let strip, !strip.isEmpty, model.reach != "explore", momentsShow {
+        if let strip, !strip.isEmpty || MomentsScheduled.shared.waiting, model.reach != "explore", momentsShow {
             ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
         }
         // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.

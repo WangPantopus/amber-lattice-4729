@@ -187,15 +187,24 @@ class TokenAcceptViewModel
                     guest is NetworkResult.Success && guest.data.pass != null ->
                         TokenAcceptUiState.Ready(makeGuestOffer(guest.data.pass, identityChip()))
                     home == HomeInvitationPreview.Missing && missing(seat) && missing(guest) ->
-                        TokenAcceptUiState.Expired("This invitation could not be found. Check the complete link with the sender.")
+                        TokenAcceptUiState.Expired(
+                            if (closed(seat) || closed(guest)) {
+                                "This link is no longer active. Ask the person who sent it for a new one."
+                            } else {
+                                "This invitation could not be found. Check the complete link with the sender."
+                            },
+                        )
                     else -> TokenAcceptUiState.Error("The invitation could not be checked right now. Try again.")
                 }
             }
 
         private fun isCurrent(revision: Long): Boolean = visible && generation == revision && session?.isCurrent == true
 
+        /** It was a real link once: ended, used up or taken back. */
+        private fun closed(result: NetworkResult<*>): Boolean = result is NetworkResult.Failure && result.error.code == 410
+
         // A 400 means the link's token is malformed for this kind of invitation; like a 404, retrying can't change it.
-        private fun missing(result: NetworkResult<*>): Boolean = result is NetworkResult.Failure && result.error.code in setOf(400, 404)
+        private fun missing(result: NetworkResult<*>): Boolean = result is NetworkResult.Failure && result.error.code in setOf(400, 404, 410)
 
         fun accept() {
             val ready = _state.value as? TokenAcceptUiState.Ready ?: return

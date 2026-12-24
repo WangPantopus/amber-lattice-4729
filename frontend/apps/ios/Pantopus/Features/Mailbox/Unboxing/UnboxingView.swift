@@ -359,7 +359,7 @@ public struct UnboxingView: View {
 
     private var filedNext: some View {
         Group {
-            assemblyGigCard
+            if PackageGigAvailability.isAvailable { assemblyGigCard }
             ScanNextCard(
                 accent: accent,
                 accentDark: accentDark,

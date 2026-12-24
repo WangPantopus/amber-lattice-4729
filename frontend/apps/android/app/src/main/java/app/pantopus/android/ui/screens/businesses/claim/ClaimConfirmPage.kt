@@ -162,7 +162,8 @@ internal fun ClaimConfirmPage(
     ClaimOverline("Starter services")
     StarterItems(form, onForm)
     if (form.official.isNotEmpty()) {
-        ClaimOverline("Shown on your page")
+        // The public page gets these lines only once a proof links the record: skipped, they wait for it.
+        ClaimOverline(if (state.verified) "Shown on your page" else "Shown once you prove it's yours")
         ClaimTrustLines(lines = form.official, testTag = "businessClaim.official")
     }
     state.publishError?.let {

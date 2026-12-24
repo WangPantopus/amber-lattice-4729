@@ -16,8 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +55,8 @@ fun ChangeRoleSheet(
     onDismiss: () -> Unit,
     onPick: (BusinessRolePresetDto) -> Unit,
 ) {
+    // The owner's role, tapped: asked about first, since the app has no way back.
+    var newOwner by remember { mutableStateOf<BusinessRolePresetDto?>(null) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = true),
@@ -75,12 +83,36 @@ fun ChangeRoleSheet(
                         preset = preset,
                         isCurrent = BusinessRole.parse(preset.roleBase) == currentRole,
                         onClick = {
-                            onPick(preset)
-                            onDismiss()
+                            if (BusinessRole.parse(preset.roleBase) == BusinessRole.Owner && currentRole != BusinessRole.Owner) {
+                                newOwner = preset
+                            } else {
+                                onPick(preset)
+                                onDismiss()
+                            }
                         },
                     )
                 }
             }
+        }
+        newOwner?.let { preset ->
+            AlertDialog(
+                onDismissRequest = { newOwner = null },
+                title = { Text("Make $memberName an owner?") },
+                text = {
+                    Text("An owner can do everything here, with the money and the team too. You can't take it back in the app.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            newOwner = null
+                            onPick(preset)
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("businessTeam.makeOwner.confirm"),
+                    ) { Text("Make owner", color = PantopusColors.error) }
+                },
+                dismissButton = { TextButton(onClick = { newOwner = null }) { Text("Cancel") } },
+            )
         }
     }
 }
