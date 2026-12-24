@@ -98,7 +98,8 @@ async function isFeatureEnabled(flagName, userOrId) {
   if (flag.enabled_globally) return true;
   let user = userOrId;
   if (typeof userOrId === 'string') {
-    user = await _fetchUserMinimal(userOrId);
+    // Only the internal team goes by the person's role; the list of chosen people goes by their id.
+    user = flag.enabled_for_internal_team ? await _fetchUserMinimal(userOrId) : { id: userOrId };
   }
   return _flagAllowsUser(flag, user);
 }

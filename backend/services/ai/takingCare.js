@@ -23,6 +23,8 @@ const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
 const homeAsks = require('../homeAsks');
+const orderHelp = require('../businessCommerce/orderHelp');
+const { money } = require('../businessMoney/shared');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
@@ -62,9 +64,9 @@ async function alertsOf(userId) {
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
 async function facts(userId, now) {
-  const [paused, ruleRows, waiting, plans, alerts, asks] = await Promise.all([
+  const [paused, ruleRows, waiting, plans, alerts, asks, refunds] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
-    homeAsks.mine(userId, new Date(now)),
+    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now),
   ]);
   return {
     paused,
@@ -78,10 +80,12 @@ async function facts(userId, now) {
     alertsWhy: alerts.off,
     // Asked of someone at home, until they answer or the job is done.
     asks: asks.filter((ask) => ['asked', 'accepted'].includes(ask.state)),
+    // Asked of a shop, until it answers or the time is over.
+    refunds,
   };
 }
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length;
+const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date()) {
@@ -258,6 +262,21 @@ function askRow(ask, { now }) {
   });
 }
 
+/**
+ * "Refund requested": asked of a shop (services/businessCommerce/orderHelp.js). It goes on while everything else is paused, since
+ * the shop was told when it ends.
+ */
+function refundRow({ order, request, m, name }, { now }) {
+  const until = dayAndTime(inZone(request.due_at, now.zoneName), now);
+  const amount = money(m.left);
+  return row({
+    id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: `${amount}. Waiting for ${name} until ${until}.`,
+    sentence: `You asked ${name} for your ${amount} back.`, next: `${name} can answer until ${until}`,
+    note: 'Nothing has been refunded yet. You get a message when they answer.',
+    controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), control('take_back_refund', 'Take it back', { id: order.id })],
+  });
+}
+
 // ─── What was done ─────────────────────────────────────────────────────────
 
 // The cards a person approved, in the past tense: a card's own title is a question, or only a name. `of`: what it was
@@ -413,7 +432,8 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     ? weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as })
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now }))].sort(byNext),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now })),
+      ...found.refunds.map((one) => refundRow(one, { now }))].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [

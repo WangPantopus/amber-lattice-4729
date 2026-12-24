@@ -11,6 +11,8 @@
  *  - An order for a later pickup time (Phase C1) says so on both views, in the pickup location's own time zone.
  *  - What a gift card paid (Phase C1) is on a view only for a reader gift cards are on for (`giftCards`); what is
  *    left for a card to pay (`amount_due_cents`) and whether the discount is a reward are on every view.
+ *  - "Something was wrong" (orderHelp.js) adds `help`, `paid_with` and `receipt_line` to the buyer's view while it is on for
+ *    them, and `refund_ask` to the business's for staff who may refund an order somebody asked about.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -505,16 +507,20 @@ async function reviewFor(order, businessName, asked = new Map()) {
   }
 }
 
-/** Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each). */
-async function buyerViews(orders, { withReview = false, giftCards = false } = {}) {
+/**
+ * Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each).
+ * `viewerId`: the signed-in person who is looking; none for a guest's receipt link.
+ */
+async function buyerViews(orders, { withReview = false, giftCards = false, viewerId = null } = {}) {
   if (!orders.length) return [];
   const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
   const asked = new Map();
-  return Promise.all(orders.map(async (order) => buyerView({
+  const helped = await require('./orderHelp').forBuyer(orders, businesses, viewerId);
+  return Promise.all(orders.map(async (order) => ({ ...buyerView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, business: businesses.get(order.id),
     gift: gifts.get(order.id) || null, giftCards,
     review: withReview ? await reviewFor(order, businesses.get(order.id)?.name, asked) : null,
-  })));
+  }), ...helped.get(order.id) })));
 }
 
 /** The time zone of each scheduled order's pickup location: location id → zone. Never throws: unread is none. */
@@ -535,11 +541,12 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
   if (!orders.length) return [];
   const [items, payments, customers, zones, gifts, places] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
     customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
-  return orders.map((order) => businessView({
+  const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
+  return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
     gift: gifts.get(order.id) || null, giftCards,
-  }));
+  }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 
 module.exports = {

@@ -4,8 +4,8 @@
 // Which one it is, their order and every word come from the server (GET /api/ai/needs-you?view=today).
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import Link from 'next/link';
 import { Check, ChevronRight, Sparkles } from 'lucide-react';
+import Link from './OnlineLink';
 import { BUSINESS_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
 
 export interface NeedButton {

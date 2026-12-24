@@ -528,6 +528,35 @@ async function notifyReportToReview({ kind, reason, reportId }) {
   return deliver({ to, subject, text, html, label: 'report-to-review', meta: { kind, reportId } });
 }
 
+/**
+ * A refund that had gone through was sent back by the customer's bank (services/paymentRefundService): the money is in
+ * Pantopus's own Stripe balance, and the customer still has to get it. It carries the amount and the two ids that find
+ * it: never who paid, whom, or what for.
+ *
+ * @param {object} params
+ * @param {string} params.paymentId
+ * @param {string} params.refundId     Stripe's id of the refund.
+ * @param {string|null} [params.againId]  The one made by hand in its place, when that didn't go through either.
+ * @param {number} params.amountCents
+ * @returns {Promise<boolean>} true when an email was handed to the mailer.
+ */
+async function notifyRefundSentBack({ paymentId, refundId, againId = null, amountCents }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const amount = `$${(amountCents / 100).toFixed(2)}`;
+  const subject = `[Pantopus] A refund of ${amount} was sent back by the bank`;
+  const words = [
+    `A refund of ${amount} that had gone through was sent back by the customer's bank. ${againId ? "The one made in its place didn't go through either. " : ''}The money is in the Pantopus balance at Stripe, and the customer still has to get it. Pantopus has not told them.`,
+    'Find the refund at Stripe and see why it failed. If the customer disputed the charge with their bank, answer the dispute there instead, so they are not paid twice.',
+    `Otherwise repay them. If Stripe lets you refund the payment again, do it at Stripe, not in Pantopus, as one refund of exactly ${amount}. Any other amount counts as another refund, and whoever was paid gives that back too. If Stripe doesn't let you, pay them another way.`,
+  ];
+  const ids = [['Refund at Stripe', refundId], ...(againId ? [['Made in its place', againId]] : []), ['Payment in Pantopus', paymentId]];
+  const text = [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n');
+  const html = `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+<ul>${ids.map(([name, id]) => `<li>${name}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`;
+  return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId, refundId } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -863,6 +892,7 @@ module.exports = {
   notifyClaimInfoSent,
   notifyClaimsStillWaiting,
   notifyReportToReview,
+  notifyRefundSentBack,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

@@ -1748,6 +1748,19 @@ router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (
   res.json({ manageToken });
 }));
 
+// Their yes or no to the new time the business suggested (14-ordering-contract.md, section 9). Every answer carries the
+// booking as it stands, a refusal too.
+router.post('/my-bookings/:id/new-time', requireSchedulingOn, validate(Joi.object({ start_at: Joi.string().isoDate().required(), accept: Joi.boolean().required() })), asyncHandler(async (req, res) => {
+  try {
+    await require('../services/scheduling/newTime').answer(req.user, req.params.id, { startAt: req.body.start_at, accept: req.body.accept });
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    const booking = err.statusCode === 404 ? null : await myBookings.oneOfMine(req.user, req.params.id).catch(() => null);
+    return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...(booking ? { booking } : {}) });
+  }
+  res.json({ booking: await myBookings.oneOfMine(req.user, req.params.id) });
+}));
+
 // ============================================================
 // BOOKING extras: nudge, propose-reschedule, apply-credit, recurring
 // ============================================================

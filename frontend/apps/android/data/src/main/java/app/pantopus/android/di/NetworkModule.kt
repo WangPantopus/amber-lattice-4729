@@ -48,7 +48,6 @@ import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
 import app.pantopus.android.data.api.net.SafeHttpLoggingInterceptor
 import app.pantopus.android.data.api.net.UtcTimestampInterceptor
-import app.pantopus.android.data.api.services.AIApi
 import app.pantopus.android.data.api.services.AccountDeletionApi
 import app.pantopus.android.data.api.services.AdminApi
 import app.pantopus.android.data.api.services.AroundYouApi
@@ -63,7 +62,6 @@ import app.pantopus.android.data.api.services.BusinessClaimApi
 import app.pantopus.android.data.api.services.BusinessDiscoveryApi
 import app.pantopus.android.data.api.services.BusinessFinanceApi
 import app.pantopus.android.data.api.services.BusinessFoundingApi
-import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.BusinessInvoicesApi
 import app.pantopus.android.data.api.services.BusinessMoneyApi
 import app.pantopus.android.data.api.services.BusinessPagesApi
@@ -72,11 +70,8 @@ import app.pantopus.android.data.api.services.BusinessPostsApi
 import app.pantopus.android.data.api.services.BusinessQuotesApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
 import app.pantopus.android.data.api.services.BusinessesApi
-import app.pantopus.android.data.api.services.CallsApi
 import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.CatalogImportApi
-import app.pantopus.android.data.api.services.ChatApi
-import app.pantopus.android.data.api.services.ChatItemApi
 import app.pantopus.android.data.api.services.ConnectApi
 import app.pantopus.android.data.api.services.ConnectionsApi
 import app.pantopus.android.data.api.services.DispatchApi
@@ -115,7 +110,6 @@ import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.api.services.HubApi
 import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
-import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.ListingOffersApi
 import app.pantopus.android.data.api.services.ListingsMutationApi
 import app.pantopus.android.data.api.services.ListingsReadApi
@@ -138,7 +132,6 @@ import app.pantopus.android.data.api.services.MatchedBusinessesApi
 import app.pantopus.android.data.api.services.MembershipApi
 import app.pantopus.android.data.api.services.MomentsApi
 import app.pantopus.android.data.api.services.MoneyApi
-import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.NeighborhoodApi
 import app.pantopus.android.data.api.services.NotificationPreferencesApi
 import app.pantopus.android.data.api.services.NotificationsApi
@@ -147,7 +140,6 @@ import app.pantopus.android.data.api.services.PayLinksApi
 import app.pantopus.android.data.api.services.PaymentHistoryApi
 import app.pantopus.android.data.api.services.PaymentsApi
 import app.pantopus.android.data.api.services.PenNamesApi
-import app.pantopus.android.data.api.services.PersonaDmApi
 import app.pantopus.android.data.api.services.PersonaEditApi
 import app.pantopus.android.data.api.services.PhoneVerificationApi
 import app.pantopus.android.data.api.services.PlaceApi
@@ -573,10 +565,6 @@ object NetworkModule {
     @Provides @Singleton
     fun provideBusinessClaimApi(retrofit: Retrofit): BusinessClaimApi = retrofit.create(BusinessClaimApi::class.java)
 
-    /** Business-side inbox — rooms addressed to the business + matched posts. */
-    @Provides @Singleton
-    fun provideBusinessInboxApi(retrofit: Retrofit): BusinessInboxApi = retrofit.create(BusinessInboxApi::class.java)
-
     /** First-50 founding-business offer (status + claim). */
     @Provides @Singleton
     fun provideBusinessFoundingApi(retrofit: Retrofit): BusinessFoundingApi = retrofit.create(BusinessFoundingApi::class.java)
@@ -837,19 +825,6 @@ object NetworkModule {
     fun provideUserReportsApi(retrofit: Retrofit): UserReportsApi = retrofit.create(UserReportsApi::class.java)
 
     @Provides @Singleton
-    fun provideChatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
-
-    /** Voice calls between two people. */
-    @Provides @Singleton
-    fun provideCallsApi(retrofit: Retrofit): CallsApi = retrofit.create(CallsApi::class.java)
-
-    @Provides @Singleton
-    fun provideChatItemApi(retrofit: Retrofit): ChatItemApi = retrofit.create(ChatItemApi::class.java)
-
-    @Provides @Singleton
-    fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)
-
-    @Provides @Singleton
     fun provideIdeasApi(retrofit: Retrofit): IdeasApi = retrofit.create(IdeasApi::class.java)
 
     @Provides
@@ -858,19 +833,11 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideLinkPreviewApi(retrofit: Retrofit): LinkPreviewApi = retrofit.create(LinkPreviewApi::class.java)
-
-    @Provides
-    @Singleton
     fun providePlaceApi(retrofit: Retrofit): PlaceApi = retrofit.create(PlaceApi::class.java)
 
     @Provides
     @Singleton
     fun provideHomeRecordApi(retrofit: Retrofit): HomeRecordApi = retrofit.create(HomeRecordApi::class.java)
-
-    @Provides
-    @Singleton
-    fun provideNeighborMessagesApi(retrofit: Retrofit): NeighborMessagesApi = retrofit.create(NeighborMessagesApi::class.java)
 
     @Provides
     @Singleton
@@ -992,10 +959,6 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideMembershipApi(retrofit: Retrofit): MembershipApi = retrofit.create(MembershipApi::class.java)
-
-    @Provides
-    @Singleton
-    fun providePersonaDmApi(retrofit: Retrofit): PersonaDmApi = retrofit.create(PersonaDmApi::class.java)
 
     @Provides
     @Singleton

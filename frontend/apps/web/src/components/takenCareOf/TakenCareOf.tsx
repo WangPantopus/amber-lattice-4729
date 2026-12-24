@@ -8,17 +8,18 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
 import { ai, chatItems } from '@pantopus/api';
-import Link from 'next/link';
-import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
+import { isOnline } from '@/lib/connectivity';
 import { MEMORY_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
+import Link from './OnlineLink';
 import { NEEDS_YOU_KEY, TAKEN_CARE_OF_KEY } from './keys';
 import { kindLook, pausedLook, restingLook } from './looks';
 import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting, Section, TEXT_BUTTON, useSwitchedPage, type Look } from './parts';
 import { DID_NOT_SAVE } from './useNeedsYou';
+import { askFirst } from './useSettling';
 import { useSetTakingCare, useTakingCare } from './useTakingCare';
 
 const MEMORY_LOOK: Look = { icon: Bookmark, tile: 'bg-app-surface-sunken text-app-text-secondary' };
@@ -48,7 +49,7 @@ function useControls(onGone: () => void, forecasts = false) {
 
   const pauseAll = async (paused: boolean) => {
     if (busy) return;
-    if (paused && !(await confirmStore.open({
+    if (paused && !(await askFirst({
       title: 'Pause everything?',
       description: `Weekly and repeating plans, pickup reminders, check-backs${forecasts ? ', plan alerts and forecast checks for your plans' : ' and plan alerts'} stop. Your briefings stay on. What is already posted stays up.`,
       confirmLabel: 'Pause all', cancelLabel: 'Not now',
@@ -68,7 +69,7 @@ function useControls(onGone: () => void, forecasts = false) {
   const run = async (control: ai.TakenCareControl) => {
     const { id, kind, confirm } = control;
     if (busy || !id) return;
-    if (confirm && !(await confirmStore.open({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
+    if (confirm && !(await askFirst({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
     setBusy(`${kind}:${id}`);
     let waits = false;
     try {
@@ -99,7 +100,7 @@ function useControls(onGone: () => void, forecasts = false) {
     } finally {
       setBusy(null);
     }
-    if (waits && await confirmStore.open({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
+    if (waits && await askFirst({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
   };
   return { busy, pauseAll, run, telling, setTelling };
 }
@@ -269,7 +270,7 @@ export default function TakenCareOf() {
     if (before.current !== named) setFromList(!!named && !before.current);
     before.current = named;
   }, [named]);
-  const toList = () => (fromList ? router.back() : router.replace(TAKEN_CARE_OF_PATH));
+  const toList = () => (fromList ? router.back() : isOnline() ? router.replace(TAKEN_CARE_OF_PATH) : window.history.replaceState(null, '', TAKEN_CARE_OF_PATH));
   const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on);
   const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
   // The switch went off while the page was open.

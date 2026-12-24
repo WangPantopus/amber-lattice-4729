@@ -47,6 +47,7 @@ import AgeLine from '@/components/takenCareOf/AgeLine';
 import { NeedsYouHeld } from '@/components/takenCareOf/NeedsYouPlace';
 import { CouldNotLoad, Row, RowList } from '@/components/takenCareOf/parts';
 import TodayNeeds from '@/components/takenCareOf/TodayNeeds';
+import ComingTasks, { useComingTasks } from '@/components/takenCareOf/ComingTasks';
 import { useNeedsYou } from '@/components/takenCareOf/useNeedsYou';
 import { useShortWindow, useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
 import { useCommerceNeedsRows } from '@/components/hub/commerceNeeds';
@@ -176,6 +177,12 @@ function DaySlot({ height }: { height: DaySlotHeight }) {
     />
   );
 }
+
+/** The task or the bill a signal is about. */
+const signalSubject = (signal: { kind: string; data?: unknown }): string | null => {
+  const { task_id: task, bill_id: bill } = (signal.data ?? {}) as { task_id?: string; bill_id?: string };
+  return signal.kind === 'task_due' ? task ?? null : signal.kind === 'bill_due' ? bill ?? null : null;
+};
 
 export default function HubTodayPage() {
   const router = useRouter();
@@ -459,6 +466,8 @@ export default function HubTodayPage() {
     onPickupDays: showPickups,
     account: viewerId,
   });
+  // The home's tasks from tomorrow on, under its dates: Needs you leaves them to this list.
+  const coming = useComingTasks({ homeId: simpler ? calendarHomeId : null, zone: location?.timezone, me: viewerId, above: oneNeed.subjects });
   // The note on the door opens the first thing that needs them: its page, or its first button when it has none.
   const lead = oneNeed.lead;
   const leadPress = lead ? (lead.href ? () => router.push(lead.href as string) : lead.onOpen ?? lead.buttons[0]?.onPress) : undefined;
@@ -572,8 +581,10 @@ export default function HubTodayPage() {
   );
 
   // With the house's mail row up, the mail signal would say the same thing twice.
-  const saidAbove = (kind: string) => (simpler
-    ? (kind === 'mail' && oneNeed.types.has('mail')) || (kind === 'bill_due' && oneNeed.types.has('bill')) || (kind === 'task_due' && oneNeed.types.has('task'))
+  const comingIds = new Set(coming.map((task) => task.id));
+  const saidAbove = (kind: string, id: string | null = null) => (simpler
+    // A task or a bill only when that very one is there.
+    ? (kind === 'mail' && oneNeed.types.has('mail')) || (!!id && oneNeed.subjects.has(id)) || (!!id && comingIds.has(id))
     : mailWaiting > 0 && kind === 'mail');
   // Its tasks and bills are above, in Needs you, when that could be read: the brief keeps the rest of the day.
   const saidTasks = simpler && !!briefing && !oneNeed.waiting && !oneNeed.problem;
@@ -581,7 +592,7 @@ export default function HubTodayPage() {
     ? { ...briefing.morning_brief, groups: briefing.morning_brief.groups.map((group) => ({ ...group, lines: group.lines.filter((line) => !line.id.startsWith('due_')) })).filter((group) => group.lines.length > 0) }
     : briefing?.morning_brief;
   const summary = saidTasks ? (briefing?.summary ?? '').replace(/(?:^|\s)(?:You have \d+|Plus \d+ more)[^.]*\./g, '').trim() : briefing?.summary;
-  const signals = (briefing?.signals ?? []).filter((signal) => !saidAbove(signal.kind));
+  const signals = (briefing?.signals ?? []).filter((signal) => !saidAbove(signal.kind, signalSubject(signal)));
 
   // No address: the four choices, on the first visit's own page, or on the city's Today once there is one.
   const finds = findOn && noPlace && !routeStory && !loading && !error;
@@ -1019,12 +1030,13 @@ export default function HubTodayPage() {
 
             {/* Coming up at home: the household's next two weeks, with the pickup schedule one tap away */}
             {calendarHomeId && !homeCalendar.data && homeCalendar.isPending ? <DaySlot height={COMING_UP_SLOT} /> : null}
-            {calendarHomeId && homeCalendar.data?.calendar ? (
+            {calendarHomeId && (homeCalendar.data?.calendar || coming.length > 0) ? (
               <section id={TODAY_COMING_UP_ID} aria-labelledby="today-coming-up" className="scroll-mt-24">
                 {/* The small label every At home section has (one Today, 2026-12-03). */}
                 <h2 id="today-coming-up" className="mb-2 px-1 text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">Coming up at home</h2>
-                <AddressCalendarCard homeId={calendarHomeId} data={homeCalendar.data.calendar} onToday ask={pickupAsk} />
-                {placeIntel ? <PlaceDayCalendarSource intelligence={placeIntel} /> : null}
+                {homeCalendar.data?.calendar ? <AddressCalendarCard homeId={calendarHomeId} data={homeCalendar.data.calendar} onToday ask={pickupAsk} /> : null}
+                {homeCalendar.data?.calendar && placeIntel ? <PlaceDayCalendarSource intelligence={placeIntel} /> : null}
+                <ComingTasks homeId={calendarHomeId} tasks={coming} />
               </section>
             ) : null}
           </div>
