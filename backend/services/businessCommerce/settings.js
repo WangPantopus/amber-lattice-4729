@@ -54,9 +54,12 @@ function resolve(raw) {
   const stored = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const bool = (key) => (typeof stored[key] === 'boolean' ? stored[key] : DEFAULTS[key]);
   const whole = (key, min, max) => (wholeIn(stored[key], min, max) ? stored[key] : DEFAULTS[key]);
+  // "Stop getting requests like this" (services/tables): null for a business that never said.
+  const tablesOff = typeof stored.table_requests_off === 'boolean' ? stored.table_requests_off : null;
   const until = stored.pause_orders_until && !Number.isNaN(Date.parse(stored.pause_orders_until))
     ? new Date(stored.pause_orders_until).toISOString() : null;
   return {
+    table_requests_off: tablesOff,
     ordering_enabled: bool('ordering_enabled'),
     prepaid_enabled: bool('prepaid_enabled'),
     pay_at_pickup_enabled: bool('pay_at_pickup_enabled'),
@@ -142,6 +145,7 @@ function teamView(settings, { payoutReady, perms = {} }) {
     can_edit_money: Boolean(perms.manage && perms.money),
     can_pause: Boolean(perms.pause || perms.manage),
   };
+  if (settings.table_requests_off !== null) out.table_requests_off = settings.table_requests_off;
   if (perms.manage) out.sms_alert_phone_e164 = settings.sms_alert_phone_e164;
   return out;
 }
@@ -167,6 +171,7 @@ function publicView(settings, { payoutReady, openNow = true }) {
 }
 
 const CHECKS = {
+  table_requests_off: (v) => typeof v === 'boolean' || 'Choose on or off.',
   ordering_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
   prepaid_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
   pay_at_pickup_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',

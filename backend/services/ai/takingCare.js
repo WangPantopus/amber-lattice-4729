@@ -25,9 +25,13 @@ const followUps = require('./followUps');
 const homeAsks = require('../homeAsks');
 const orderHelp = require('../businessCommerce/orderHelp');
 const { money } = require('../businessMoney/shared');
+const planTell = require('../plans/planTell');
+const tables = require('../tables');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
+// With forecast checks on the page, they stop too.
+const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('check-backs and plan alerts', 'check-backs, plan alerts and forecast checks for your plans');
 const PAUSED_ROW = 'Paused with everything else';
 const PAUSED_NOTE = 'Everything is paused. Resume to start it again.';
 const DONE_UNREAD = "We couldn't load what was done.";
@@ -64,9 +68,9 @@ async function alertsOf(userId) {
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
 async function facts(userId, now) {
-  const [paused, ruleRows, waiting, plans, alerts, asks, refunds] = await Promise.all([
+  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
-    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now),
+    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine(userId, now),
   ]);
   return {
     paused,
@@ -82,10 +86,16 @@ async function facts(userId, now) {
     asks: asks.filter((ask) => ['asked', 'accepted'].includes(ask.state)),
     // Asked of a shop, until it answers or the time is over.
     refunds,
+    // Their outdoor plans whose forecast is checked, and whether this page lists those at all.
+    forecasts, checks,
+    // Asked of a café, held or set, until its day is over.
+    tables: tableRows.filter(({ state }) => TABLE_STATES.includes(state)),
   };
 }
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length;
+const TABLE_STATES = ['asked', 'held', 'other_time', 'taken'];
+
+const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date()) {
@@ -277,6 +287,32 @@ function refundRow({ order, request, m, name }, { now }) {
   });
 }
 
+/** "Table at Alder Cup" (services/tables). It goes on while everything else is paused: the café was told when it ends. */
+function tableRow({ row: request, state, view }, { now }) {
+  const { outcome } = request;
+  const at = state === 'asked' ? outcome.answer_by : state === 'taken' ? outcome.at : outcome.hold_until;
+  const when = dayAndTime(inZone(at, now.zoneName), now);
+  const name = view.business.name;
+  return row({
+    id: `table:${request.id}`, kind: 'table', title: `Table at ${name}`, at,
+    line: { asked: `Waiting for their answer until ${when}`, held: `They're holding it until ${when}`, other_time: `They offer another time, until ${when}`, taken: `Set for ${when}` }[state],
+    sentence: `${view.title}.`, next: view.line, note: state === 'taken' ? view.facts[view.facts.length - 1] : 'Asking is free, and you decide.',
+    controls: [control('open', 'See it', { link: `pantopus://tables/${request.id}` }),
+      ...view.actions.filter((action) => ['table_withdraw', 'table_let_go'].includes(action.kind)).map((action) => control(action.kind, action.label, { id: request.id }))],
+  });
+}
+
+/** "Saturday walk": the forecast Pantopus checks for a plan of theirs (services/plans/planTell.js). */
+function forecastRow({ plan, words }, { now, state }) {
+  const at = inZone(plan.post.event_date, now.zoneName);
+  const row1 = row({
+    id: `plan_weather:${plan.post_id}`, kind: 'plan_weather', title: words.title, at: words.at, line: words.line, sentence: words.sentence, next: `The plan starts ${dayAndTime(at, now)}`,
+    note: 'Only you see these suggestions. Nobody else is told anything.', controls: [control('open', 'Open the plan', { link: linkFor('plan', plan.post_id) })],
+  }, { state });
+  if (words.tell && state === 'on') row1.controls.push({ ...control('plan_tell_open', 'Tell the group', { id: plan.post_id }), plan_id: plan.post_id, about: 'weather' });
+  return row1;
+}
+
 // ─── What was done ─────────────────────────────────────────────────────────
 
 // The cards a person approved, in the past tense: a card's own title is a question, or only a name. `of`: what it was
@@ -419,11 +455,13 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
       }),
   ]);
   const both = [...found.on, ...found.off];
-  const [runs, plans, nameFor, pickups] = await Promise.all([
+  const [runs, plans, nameFor, pickups, forecasts] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
     planService.loadPlanRows(both.map((rule) => rule.config?.latest_plan_id).filter(isUuid)),
     memberNames(both),
     Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
+    // A paused one says only that.
+    Promise.all(found.forecasts.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now.toMillis(), { read: !found.paused }) }))),
   ]);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
   const pickupOf = new Map(pickups);
@@ -433,7 +471,8 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
     ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now })),
-      ...found.refunds.map((one) => refundRow(one, { now }))].sort(byNext),
+      ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
+      ...found.tables.map((one) => tableRow(one, { now }))].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [
@@ -447,7 +486,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
   return {
     as_of: iso(at),
     time_zone: zone,
-    paused: found.paused ? { since: iso(found.paused), line: PAUSED_LINE } : null,
+    paused: found.paused ? { since: iso(found.paused), line: found.checks ? PAUSED_WITH_CHECKS : PAUSED_LINE } : null,
     count: countOf(found),
     empty: Boolean(done) && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
     coming_up: comingUp,
