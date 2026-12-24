@@ -17,7 +17,6 @@ import ChatNotificationPreference from './ChatNotificationPreference';
 import ChatInput from './ChatInput';
 import ChatHeaderActions from './ChatHeaderActions';
 import { useChatAttachments } from './attach/useChatAttachments';
-import ImageLightbox from './ImageLightbox';
 import ListingShareAddressButton from './ListingShareAddressButton';
 import ReportModal from '../ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
@@ -82,7 +81,6 @@ export default function ConversationView({
     return () => document.removeEventListener('keydown', onKey);
   }, [showDrawer]);
 
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string; roomId?: string; messageId?: string } | null>(null);
 
   // ── Listing topic owner tracking (for Share Address) ───
   const [listingOwnerMap, setListingOwnerMap] = useState<Record<string, string>>({});
@@ -253,12 +251,6 @@ export default function ConversationView({
     [chat, fetchTopics],
   );
 
-  const attach = useChatAttachments({ chat, otherUserId, topics: true, ready: Boolean(chat.resolvedRoomId) });
-
-  const handleImageClick = useCallback((url: string, title?: string, roomId?: string, messageId?: string) => {
-    setLightboxImage({ url, title, roomId, messageId });
-  }, []);
-
   const openMessage = useCallback((messageId: string) => {
     router.push(`/app/chat/conversation/${otherUserId}?message=${encodeURIComponent(messageId)}`);
   }, [otherUserId, router]);
@@ -300,6 +292,7 @@ export default function ConversationView({
   const otherPerson = otherUser as Record<string, any> | null | undefined;
   const chatTitle = chatPersonName(otherPerson) || 'Conversation';
   const avatarUrl = chatPersonAvatar(otherPerson);
+  const attach = useChatAttachments({ chat, roomId: chat.resolvedRoomId, otherName: chatPersonName(otherPerson), topics: true });
   const otherProfileHref = chatPersonHref(otherPerson);
   const otherHandle = chatPersonHandle(otherPerson);
 
@@ -429,7 +422,6 @@ export default function ConversationView({
           onReturnToLatest={initialMessageId ? () => router.replace(`/app/chat/conversation/${otherUserId}`) : undefined}
           isOwnMessage={isOwnMessage}
           renderTopicDivider={renderTopicDivider}
-          onImageClick={handleImageClick}
           onReact={handleReact}
           onRetry={chat.retryMessage}
           onRemovePending={chat.removePendingMessage}
@@ -479,16 +471,6 @@ export default function ConversationView({
       )}
 
       {attach.dialogs}
-
-      {/* Image Lightbox */}
-      <ImageLightbox
-        currentUserId={currentUserId}
-        roomId={lightboxImage?.roomId}
-        messageId={lightboxImage?.messageId}
-        imageUrl={lightboxImage?.url || null}
-        title={lightboxImage?.title}
-        onClose={() => setLightboxImage(null)}
-      />
 
       {/* Conversation Drawer: rendered into document.body, like the home slide panel, because inside the app's <main>
           (its own stacking context) the app header covered the drawer's top, its title and its close button. */}

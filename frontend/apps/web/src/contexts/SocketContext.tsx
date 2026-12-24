@@ -147,12 +147,15 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     let retired = false;
     let opened: Socket | null = null;
     const open = (io: typeof connectSocketIo): Socket => {
-      const nextSocket = io(getSocketBaseUrl(), {
+      const baseUrl = getSocketBaseUrl();
+      const nextSocket = io(baseUrl, {
         // Next redirects /socket.io/ to /socket.io before its rewrite runs, so
         // ask for /socket.io directly (the server accepts both).
         addTrailingSlash: false,
         auth: { token: authToken },
-        transports: ['websocket', 'polling'],
+        // Our web address passes requests on but refuses an open connection, so on it requests come first: trying the
+        // open one first cost a tenth of a second at every connect. Socket.IO still moves to one wherever it can.
+        transports: window.location.origin === baseUrl ? ['polling', 'websocket'] : ['websocket', 'polling'],
         tryAllTransports: true,
         withCredentials: true, // Send cookies for httpOnly cookie auth fallback
         reconnectionAttempts: Infinity,

@@ -1,10 +1,12 @@
 import Image from 'next/image';
 import { CATEGORY_LABELS } from '@pantopus/ui-utils';
 import { entityIdFromText } from './entityId';
+import { plainFields } from './plainFields';
 import type { ChatMessageView } from './types';
 
 /** A shared marketplace listing. */
-export default function ListingMessage({ view: { metadata: meta, text: msgText, isMine } }: { view: ChatMessageView }) {
+export default function ListingMessage({ view: { metadata, text: msgText, isMine } }: { view: ChatMessageView }) {
+  const meta = plainFields(metadata);
   const listingId = meta.listingId || meta.listing_id || entityIdFromText(msgText, 'listings');
   const imageUrl = meta.imageUrl || meta.image_url;
   const isFree = meta.isFree ?? meta.is_free;
