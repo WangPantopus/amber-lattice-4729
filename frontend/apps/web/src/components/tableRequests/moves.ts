@@ -10,6 +10,8 @@ import { needsYouChanged } from '@/components/takenCareOf/keys';
 
 /** The words the app holds (contract 15, section 10). */
 export const DID_NOT_SEND = 'That didn’t send. Try again.';
+/** Its answer was lost, and so was the look at what came of it. The same answer twice is one answer. */
+export const MAYBE_SENT = 'We don’t know yet if that went through. You can try again: it counts once.';
 
 export const tableKey = (id: string) => ['table-request', id] as const;
 export const cafeTablesKey = (businessId: string) => ['business-table-requests', businessId] as const;
@@ -61,7 +63,7 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
     if (!isRefusal(error)) {
       const found = await tableRequests.getTable(id).catch(() => null);
       if (found) read(found);
-      return { request: found, problem: found?.state === LEADS_TO[kind] ? null : DID_NOT_SEND };
+      return { request: found, problem: !found ? MAYBE_SENT : found.state === LEADS_TO[kind] ? null : DID_NOT_SEND };
     }
     const now = movedOn<tableRequests.TableRequest>(error);
     if (now || statusOf(error) === 409) read(now);

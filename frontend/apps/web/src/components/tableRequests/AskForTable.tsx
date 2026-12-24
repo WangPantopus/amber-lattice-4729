@@ -14,7 +14,8 @@ import { LOOKS } from '@/components/dayHelp/looks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { dateFromToday, wallTime, zonedIso } from '@/components/quotes/zonedTime';
 import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
-import { TABLES_PATH, useTableRequests } from '@/lib/takenCareOf';
+import { TABLES_PATH, takenCareOfOn, useTableRequests } from '@/lib/takenCareOf';
+import { useHydrated } from '@/hooks/useHydrated';
 import { forgetWanted, wantedTable } from './elsewhere';
 import { isRefusal, whyNot } from './moves';
 
@@ -32,7 +33,9 @@ type TablePlace = tableRequests.TablePlace;
 
 /** On the café's page: nothing at all unless this person may ask it now. */
 export default function AskForTable({ businessId, name, className = '' }: { businessId: string; name: string; className?: string }) {
-  const { on, known } = useTableRequests();
+  // This page read no switch before. It asks only where this account's app was last seen with the simpler Today on.
+  const hydrated = useHydrated();
+  const { on, known } = useTableRequests(hydrated && takenCareOfOn());
   const read = useQuery({
     queryKey: ['table-places', businessId], queryFn: () => tableRequests.getTablePlaces(businessId), enabled: on && known, staleTime: 60_000, retry: false,
   });
@@ -47,12 +50,18 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
   const [open, setOpen] = useState(false);
   // Their own plans that could still get a table: offered first, so nothing has to be typed twice.
   const mine = useQuery({ queryKey: ['plans', 'mine', 'for-a-table'], queryFn: plans.mine, enabled: open && !!getAuthToken(), staleTime: 60_000, retry: 1 });
-  const hosted = (mine.data?.hosting ?? []).filter((plan) => {
+  const upcoming = (mine.data?.hosting ?? []).filter((plan) => {
     const at = Date.parse(plan.starts_at ?? '');
     return !plan.business && plan.state === 'upcoming' && plan.place_kind === 'public' && at > Date.now() && at < Date.now() + DAYS_AHEAD * 86_400_000;
-  }).slice(0, 3);
+  });
 
   const [typed, setTyped] = useState<Partial<Wanted>>({});
+  // One that was brought along from another café is among them, however far down it is.
+  const [broughtId, setBroughtId] = useState<string | null>(null);
+  const brought = upcoming.find((one) => one.id === broughtId);
+  const first = upcoming.slice(0, 3);
+  const hosted = brought && !first.includes(brought) ? [brought, ...first.slice(0, 2)] : first;
+  const waiting = !!typed.planId && mine.isPending;
   const place = places.find((one) => one.id === typed.placeId) ?? places[0];
   // What they typed stays: a plan that comes in later doesn't take its place.
   const plan = typed.planId === null || (typed.planId === undefined && (typed.date || typed.time)) ? null : hosted.find((one) => one.id === typed.planId) ?? (typed.planId ? null : hosted[0]) ?? null;
@@ -68,18 +77,19 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
 
   const show = () => {
     // After another café's no: the same day, time and group, unless something was typed here already.
-    const same = wantedTable();
-    if (same && !Object.keys(typed).length) {
+    const same = Object.keys(typed).length ? null : wantedTable();
+    if (same) {
+      setBroughtId(same.planId);
       const { date, time } = wallTime(new Date(same.at), places[0].time_zone);
       setTyped({ people: same.people, planId: same.planId, date, time });
     }
     setOpen(true);
   };
   const look = async () => {
-    if (busy) return;
+    if (busy || waiting) return;
     const at = plan ? plan.starts_at : zonedIso(wanted.date, wanted.time, place.time_zone);
     if (!at) { setProblem('Choose a day and a time.'); return; }
-    const ask: tableRequests.TableAsk = { business_id: businessId, ...(places.length > 1 ? { location_id: place.id } : {}), at, people: wanted.people, ...(plan ? { plan_id: plan.id } : {}) };
+    const ask: tableRequests.TableAsk = { business_id: businessId, location_id: place.id, at, people: wanted.people, ...(plan ? { plan_id: plan.id } : mine.isError && typed.planId ? { plan_id: typed.planId } : {}) };
     setBusy(true);
     setProblem(null);
     try {
@@ -120,7 +130,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
     others: [{ label: 'Change the time', disabled: busy || maybe, onPress: () => { setProblem(null); setStep(null); } }],
     nothing: maybe || busy ? undefined : step.page.nothing_line,
   } } : { kind: 'other', name: 'when', body: (heading) => (
-    <When heading={heading} name={name} places={places} place={place} hosted={hosted} plan={plan} wanted={wanted} busy={busy} offline={!isOnline} problem={problem}
+    <When heading={heading} name={name} places={places} place={place} hosted={hosted} plan={plan} wanted={wanted} busy={busy || waiting} offline={!isOnline} problem={problem}
       onChange={(change) => { setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
   ) };
   return (

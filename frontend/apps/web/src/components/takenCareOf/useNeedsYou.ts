@@ -16,6 +16,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { sayNotToday, saidNotToday } from '@/lib/findingThings';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
 import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
@@ -121,6 +122,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
 
   // ── Today's idea ──
   const finding = useFindingThings(enabled).on;
+  const online = useOnlineStatus().isOnline;
   const [refused, setRefused] = useState(0);
   const ideaOf = (from: ai.NeedsYouToday | undefined): ai.Idea | null => {
     const idea = finding && from?.state === 'quiet' ? from.idea ?? null : null;
@@ -275,7 +277,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
       case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
       case 'table_take':
-      case 'table_let_go': return action.request_id ? [{ ...button, onPress: () => { void table(item, action, i); } }] : [];
+      case 'table_let_go': return action.request_id ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
       case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
       case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
       case 'booking_new_time_yes':

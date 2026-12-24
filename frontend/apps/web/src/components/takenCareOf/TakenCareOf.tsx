@@ -10,6 +10,7 @@ import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
 import { ai, chatItems, storefrontOrders } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
 import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
@@ -127,6 +128,7 @@ const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_chec
 
 /** `row`: on a row of the list, where the row's own name says what the button is about. */
 function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {
+  const online = useOnlineStatus().isOnline;
   const look = onRow ? TEXT_BUTTON : `flex-1 basis-36 text-center ${control.style === 'destructive' ? DANGER_BUTTON : control.style === 'filled' ? FILLED_BUTTON : QUIET_BUTTON}`;
   const inside = <>{controls.busy === `${control.kind}:${control.id}` ? 'Saving…' : control.label}<span className="sr-only">: {about}</span></>;
   if (control.kind === 'open') {
@@ -138,7 +140,8 @@ function ControlButton({ control, about, controls, onRow = false }: { control: a
     return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about), requestId: control.request_id })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
   }
   if (!KNOWN.has(control.kind)) return null;
-  return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
+  const away = !online && isTableMove(control.kind);
+  return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null || away} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
 }
 
 /** Everything starts again. */

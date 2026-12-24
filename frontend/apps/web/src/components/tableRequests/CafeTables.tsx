@@ -21,7 +21,7 @@ import { askFirst, useSettling } from '@/components/takenCareOf/useSettling';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { cafeTablesPath } from '@/lib/takenCareOf';
-import { cafeTablesKey, DID_NOT_SEND, isRefusal, LOOK_AGAIN_MS, movedOn, statusOf, whyNot } from './moves';
+import { cafeTablesKey, DID_NOT_SEND, isRefusal, LOOK_AGAIN_MS, MAYBE_SENT, movedOn, statusOf, whyNot } from './moves';
 
 type Request = tableRequests.CafeTableRequest;
 const HOUR = 3_600_000;
@@ -70,7 +70,7 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
       // Only the answer may have been lost: what is so now decides.
       if (!isRefusal(error)) {
         const list = await tableRequests.getCafeTables(businessId).catch(() => null);
-        if (!list) return DID_NOT_SEND;
+        if (!list) return MAYBE_SENT;
         client.setQueryData(key, list);
         const found = list.requests.find((other) => other.id === request.id);
         return (found?.state ?? undefined) === leadsTo(request, what.answer) ? null : DID_NOT_SEND;
