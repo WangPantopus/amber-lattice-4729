@@ -193,6 +193,12 @@ public enum YouRoute: Hashable {
     /// BLOCK 2E — "Saved places": the places the user has bookmarked from
     /// Explore. Reached from the Me profile "Saved places" Activity row.
     case savedPlaces
+    /// Everything the person saved, on one category or all of it (nil): from the Record tab of their profile, and "View"
+    /// on a "Saved." toast.
+    case saved(category: String?)
+    /// A saved search, opened with its words.
+    case searchTasks(words: String)
+    case searchItems(words: String)
     /// Signed-in "Save a place" from Saved places: the address lookup and
     /// preview, then the private save confirmation (as in the Place stack).
     case savePlace
@@ -729,7 +735,7 @@ public struct YouTabRoot: View {
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
              .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .editBusinessPage,
-             .gigsFeed, .marketplace, .audienceProfile, .supportTrainDetail, .manageTrain,
+             .gigsFeed, .marketplace, .searchItems, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
              .businessOwner, .viewAs, .membershipDetail, .identityCenter, .blockedUsers,
@@ -843,6 +849,7 @@ public struct YouTabRoot: View {
         case .connections: .connections
         case .supportTrains: .supportTrains
         case .savedPlaces: .savedPlaces
+        case let .saved(category): .saved(category: category)
         case .settings: .settings
         case .myHomes: .myHomes
         case .help, .developerTools: .helpCenter
@@ -858,6 +865,33 @@ public struct YouTabRoot: View {
                 identityKind: nil,
                 verified: false
             ))
+        }
+    }
+
+    /// What a row of Saved opens: its own page on this stack where there is one, and the app's link elsewhere (a plan is
+    /// the Plans tab's, a coupon the Mail tab's).
+    @MainActor
+    private func openSaved(_ item: SavedItemDTO) {
+        switch item.kind {
+        case "post": path.append(.pulsePost(postId: item.itemId))
+        case "task": path.append(.gigDetail(gigId: item.itemId))
+        case "item": path.append(.listingDetail(listingId: item.itemId))
+        case "business": path.append(.businessProfile(businessId: item.itemId))
+        case "plan": DeepLinkRouter.shared.handle(path: "/plans/\(item.itemId)")
+        case "offer":
+            if let delivery = item.deliveryId {
+                DeepLinkRouter.shared.handle(path: "/mailbox/home/offers/\(delivery)")
+            } else if let business = item.businessId {
+                path.append(.businessProfile(businessId: business))
+            }
+        case "place":
+            if let latitude = item.latitude, let longitude = item.longitude {
+                path.append(.explore(focus: ExploreMapFocus(latitude: latitude, longitude: longitude, label: item.title)))
+            }
+        case "steps", "card": NotificationCenter.default.post(name: .savedOpensFieldGuide, object: nil)
+        case "task_search": path.append(.searchTasks(words: item.query ?? ""))
+        case "item_search": path.append(.searchItems(words: item.query ?? ""))
+        default: break
         }
     }
 
@@ -1566,7 +1600,7 @@ public struct YouTabRoot: View {
                     // A "Nearby Providers" row (username) or a business author (id) → `/business/:key`.
                     Task { @MainActor in path.append(.businessProfile(businessId: business)) }
                 },
-                onOpenSaved: { path.append(.myPosts(initialTab: MyPostsTab.saved)) },
+                onOpenSaved: { path.append(.saved(category: "posts")) },
                 onOpenPost: { id in path.append(.pulsePost(postId: id)) }
             )
         case .myBids:
@@ -2021,6 +2055,25 @@ public struct YouTabRoot: View {
                 },
                 onSavedPlaces: { pop() },
                 onSetUpHome: { address in path.append(.addHomeAt(address: address)) }
+            )
+        case let .saved(category):
+            SavedView(category: category) { openSaved($0) }
+        case let .searchTasks(words):
+            GigSearchView(
+                startsWith: words,
+                onOpenGig: { gigId in
+                    Task { @MainActor in path.append(.gigDetail(gigId: gigId)) }
+                },
+                onBack: { Task { @MainActor in pop() } }
+            )
+        case let .searchItems(words):
+            MarketplaceView(
+                viewModel: MarketplaceViewModel(searchText: words),
+                onOpenListing: { listingId in
+                    Task { @MainActor in path.append(.listingDetail(listingId: listingId)) }
+                },
+                onCompose: { Task { @MainActor in path.append(.composeListing) } },
+                onBack: { Task { @MainActor in pop() } }
             )
         case .savedPlaces:
             SavedPlacesView(
@@ -3200,7 +3253,7 @@ extension YouRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .listingOffers, .marketplace, .listingDetail, .composeListing, .editListing:
+        case .myListings, .listingOffers, .marketplace, .searchItems, .listingDetail, .composeListing, .editListing:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.

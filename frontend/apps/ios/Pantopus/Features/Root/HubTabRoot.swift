@@ -3465,7 +3465,7 @@ public struct HubTabRoot: View {
                     // A "Nearby Providers" row (username) or a business author (id) → `/business/:key`.
                     Task { @MainActor in push(.businessProfile(businessId: business)) }
                 },
-                onOpenSaved: { push(.myPosts(initialTab: MyPostsTab.saved)) },
+                onOpenSaved: { SavedDoor.open("posts") },
                 onOpenPost: { id in push(.pulsePost(postId: id)) }
             )
             .navigationBarHiddenUnlessBesideList()
@@ -3516,7 +3516,7 @@ public struct HubTabRoot: View {
                 onBack: { Task { @MainActor in pop() } },
                 asksPantopus: true,
                 // swiftlint:disable:next trailing_closure
-                onOpenSaved: { push(.myPosts(initialTab: MyPostsTab.saved)) }
+                onOpenSaved: { SavedDoor.open("posts") }
             )
         case let .myPosts(initialTab):
             MyPostsView(

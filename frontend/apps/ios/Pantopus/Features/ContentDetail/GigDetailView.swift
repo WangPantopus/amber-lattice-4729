@@ -29,6 +29,8 @@ public struct GigDetailView: View {
     @State private var authorizationLifetime: GigAssignedAuthorizationViewModel?
     @State private var tipCustomAmountText = ""
     @State private var toast: ToastMessage?
+    /// The toast is "Saved.": it has the way to Saved.
+    @State private var toastOpensSaved = false
     // Phase 5 — lifecycle sheets
     @State private var counterTarget: GigCounterSheetTarget?
     @State private var rejectCandidate: GigBidDTO?
@@ -707,10 +709,17 @@ public struct GigDetailView: View {
                 .accessibilityLabel("Share task")
                 .accessibilityIdentifier("gigDetail.share")
                 Button {
+                    let saving = !viewModel.isSaved
                     Task {
                         let ok = await viewModel.toggleSave()
-                        if !ok {
-                            toast = ToastMessage(text: "Couldn't update saved tasks.", kind: .error)
+                        toastOpensSaved = ok && saving
+                        toast = if ok {
+                            ToastMessage(text: saving ? "Saved." : "Removed from Saved.", kind: saving ? .success : .neutral)
+                        } else {
+                            ToastMessage(
+                                text: saving ? "Couldn't save this task. Try again." : "Couldn't take it off Saved. Try again.",
+                                kind: .error
+                            )
                         }
                     }
                 } label: {
@@ -957,11 +966,12 @@ public struct GigDetailView: View {
 
     @ViewBuilder private var toastOverlay: some View {
         if let toast {
-            ToastView(message: toast)
+            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("tasks") : nil)
                 .padding(.bottom, Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: toast, minimum: 2.5) {
+                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
                     self.toast = nil
+                    toastOpensSaved = false
                 }
                 .accessibilityIdentifier("gig-detail-toast")
         }

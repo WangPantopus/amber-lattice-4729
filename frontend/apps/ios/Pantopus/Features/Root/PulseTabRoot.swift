@@ -314,11 +314,9 @@ public struct PulseTabRoot: View {
         if !path.isEmpty { path.removeLast() }
     }
 
-    /// "View" on "Saved.": My posts' Saved tab on this stack; not beside the feed, whose column has no system bar.
+    /// "View" on "Saved.": Saved on its posts, over this tab. My posts keeps its own Saved tab.
     private var savedOpener: (@MainActor () -> Void)? {
-        guard !isSideBySide else { return nil }
-        let saved = PulseRoute.myPosts(initialTab: MyPostsTab.saved)
-        return { path.append(saved) }
+        { SavedDoor.open("posts") }
     }
 
     @ViewBuilder

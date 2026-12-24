@@ -9,8 +9,7 @@
 //  blocks (Says, Known for, You and, doors) and your own tips. A tab with
 //  nothing isn't sent; with one tab left there is no tab bar. The top bar
 //  floats over the sky as round glass buttons and turns solid once the sky
-//  has gone under it. The screen's buttons, sheets and the owner's own parts
-//  come from `PublicProfileView`, as on today's page.
+//  has gone under it. The rest comes from `PublicProfileView`, as today.
 //
 
 import SwiftUI
@@ -39,6 +38,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     var onManagePieces: (@MainActor () -> Void)?
     /// Your own page on a server with pieces (phase 2): the editor, pushed, for a new piece or one started from a job.
     var onEditPiece: (@MainActor (ProfilePieceEditorStart) -> Void)?
+    var onOpenSaved: (@MainActor (String?) -> Void)?
     @ViewBuilder let actions: () -> Actions
     /// Your own page: the tips only you see, on the first tab after its lead blocks.
     @ViewBuilder let ownerTop: () -> OwnerTop
@@ -296,8 +296,12 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 ProfileOwnerWorkCard(mine: mine) { onEditPiece($0) }
                     .padding(.horizontal, Spacing.s4)
             }
-            ProfileBlockList(blocks: tabBlocks(selected), context: context, monthBeside: monthBeside ? model : nil)
-                .padding(.horizontal, Spacing.s4)
+            ProfileTabBlocks(
+                blocks: tabBlocks(selected),
+                context: context,
+                monthBeside: monthBeside ? model : nil,
+                onOpenSaved: selected.key == .record && content.isOwner ? onOpenSaved : nil
+            )
             if selected.key == .work, let editRole = context.editRole, !selected.blocks.contains(where: { $0.id == "worked_learned" }) {
                 ProfileOwnerRolesBlock(title: nil, lines: [], onEdit: editRole)
                     .padding(.horizontal, Spacing.s4)
@@ -315,7 +319,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 .padding(.horizontal, Spacing.s4)
                 .accessibilityIdentifier("profileSourcesManagePieces")
             }
-            if selected.key == .record {
+            if selected.key == .record, !selected.blocks.isEmpty {
                 ProfileReadingGuide(firstName: content.header.firstName, asOf: content.recordChart?.asOf)
                     .padding(.horizontal, Spacing.s4)
             }
