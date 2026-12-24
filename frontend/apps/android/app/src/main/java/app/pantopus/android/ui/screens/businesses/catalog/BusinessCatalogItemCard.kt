@@ -191,7 +191,7 @@ private fun ItemWords(
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.1).sp,
-                maxLines = 1,
+                maxLines = 2,
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (row.kind == BusinessCatalogKind.Donation) CatalogBadge("Donation", PantopusColors.business, PantopusColors.businessBg)

@@ -152,7 +152,7 @@ struct BusinessCatalogItemCard: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .tracking(-0.1)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     if row.kind == .donation { badge("Donation", tint: Theme.Color.business, bg: Theme.Color.businessBg) }
                     if row.isFeatured {
                         Icon(.star, size: 12, strokeWidth: 2.2, color: Theme.Color.warning)
