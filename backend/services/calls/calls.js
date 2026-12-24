@@ -347,7 +347,7 @@ function registerSocketHandlers(socket, on, userId) {
       attached.set(keyOf(id, endpoint), device);
       beat([device]);
       // The caller hears it ring only once a device of the other person really does.
-      if (side === 'callee' && state === 'ringing') void deliver(id, row.metadata.caller_endpoint, { kind: 'ringing' });
+      if (state === 'ringing' && (side === 'callee' || seen.has(`${id}e`))) void deliver(id, row.metadata.caller_endpoint, { kind: 'ringing' });
     }
     return ack({ ok: true, attached: mine, call: await viewFor(row, userId) });
   });
