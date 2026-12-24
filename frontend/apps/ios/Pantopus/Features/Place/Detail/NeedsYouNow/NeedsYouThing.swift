@@ -187,7 +187,7 @@ struct NeedsYouLook: Equatable {
     }
 
     private static func sky(_ icon: PantopusIcon) -> NeedsYouLook {
-        NeedsYouLook(icon, Theme.Color.primaryInk, Theme.Color.primary50)
+        NeedsYouLook(icon, Theme.Color.primaryInk, Theme.Color.primary100)
     }
 
     private static func home(_ icon: PantopusIcon) -> NeedsYouLook {
@@ -202,7 +202,7 @@ struct NeedsYouLook: Equatable {
         NeedsYouLook(icon, Theme.Color.warning, Theme.Color.warningBg)
     }
 
-    /// As the list before it drew the same things (`TodayNeedsYouCard`).
+    /// By what it is about: blue for the household's tasks and people, green for pickup days and plans near you.
     static func of(_ kind: String) -> NeedsYouLook {
         switch kind {
         case "business_orders": business(.store)
@@ -210,7 +210,7 @@ struct NeedsYouLook: Equatable {
         case "bill", "money_request": amber(.receiptText)
         case "quote", "dispatch_quotes": sky(.fileText)
         case "appointment", "booking_new_time", "dispatch_job": business(.calendarCheck)
-        case "task": home(.listChecks)
+        case "task": sky(.listChecks)
         case "pickup_tomorrow", "pickup_reminder": home(.trash)
         case "mail": NeedsYouLook(.mail, Theme.Color.error, Theme.Color.errorBg)
         case "still_coming": sky(.calendarCheck)
