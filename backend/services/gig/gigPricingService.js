@@ -21,6 +21,15 @@ function percentile(sortedArr, p) {
 
 const LENGTH_WORDS = { 0.5: 'about 30 minutes', 1: 'about an hour', 2: 'about 2 hours', 4: 'about half a day' };
 
+/** Up to three whole-dollar amounts the apps show as buttons: the low end, a round one between, and the high end. */
+function suggestedPrices({ low, high }) {
+  const [least, most] = [Math.round(low), Math.round(high)];
+  const middle = Math.sqrt(low * high);
+  const step = middle < 100 ? 5 : 10;
+  const round = Math.round(middle / step) * step;
+  return [...new Set([least, ...(round > least && round < most ? [round] : []), most])].filter((amount) => amount > 0);
+}
+
 /**
  * The typical price for a job of this kind and length: what neighbors paid nearby once three such jobs are finished
  * (`source: 'local'`), else our own starting estimate (`source: 'estimate'`), else null.
@@ -31,10 +40,11 @@ async function typicalPrice({ category, latitude, longitude, radiusMiles, durati
   const at = HOURS.indexOf(length);
   const local = await getGigPriceBenchmark({ category, latitude, longitude, radiusMiles,
     hours: { min: at ? (HOURS[at - 1] + length) / 2 : 0, max: at < HOURS.length - 1 ? (length + HOURS[at + 1]) / 2 : 6 } });
-  if (local) return { ...local, source: 'local', duration_hours: length };
+  if (local) return { ...local, source: 'local', duration_hours: length, suggested: suggestedPrices(local) };
   const range = startingPrice(category, length);
   return range && { ...range, median: Math.round((range.low + range.high) / 2), comparable_count: 0, category,
-    source: 'estimate', duration_hours: length, basis: `Our estimate for ${LENGTH_WORDS[length]}, not prices from your area` };
+    source: 'estimate', duration_hours: length, suggested: suggestedPrices(range),
+    basis: `Our estimate for ${LENGTH_WORDS[length]}, not prices from your area` };
 }
 
 async function getGigPriceBenchmark({ category, latitude, longitude, radiusMiles = 15, durationHours, hours = null }) {
