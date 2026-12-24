@@ -71,6 +71,7 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.data.api.models.mailbox.CardSheetList
+import app.pantopus.android.data.api.models.saved.SavedItemDto
 import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.BusinessWaiting
 import app.pantopus.android.data.businesses.PosReturn
@@ -493,7 +494,6 @@ import app.pantopus.android.ui.screens.moments.map.MomentsMapScreen
 import app.pantopus.android.ui.screens.moments.momentsRoutes
 import app.pantopus.android.ui.screens.my_bids.MyBidsScreen
 import app.pantopus.android.ui.screens.my_posts.MyPostsScreen
-import app.pantopus.android.ui.screens.my_posts.MyPostsTab
 import app.pantopus.android.ui.screens.my_tasks.MyTasksScreen
 import app.pantopus.android.ui.screens.nearby.NEIGHBORHOOD_INVITE_MESSAGE
 import app.pantopus.android.ui.screens.nearby.NearbyViewModel
@@ -583,6 +583,8 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileMarksHolder
 import app.pantopus.android.ui.screens.profile.sources.rememberProfileMarksEntry
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimDetailScreen
 import app.pantopus.android.ui.screens.review_claims.ReviewClaimsScreen
+import app.pantopus.android.ui.screens.saved.SavedScreen
+import app.pantopus.android.ui.screens.saved.SavedViewModel
 import app.pantopus.android.ui.screens.saved_places.SavedPlacesScreen
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -1674,6 +1676,15 @@ private object ChildRoutes {
     /** Gig Search (P4.4). Pushed from the Gigs feed search bar. */
     const val GIG_SEARCH = "gigs/search"
 
+    /** Task search and the Marketplace opened on a saved search's words. */
+    const val SEARCH_WORDS_KEY = "words"
+    const val GIG_SEARCH_ROUTE = "gig-search?$SEARCH_WORDS_KEY={$SEARCH_WORDS_KEY}"
+    const val MARKETPLACE_SEARCH_ROUTE = "marketplace-search?$SEARCH_WORDS_KEY={$SEARCH_WORDS_KEY}"
+
+    fun gigSearch(words: String): String = "gig-search?$SEARCH_WORDS_KEY=${Uri.encode(words)}"
+
+    fun marketplaceSearch(words: String): String = "marketplace-search?$SEARCH_WORDS_KEY=${Uri.encode(words)}"
+
     /**
      * S2 — Universal search (All / Tasks / People / Beacons /
      * Businesses / Homes). Pushed from the navigation drawer's "Search"
@@ -2420,6 +2431,11 @@ private object ChildRoutes {
     const val EXPLORE_ROUTE =
         "$EXPLORE?$EXPLORE_LAT_KEY={$EXPLORE_LAT_KEY}&$EXPLORE_LNG_KEY={$EXPLORE_LNG_KEY}&$EXPLORE_LABEL_KEY={$EXPLORE_LABEL_KEY}"
 
+    /** Everything the person saved, on one category or all of it: the Record tab of their profile, and "View" on "Saved.". */
+    const val SAVED_ROUTE = "saved?category={category}"
+
+    fun saved(category: String?): String = if (category == null) "saved" else "saved?category=${Uri.encode(category)}"
+
     /** BLOCK 2E — Saved Places list. */
     const val SAVED_PLACES = "saved-places"
     const val SAVE_PLACE = "saved-places/add"
@@ -2991,7 +3007,7 @@ private fun OwnProfile(
         onOpenSupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
         onOpenSavedPlaces = { navController.navigate(ChildRoutes.SAVED_PLACES) },
         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
-        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+        onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
         // A card left for you, written back: the thread with its visitor.
         onOpenConversation = { userId, name, draft ->
             val route =
@@ -4241,6 +4257,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.invoiceDetail(pending.invoiceId))
                 DeepLinkRouter.consume()
             }
+            is DeepLinkRouter.Destination.Saved -> {
+                navController.navigate(ChildRoutes.saved(pending.category))
+                DeepLinkRouter.consume()
+            }
             DeepLinkRouter.Destination.CreatorInbox -> {
                 navController.navigate(ChildRoutes.CREATOR_INBOX)
                 DeepLinkRouter.consume()
@@ -4994,7 +5014,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                             onOpenBusiness = { business -> navController.navigate(ChildRoutes.businessProfile(business)) },
                                             onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
                                             plansOn = plansFlags.plans,
-                                            onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                                            onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
                                             onOpenMomentAuthor = { userId, business ->
                                                 val page = ChildRoutes.publicProfile(userId)
                                                 val moment = BusinessBeaconSource.BusinessMoment.key
@@ -5020,7 +5040,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 )
                             },
                             onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
-                            onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                            onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
                             onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                         )
                     }
@@ -5198,7 +5218,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             ),
                         quietStateCard = quietStateCard,
                         onRefreshQuietStateCard = quietMeter::refresh,
-                        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                        onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                     )
                 }
@@ -7455,7 +7475,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onLogOut = { youViewModel.signOut() },
                             ),
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
-                        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                        onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
                     )
                 }
                 composable(
@@ -7655,7 +7675,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         plansOn = plansFlags.plans,
                         onOpenPost = { quotedId -> navController.navigate(ChildRoutes.pulsePost(quotedId)) },
                         onQuotePost = { quotedId -> navController.navigate(ChildRoutes.quotePost(quotedId)) },
-                        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                        onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
                     )
                 }
                 composable(
@@ -8049,7 +8069,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 ChildRoutes.composePost(PulseIntent.Ask.key, starter.placeholder),
                             )
                         },
-                        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                        onOpenSavedPosts = { navController.navigate(ChildRoutes.saved("posts")) },
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                     )
                 }
@@ -8072,6 +8092,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onDiscover = { navController.navigate(ChildRoutes.BEACON_SEARCH) },
                         onOpenPersona = { handle -> navController.navigate(ChildRoutes.beaconProfile(handle)) },
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+                    )
+                }
+                composable(ChildRoutes.MARKETPLACE_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
+                    if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Marketplace", navController)
+                    MarketplaceScreen(
+                        onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
+                        onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
+                        onBack = { navController.popBackStack() },
+                        startsWith = entry.arguments?.getString(ChildRoutes.SEARCH_WORDS_KEY),
                     )
                 }
                 composable(ChildRoutes.MARKETPLACE) {
@@ -8247,6 +8276,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                    )
+                }
+                composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
+                    if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Task search", navController)
+                    GigSearchScreen(
+                        startsWith = entry.arguments?.getString(ChildRoutes.SEARCH_WORDS_KEY),
+                        onOpenGig = { gigId -> navController.navigate(ChildRoutes.gigDetail(gigId)) },
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH) {
@@ -9600,6 +9637,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenSaved = { navController.navigate(ChildRoutes.SAVED_PLACES) },
                         onBack = { navController.popBackStack() },
                     )
+                }
+                composable(
+                    route = ChildRoutes.SAVED_ROUTE,
+                    arguments =
+                        listOf(
+                            navArgument(SavedViewModel.CATEGORY_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                ) {
+                    SavedScreen(onBack = { navController.popBackStack() }, onOpen = { navController.openSaved(it) })
                 }
                 composable(ChildRoutes.SAVED_PLACES) {
                     SavedPlacesScreen(
@@ -11868,3 +11918,36 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
         is DeepLinkRouter.Destination.Dispatch -> businessId == null
         else -> true
     }
+
+/** The words a search opens on, when a saved search opened it. */
+private val searchWordsArgument =
+    listOf(
+        navArgument(ChildRoutes.SEARCH_WORDS_KEY) {
+            type = NavType.StringType
+            nullable = true
+            defaultValue = null
+        },
+    )
+
+/** What a row of Saved opens: its own page over the list, so Back returns to it. */
+private fun NavHostController.openSaved(item: SavedItemDto) {
+    val route =
+        when (item.kind) {
+            "post" -> ChildRoutes.pulsePost(item.id)
+            "plan" -> PlansRoutes.plan(item.id)
+            "task" -> ChildRoutes.gigDetail(item.id)
+            "item" -> ChildRoutes.listingDetail(item.id)
+            "business" -> ChildRoutes.businessProfile(item.id)
+            "offer" ->
+                item.deliveryId?.let { MailOffersRoutes.offer(it, null) }
+                    ?: item.businessId?.let { ChildRoutes.businessProfile(it) }
+            "place" ->
+                item.latitude?.let { latitude ->
+                    item.longitude?.let { longitude -> ChildRoutes.explore(latitude, longitude, item.title) }
+                }
+            "task_search" -> ChildRoutes.gigSearch(item.query.orEmpty())
+            "item_search" -> ChildRoutes.marketplaceSearch(item.query.orEmpty())
+            else -> null
+        }
+    route?.let { navigate(it) }
+}

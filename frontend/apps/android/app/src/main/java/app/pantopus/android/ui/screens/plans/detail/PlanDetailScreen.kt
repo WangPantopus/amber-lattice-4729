@@ -60,6 +60,7 @@ import app.pantopus.android.ui.screens.plans.guests.PlanGuestsUi
 import app.pantopus.android.ui.screens.plans.map.PlanRowsSkeleton
 import app.pantopus.android.ui.screens.plans.map.askWord
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesActions
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
@@ -187,7 +188,11 @@ fun PlanDetailScreen(
                     onAskPantopus = onAskPantopus,
                 )
         }
-        ToastHost(controller = toast, modifier = Modifier.align(Alignment.TopCenter))
+        ToastHost(
+            controller = toast,
+            modifier = Modifier.align(Alignment.TopCenter),
+            action = { SavedDoor.toastAction(it.text, "plans") },
+        )
     }
 }
 
@@ -272,6 +277,11 @@ private fun PlanReady(
         // A private plan is never shared by link (Plans step 1): its host invites, a guest may bring a friend.
         onShare = if (plan.shareUrl != null && !closed && !plan.isPrivate) ({ context.sharePlan(plan) }) else null,
         menu = menu,
+        save =
+            plan.saved?.takeIf { !hosting }?.let { read ->
+                val isSaved = ui.saved ?: read
+                PlanSave(isSaved = isSaved, onToggle = { viewModel.setSaved(!isSaved) })
+            },
         footer =
             footerFor(
                 plan,

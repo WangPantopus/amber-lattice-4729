@@ -166,6 +166,7 @@ import app.pantopus.android.data.api.services.ResidencyClaimsApi
 import app.pantopus.android.data.api.services.ResidencyLettersApi
 import app.pantopus.android.data.api.services.ReviewsApi
 import app.pantopus.android.data.api.services.RewardsApi
+import app.pantopus.android.data.api.services.SavedApi
 import app.pantopus.android.data.api.services.SavedPlacesApi
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
@@ -802,6 +803,9 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideProfileInsightsApi(retrofit: Retrofit): ProfileInsightsApi = retrofit.create(ProfileInsightsApi::class.java)
+
+    @Provides @Singleton
+    fun provideSavedApi(retrofit: Retrofit): SavedApi = retrofit.create(SavedApi::class.java)
 
     @Provides @Singleton
     fun provideSavedPlacesApi(retrofit: Retrofit): SavedPlacesApi = retrofit.create(SavedPlacesApi::class.java)
