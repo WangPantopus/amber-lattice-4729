@@ -142,6 +142,8 @@ struct PicksAround: ViewModifier {
     let pick: AroundPick
     let showsAround: Bool
     let account: String?
+    /// The home or place Today shows: another one needs another pick.
+    let place: String?
     @Environment(\.scenePhase) private var scenePhase
 
     private var showing: Bool {
@@ -153,9 +155,14 @@ struct PicksAround: ViewModifier {
             .onChange(of: showing, initial: true) { _, showing in pick.shows(showing) }
             .onChange(of: pick.model.idea != nil, initial: true) { _, has in pick.settle(hasIdea: has) }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active, showing { pick.model.appear() }
+                guard phase == .active else { return }
+                pick.model.watchTime()
+                if showing { pick.model.appear() }
             }
-            .onChange(of: account) { _, _ in pick.model.close() }
+            .onChange(of: "\(account ?? "")|\(place ?? "")") { _, _ in
+                pick.model.close()
+                if showing { pick.model.appear() }
+            }
             .onChange(of: FindingThingsFlags.shared.isOn) { _, on in if !on { pick.model.close() } }
     }
 }

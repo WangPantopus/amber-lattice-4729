@@ -92,6 +92,12 @@ final class ChatItemStore {
         entries[item.messageId] = Entry(base: item.card, card: response.card)
     }
 
+    /// The server said no to an answer: the request may have closed, or been answered on another device.
+    func readAgain(_ item: ChatItemBubble) async {
+        bases[item.messageId] = item.card
+        await read([item.messageId])
+    }
+
     /// Sign-out: the cards go with the account's chats.
     func clear() {
         entries.removeAll()

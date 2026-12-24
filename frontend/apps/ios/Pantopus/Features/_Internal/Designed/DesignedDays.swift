@@ -234,63 +234,104 @@ enum DesignedDays {
         whoKnows: "We\u{2019}ve told only Sam and Priya."
     )
 
-    static let week: YourWeek = {
-        func weather(_ icon: PantopusIcon, _ degrees: Int, _ words: String) -> YourWeek.Weather {
-            YourWeek.Weather(icon: icon, degrees: degrees, spoken: "\(words), \(degrees) degrees")
+    /// The drawn week; `added`: once its three jobs are on the list.
+    static func week(added: Bool = false) -> WeekDTO {
+        func day(_ number: Int, _ name: String, _ high: Int, _ condition: String, _ has: [WeekDTO.Day.Thing] = []) -> WeekDTO.Day {
+            WeekDTO.Day(date: "2027-03-0\(number)", label: name, high: high, condition: condition, has: has)
         }
-        return YourWeek(
-            dates: "March 1 to 7",
-            days: [
-                YourWeek.Day(name: "Mon", number: 1, weather: weather(.sun, 52, "Sunny")),
-                YourWeek.Day(name: "Tue", number: 2, weather: weather(.sun, 61, "Sunny")),
-                YourWeek.Day(name: "Wed", number: 3, weather: weather(.cloudSun, 57, "Partly sunny")),
-                YourWeek.Day(name: "Thu", number: 4, weather: weather(.cloudRain, 49, "Rain")),
-                YourWeek.Day(name: "Fri", number: 5, weather: weather(.cloudSun, 54, "Partly sunny")),
-                YourWeek.Day(name: "Sat", number: 6, weather: weather(.cloudRain, 51, "Rain")),
-                YourWeek.Day(name: "Sun", number: 7, weather: weather(.cloud, 53, "Cloudy"))
-            ],
-            jobs: [
-                YourWeek.Job(id: "mow", day: 1, title: "Mow the front lawn", why: "Dry until Thursday\u{2019}s rain"),
-                YourWeek.Job(id: "smoke", day: 2, title: "Test the smoke alarms", why: "It\u{2019}s been six months"),
-                YourWeek.Job(id: "filter", day: 5, title: "Swap the furnace filter", why: "It\u{2019}s been three months")
-            ],
-            events: [
-                YourWeek.Event(id: "bins", day: 3, title: "Garbage and recycling", line: "From your pickup days"),
-                YourWeek.Event(id: "golf", day: 4, title: "Golf?", line: "If a 4:00 spot opens. We\u{2019}ll ask first."),
-                YourWeek.Event(id: "walk", day: 5, title: "Walk with friends", line: "9:00 AM"),
-                YourWeek.Event(id: "brunch", day: 6, title: "Brunch with Dana", line: "11:00 AM")
-            ],
-            asks: [
-                YourWeek.Ask(
-                    id: "join",
-                    faces: [
-                        YourWeek.Ask.Face(initial: "L", tint: Theme.Color.primaryInk, background: Theme.Color.primary100),
-                        YourWeek.Ask.Face(initial: "M", tint: Theme.Color.warning, background: Theme.Color.warmAmberBg)
-                    ],
-                    look: DesignedDecisions.people,
-                    shortTitle: "2 friends want to join Saturday",
-                    shortLine: "Lee and Marcus",
-                    title: "Lee and Marcus want to join Saturday",
-                    line: "That makes 7 of you.",
-                    yes: "Say yes",
-                    no: "Not this time"
-                ),
-                YourWeek.Ask(
-                    id: "bins",
-                    faces: [YourWeek.Ask.Face(initial: "S", tint: Theme.Color.error, background: Theme.Color.errorBg)],
-                    shortTitle: "Ask Sam to take the bins?",
-                    shortLine: "You\u{2019}re back late on Wednesday",
-                    title: "Ask Sam to take the bins?",
-                    line: "Sam gets: \u{201C}Can you put the bins out on Wednesday? By 8:00, just this once. "
-                        + "Please answer by 6:00. After that, Maya will do it.\u{201D}",
-                    yes: "Ask Sam",
-                    no: "I\u{2019}ll do it"
-                )
-            ],
-            whoSees: "Sam will see these too.",
-            whoSeesAdded: "Sam sees them too"
+        func thing(_ title: String, _ line: String) -> WeekDTO.Day.Thing {
+            WeekDTO.Day.Thing(title: title, line: line, link: nil)
+        }
+        func job(_ id: String, _ day: WeekDTO.Day, _ title: String, _ reason: String) -> WeekDTO.Row {
+            WeekDTO.Row(
+                id: id,
+                title: title,
+                reason: reason,
+                date: day.date,
+                label: day.label,
+                high: day.high,
+                ticked: true,
+                state: added ? "added" : "open",
+                note: nil
+            )
+        }
+        let days = [
+            day(1, "Mon", 52, "Sunny"),
+            day(2, "Tue", 61, "Sunny"),
+            day(3, "Wed", 57, "Partly sunny"),
+            day(4, "Thu", 49, "Rain", [thing("Garbage and recycling", "From your pickup days")]),
+            day(5, "Fri", 54, "Partly sunny", [thing("Golf?", "If a 4:00 spot opens. We\u{2019}ll ask first.")]),
+            day(6, "Sat", 51, "Rain", [thing("Walk with friends", "9:00 AM")]),
+            day(7, "Sun", 53, "Cloudy", [thing("Brunch with Dana", "11:00 AM")])
+        ]
+        return WeekDTO(
+            state: "ready",
+            id: "week",
+            title: "Your week",
+            line: "March 1 to 7",
+            closesAt: nil,
+            days: days,
+            house: WeekDTO.House(
+                title: "For the house",
+                rows: [
+                    job("mow", days[1], "Mow the front lawn", "Dry until Thursday\u{2019}s rain"),
+                    job("smoke", days[2], "Test the smoke alarms", "It\u{2019}s been six months"),
+                    job("filter", days[5], "Swap the furnace filter", "It\u{2019}s been three months")
+                ],
+                seenBy: "Sam will see these too.",
+                added: added
+                    ? WeekDTO.Added(id: "added", line: "3 added for the house", seenLine: "Sam sees them too", canUndo: true, problem: nil)
+                    : nil
+            ),
+            questions: weekQuestions,
+            questionsLine: "These send a message, so we ask you one at a time.",
+            problem: nil,
+            end: nil
         )
-    }()
+    }
+
+    private static let weekQuestions = [
+        WeekDTO.Question(
+            id: "join",
+            type: "plan_request",
+            title: "Lee and Marcus want to join Saturday",
+            line: "That makes 7 of you.",
+            message: nil,
+            people: [person("Lee"), person("Marcus")],
+            actions: [
+                action("plan_requests_accept", "Say yes", isMain: true),
+                action("plan_requests_decline", "Not this time")
+            ]
+        ),
+        WeekDTO.Question(
+            id: "bins",
+            type: "ask_home",
+            title: "Ask Sam to take the bins?",
+            line: "You\u{2019}re back late on Wednesday",
+            message: WeekDTO.Question.Message(
+                label: "Sam gets:",
+                text: "Can you put the bins out on Wednesday by 8:00 PM? Just this once. "
+                    + "Please answer by 6:00 PM that day, or Maya will do it."
+            ),
+            people: [person("Sam")],
+            actions: [action("week_ask", "Ask Sam", isMain: true), action("week_mine", "I\u{2019}ll do it")]
+        )
+    ]
+
+    private static func person(_ name: String) -> WeekDTO.Question.Person {
+        WeekDTO.Question.Person(userId: name, name: name, pictureURL: nil)
+    }
+
+    private static func action(_ kind: String, _ label: String, isMain: Bool = false) -> WeekDTO.Question.Action {
+        WeekDTO.Question.Action(
+            kind: kind,
+            label: label,
+            style: isMain ? "filled" : "plain",
+            link: nil,
+            planId: "plan",
+            requestIds: ["request"]
+        )
+    }
 }
 
 /// Where a tap on a made-up decision leads, so the way through can be tried.

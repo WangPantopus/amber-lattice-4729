@@ -31,6 +31,8 @@ struct ChatItemMessageView: View {
     @State private var asking: ChatItemActionDTO?
     @State private var busy: String?
     @State private var problem: String?
+    /// Another button may stand where the last one was: a second tap meant for that one does nothing.
+    @State private var changedAt = Date.distantPast
     @Environment(\.chatItems) private var handlers
 
     private var store: ChatItemStore {
@@ -75,6 +77,7 @@ struct ChatItemMessageView: View {
     }
 
     private func press(_ action: ChatItemActionDTO) {
+        guard Date().timeIntervalSince(changedAt) > 0.5 else { return }
         problem = nil
         switch action.needs {
         case "location":
@@ -99,12 +102,20 @@ struct ChatItemMessageView: View {
     private func answer(_ action: ChatItemActionDTO, input: [String: JSONValue] = [:]) async {
         busy = action.id
         problem = nil
-        defer { busy = nil }
+        defer {
+            busy = nil
+            changedAt = Date()
+        }
         do {
             try await store.act(action, on: item, input: input)
             asking = nil
         } catch {
             problem = (error as? APIError)?.errorDescription ?? "That didn\u{2019}t work. Please try again."
+            // A no from the server: what the card says now, "This request has closed.", in place of buttons that can't work.
+            switch error {
+            case APIError.clientError, APIError.forbidden, APIError.notFound: await store.readAgain(item)
+            default: break
+            }
         }
     }
 }
