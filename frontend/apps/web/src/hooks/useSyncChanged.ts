@@ -13,6 +13,7 @@
 import { useEffect } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/contexts/SocketContext';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { queryKeys } from '@/lib/query-keys';
 import { EVERYTHING, RECONNECTED, emitSyncTopics } from '@/lib/syncSignals';
 
@@ -44,7 +45,8 @@ export function markTopic(client: QueryClient, topic: string): void {
       mark(client, queryKeys.placeMyClaims());
       mark(client, queryKeys.hub());
       break;
-    case 'home': // its dashboard copy and summary cards, and its property details
+    case 'home': // its dashboard copy and summary cards, and its property details; its tasks are in Needs you
+      needsYouChanged(client);
       if (id) { mark(client, queryKeys.homeDashboard(id)); mark(client, queryKeys.homePropertyDetails(id)); }
       break;
     case 'place': // that home's Place sections

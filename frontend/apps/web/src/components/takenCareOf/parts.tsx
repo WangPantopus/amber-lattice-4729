@@ -13,6 +13,8 @@ import { useTakenCareOf } from '@/lib/takenCareOf';
 export const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500';
 /** A button that isn't the one "yes, do it". */
 export const QUIET_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-xl border border-app-border-strong bg-app-surface px-4 py-2 text-[15px] font-semibold text-app-text transition hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
+/** The plain choices on a card: a soft fill, as the drawings have them. */
+export const SOFT_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-xl bg-app-surface-sunken px-4 py-2 text-[15px] font-semibold text-app-text transition hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-60 dark:bg-app-surface-raised ${FOCUS}`;
 export const FILLED_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary-600 px-4 py-2 text-[15px] font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
 export const TEXT_BUTTON = `inline-flex min-h-[44px] items-center rounded-lg px-2 text-[14px] font-semibold text-primary-600 hover:underline disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
 
@@ -31,19 +33,19 @@ export function useSwitchedPage(path: string, elsewhere: string): boolean {
 }
 
 /** The page: a way back, its name, an action beside it (under it when there is no room), then what it holds. */
-export function PageFrame({ title, note, back, action, children, testId }: {
-  title: string; note?: ReactNode; back: string; action?: ReactNode; children: ReactNode; testId: string;
+export function PageFrame({ title, note, back, onBack, backClass = '', action, children, testId }: {
+  title: string; note?: ReactNode; back: string; onBack?: () => void; backClass?: string; action?: ReactNode; children: ReactNode; testId: string;
 }) {
   const router = useRouter();
   // Opened in a tab of its own there is nothing behind it: up one page instead.
   const goBack = () => (window.history.length > 1 ? router.back() : router.push(back));
   return (
     <div className="mx-auto max-w-2xl px-4 py-6" data-testid={testId}>
-      <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button type="button" aria-label="Back" onClick={goBack} className={`-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition hover:bg-app-hover ${FOCUS}`}>
+      <div className="mb-5 flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-2">
+        <button type="button" aria-label="Back" onClick={onBack ?? goBack} className={`-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition hover:bg-app-hover ${FOCUS} ${backClass}`}>
           <ArrowLeft aria-hidden className="h-5 w-5 text-app-text" />
         </button>
-        <div className="min-w-0 flex-1 basis-48">
+        <div className="min-w-0 flex-1 basis-32">
           <h1 className="break-words text-xl font-bold leading-tight text-app-text">{title}</h1>
           {note ? <p className="mt-0.5 text-[14px] text-app-text-secondary">{note}</p> : null}
         </div>
@@ -66,6 +68,8 @@ export function Section({ title, action, children, testId }: { title: string; ac
   );
 }
 
+export const DANGER_BUTTON = QUIET_BUTTON.replace('text-app-text ', 'text-red-600 ');
+
 export function RowList({ children }: { children: ReactNode }) {
   return <ul className="divide-y divide-app-border-subtle overflow-hidden rounded-2xl border border-app-border bg-app-surface">{children}</ul>;
 }
@@ -82,8 +86,12 @@ export function Tile({ look, large = false }: { look: Look; large?: boolean }) {
 }
 
 /** One row: what it is, then what happens next. It opens a page, does something, or (with neither) only says so. */
-export function Row({ look, title, line, href, onOpen, trailing, testId }: {
-  look?: Look; title: string; line?: ReactNode; href?: string | null; onOpen?: () => void; trailing?: ReactNode; testId?: string;
+export function Row({ look, title, line, href, onOpen, trailing, current = false, under, testId }: {
+  look?: Look; title: string; line?: ReactNode; href?: string | null; onOpen?: () => void; trailing?: ReactNode;
+  /** The row whose page is open beside the list. */
+  current?: boolean;
+  /** Its own buttons, below the words. */
+  under?: ReactNode; testId?: string;
 }) {
   const inside = (
     <>
@@ -92,17 +100,18 @@ export function Row({ look, title, line, href, onOpen, trailing, testId }: {
         <span className="block break-words text-[15px] font-semibold leading-5 text-app-text">{title}</span>
         {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
       </span>
-      {href || onOpen ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /> : null}
+      {(href || onOpen) && !trailing ? <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /> : null}
     </>
   );
-  const look2 = 'flex min-h-[64px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left';
-  const press = `${look2} transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500`;
+  const shape = 'flex min-h-[64px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left';
+  const press = `${shape} transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500`;
   return (
-    <li className="flex flex-wrap items-center">
-      {href ? <Link href={href} className={press} data-testid={testId}>{inside}</Link>
+    <li className={`flex flex-wrap items-center ${current ? 'bg-app-hover' : ''}`}>
+      {href ? <Link href={href} aria-current={current ? 'page' : undefined} className={press} data-testid={testId}>{inside}</Link>
         : onOpen ? <button type="button" onClick={onOpen} className={press} data-testid={testId}>{inside}</button>
-          : <div className={look2} data-testid={testId}>{inside}</div>}
+          : <div className={shape} data-testid={testId}>{inside}</div>}
       {trailing ? <span className="pr-3">{trailing}</span> : null}
+      {under ? <div className={`w-full pb-3 pr-4 ${look ? 'pl-[68px]' : 'pl-4'}`}>{under}</div> : null}
     </li>
   );
 }

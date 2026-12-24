@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { useSocketEvent } from '@/hooks/useSocket';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { orNothing } from '@/lib/optionalRead';
 
 /** What a person owes now (invoices and requests sent to them), for the "To pay" row. */
@@ -42,6 +43,7 @@ export const useToPayCount = (enabled = true): number => useToPay(enabled).count
 export function refreshMoney(queryClient: ReturnType<typeof useQueryClient>, invoiceId?: string) {
   void queryClient.invalidateQueries({ queryKey: TO_PAY_KEY });
   void queryClient.invalidateQueries({ queryKey: TRANSACTIONS_KEY });
+  needsYouChanged(queryClient);
   if (invoiceId) void queryClient.invalidateQueries({ queryKey: ['money', 'card', invoiceId] });
   // Paying a business may have made something to review (components/reviews/useReviewOpening).
   void queryClient.invalidateQueries({ queryKey: ['business-reviews'] });

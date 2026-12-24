@@ -39,6 +39,7 @@ import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
 import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
 import { TAKEN_CARE_OF_PATH, useTakenCareOf } from '@/lib/takenCareOf';
+import { useTakingCare } from '@/components/takenCareOf/useTakingCare';
 import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
 import { rememberBusiness, useBusinessPendingOrders, useMyBusinessList } from '@/components/nav/ownerBusinesses';
@@ -467,11 +468,13 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const activityCount = myOrders.active + rewards.ready;
   // "Taken care of" (founder, 2026-12-24): first in Activity, while `taken_care_of` is on for the person.
   const takenCareOf = useTakenCareOf(Boolean(user?.id)).on;
+  const takingCare = useTakingCare(takenCareOf && shellReadsReleased, 5 * 60_000).data;
+  const takingCareCount = takingCare && !takingCare.paused ? takingCare.count : 0;
   const isPersonalContext = !isBusinessContext && !isHomeContext;
   // The business whose workspace was opened last: the menu's "Open <Business>" chip opens it.
   useEffect(() => { if (businessId) rememberBusiness(businessId); }, [businessId]);
   const menuRows: PersonalMenuRows = {
-    currentPath: pathname, toPayCount, activityCount, takenCareOf, isActivityRoute, showIdentityNavigation, isIdentityRoute,
+    currentPath: pathname, toPayCount, activityCount, takenCareOf, takingCareCount, isActivityRoute, showIdentityNavigation, isIdentityRoute,
     isConnectionsRoute, isMyPostsRoute, readsReleased: shellReadsReleased, chatUnread, mailUnread,
   };
 
@@ -595,7 +598,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // a second mount inside the full shell started its loading over. The fallback
   // draws the sidebar's empty frame at the full shell's width (64 px on tablets,
   // 240 px on desktops, 64 px if collapsed there), so nothing moves at the switch.
-  const offlineNotice = !isOnline && (
+  // The simpler Today and Taken care of say it themselves, with how old the page is.
+  const saysItself = takenCareOf && (pathname.startsWith('/app/today') || pathname === '/app/hub/today' || pathname.startsWith(TAKEN_CARE_OF_PATH));
+  const offlineNotice = !isOnline && !saysItself && (
     // It sticks to the window, below the top bar. On a page that fills the window (a conversation on a phone, the map
     // pages) it sticks to <main> instead, whose padding already clears the top bar: top-14 there put it over the
     // page's own controls.
@@ -1139,6 +1144,8 @@ type PersonalMenuRows = {
   activityCount: number;
   /** Whether "Taken care of" is on for the person. */
   takenCareOf: boolean;
+  /** How many things it is doing; none while everything is paused. */
+  takingCareCount: number;
   isActivityRoute: boolean;
   showIdentityNavigation: boolean;
   isIdentityRoute: boolean;
@@ -1199,7 +1206,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
-      {rows.takenCareOf && <SidebarItem icon={Sparkles} label="Taken care of" active={currentPath === TAKEN_CARE_OF_PATH || currentPath.startsWith(`${TAKEN_CARE_OF_PATH}/`)} onClick={() => go(TAKEN_CARE_OF_PATH)} onPrefetch={() => router.prefetch(TAKEN_CARE_OF_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-taken-care-of" />}
+      {rows.takenCareOf && <SidebarItem icon={Sparkles} label="Taken care of" active={currentPath === TAKEN_CARE_OF_PATH || currentPath.startsWith(`${TAKEN_CARE_OF_PATH}/`)} onClick={() => go(TAKEN_CARE_OF_PATH)} onPrefetch={() => router.prefetch(TAKEN_CARE_OF_PATH, { kind: 'full' })} showLabel={showLabels} count={rows.takingCareCount} countLabel="things" quietCount testId="menu-taken-care-of" />}
       <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
 
       <SidebarSectionLabel label="My places" showLabel={showLabels} />
@@ -1515,6 +1522,7 @@ function SidebarItem({
   testId,
   wrap = false,
   expanded,
+  quietCount = false,
 }: {
   icon: LucideIcon;
   label: string;
@@ -1534,6 +1542,8 @@ function SidebarItem({
   wrap?: boolean;
   /** For a row that opens a group (More): whether it is open. */
   expanded?: boolean;
+  /** A count of what is going well, not of what waits: a plain number instead of the red badge. */
+  quietCount?: boolean;
 }) {
   const activeClasses =
     accent === 'home'
@@ -1560,7 +1570,7 @@ function SidebarItem({
       <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
         <Icon className="w-5 h-5 flex-shrink-0" />
         {accessory ? <span className="absolute bottom-0.5 right-0.5">{accessory}</span> : null}
-        {count != null && count > 0 && <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[9px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
+        {count != null && count > 0 && <span className={`absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[9px] font-bold rounded-full flex items-center justify-center ${quietCount ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-200' : 'bg-red-600 text-white'}`}>{count > 99 ? '99+' : count}</span>}
         {/* Tooltip */}
         <span className="absolute left-full ml-2 px-2 py-1 bg-gray-900 dark:bg-app-surface-sunken text-white dark:text-app-text text-xs rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">{label}</span>
       </button>
@@ -1573,7 +1583,7 @@ function SidebarItem({
       <Icon className="w-5 h-5 flex-shrink-0" />
       <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
       {accessory}
-      {count != null && count > 0 && <span className="min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
+      {count != null && count > 0 && <span className={`min-w-[20px] h-5 px-1.5 font-bold rounded-full flex items-center justify-center ${quietCount ? 'text-[13px] text-violet-700 dark:text-violet-300' : 'text-[10px] bg-red-600 text-white'}`}>{count > 99 ? '99+' : count}</span>}
     </button>
   );
 }

@@ -6,14 +6,25 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronRight, Sparkles } from 'lucide-react';
-import { FOCUS, QUIET_BUTTON, Row, RowList, Tile, type Look } from './parts';
+import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
 
-export interface NeedButton { key: string; label: string; busy?: boolean; href?: string; onPress?: () => void }
+export interface NeedButton {
+  key: string;
+  label: string;
+  /** "Yes, do it." */
+  filled: boolean;
+  busy: boolean;
+  /** It does something, rather than open a page. */
+  moves: boolean;
+  href?: string;
+  onPress?: () => void;
+}
 
 /** One thing that needs the person, ready to draw. */
 export interface Need {
   id: string;
   type: string;
+  group: string;
   look: Look;
   title: string;
   subtitle: string | null;
@@ -28,14 +39,15 @@ export interface Need {
 
 const CARD = 'rounded-2xl border border-app-border bg-app-surface';
 
-export function NeedButtons({ buttons, title }: { buttons: NeedButton[]; title: string }) {
+const buttonLook = (filled: boolean) => `min-w-0 flex-1 basis-32 text-center ${filled ? FILLED_BUTTON : SOFT_BUTTON}`;
+
+export function NeedButtons({ buttons, title, className = '' }: { buttons: NeedButton[]; title: string; className?: string }) {
   if (buttons.length === 0) return null;
-  const look = `min-w-0 flex-1 basis-32 border-transparent bg-app-surface-sunken text-center ${QUIET_BUTTON.replace('border-app-border-strong bg-app-surface ', '')}`;
   return (
-    <div className="mt-4 flex flex-wrap gap-2.5">
+    <div className={`flex flex-wrap gap-2.5 ${className}`}>
       {buttons.map((button) => (button.href
-        ? <Link key={button.key} href={button.href} className={look} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
-        : <button key={button.key} type="button" onClick={button.onPress} disabled={button.busy} className={look} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></button>))}
+        ? <Link key={button.key} href={button.href} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.label}<span className="sr-only">: {title}</span></Link>
+        : <button key={button.key} type="button" onClick={button.onPress} disabled={button.busy} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
     </div>
   );
 }
@@ -46,15 +58,19 @@ export function UndoLine({ title, onUndo }: { title: string; onUndo: () => void 
   useEffect(() => { button.current?.focus({ preventScroll: true }); }, [title]);
   return (
     <div role="status" className={`flex items-center justify-between gap-3 py-1.5 pl-4 pr-2 ${CARD}`} data-testid="needsYou.undo">
-      <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">Done: {title}</span></p>
+      <p className="flex min-w-0 items-center gap-2 text-[15px] text-app-text"><Check aria-hidden className="h-4 w-4 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">Done<span className="sr-only">: {title}</span></span></p>
       <button ref={button} type="button" onClick={onUndo} data-testid="needsYou.undo.button" className={`min-h-[44px] shrink-0 rounded-lg px-3 text-[15px] font-semibold text-primary-600 hover:underline ${FOCUS}`}>Undo</button>
     </div>
   );
 }
 
-/** Today's card. `rows`: how many of the others it lists itself (a wide window has the room); the rest are one tap away. */
-export function NeedsYouCard({ lead, others, rows, moreHref, moreLabel }: { lead: Need; others: Need[]; rows: number; moreHref: string; moreLabel: string | null }) {
-  const listed = others.slice(0, rows);
+/** Today's card. `rows`: up to this many others are listed here too, where a wide window has the room; more than that wait behind the server's line. */
+export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplete, trying, onRetry }: {
+  lead: Need; others: Need[]; rows: number; moreHref: string; moreLine: string | null;
+  /** Something else may be waiting. */
+  incomplete: boolean; trying: boolean; onRetry: () => void;
+}) {
+  const listed = others.length <= rows ? others : [];
   return (
     <section aria-labelledby="needs-you-title" data-testid="needsYou.card">
       <h2 id="needs-you-title" className="mb-2 px-1 text-[17px] font-bold text-app-text">Needs you</h2>
@@ -68,14 +84,20 @@ export function NeedsYouCard({ lead, others, rows, moreHref, moreLabel }: { lead
               {lead.line ? <p className="mt-1 break-words text-[15px] font-semibold leading-5 text-app-warning">{lead.line}</p> : null}
             </div>
           </div>
-          <NeedButtons buttons={lead.buttons} title={lead.title} />
+          <NeedButtons buttons={lead.buttons} title={lead.title} className="mt-4" />
         </div>
         {listed.length ? <div className="border-t border-app-border-subtle [&>ul]:rounded-none [&>ul]:border-0"><RowList>{listed.map((need) => <Row key={need.id} look={need.look} title={need.title} line={need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`} />)}</RowList></div> : null}
-        {moreLabel ? (
+        {moreLine && listed.length === 0 ? (
           <Link href={moreHref} data-testid="needsYou.more" className="flex min-h-[48px] items-center justify-between gap-3 border-t border-app-border-subtle px-4 py-3 text-[15px] font-semibold text-app-text transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500">
-            <span className="min-w-0 break-words">{moreLabel}</span>
+            <span className="min-w-0 break-words">{moreLine}</span>
             <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} />
           </Link>
+        ) : null}
+        {incomplete ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-app-border-subtle py-1 pl-4 pr-2 text-[14px] text-app-text-secondary" role="status" data-testid="needsYou.incomplete">
+            <span>We couldn’t check everything.</span>
+            <button type="button" onClick={onRetry} disabled={trying} className={TEXT_BUTTON}>Try again</button>
+          </div>
         ) : null}
       </div>
     </section>

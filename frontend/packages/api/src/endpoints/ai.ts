@@ -378,3 +378,131 @@ export async function forgetAllMemory(): Promise<{ deleted: number }> {
 export async function confirmMemory(): Promise<{ review_due_at: string | null }> {
   return post<{ review_due_at: string | null }>('/api/ai/memory/reviewed', {}, QUIET);
 }
+
+// ─── Today, made simpler (`taken_care_of`; docs/product/autopilot-v2/10-first-part-contract.md) ───
+
+export interface NeedAction {
+  /** "open", "task_done", "still_coming" or "pickup_days"; a client leaves out one it doesn't know. */
+  kind: string;
+  label: string;
+  style: string;
+  link?: string | null;
+  home_id?: string;
+  task_id?: string;
+  plan_id?: string;
+  coming?: boolean;
+}
+
+/** One thing that needs the person. Its words and its place in the order are the server's. */
+export interface NeedItem {
+  id: string;
+  type: string;
+  group: string;
+  title: string;
+  subtitle: string | null;
+  line: string | null;
+  deadline: string | null;
+  /** From then on it isn't shown, even from a kept copy. */
+  hide_after: string | null;
+  link: string | null;
+  subject: { type: string; id: string | null; home_id?: string | null } | null;
+  actions: NeedAction[];
+}
+
+export interface NeedsYouToday {
+  /** Missing: the switch is off for this person. */
+  view?: string;
+  as_of: string;
+  time_zone: string;
+  /** "items", "quiet" (the only one that may say "You're all set") or "partial". */
+  state: string;
+  lead: NeedItem | null;
+  more: NeedItem[];
+  more_line: string | null;
+  page_line: string | null;
+  groups: { key: string; title: string }[];
+  quiet: { title: string; line: string | null } | null;
+  problem: { title: string; line: string | null } | null;
+  elsewhere: { count: number; line: string } | null;
+  taking_care: { count: number; paused: boolean; line: string | null } | null;
+}
+
+/** `opens`: the kinds of links this client can open; the server leaves the rest out. */
+export async function getNeedsYouToday(homeId: string | null, opens: string[]): Promise<NeedsYouToday> {
+  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(',') }, QUIET);
+}
+
+export interface TakenCareControl {
+  kind: string;
+  label: string;
+  style: string;
+  id: string | null;
+  link: string | null;
+  on_row: boolean;
+  /** Asked first, in these words; null: done at once. */
+  confirm: { title: string; body: string; yes: string; no: string } | null;
+}
+
+export interface TakenCareRow {
+  id: string;
+  kind: string;
+  title: string;
+  line: string;
+  next_at: string | null;
+  /** "on", "paused" (with everything else) or "off". */
+  state: string;
+  why: string | null;
+  detail: { sentence: string; next: string | null; note: string | null };
+  lately: { at: string; day: string; line: string; link: string | null }[];
+  controls: TakenCareControl[];
+}
+
+export interface TakenCareReceipt {
+  id: string;
+  kind: string;
+  title: string;
+  line: string;
+  at: string;
+  day: string;
+  link: string | null;
+}
+
+export interface TakenCareOf {
+  as_of: string;
+  time_zone: string;
+  paused: { since: string; line: string } | null;
+  count: number;
+  empty: boolean;
+  coming_up: TakenCareRow[];
+  done_today: TakenCareReceipt[];
+  done_problem: string | null;
+  has_earlier: boolean;
+  off: TakenCareRow[];
+}
+
+export async function getTakenCareOf(): Promise<TakenCareOf> {
+  return get<TakenCareOf>('/api/ai/taken-care-of', undefined, QUIET);
+}
+
+/** What was done before today, newest first; pass `next_before` back until it is null. */
+export async function getTakenCareOfEarlier(before?: string | null): Promise<{ items: TakenCareReceipt[]; next_before: string | null }> {
+  return get('/api/ai/taken-care-of/earlier', before ? { before } : undefined, QUIET);
+}
+
+/** Pause all, or resume: both answer with the whole page, already changed. */
+export async function pauseTakenCareOf(paused: boolean): Promise<TakenCareOf> {
+  return post<TakenCareOf>(`/api/ai/taken-care-of/${paused ? 'pause' : 'resume'}`, {}, QUIET);
+}
+
+/** Pause or turn on a rule, or keep a weekly plan going. `paused`: it is on, and waits until everything is resumed. */
+export async function changeRule(id: string, change: { enabled: boolean } | { extend: true }): Promise<{ paused?: boolean }> {
+  return patch<{ paused?: boolean }>(`/api/ai/rules/${encodeURIComponent(id)}`, change, QUIET);
+}
+
+export async function deleteRule(id: string): Promise<void> {
+  await del(`/api/ai/rules/${encodeURIComponent(id)}`, undefined, QUIET);
+}
+
+export async function cancelFollowUp(id: string): Promise<void> {
+  await del(`/api/ai/follow-ups/${encodeURIComponent(id)}`, undefined, QUIET);
+}

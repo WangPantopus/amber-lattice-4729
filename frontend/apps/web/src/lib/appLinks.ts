@@ -1,3 +1,4 @@
+import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { MEMORY_PATH, TAKEN_CARE_OF_PATH, takenCareOfOn } from '@/lib/takenCareOf';
 
@@ -50,6 +51,8 @@ function pageFor(path: string, query: URLSearchParams): string | null {
     const design = (query.get('design') || '').toLowerCase();
     return DESIGN.test(design) ? `/app/mailbox/cards?design=${design}` : FIXED[path];
   }
+  // One suggestion's own thread: only the phones open it.
+  if (path === 'assistant' && query.has('nudge')) return null;
   if (FIXED[path]) return FIXED[path];
 
   let m = path.match(one(`place/(${UUID})(?:/([a-z-]+))?`));
@@ -86,6 +89,15 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // A business's private quote request, or the job it became (Track A).
   m = path.match(one(`business/(${UUID})/dispatch/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
+  // What waits with businesses: a business's new orders, an order's pickup code, a bill, and the hub's segments.
+  m = path.match(one(`businesses/(${UUID})/orders`));
+  if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders`;
+  m = path.match(one(`(order|invoice)/(${UUID})`));
+  if (m) return m[1] === 'order' ? `/app/orders/${m[2]}` : `/app/invoice/${m[2]}`;
+  if (path === 'activity') {
+    const tab = query.get('tab');
+    return activityHref(isActivityTab(tab) ? tab : undefined);
+  }
   return null;
 }
 

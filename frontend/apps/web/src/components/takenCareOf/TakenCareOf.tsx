@@ -1,0 +1,272 @@
+'use client';
+
+// Taken care of: everything Pantopus is doing for the person, in one list, with the page about each thing beside it on a
+// wide window. What is here, its order and its words are the server's (contract, sections 4 and 5).
+
+import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { Bookmark, Pause, Sparkles } from 'lucide-react';
+import { ai } from '@pantopus/api';
+import Link from 'next/link';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { toast } from '@/components/ui/toast-store';
+import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import AgeLine from './AgeLine';
+import { NEEDS_YOU_KEY, TAKEN_CARE_OF_KEY } from './keys';
+import { kindLook, pausedLook, restingLook } from './looks';
+import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting, Section, TEXT_BUTTON, useSwitchedPage, type Look } from './parts';
+import { DID_NOT_SAVE } from './useNeedsYou';
+import { useSetTakingCare, useTakingCare } from './useTakingCare';
+
+const MEMORY_LOOK: Look = { icon: Bookmark, tile: 'bg-app-surface-sunken text-app-text-secondary' };
+const pathOf = (id: string) => `${TAKEN_CARE_OF_PATH}/${encodeURIComponent(id)}`;
+const EARLIER = 'earlier';
+
+const statusOf = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode;
+/** Why the server said no, in its words; anything else is a change that didn't save. */
+function reasonOf(error: unknown): string {
+  const status = statusOf(error);
+  const message = (error as { message?: string } | null)?.message;
+  return status && status < 500 && message ? message : DID_NOT_SAVE;
+}
+
+// ─── Pause all, resume, and each thing's own buttons ──────────
+
+function useControls(onGone: () => void) {
+  const client = useQueryClient();
+  const setPage = useSetTakingCare();
+  /** What is being done now: "pause", "resume", or a control's kind and id. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const readAgain = () => Promise.all([
+    client.invalidateQueries({ queryKey: ['assistant'] }),
+    client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
+  ]);
+
+  const pauseAll = async (paused: boolean) => {
+    if (busy) return;
+    if (paused && !(await confirmStore.open({
+      title: 'Pause everything?',
+      description: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop. Your briefings stay on. What is already posted stays up.',
+      confirmLabel: 'Pause all', cancelLabel: 'Not now',
+    }))) return;
+    setBusy(paused ? 'pause' : 'resume');
+    try {
+      setPage(await ai.pauseTakenCareOf(paused));
+      if (!paused) toast.success('Everything is back on. Nothing is sent late.');
+      void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
+    } catch {
+      toast.error(DID_NOT_SAVE);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const run = async (control: ai.TakenCareControl) => {
+    const { id, kind, confirm } = control;
+    if (busy || !id) return;
+    if (confirm && !(await confirmStore.open({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
+    setBusy(`${kind}:${id}`);
+    let waits = false;
+    try {
+      if (kind === 'pause') await ai.changeRule(id, { enabled: false });
+      else if (kind === 'turn_on') waits = (await ai.changeRule(id, { enabled: true })).paused === true;
+      else if (kind === 'extend') await ai.changeRule(id, { extend: true });
+      else {
+        const gone = (error: unknown) => { if (statusOf(error) !== 404) throw error; };
+        if (kind === 'delete_rule') await ai.deleteRule(id).catch(gone);
+        else if (kind === 'cancel_check_back') await ai.cancelFollowUp(id).catch(gone);
+        else if (kind === 'delete_alert') await ai.forgetMemory(id).catch(gone);
+        onGone();
+      }
+      await readAgain();
+    } catch (error) {
+      // Gone already, on another device: the page as it is now says so.
+      if (statusOf(error) === 404) await readAgain();
+      else toast.error(reasonOf(error));
+    } finally {
+      setBusy(null);
+    }
+    if (waits && await confirmStore.open({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
+  };
+  return { busy, pauseAll, run };
+}
+type Controls = ReturnType<typeof useControls>;
+
+const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert']);
+
+/** `row`: on a row of the list, where the row's own name says what the button is about. */
+function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {
+  const look = onRow ? TEXT_BUTTON : `flex-1 basis-36 text-center ${control.style === 'destructive' ? DANGER_BUTTON : control.style === 'filled' ? FILLED_BUTTON : QUIET_BUTTON}`;
+  const inside = <>{controls.busy === `${control.kind}:${control.id}` ? 'Saving…' : control.label}<span className="sr-only">: {about}</span></>;
+  if (control.kind === 'open') {
+    const href = webPathForAppLink(control.link);
+    return href ? <Link href={href} className={look} data-testid="takenCareOf.control.open">{inside}</Link> : null;
+  }
+  if (!KNOWN.has(control.kind)) return null;
+  return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
+}
+
+// ─── The list ─────────────────────────────────────────────────
+
+function Receipts({ items }: { items: ai.TakenCareReceipt[] }) {
+  return <RowList>{items.map((item) => <Row key={item.id} look={kindLook(item.kind)} title={item.title} line={item.line} href={webPathForAppLink(item.link)} testId="takenCareOf.receipt" />)}</RowList>;
+}
+
+function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: string | null; controls: Controls }) {
+  if (page.empty) {
+    return (
+      <>
+        <div className="mb-6 flex flex-col items-center px-4 py-14 text-center" data-testid="takenCareOf.empty">
+          <span aria-hidden className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300"><Sparkles className="h-7 w-7" /></span>
+          <h2 className="text-[20px] font-bold text-app-text">Nothing yet</h2>
+          <p className="mt-1 max-w-xs text-[16px] leading-6 text-app-text-secondary">When you ask Pantopus for something, you can follow it here.</p>
+          <Link href={ASSISTANT_PATH} className={`mt-6 px-6 ${FILLED_BUTTON}`}>Ask for something</Link>
+        </div>
+        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" /></RowList>
+      </>
+    );
+  }
+  return (
+    <>
+      {page.paused ? (
+        <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-app-border bg-app-surface p-4" data-testid="takenCareOf.paused">
+          <p role="status" className="min-w-0 flex-1 basis-56 text-[15px] leading-6 text-app-text">{page.paused.line}</p>
+          <button type="button" onClick={() => { void controls.pauseAll(false); }} disabled={controls.busy !== null} className={FILLED_BUTTON} data-testid="takenCareOf.resume">{controls.busy === 'resume' ? 'Resuming…' : 'Resume'}</button>
+        </div>
+      ) : null}
+      {page.coming_up.length ? (
+        <Section title="Coming up" testId="takenCareOf.comingUp">
+          <RowList>
+            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} href={pathOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`} />)}
+          </RowList>
+        </Section>
+      ) : null}
+      {page.done_today.length || page.has_earlier || page.done_problem ? (
+        <Section title="Done today" testId="takenCareOf.done"
+          action={page.has_earlier ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
+          {page.done_problem ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">{page.done_problem}</p>
+            : page.done_today.length ? <Receipts items={page.done_today} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
+        </Section>
+      ) : null}
+      {page.off.length ? (
+        <Section title="Off" testId="takenCareOf.off">
+          <RowList>
+            {page.off.map((row) => (
+              <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={pathOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+                trailing={row.controls.filter((control) => control.on_row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
+            ))}
+          </RowList>
+        </Section>
+      ) : null}
+      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" /></RowList>
+    </>
+  );
+}
+
+// ─── One thing ────────────────────────────────────────────────
+
+function OneThing({ row, controls }: { row: ai.TakenCareRow; controls: Controls }) {
+  const { sentence, next, note } = row.detail;
+  return (
+    <>
+      <p className="mb-4 rounded-2xl border border-app-border bg-app-surface p-5 text-[19px] leading-8 text-app-text" data-testid="takenCareOf.sentence">{sentence}</p>
+      {next || note || row.state !== 'on' ? (
+        <div className="mb-4 rounded-2xl border border-app-border bg-app-surface p-4">
+          {next ? <h2 className="text-[16px] font-bold leading-6 text-app-text">{next}</h2> : row.state !== 'on' ? <h2 className="text-[16px] font-bold leading-6 text-app-text">{row.line}</h2> : null}
+          {note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary">{note}</p> : null}
+        </div>
+      ) : null}
+      <div className="mb-6 flex flex-wrap gap-2.5">
+        {row.controls.map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} />)}
+      </div>
+      {row.lately.length ? (
+        <Section title="Lately">
+          <RowList>{row.lately.map((run) => <Row key={run.at} title={run.day} line={run.line} href={webPathForAppLink(run.link)} />)}</RowList>
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
+/** What was done before today, a page at a time, under the day it happened. */
+function Earlier({ enabled }: { enabled: boolean }) {
+  const read = useInfiniteQuery({
+    queryKey: [...TAKEN_CARE_OF_KEY, EARLIER],
+    queryFn: ({ pageParam }) => ai.getTakenCareOfEarlier(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_before,
+    enabled,
+    retry: 1,
+  });
+  const items = read.data?.pages.flatMap((part) => part.items) ?? [];
+  const days = items.reduce<{ day: string; items: ai.TakenCareReceipt[] }[]>((all, item) => {
+    if (all[all.length - 1]?.day === item.day) all[all.length - 1].items.push(item);
+    else all.push({ day: item.day, items: [item] });
+    return all;
+  }, []);
+  if (!read.data && !read.isError) return <RowsWaiting rows={5} label="Loading what was done earlier" />;
+  if (!read.data) return <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />;
+  return (
+    <>
+      {items.length === 0 ? <p className="px-1 text-[15px] text-app-text-secondary">Nothing here yet.</p> : days.map(({ day, items: done }) => <Section key={day} title={day}><Receipts items={done} /></Section>)}
+      {read.hasNextPage ? <button type="button" onClick={() => { void read.fetchNextPage(); }} disabled={read.isFetchingNextPage} className={`w-full ${QUIET_BUTTON}`}>{read.isFetchingNextPage ? 'Loading…' : read.isFetchNextPageError ? 'Try again' : 'Show more'}</button> : null}
+    </>
+  );
+}
+
+function PageProblem({ trying, onRetry }: { trying: boolean; onRetry: () => void }) {
+  return <CouldNotLoad title="Couldn’t load this page" body="It may be your connection, or it may be us. Things you’ve set up may still go ahead." trying={trying} onRetry={onRetry} testId="takenCareOf.error" />;
+}
+
+/** The list, and beside it (or, on a narrow window, in its place) the thing the address names. */
+export default function TakenCareOf() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const named = decodeURIComponent(pathname.slice(TAKEN_CARE_OF_PATH.length + 1).replace(/\/$/, ''));
+  const allowed = useSwitchedPage(pathname, '/app/today');
+  const read = useTakingCare(allowed);
+  const client = useQueryClient();
+  const page = read.data;
+  const toList = () => router.push(TAKEN_CARE_OF_PATH);
+  const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); });
+  const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
+  // The switch went off while the page was open.
+  const refused = statusOf(read.error) === 404;
+  useEffect(() => { if (refused) void client.invalidateQueries({ queryKey: ['featureFlag', 'taken_care_of'] }); }, [refused, client]);
+  // Deleted, or done: the list says what there is now.
+  const missing = !!page && !!named && named !== EARLIER && !open && !read.isFetching && !controls.busy;
+  useEffect(() => { if (missing) router.replace(TAKEN_CARE_OF_PATH); }, [missing, router]);
+  const beside = named === EARLIER || !!open || (!!named && !page);
+  // On a narrow window the opened thing takes the list's place: a screen reader starts at its name.
+  const pane = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (named && pane.current && window.matchMedia?.('(max-width: 1023px)').matches) { window.scrollTo(0, 0); pane.current.focus({ preventScroll: true }); } }, [named]);
+
+  const failed = !page && (read.isError || read.fetchStatus === 'paused');
+  const waiting = !allowed || (!page && !failed);
+  const canPause = !!page && !page.paused && page.count > 0;
+  return (
+    <div className={beside ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
+      <div className={beside ? 'hidden lg:block' : ''}>
+        <PageFrame title="Taken care of" back="/app/today" testId="takenCareOf.screen"
+          action={canPause ? <button type="button" onClick={() => { void controls.pauseAll(true); }} disabled={controls.busy !== null} data-testid="takenCareOf.pauseAll" className={`gap-2 rounded-full ${QUIET_BUTTON.replace('rounded-xl ', '')}`}><Pause aria-hidden className="h-4 w-4" />{controls.busy === 'pause' ? 'Pausing…' : 'Pause all'}</button> : null}>
+          {page ? <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
+          {waiting ? <RowsWaiting rows={4} label="Loading what Pantopus is taking care of" />
+            : page ? <TheList page={page} openId={named || null} controls={controls} />
+              : <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />}
+        </PageFrame>
+      </div>
+      {beside ? (
+        <div ref={pane} tabIndex={-1} className="outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">
+          <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
+            {named === EARLIER ? <Earlier enabled={allowed} />
+              : open ? <OneThing row={open} controls={controls} />
+                : failed ? <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />
+                  : <RowsWaiting rows={2} label="Loading" />}
+          </PageFrame>
+        </div>
+      ) : null}
+    </div>
+  );
+}

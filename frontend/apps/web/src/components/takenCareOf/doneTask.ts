@@ -9,29 +9,33 @@ import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { NEEDS_YOU_KEY } from './keys';
 
-export const UNDO_MS = 8000;
+export const UNDO_MS = 5000;
 
 export interface DoneTask { itemId: string; homeId: string; taskId: string; title: string }
 
 interface State {
   /** The one that can still be undone. */
   undo: DoneTask | null;
-  /** Out of the list: waiting for Undo to end, on its way to the server, or the server has it and the list is being read. */
-  gone: ReadonlySet<string>;
+  /** Off the list, by item: null until the server has it, then when it had it. A list read before that still names it. */
+  gone: ReadonlyMap<string, number | null>;
 }
 
-let state: State = { undo: null, gone: new Set() };
+let state: State = { undo: null, gone: new Map() };
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
-const EMPTY: State = { undo: null, gone: new Set() };
+const EMPTY: State = { undo: null, gone: new Map() };
 
 function set(next: State): void {
   state = next;
   listeners.forEach((listener) => listener());
 }
 
-function without(id: string): ReadonlySet<string> {
-  const gone = new Set(state.gone);
+function goneWith(id: string, told: number | null): ReadonlyMap<string, number | null> {
+  return new Map(state.gone).set(id, told);
+}
+
+function without(id: string): ReadonlyMap<string, number | null> {
+  const gone = new Map(state.gone);
   gone.delete(id);
   return gone;
 }
@@ -48,15 +52,15 @@ function send(client: QueryClient, closing = false): void {
       method: 'PUT', keepalive: true, credentials: 'include',
       headers: { 'Content-Type': 'application/json', ...api.fetchAuthHeaders('PUT') }, body: JSON.stringify({ status: 'done' }),
     }).then((response) => { if (!response.ok) throw new Error(String(response.status)); })
-    : api.updateHomeTask(task.homeId, task.taskId, { status: 'done' });
+    : api.homeProfile.updateHomeTask(task.homeId, task.taskId, { status: 'done' });
   told.then(
-    async () => {
-      await client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }).catch(() => undefined);
-      set({ ...state, gone: without(task.itemId) });
+    () => {
+      set({ ...state, gone: goneWith(task.itemId, Date.now()) });
+      void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
     },
     () => {
       set({ ...state, gone: without(task.itemId) });
-      toast.error(`“${task.title}” wasn’t marked done. Try again.`);
+      toast.error('That didn’t save. Try again.');
       void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
     },
   );
@@ -64,15 +68,16 @@ function send(client: QueryClient, closing = false): void {
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
-/** For the pages that show Needs you. Leaving one tells the server about the task that was waiting. */
-export function useDoneTask() {
+/** For the pages that show Needs you. Leaving one tells the server about the task that was waiting. `onDone`: the person acted. */
+export function useDoneTask(onDone?: () => void) {
   const client = useQueryClient();
   const now = useSyncExternalStore(subscribe, () => state, () => EMPTY);
   const done = useCallback((task: DoneTask) => {
+    onDone?.();
     send(client); // The one before it can't be undone any more.
-    set({ undo: task, gone: new Set(state.gone).add(task.itemId) });
+    set({ undo: task, gone: goneWith(task.itemId, null) });
     timer = setTimeout(() => send(client), UNDO_MS);
-  }, [client]);
+  }, [client, onDone]);
   const undo = useCallback(() => {
     if (!state.undo) return;
     if (timer) clearTimeout(timer);
