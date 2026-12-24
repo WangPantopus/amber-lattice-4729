@@ -338,7 +338,7 @@ public final class GigDetailViewModel {
         currentUserId != nil
     }
 
-    private let gigId: String
+    let gigId: String
     private let api: APIClient
     private let uploader: MultipartUploader
     private let checkout: CheckoutCoordinator

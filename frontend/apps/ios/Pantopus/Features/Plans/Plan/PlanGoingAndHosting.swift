@@ -297,7 +297,7 @@ struct PlanHostingSection: View {
         }
         // A private plan is shared by invitation only: "Invite friends" above (Plans step 1).
         if !card.isPrivate, let url = card.shareUrl.flatMap(URL.init(string:)) {
-            ShareLink(item: url, message: Text(card.title)) {
+            ThingShareMenu(ref: ChatItemRef(kind: "plan", id: card.id), url: url, message: card.title) {
                 PlanButtonLabel(title: "Share", icon: .share, kind: .secondary)
             }
             .planButton(.secondary, size: .small)

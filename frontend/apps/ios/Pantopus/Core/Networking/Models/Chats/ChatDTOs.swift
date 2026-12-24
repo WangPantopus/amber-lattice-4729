@@ -433,6 +433,10 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     /// A business's quote as its card, read live for the viewer: set only on a server-written
     /// `system` message whose `metadata.kind` is `quote` (business Wave C).
     public let quote: BusinessQuoteCardDTO?
+    /// Anything else in Pantopus this message is about, as this reader may see it (`backend/services/chatItems`).
+    public let item: ChatItemCardDTO?
+    /// It has a card this copy doesn't carry (one sent to the whole room): `ChatItemStore` asks for it.
+    public let hasItem: Bool
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -458,6 +462,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         case moment
         case moneyRequest = "money_request"
         case quote
+        case item
+        case hasItem = "has_item"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -488,6 +494,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         moment = try? c.decodeIfPresent(ChatMomentRefDTO.self, forKey: .moment)
         moneyRequest = try? c.decodeIfPresent(MoneyCardDTO.self, forKey: .moneyRequest)
         quote = try? c.decodeIfPresent(BusinessQuoteCardDTO.self, forKey: .quote)
+        item = try? c.decodeIfPresent(ChatItemCardDTO.self, forKey: .item)
+        hasItem = (try? c.decodeIfPresent(Bool.self, forKey: .hasItem)) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -513,6 +521,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         try c.encodeIfPresent(moment, forKey: .moment)
         try c.encodeIfPresent(moneyRequest, forKey: .moneyRequest)
         try c.encodeIfPresent(quote, forKey: .quote)
+        try c.encodeIfPresent(item, forKey: .item)
+        if hasItem { try c.encode(hasItem, forKey: .hasItem) }
     }
 
     /// Edit responses carry the changed text, not hydrated files or viewer reactions.
@@ -551,7 +561,9 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
             actorUserId: actorUserId,
             moment: moment,
             moneyRequest: moneyRequest,
-            quote: quote
+            quote: quote,
+            item: item,
+            hasItem: hasItem
         )
     }
 
@@ -576,7 +588,9 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         actorUserId: String? = nil,
         moment: ChatMomentRefDTO? = nil,
         moneyRequest: MoneyCardDTO? = nil,
-        quote: BusinessQuoteCardDTO? = nil
+        quote: BusinessQuoteCardDTO? = nil,
+        item: ChatItemCardDTO? = nil,
+        hasItem: Bool = false
     ) {
         self.id = id
         self.roomId = roomId
@@ -599,6 +613,8 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         self.moment = moment
         self.moneyRequest = moneyRequest
         self.quote = quote
+        self.item = item
+        self.hasItem = hasItem
     }
 }
 
@@ -680,8 +696,17 @@ public struct ChatAttachmentDTO: Codable, Sendable, Hashable, Identifiable {
     public let fileType: String?
     public let liveVideoFileId: String?
     public let livePhotoFileId: String?
+    /// Upright, in pixels; nil on older messages, like the two below.
+    public let width: Int?
+    public let height: Int?
+    public let durationMs: Int?
+    /// A small copy of a photo, or a video's first frame.
+    public let thumbnailURL: String?
 
     private enum CodingKeys: String, CodingKey {
+        case width, height
+        case durationMs = "duration_ms"
+        case thumbnailURL = "thumbnail_url"
         case id
         case fileURL = "file_url"
         case originalFilename = "original_filename"

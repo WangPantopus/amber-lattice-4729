@@ -26,6 +26,7 @@ struct MomentsViewer: View {
     @Bindable var session: MomentsWatchSession
     @FocusState var replyFocused: Bool
     @State var showsMenu = false
+    @State var sendingInChat: ChatItemRef?
     /// "Delete this Moment?", from the … menu on your own.
     @State var confirmsDelete = false
     @State var showsReport = false
@@ -140,7 +141,7 @@ struct MomentsViewer: View {
 
     /// The layout with its menus and sheets, on its ground, and the answers beside it.
     private var framed: some View {
-        menuDialogs(on: layout.modifier(MomentsViewerSheets(model: model)), active: !isCard)
+        menuDialogs(on: layout.modifier(MomentsViewerSheets(model: model, sendingInChat: $sendingInChat)), active: !isCard)
             // A card's black and shadow are a plain card behind it (not the playing picture's), and move with it.
             .background {
                 if isCard {
@@ -224,7 +225,7 @@ struct MomentsViewer: View {
     /// Paused by a menu, a sheet or a dialog over the viewer, or on a table by its pause button. Beside the card and on a
     /// table, Seen by covers nothing: your Moment keeps playing next to the list (board O6).
     private var covered: Bool {
-        showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
+        showsMenu || sendingInChat != nil || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
             || session.buying != nil
             || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || session.edit != nil
             || model.guessCovers || session.isUnderStudio
