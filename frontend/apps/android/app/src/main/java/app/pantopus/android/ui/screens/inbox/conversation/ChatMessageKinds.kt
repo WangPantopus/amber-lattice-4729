@@ -25,7 +25,7 @@ internal fun ChatTimelineRowView(
         is ChatTimelineRow.TopicDivider -> TopicDividerRow(label = row.label)
         is ChatTimelineRow.BroadcastReference -> BroadcastReferenceCard(reference = row.reference)
         is ChatTimelineRow.SystemNote -> SystemNoteRow(text = row.text)
-        is ChatTimelineRow.VoiceCall -> ChatCallLineRow(row.line, row.isMine, row.time)
+        is ChatTimelineRow.VoiceCall -> ChatCallLineRow(row.messageId, row.line, row.isMine, row.time)
         is ChatTimelineRow.MoneyCard ->
             ChatMoneyCardRow(row.model, moneyCardActions, footer = reviewPrompt.footerFor(row.model.card.invoiceId))
         is ChatTimelineRow.QuoteCard ->

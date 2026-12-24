@@ -69,7 +69,7 @@ private fun callable(
 @Composable
 fun CallBar(viewModel: CallInAppViewModel = hiltViewModel()) {
     val showing = viewModel.manager.showing.collectAsStateWithLifecycle().value ?: return
-    if (showing.phase == CallPhase.OVER || showing.phase == CallPhase.INCOMING) return
+    if (!showing.hasBar) return
     val context = LocalContext.current
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Spacing.s3), contentAlignment = Alignment.TopCenter) {
         Row(
@@ -95,18 +95,25 @@ fun CallBar(viewModel: CallInAppViewModel = hiltViewModel()) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                CallStatus(showing, color = PantopusColors.appTextInverse, size = 13)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                    CallStatus(showing, color = PantopusColors.appTextInverse, size = 13)
+                    if (showing.isMuted && showing.phase != CallPhase.OVER) {
+                        Text("· Muted", fontSize = 13.sp, color = PantopusColors.appTextInverse)
+                    }
+                }
             }
-            Box(
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .background(PantopusColors.error)
-                        .clickable(role = Role.Button, onClick = viewModel.manager::hangUp)
-                        .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
-                        .semantics { contentDescription = "Hang up" }
-                        .testTag("callBarEnd"),
-            ) { PantopusIconImage(PantopusIcon.PhoneOff, contentDescription = null, tint = PantopusColors.appTextInverse) }
+            if (showing.phase != CallPhase.OVER) {
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(PantopusColors.error)
+                            .clickable(role = Role.Button, onClick = viewModel.manager::hangUp)
+                            .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
+                            .semantics { contentDescription = "Hang up" }
+                            .testTag("callBarEnd"),
+                ) { PantopusIconImage(PantopusIcon.PhoneOff, contentDescription = null, tint = PantopusColors.appTextInverse) }
+            }
         }
     }
 }
@@ -122,7 +129,7 @@ fun ChatCallButton(
     Box(
         modifier =
             Modifier
-                .size(Spacing.s12)
+                .size(Spacing.s10)
                 .clip(CircleShape)
                 .clickable(role = Role.Button) { CallActivity.call(context, person) }
                 .semantics { contentDescription = "Call ${person.name}" }
@@ -191,9 +198,10 @@ data class ChatCallLine(
     }
 }
 
-/** A call's line in the chat. A tap calls them back, where the two may still call each other. */
+/** A call's line in the chat. A tap calls them back, where the two may still call each other, or returns to the call. */
 @Composable
 fun ChatCallLineRow(
+    messageId: String,
     line: ChatCallLine,
     isMine: Boolean,
     time: String?,
@@ -201,6 +209,15 @@ fun ChatCallLineRow(
 ) {
     val other = if (isMine) line.calleeId else line.callerId
     val person = callable(other.takeIf { line.state == "ended" }, viewModel)
+    val showing = viewModel.manager.showing.collectAsStateWithLifecycle().value
+    val isHere = line.state != "ended" && showing != null && viewModel.manager.isOn(messageId)
+    val next =
+        when {
+            isHere -> "Return to call"
+            person == null -> null
+            isMine -> "Call again"
+            else -> "Call back"
+        }
     val context = LocalContext.current
     val isMissed = line.isMissed(isMine)
     Column(
@@ -214,7 +231,9 @@ fun ChatCallLineRow(
                     .clip(RoundedCornerShape(Radii.lg))
                     .background(PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                    .clickable(enabled = person != null, role = Role.Button) { person?.let { CallActivity.call(context, it) } }
+                    .clickable(enabled = next != null, role = Role.Button) {
+                        if (isHere) CallActivity.open(context) else person?.let { CallActivity.call(context, it) }
+                    }
                     .padding(start = Spacing.s3, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s2)
                     .testTag("chatCallLine"),
             verticalAlignment = Alignment.CenterVertically,
@@ -241,9 +260,7 @@ fun ChatCallLineRow(
                     fontWeight = FontWeight.Medium,
                     color = if (isMissed) PantopusColors.error else PantopusColors.appText,
                 )
-                if (person != null) {
-                    Text(if (isMine) "Call again" else "Call back", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
-                }
+                if (next != null) Text(next, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
             }
         }
         if (time != null) {

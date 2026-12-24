@@ -12,6 +12,7 @@ import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -85,7 +86,7 @@ class CallTelecom(
                             }
                         }
                     }
-                }.onFailure { Timber.w(it, "Telecom has no part in this call") }
+                }.onFailure { if (it !is CancellationException) Timber.w(it, "Telecom has no part in this call") }
                 if (held.complete(null)) audioByItself()
             }
     }

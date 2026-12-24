@@ -194,7 +194,7 @@ internal fun ChatHeader(
             else ->
                 when (counterparty) {
                     is ChatCounterparty.Person -> {
-                        Row {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             // A15 person header: phone, then info.
                             callUserId?.let { ChatCallButton(it) }
                             Box(

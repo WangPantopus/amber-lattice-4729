@@ -62,6 +62,9 @@ data class CallShowing(
     val isBusy: Boolean = false,
 ) {
     val isLive: Boolean get() = phase == CallPhase.CONNECTING || phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING
+
+    /** It shows as a bar over the app's pages, its last word too. */
+    val hasBar: Boolean get() = phase != CallPhase.INCOMING && !needsMicrophone
 }
 
 /**
@@ -94,6 +97,9 @@ class CallManager
                 onEnd = { hangUp() },
             )
         val outputs: StateFlow<List<CallOutput>> = telecom.outputs
+
+        /** Whether this phone is on, or rings for, the call of this chat message. */
+        fun isOn(messageId: String): Boolean = state.value != null && call?.id == messageId
 
         private var started = false
 
@@ -461,8 +467,12 @@ class CallManager
         private fun soundStopped() {
             val now = state.value ?: return
             if (now.since == null || now.phase == CallPhase.RECONNECTING) return
-            show { copy(phase = CallPhase.RECONNECTING) }
-            wait(LOST_MS) { giveUp(neverConnected = false) }
+            // A moment without sound isn't said: it heals, or the other side hung up and the server's word is on its way.
+            wait(SAY_LOST_MS) {
+                show { copy(phase = CallPhase.RECONNECTING) }
+                CallService.show(context)
+                wait(LOST_MS) { giveUp(neverConnected = false) }
+            }
         }
 
         private fun giveUp(neverConnected: Boolean) {
@@ -560,6 +570,7 @@ class CallManager
             /** Never connected in this long: give up. Lost for this long: it is over. */
             const val CONNECT_MS = 25_000L
             const val LOST_MS = 30_000L
+            const val SAY_LOST_MS = 1_000L
             const val RING_MS = 50_000L
             const val LATE_SECONDS = 10
             const val CONFIRM_MS = 3_000L

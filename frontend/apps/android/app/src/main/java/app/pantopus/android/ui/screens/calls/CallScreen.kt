@@ -265,6 +265,9 @@ fun CallAvatar(
     }
 }
 
+/** "0:07", "12:30" or "1:02:03", as on the web and iPhone. */
+private fun lasted(seconds: Long): String = DateUtils.formatElapsedTime(seconds).removePrefix("0")
+
 /** How the call stands, in words, or its length once there is sound. */
 @Composable
 fun CallStatus(
@@ -285,7 +288,7 @@ fun CallStatus(
             CallPhase.INCOMING -> "Incoming voice call"
             CallPhase.CALLING -> if (showing.isRinging) "Ringing…" else "Calling…"
             CallPhase.CONNECTING -> "Connecting…"
-            CallPhase.CONNECTED -> DateUtils.formatElapsedTime(((now - (since ?: now)) / 1_000).coerceAtLeast(0))
+            CallPhase.CONNECTED -> lasted(((now - (since ?: now)) / 1_000).coerceAtLeast(0))
             CallPhase.RECONNECTING -> "Reconnecting…"
             CallPhase.OVER -> showing.note.orEmpty()
         }
