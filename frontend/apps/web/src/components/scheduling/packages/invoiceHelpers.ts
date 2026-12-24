@@ -12,6 +12,7 @@ import type {
 } from "@pantopus/types";
 import { formatCents } from "@/components/scheduling/packages/money";
 import { refundState } from "@/components/money/money";
+import { matchesTyped } from "@pantopus/utils";
 
 export type InvoiceStatus =
   | "draft"
@@ -194,16 +195,7 @@ export function filterInvoices(
 
 /** Free-text match across recipient, number, and service line. */
 export function matchesQuery(inv: Invoice, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return [
-    recipientLabel(inv),
-    invoiceNumber(inv),
-    invoiceServiceLabel(inv) ?? "",
-  ]
-    .join(" ")
-    .toLowerCase()
-    .includes(q);
+  return matchesTyped(query, recipientLabel(inv), invoiceNumber(inv), invoiceServiceLabel(inv));
 }
 
 /** "Today" / "Yesterday" / "Jun 11" header for an invoice's created date. */

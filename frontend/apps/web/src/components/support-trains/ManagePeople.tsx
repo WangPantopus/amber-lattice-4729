@@ -7,6 +7,8 @@ import { UserPlus, X } from 'lucide-react';
 import ModalShell from '@/components/ui/ModalShell';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import { connectionsQuery } from '@/lib/connections';
+import { matchesTyped } from '@/lib/searchText';
 import { apiMessage } from './ManageDates';
 
 // Co-organizers and invitations by account, for a Support Train's organizers (A2, A3). Both pick from the
@@ -38,20 +40,12 @@ function PersonPicker({
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Person | null>(null);
   const [saving, setSaving] = useState(false);
-  const connections = useQuery({
-    queryKey: ['support-train-people', 'connections'],
-    queryFn: async () => (await api.relationships.getConnections({ limit: 200 })).relationships || [],
-    enabled: open,
-    staleTime: 30_000,
-  });
-  const people = useMemo<Person[]>(() => {
-    const q = query.trim().toLowerCase();
-    return (connections.data || [])
+  const connections = useQuery({ ...connectionsQuery(), enabled: open });
+  const people = useMemo<Person[]>(() => (connections.data || [])
       .map((r: any) => r.other_user)
       .filter((u: any) => u?.id && !exclude.has(u.id))
       .map((u: any) => ({ id: String(u.id), name: personName(u), username: u.username || null }))
-      .filter((p: Person) => !q || p.name.toLowerCase().includes(q) || (p.username || '').toLowerCase().includes(q));
-  }, [connections.data, exclude, query]);
+      .filter((p: Person) => matchesTyped(query, p.name, p.username)), [connections.data, exclude, query]);
 
   const submit = async () => {
     if (!picked || saving) return;
@@ -90,10 +84,13 @@ function PersonPicker({
         {connections.isLoading ? (
           <p className="text-sm text-app-text-muted">Loading your connections…</p>
         ) : connections.isError ? (
-          <p className="text-sm text-app-text-muted">Your connections couldn’t be loaded. Try again.</p>
+          <p role="alert" className="text-sm text-app-text-muted">
+            Your connections couldn’t be loaded.{' '}
+            <button type="button" className="font-semibold underline" onClick={() => void connections.refetch()}>Try again</button>
+          </p>
         ) : people.length === 0 ? (
           <p className="text-sm text-app-text-muted">
-            {query ? 'No one by that name.' : 'No connections to add yet. Connect with someone first, or share the link.'}
+            {query.trim() ? 'No one by that name. Check the spelling, or share the link.' : 'No connections to add yet. Connect with someone first, or share the link.'}
           </p>
         ) : (
           people.map((p) => (

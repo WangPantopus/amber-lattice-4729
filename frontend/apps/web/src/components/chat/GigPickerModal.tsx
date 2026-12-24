@@ -5,6 +5,7 @@ import * as api from '@pantopus/api';
 import type { GigListItem } from '@pantopus/types';
 import { getStatusColor } from '@pantopus/ui-utils';
 import ErrorState from '@/components/ui/ErrorState';
+import { matchesTyped } from '@/lib/searchText';
 
 interface GigPickerModalProps {
   open: boolean;
@@ -55,19 +56,27 @@ export default function GigPickerModal({ open, onClose, onSelectGig }: GigPicker
     return () => window.removeEventListener('keydown', handler);
   }, [open, onClose]);
 
+  // Only the newest search's answer is shown.
+  const newestSearch = useRef(0);
   const runSearch = useCallback(async (text: string) => {
+    const asked = ++newestSearch.current;
     setSearching(true);
     setSearchFailed(false);
     try {
       const res = await api.gigs.searchGigs(text);
+      if (asked !== newestSearch.current) return;
       setSearchResults((res?.gigs || []) as GigListItem[]);
-    } catch { setSearchResults([]); setSearchFailed(true); }
+    } catch {
+      if (asked !== newestSearch.current) return;
+      setSearchResults([]); setSearchFailed(true);
+    }
     setSearching(false);
   }, []);
 
   const handleSearch = useCallback((text: string) => {
     setQuery(text);
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    newestSearch.current++;
     if (!text.trim() || text.trim().length < 2) {
       setSearchResults([]);
       setSearching(false);
@@ -89,9 +98,11 @@ export default function GigPickerModal({ open, onClose, onSelectGig }: GigPicker
   };
 
   const isSearchMode = query.trim().length >= 2;
-  const displayList = isSearchMode ? searchResults : myGigs;
-  const isLoading = isSearchMode ? searching : loadingMyGigs;
-  const loadFailed = isSearchMode ? searchFailed : myGigsFailed;
+  // The search finds open tasks; your own are found here whatever their state.
+  const mine = isSearchMode ? myGigs.filter((gig) => matchesTyped(query, gig.title, gig.category)) : myGigs;
+  const displayList = isSearchMode ? [...mine, ...searchResults.filter((gig) => !mine.some((own) => own.id === gig.id))] : myGigs;
+  const isLoading = isSearchMode ? searching && displayList.length === 0 : loadingMyGigs;
+  const loadFailed = isSearchMode ? searchFailed && displayList.length === 0 : myGigsFailed;
 
   if (!open) return null;
 
@@ -126,7 +137,7 @@ export default function GigPickerModal({ open, onClose, onSelectGig }: GigPicker
               className="w-full pl-10 pr-4 py-2.5 bg-surface-muted border-0 rounded-xl text-sm text-app focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
             {query && (
-              <button aria-label="Clear search" onClick={() => { setQuery(''); setSearchResults([]); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-app-muted hover:text-app-text-secondary">
+              <button aria-label="Clear search" onClick={() => handleSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-app-muted hover:text-app-text-secondary">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -157,7 +168,7 @@ export default function GigPickerModal({ open, onClose, onSelectGig }: GigPicker
           ) : displayList.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-app-muted">
               <span className="text-3xl mb-2">💼</span>
-              <span className="text-sm">{query.trim().length >= 2 ? 'No tasks found' : 'No tasks yet'}</span>
+              <span className="text-sm">{query.trim().length >= 2 ? 'No tasks found. Try another word.' : 'No tasks yet'}</span>
             </div>
           ) : (
             displayList.map(gig => {

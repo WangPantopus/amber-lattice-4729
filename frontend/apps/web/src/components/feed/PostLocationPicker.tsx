@@ -6,6 +6,7 @@ import {
   Stethoscope, Ticket, Trees, UsersRound, Utensils, Waves, type LucideIcon,
 } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { searchFailedText } from '@/lib/searchText';
 
 export interface PostLocation {
   latitude: number;
@@ -182,7 +183,7 @@ export default function PostLocationPicker({
   const [nearby, setNearby] = useState<NearbyList>(NO_NEARBY_LIST);
   const [nearbyAttempt, setNearbyAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchFailed, setSearchFailed] = useState<string | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -326,7 +327,7 @@ export default function PostLocationPicker({
   // The search: venues by name around the anchor, then what the address search finds. That search still answers for
   // addresses, towns and ZIP codes (the place search has no ZIP codes), so only venues are taken from the place search.
   useEffect(() => {
-    setSearchFailed(false);
+    setSearchFailed(null);
     if (debouncedQuery.length < 2 || mode !== 'search') {
       setSuggestions([]);
       setFoundPlaces([]);
@@ -345,7 +346,7 @@ export default function PostLocationPicker({
       const [named, addresses] = await Promise.allSettled([
         api.geo.searchPlaces(debouncedQuery, listAnchor, controller.signal),
         debouncedQuery.length >= 3
-          ? api.geo.autocompleteWithAbort(debouncedQuery, controller.signal)
+          ? api.geo.autocompleteWithAbort(debouncedQuery, controller.signal, listAnchor ? { near: { lat: listAnchor.latitude, lng: listAnchor.longitude } } : undefined)
           : { suggestions: [] },
       ]);
       if (controller.signal.aborted) return;
@@ -355,7 +356,8 @@ export default function PostLocationPicker({
       setFoundAttribution(named.status === 'fulfilled' ? named.value.attribution ?? null : null);
       setSuggestions(found);
       // A failed search is not "No results found".
-      setSearchFailed(places.length + found.length === 0 && (named.status === 'rejected' || addresses.status === 'rejected'));
+      const failure = [named, addresses].find((read): read is PromiseRejectedResult => read.status === 'rejected');
+      setSearchFailed(places.length + found.length === 0 && failure ? searchFailedText(failure.reason, 'Couldn’t search places right now.') : null);
       setLoading(false);
     })();
 
@@ -582,6 +584,11 @@ export default function PostLocationPicker({
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') { setMode('closed'); setQuery(''); }
+                if (e.key !== 'Enter' || !searchActive) return;
+                e.preventDefault();
+                if (searching) return;
+                if (foundPlaces[0]) handleSelectPlace(foundPlaces[0]);
+                else if (suggestions[0]) void handleSelectSuggestion(suggestions[0]);
               }}
               placeholder="Search a place, address or ZIP…"
               className="flex-1 text-xs outline-none bg-transparent text-app placeholder:text-app-muted"
@@ -676,10 +683,10 @@ export default function PostLocationPicker({
                 )}
               </>
             )}
-            {searching && <div role="status" className="px-3 py-4 text-center text-xs text-app-muted">Searching…</div>}
+            {searching && foundPlaces.length + suggestions.length === 0 && <div role="status" className="px-3 py-4 text-center text-xs text-app-muted">Searching…</div>}
             {searchFailed && searchActive && !searching && (
               <div className="px-3 py-4 text-center text-xs text-app-muted">
-                Couldn&apos;t search places right now.{' '}
+                {searchFailed}{' '}
                 <button
                   type="button"
                   onClick={() => setSearchAttempt((n) => n + 1)}
@@ -690,12 +697,13 @@ export default function PostLocationPicker({
               </div>
             )}
             {!searchFailed && foundPlaces.length === 0 && suggestions.length === 0 && searchActive && !searching && (
-              <div className="px-3 py-4 text-center text-xs text-app-muted">No results found</div>
+              <div className="px-3 py-4 text-center text-xs text-app-muted">No place by that name. Check the spelling, or add the town.</div>
             )}
-            {!searching && searchActive && foundPlaces.map((place, idx) => (
+            {searchActive && <div className="kept-results" aria-busy={searching}>
+            {foundPlaces.map((place, idx) => (
               <PlaceRow key={place.place_id || idx} place={place} onSelect={handleSelectPlace} />
             ))}
-            {!searching && searchActive && suggestions.map((s, idx) => {
+            {suggestions.map((s, idx) => {
               const suggestionId = typeof s.suggestion_id === 'string' ? s.suggestion_id : null;
               const primaryText = typeof s.primary_text === 'string' ? s.primary_text : (typeof s.label === 'string' ? (s.label as string).split(',')[0] : 'Selected place');
               const secondaryText = typeof s.secondary_text === 'string' ? s.secondary_text : '';
@@ -717,6 +725,7 @@ export default function PostLocationPicker({
                 </button>
               );
             })}
+            </div>}
           </div>
 
           {/* The credit the OpenStreetMap license asks for, whenever its venues are listed */}

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Drawer from '@/components/storefront/Drawer';
 import { priceLine } from '@/components/businessMap/format';
+import { matchesTyped } from '@/lib/searchText';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import { useBusinessCatalog, useStockSwitch } from '../shared/useBusinessCatalog';
 
@@ -12,7 +13,7 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
   const stock = useStockSwitch(businessId);
   const [words, setWords] = useState('');
   const sold = (list.data ?? []).filter((item) => item.is_orderable);
-  const shown = sold.filter((item) => item.name.toLowerCase().includes(words.trim().toLowerCase()))
+  const shown = sold.filter((item) => matchesTyped(words, item.name))
     // What is out comes first: it is what gets put back.
     .sort((a, b) => Number(a.in_stock !== false) - Number(b.in_stock !== false) || a.sort_order - b.sort_order);
   return (
@@ -27,6 +28,7 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
           : sold.length === 0 ? <p className="py-8 text-center text-sm text-app-text-secondary">Nothing in your catalog can be ordered yet.</p>
             : (
               <ul className="divide-y divide-app-border-subtle" data-testid="quick-stock">
+                {shown.length === 0 && <li className="py-6 text-center text-sm text-app-text-secondary">No item by that name. Try another word.</li>}
                 {shown.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">

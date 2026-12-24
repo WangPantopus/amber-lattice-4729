@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useInfiniteQuery, useQuery, useQueryClient, useMutation, type InfiniteData } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, useMutation, type InfiniteData } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
@@ -308,6 +308,8 @@ export default function MarketplacePage() {
     getNextPageParam: (lastPage) =>
       lastPage?.pagination?.has_more ? lastPage.pagination.next_cursor || null : undefined,
     enabled: !!activeBounds && !!userLocation && !isDiscovery,
+    // The last listings stay until the next ones are here.
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
@@ -355,6 +357,9 @@ export default function MarketplacePage() {
   const loadingMore = browseQuery.isFetchingNextPage;
   const discoverData = discoverQuery.data ?? null;
   const visibleListingCount = Math.max(totalInBounds, browseListings.length);
+  // How many the words found, once that answer is in: "No listings found" waits for it, and a failed read never says it.
+  const foundCount = !isDiscovery && browseQuery.isSuccess && !browseQuery.isPlaceholderData && searchQuery.trim() === debouncedSearch.trim()
+    ? browseListings.length : undefined;
   // A pending or failed first read has no count: it isn't "0 listings".
   const listingCountKnown = browseQuery.isSuccess || browseListings.length > 0;
   const radiusSuggestionEnabled =
@@ -788,7 +793,7 @@ export default function MarketplacePage() {
                 onSearch={handleSearchSubmit}
                 onExpandBounds={handleExpandBounds}
                 onCreateListing={() => setShowCreateModal(true)}
-                resultCount={browseListings.length}
+                resultCount={foundCount}
                 userLocation={userLocation}
               />
             </div>
@@ -889,7 +894,7 @@ export default function MarketplacePage() {
               onSearch={handleSearchSubmit}
               onExpandBounds={handleExpandBounds}
               onCreateListing={() => { setShowCreateModal(true); }}
-              resultCount={!isDiscovery ? browseListings.length : undefined}
+              resultCount={foundCount}
               userLocation={userLocation}
             />
           </div>

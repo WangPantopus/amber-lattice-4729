@@ -33,7 +33,7 @@ import {
   FEED_TOAST_ACTION_MS, FEED_TOAST_ACTION_TEST_ID, SAVED_POSTS_PATH, type FeedToastAction,
 } from '@/components/feed/feedToasts';
 import { readQuotedPost } from '@/components/feed/repost';
-import { useAreaPicker } from '@/hooks/useAreaPicker';
+import { AREA_MIN_CHARS, useAreaPicker } from '@/hooks/useAreaPicker';
 import { useFeedPreferences } from '@/hooks/useFeedPreferences';
 import { markNearbyFeedSeen, useFeedData, type FilterType } from '@/hooks/useFeedData';
 import { useProfilePin } from '@/hooks/useProfilePin';
@@ -536,14 +536,20 @@ export default function FeedPage() {
                 <input
                   value={area.areaQuery}
                   onChange={(e) => area.setAreaQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !area.areaSearching && area.areaSuggestions[0]) area.selectAreaSuggestion(area.areaSuggestions[0]); }}
                   placeholder="Search city, address, area..."
                   className="w-full px-3 py-2 text-sm border border-app bg-surface text-app placeholder:text-app-muted rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 />
                 <div className="max-h-52 overflow-auto border border-app rounded-lg bg-surface">
-                  {area.areaSearching ? (
-                    <div className="px-3 py-2 text-xs text-app-muted">Searching…</div>
+                  {area.areaSearchFailed ? (
+                    <div role="alert" className="px-3 py-2 text-xs text-app-muted">
+                      {area.areaSearchFailed}{' '}
+                      <button type="button" onClick={area.retryAreaSearch} className="font-semibold underline">Try again</button>
+                    </div>
                   ) : area.areaSuggestions.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-app-muted">No matches yet</div>
+                    <div className="px-3 py-2 text-xs text-app-muted">
+                      {area.areaSearching ? 'Searching…' : area.areaQuery.trim().length < AREA_MIN_CHARS ? 'Type at least 3 letters.' : 'No match. Check the spelling, or add the state.'}
+                    </div>
                   ) : (
                     area.areaSuggestions.map((s: Record<string, any>, idx: number) => {
                       const label = typeof s.label === 'string' ? s.label : '';

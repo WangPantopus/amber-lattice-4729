@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import type { Listing } from '@pantopus/types';
 import ErrorState from '@/components/ui/ErrorState';
+import { matchesTyped } from '@/lib/searchText';
 
 interface ListingPickerModalProps {
   open: boolean;
@@ -78,19 +79,27 @@ export default function ListingPickerModal({ open, onClose, onSelectListing, oth
     return () => window.removeEventListener('keydown', handler);
   }, [open, onClose]);
 
+  // Only the newest search's answer is shown.
+  const newestSearch = useRef(0);
   const runSearch = useCallback(async (text: string) => {
+    const asked = ++newestSearch.current;
     setSearching(true);
     setSearchFailed(false);
     try {
       const res = await api.listings.searchListings({ q: text, limit: 30 });
+      if (asked !== newestSearch.current) return;
       setSearchResults(res?.listings || []);
-    } catch { setSearchResults([]); setSearchFailed(true); }
+    } catch {
+      if (asked !== newestSearch.current) return;
+      setSearchResults([]); setSearchFailed(true);
+    }
     setSearching(false);
   }, []);
 
   const handleSearch = useCallback((text: string) => {
     setQuery(text);
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    newestSearch.current++;
     if (!text.trim() || text.trim().length < 2) {
       setSearchResults([]);
       setSearching(false);
@@ -115,9 +124,11 @@ export default function ListingPickerModal({ open, onClose, onSelectListing, oth
   };
 
   const isSearchMode = query.trim().length >= 2;
-  const currentList = isSearchMode ? searchResults : activeTab === 'mine' ? myListings : theirListings;
-  const isLoading = isSearchMode ? searching : activeTab === 'mine' ? loadingMine : loadingTheirs;
-  const loadFailed = isSearchMode ? searchFailed : activeTab === 'mine' ? mineFailed : theirsFailed;
+  // The search finds whole words; yours and theirs are found here by any part of one.
+  const listed = isSearchMode ? [...myListings, ...theirListings].filter((listing) => matchesTyped(query, listing.title, listing.category?.replace(/_/g, ' '))) : [];
+  const currentList = isSearchMode ? [...new Map([...listed, ...searchResults].map((listing) => [listing.id, listing])).values()] : activeTab === 'mine' ? myListings : theirListings;
+  const isLoading = isSearchMode ? searching && currentList.length === 0 : activeTab === 'mine' ? loadingMine : loadingTheirs;
+  const loadFailed = isSearchMode ? searchFailed && currentList.length === 0 : activeTab === 'mine' ? mineFailed : theirsFailed;
 
   if (!open) return null;
 
@@ -170,7 +181,7 @@ export default function ListingPickerModal({ open, onClose, onSelectListing, oth
               className="w-full pl-10 pr-4 py-2.5 bg-surface-muted border-0 rounded-xl text-sm text-app focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
             {query && (
-              <button onClick={() => { setQuery(''); setSearchResults([]); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-app-muted hover:text-app">
+              <button onClick={() => handleSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-app-muted hover:text-app">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -202,7 +213,7 @@ export default function ListingPickerModal({ open, onClose, onSelectListing, oth
             <div className="flex flex-col items-center justify-center py-16 text-app-muted">
               <span className="text-3xl mb-2">🏷️</span>
               <span className="text-sm">
-                {isSearchMode ? 'No listings found' : activeTab === 'mine' ? 'You have no listings' : 'No listings from this user'}
+                {isSearchMode ? 'No listings found. Try another word.' : activeTab === 'mine' ? 'You have no listings' : 'No listings from this user'}
               </span>
             </div>
           ) : (

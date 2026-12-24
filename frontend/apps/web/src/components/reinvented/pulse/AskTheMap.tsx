@@ -22,11 +22,13 @@ import {
   UserRoundSearch,
   X,
 } from 'lucide-react';
-import { geo } from '@pantopus/api';
 import type { Ring } from '@pantopus/api/endpoints/moments';
 import { post } from '@pantopus/api/client';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { searchError } from './AtlasSearch';
+import { mayBePlace, placeMeant, readsAsAddress } from '@/lib/placeWords';
+import { searchFailedText } from '@/lib/searchText';
+import { findPlaces } from './findPlaces';
 import type { PulseAnswer } from './PulseAnswerCard';
 import type { Box, MapData, MapTime, Point } from './listApi';
 import './search.css';
@@ -195,68 +197,65 @@ export interface FoundPlace extends Point {
 }
 
 const MOST_PLACES = 4;
+const noAddress = (words: string) => `No address found for “${words}”. Check the spelling, or add the city and state.`;
+const NO_PLACES = { q: '', places: [], failed: null };
+const NOT_ASKED = { key: '', result: null, failed: null };
 
-/** Fallback place lookup when `placesOnly` (Explore mode, where no map box is sent). */
+/** Place lookup when `placesOnly` (Explore mode, where no map box is sent). The last places stay until the next answer. */
 function usePlaces(
   words: string,
   near: { lat: number; lng: number } | null,
   on: boolean,
   again = 0,
-): { places: FoundPlace[]; said: 'none' | 'failed' | null } {
-  const [found, setFound] = useState<{ q: string; places: FoundPlace[]; failed?: boolean }>({ q: '', places: [] });
+): { places: FoundPlace[]; settled: boolean; failed: string | null } {
+  const [found, setFound] = useState<{ q: string; places: FoundPlace[]; failed: string | null }>(NO_PLACES);
   const q = words.trim().slice(0, 100);
   const nearKey = near ? `${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : '';
+  const asking = on && q.length >= 3;
   useEffect(() => {
-    if (!on || q.length < 3) return undefined;
+    if (!asking) {
+      setFound(NO_PLACES);
+      return undefined;
+    }
     const stop = new AbortController();
     const wait = window.setTimeout(() => {
       const [lat, lng] = nearKey ? nearKey.split(',').map(Number) : [NaN, NaN];
-      geo
-        .autocompleteWithAbort(q, stop.signal, Number.isFinite(lat) ? { near: { lat, lng } } : undefined)
-        .then(({ suggestions }) => {
-          const seen = new Set<string>();
-          const places: FoundPlace[] = [];
-          for (const s of suggestions || []) {
-            if (!s.center || (!s.center.lat && !s.center.lng)) continue;
-            const label = [s.primary_text, s.secondary_text].filter(Boolean).join(', ').trim();
-            if (!label || seen.has(label)) continue;
-            seen.add(label);
-            places.push({ label, latitude: s.center.lat, longitude: s.center.lng, kind: s.kind });
-            if (places.length >= MOST_PLACES) break;
-          }
-          setFound({ q, places });
+      findPlaces(q, Number.isFinite(lat) ? { lat, lng } : null, stop.signal)
+        .then((rows) => {
+          if (stop.signal.aborted) return;
+          const places = rows.map((p) => ({ label: [p.name, p.region].filter(Boolean).join(', '), latitude: p.latitude, longitude: p.longitude, kind: p.kind }));
+          setFound({ q, places: places.filter((p, i) => places.findIndex((o) => o.label === p.label) === i).slice(0, MOST_PLACES), failed: null });
         })
-        .catch(() => !stop.signal.aborted && setFound({ q, places: [], failed: true }));
+        .catch((e) => !stop.signal.aborted && setFound({ q, places: [], failed: searchFailedText(e, 'Couldn’t look that up.') }));
     }, 240);
     return () => {
       window.clearTimeout(wait);
       stop.abort();
     };
-  }, [q, nearKey, on, again]);
-  const mine = on && q.length >= 3 && found.q === q;
-  return { places: mine ? found.places : [], said: !mine || found.places.length ? null : found.failed ? 'failed' : 'none' };
+  }, [q, nearKey, asking, again]);
+  const settled = asking && found.q === q;
+  return { places: asking ? found.places : [], settled, failed: settled ? found.failed : null };
 }
 
-/** Unified 5-type suggest hook (`POST /api/reinvented/suggest`, 180 ms debounce). */
+/** Unified 5-type suggest hook (`POST /api/reinvented/suggest`, 180 ms debounce). The last answer stays until the next one. */
 function usePulseSuggest(
   words: string,
   box: Box | null,
   time: MapTime,
   on: boolean,
-): { result: SuggestResponse | null; loading: boolean } {
-  const [state, setState] = useState<{ q: string; result: SuggestResponse | null; loading: boolean }>({
-    q: '',
-    result: null,
-    loading: false,
-  });
+): { result: SuggestResponse | null; loading: boolean; settled: boolean; failed: string | null; retry(): void } {
+  const [state, setState] = useState<{ key: string; result: SuggestResponse | null; failed: string | null }>(NOT_ASKED);
+  const [again, setAgain] = useState(0);
   const q = words.trim().slice(0, 100);
-  const bKey = boxKey(box);
+  const asking = on && q.length >= 2;
+  const key = `${q}|${boxKey(box)}|${time}`;
   useEffect(() => {
-    if (!on || q.length < 2) return undefined;
-    let active = true;
+    if (!asking) {
+      setState(NOT_ASKED);
+      return undefined;
+    }
+    const stop = new AbortController();
     const wait = window.setTimeout(() => {
-      if (!active) return;
-      setState((prev) => ({ ...prev, q, loading: true }));
       const body: Record<string, unknown> = { q, time };
       if (box) {
         body.south = box.south;
@@ -264,22 +263,27 @@ function usePulseSuggest(
         body.north = box.north;
         body.east = box.east;
       }
-      post<SuggestResponse>('/api/reinvented/suggest', body)
-        .then((res) => {
-          if (active) setState({ q, result: res, loading: false });
-        })
-        .catch(() => {
-          if (active) setState((prev) => (prev.q === q ? { ...prev, loading: false } : prev));
-        });
+      post<SuggestResponse>('/api/reinvented/suggest', body, { signal: stop.signal })
+        .then((result) => !stop.signal.aborted && setState({ key, result, failed: null }))
+        .catch((e) => !stop.signal.aborted && setState({ key, result: null, failed: searchFailedText(e) }));
     }, 180);
     return () => {
-      active = false;
       window.clearTimeout(wait);
+      stop.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, bKey, time, on]);
-  if (!on || q.length < 2) return { result: null, loading: false };
-  return { result: state.q === q ? state.result : null, loading: state.q === q && state.loading };
+  }, [key, asking, again]);
+  const settled = state.key === key;
+  return {
+    result: asking ? state.result : null,
+    loading: asking && !settled,
+    settled: asking && settled,
+    failed: asking && settled ? state.failed : null,
+    retry: () => {
+      setState(NOT_ASKED);
+      setAgain((n) => n + 1);
+    },
+  };
 }
 
 /** Asks the map (CONTRACT 9b): what to light, and what the answer card says. */
@@ -431,8 +435,8 @@ export default function AskTheMap({
   }
 
   const [again, setAgain] = useState(0);
-  const { places: explorePlaces, said: placesSaid } = usePlaces(text, near, placesOnly && !!onPlace && !busy, again);
-  const { result: unified, loading: suggestLoading } = usePulseSuggest(text, box, time, !placesOnly && !busy);
+  const { places: explorePlaces, settled: placesSettled, failed: placesFailed } = usePlaces(text, near, placesOnly && !!onPlace && !busy, again);
+  const { result: unified, loading: suggestLoading, settled: suggestSettled, failed: suggestFailed, retry: retrySuggest } = usePulseSuggest(text, box, time, !placesOnly && !busy);
   const [following, setFollowing] = useState<Record<string, 'busy' | 'done'>>({});
   const [followError, setFollowError] = useState('');
 
@@ -460,6 +464,29 @@ export default function AskTheMap({
       longitude: p.lng,
       kind: p.is_address ? 'address' : 'place',
     }));
+  const address = readsAsAddress(words);
+  const readPlace = (p: FoundPlace) => ({ title: placesOnly ? p.label.split(',')[0] : unified?.places.find((u) => u.label === p.label)?.title || p.label, address: p.kind === 'address' });
+  /** The words Return was pressed on before their places were here: gone to, or asked, once they are. */
+  const [entered, setEntered] = useState<string | null>(null);
+  function enter() {
+    const settled = placesOnly ? placesSettled : suggestSettled;
+    if (onPlace && !settled && (placesOnly ? words.length >= 3 : mayBePlace(words))) {
+      setEntered(words);
+      return;
+    }
+    const meant = onPlace && (placesOnly ? shownPlaces[0] : placeMeant(words, shownPlaces, readPlace));
+    if (meant) onPlace(meant);
+    else if (!placesOnly) void ask();
+    else if (placesFailed) setAgain((n) => n + 1);
+  }
+  const enterNow = useRef(enter);
+  enterNow.current = enter;
+  const landed = placesOnly ? placesSettled : suggestSettled;
+  useEffect(() => {
+    if (entered === null || (entered === words && !landed)) return;
+    setEntered(null);
+    if (entered === words) enterNow.current();
+  }, [entered, words, landed]);
   const businesses = unified?.businesses || [];
   const posts = unified?.posts || [];
   const plans = unified?.plans || [];
@@ -477,8 +504,7 @@ export default function AskTheMap({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (placesOnly) setAgain((n) => n + 1);
-          else void ask();
+          enter();
         }}
       >
         <Search size={15} aria-hidden="true" />
@@ -532,7 +558,15 @@ export default function AskTheMap({
               <li className="am-group-label">Recent</li>
               {recents.map((r) => (
                 <li key={r} className="am-place">
-                  <button type="button" className="am-place-go" onClick={() => void ask(r)}>
+                  <button
+                    type="button"
+                    className="am-place-go"
+                    onClick={() => {
+                      if (!readsAsAddress(r)) return void ask(r);
+                      setText(r);
+                      setEntered(r.trim().slice(0, 100));
+                    }}
+                  >
                     <Clock size={14} aria-hidden="true" />
                     <span className="am-row-text">
                       <span className="am-row-title">{r}</span>
@@ -562,7 +596,7 @@ export default function AskTheMap({
 
       {/* Unified 5-type live results */}
       {hasAnyGrouped && (
-        <div className="am-suggest-scroll">
+        <div className="am-suggest-scroll kept-results" aria-busy={suggestLoading}>
           {shownPlaces.length > 0 && (
             <ul className="am-places" aria-label="Places and addresses">
               {!placesOnly && <li className="am-group-label">Places &amp; addresses</li>}
@@ -707,9 +741,22 @@ export default function AskTheMap({
         </ul>
       )}
 
-      {suggestLoading && words.length >= 2 && !hasAnyGrouped && (
+      {(suggestLoading || entered !== null) && words.length >= 2 && !hasAnyGrouped && (
         <p className="am-said" role="status">
           Searching nearby…
+        </p>
+      )}
+      {suggestFailed && (
+        <p className="am-said" role="alert">
+          {suggestFailed}{' '}
+          <button type="button" className="am-again" onClick={retrySuggest}>
+            Try again
+          </button>
+        </p>
+      )}
+      {!placesOnly && suggestSettled && !suggestFailed && !lit && !error && (address ? !placeMeant(words, shownPlaces, readPlace) : !hasAnyGrouped) && (
+        <p className="am-said" role="status">
+          {address ? noAddress(words) : 'Nothing nearby by that name. Ask the map, or try another word.'}
         </p>
       )}
       {followError && (
@@ -723,9 +770,17 @@ export default function AskTheMap({
           <span>{text.trim() ? `Search all of Pantopus for “${text.trim().slice(0, 100)}”` : 'Search people and places'}</span>
         </button>
       )}
-      {placesOnly && placesSaid && (
+      {placesOnly && placesFailed && (
+        <p className="am-said" role="alert">
+          {placesFailed}{' '}
+          <button type="button" className="am-again" onClick={() => setAgain((n) => n + 1)}>
+            Try again
+          </button>
+        </p>
+      )}
+      {placesOnly && placesSettled && !placesFailed && !explorePlaces.length && (
         <p className="am-said" role="status">
-          {placesSaid === 'failed' ? 'Couldn’t look that up. Try again.' : `No place found for “${words}”.`}
+          {`No place found for “${words}”. Check the spelling, or add the state or country.`}
         </p>
       )}
       {(lit || error) && (
@@ -735,7 +790,9 @@ export default function AskTheMap({
               ? lit.answer.headline
               : count
                 ? `${count} lit for “${lit!.q}”${lit!.more ? ', and more beyond these' : ''}`
-                : `Nothing here for “${lit!.q}”. Move the map or try other words.`)}
+                : readsAsAddress(lit!.q)
+                  ? shownPlaces.length ? 'To go to an address, pick it from the list.' : noAddress(lit!.q)
+                  : `Nothing here for “${lit!.q}”. Move the map or try other words.`)}
         </p>
       )}
       {moved && !lit && !error && !busy && !placesOnly && (

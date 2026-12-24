@@ -302,6 +302,7 @@ export default function BusinessAddressFlow({
           onSelectNormalized={handleAddressSelected}
           placeholder="Start typing an address…"
           near={homeCenter}
+          streetOnly
         />
       </div>
 

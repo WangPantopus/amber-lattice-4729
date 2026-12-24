@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
+import { matchesTyped } from '@/lib/searchText';
 
 // A menu this long gets a search box of its own.
 const LONG_MENU = 20;
@@ -19,14 +20,8 @@ export function useMenu(catalog: PublicCatalogItem[]) {
   const [picked, setPicked] = useState<string | null>(null);
   const [words, setWords] = useState('');
   const category = picked && categories.includes(picked) ? picked : null;
-  const shown = useMemo(() => {
-    const wanted = words.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return catalog.filter((item) => {
-      if (category && item.category_name?.trim() !== category) return false;
-      const said = `${item.name} ${item.description ?? ''} ${item.category_name ?? ''} ${(item.tags ?? []).join(' ')}`.toLowerCase();
-      return wanted.every((word) => said.includes(word));
-    });
-  }, [catalog, category, words]);
+  const shown = useMemo(() => catalog.filter((item) => (!category || item.category_name?.trim() === category)
+    && matchesTyped(words, item.name, item.description, item.category_name, ...(item.tags ?? []))), [catalog, category, words]);
   return { categories, category, setCategory: setPicked, words, setWords, shown, searchable: catalog.length >= LONG_MENU };
 }
 

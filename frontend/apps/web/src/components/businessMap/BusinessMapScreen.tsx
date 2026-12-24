@@ -20,6 +20,7 @@ import { useMe } from '@/lib/me';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import { shareBusinessInvite } from '@/lib/businessInvite';
 import { DISCOVER_PATH, doorwayListHref, readMapOpening, type MapOpening } from '@/lib/doorway';
+import { mayBePlace, placeMeant, readsAsAddress } from '@/lib/placeWords';
 import { queryKeys } from '@/lib/query-keys';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { categoryLabel, MAX_RADIUS_MILES } from '@/components/discover/constants';
@@ -254,6 +255,14 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeSuggest, setActiveSuggest] = useState(-1);
   const [liveSuggestions, setLiveSuggestions] = useState<BusinessSuggestion[]>([]);
+  /** The words the suggestions answer; null while that answer is on its way. */
+  const [suggestedFor, setSuggestedFor] = useState<string | null>(null);
+  const onSuggestions = useCallback((items: BusinessSuggestion[], answered: string | null) => {
+    setLiveSuggestions(items);
+    setSuggestedFor(answered);
+  }, []);
+  /** The words Return was pressed on before their suggestions were here: gone to, or searched, once they are. */
+  const [entered, setEntered] = useState<string | null>(null);
   const [recents, setRecents] = useState<RecentSearch[]>(() => readRecents(account));
   /** Street address or city/ZIP chosen from autocomplete: flies map there with a clearable pin & pill. */
   const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
@@ -643,6 +652,25 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
       }
     }
   };
+  /** Return: to the place the words name (an address, a ZIP code, a town in the list), else the businesses they find. */
+  const enter = () => {
+    const words = typed.trim();
+    if (suggestOpen && suggestedFor !== words && words.length >= 2 && mayBePlace(words)) {
+      setEntered(words);
+      return;
+    }
+    const meant = suggestedFor === words
+      ? placeMeant(words, liveSuggestions.filter((s) => s.kind === 'address' || s.kind === 'place'), (s) => ({ title: s.title, address: s.kind === 'address' })) : undefined;
+    if (meant) pickSuggestion(meant);
+    else submit();
+  };
+  const enterNow = useRef(enter);
+  enterNow.current = enter;
+  useEffect(() => {
+    if (entered === null || (entered === typed.trim() && suggestOpen && suggestedFor !== entered)) return;
+    setEntered(null);
+    if (entered === typed.trim() && suggestOpen) enterNow.current();
+  }, [entered, typed, suggestOpen, suggestedFor]);
   const pickRecent = (item: RecentSearch) => {
     if ((item.kind === 'address' || item.kind === 'place') && item.latitude != null && item.longitude != null) {
       flyToAddress(item.label, item.label.split(',')[0] || item.label, item.latitude, item.longitude, item.kind === 'address');
@@ -801,7 +829,10 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
         );
       if (words)
         return (
-          <Empty title={`Nothing found for “${words}” here`} body="Try another word, or move the map and search this area.">
+          <Empty
+            title={readsAsAddress(words) ? `No address found for “${words}”` : `Nothing found for “${words}” here`}
+            body={readsAsAddress(words) ? 'Check the spelling, or add the city and state.' : 'Try another word, or move the map and search this area.'}
+          >
             <button type="button" className="bm-action" onClick={clearSearch}>
               Clear the search
             </button>
@@ -940,7 +971,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
                 if (suggestOpen && activeSuggest >= 0 && liveSuggestions[activeSuggest]) {
                   pickSuggestion(liveSuggestions[activeSuggest]);
                 } else {
-                  submit();
+                  enter();
                 }
               }}
             >
@@ -1003,7 +1034,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
                 setRecents([]);
               }}
               onSubmitQuery={(q) => submit(q)}
-              onSuggestionsChange={setLiveSuggestions}
+              onSuggestionsChange={onSuggestions}
             />
           </div>
           {/* Back to Order, book & shop's list, with the words searched here and its chips (its Map button opens this map). */}

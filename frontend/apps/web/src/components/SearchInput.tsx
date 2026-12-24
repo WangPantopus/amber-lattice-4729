@@ -9,11 +9,14 @@
 export default function SearchInput({
   value,
   onChange,
+  onEnter,
   placeholder = 'Search…',
   className = '',
 }: {
   value: string;
   onChange: (v: string) => void;
+  /** What Return does, where the results need more than the typed words. */
+  onEnter?: () => void;
   placeholder?: string;
   className?: string;
 }) {
@@ -38,6 +41,7 @@ export default function SearchInput({
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onEnter ? (e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onEnter(); } } : undefined}
         placeholder={placeholder}
         className="w-full pl-9 pr-3 py-2 bg-surface border border-app rounded-lg text-sm text-app placeholder:text-app-muted focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition"
       />

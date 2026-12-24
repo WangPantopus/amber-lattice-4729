@@ -14,6 +14,7 @@ import {
   CheckSquare, Mailbox,
 } from 'lucide-react';
 import SearchInput from '@/components/SearchInput';
+import { matchesTyped } from '@/lib/searchText';
 import { BID_STATUS, statusClasses } from '@/components/statusColors';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import ErrorState from '@/components/ui/ErrorState';
@@ -180,14 +181,7 @@ export default function MyBidsPage() {
 
   const filteredBids = bids.filter(bid => {
     if (filter !== 'all' && bid.status !== filter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const gig = bid.gig || {};
-      const title = (gig.title || bid.gig_title || '').toLowerCase();
-      const desc = (gig.description || '').toLowerCase();
-      if (!title.includes(q) && !desc.includes(q)) return false;
-    }
-    return true;
+    return matchesTyped(search, bid.gig?.title || bid.gig_title, bid.gig?.description);
   });
 
   const stats = {
