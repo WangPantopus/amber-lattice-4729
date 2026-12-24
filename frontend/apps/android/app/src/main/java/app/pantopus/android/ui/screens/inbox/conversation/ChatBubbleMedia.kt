@@ -6,19 +6,16 @@ import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -271,68 +268,5 @@ internal fun SentFileChip(
                 Text(text = size, fontSize = 11.sp, color = textColor.copy(alpha = 0.75f))
             }
         }
-    }
-}
-
-/** Every logical attachment remains reachable, including mixed photo/video/document sends. */
-@Composable
-internal fun ChatAttachmentRows(
-    content: ChatBubbleContent,
-    isOut: Boolean,
-    textColor: Color,
-    onOpenAttachment: ((ChatBubbleBody.Attachment) -> Unit)?,
-    onOpenPhotos: ((List<String>, Int) -> Unit)?,
-    onOpenUrl: (String) -> Unit,
-) {
-    val files = content.attachments
-    val logical = files.filter { clip -> files.none { it.liveVideoFileId == clip.id && clip.livePhotoFileId == it.id } }
-    Column(modifier = Modifier.widthIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        logical.forEach { file ->
-            val clip = files.firstOrNull { it.id == file.liveVideoFileId && it.livePhotoFileId == file.id }
-            val mime = file.mimeType.orEmpty()
-            val image = mime.startsWith("image/")
-            val label =
-                when {
-                    clip != null -> "LIVE · Tap to play"
-                    mime.startsWith("video/") -> "Video · Tap to play"
-                    mime == "application/pdf" -> "PDF · Tap to read"
-                    else -> file.originalFilename ?: "Attachment"
-                }
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(PantopusColors.appSurfaceSunken).clickable {
-                    if (image && clip == null) {
-                        ChatMediaUrl.resolve(file.fileUrl)?.let { onOpenPhotos?.invoke(listOf(it), 0) }
-                    } else {
-                        onOpenAttachment?.invoke(
-                            ChatBubbleBody.Attachment(
-                                filename = file.originalFilename ?: "Attachment",
-                                fileUrl = file.fileUrl,
-                                mimeType = file.mimeType,
-                                liveVideoFileId = clip?.id,
-                            ),
-                        )
-                    }
-                }.padding(8.dp),
-            ) {
-                if (image) {
-                    ChatMediaUrl.resolve(file.fileUrl)?.let { url ->
-                        AsyncImage(
-                            model = inlinePhotoRequest(url),
-                            contentDescription = "Photo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().height(140.dp),
-                        )
-                    }
-                }
-                Text(label, color = PantopusColors.appText, fontSize = 13.sp)
-            }
-        }
-        val caption =
-            when (val body = content.body) {
-                is ChatBubbleBody.Image -> body.caption
-                is ChatBubbleBody.Attachment -> body.caption
-                else -> null
-            }
-        caption?.let { LinkifiedBubbleText(text = it, isOut = isOut, textColor = textColor, onOpenUrl = onOpenUrl) }
     }
 }

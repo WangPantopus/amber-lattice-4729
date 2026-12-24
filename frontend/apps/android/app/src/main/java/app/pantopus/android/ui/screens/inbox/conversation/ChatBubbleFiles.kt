@@ -26,23 +26,7 @@ import app.pantopus.android.ui.theme.Spacing
 
 /** Videos, files and live photos, each with its own way of opening. */
 @Composable
-internal fun ChatBubbleScope.InlineAttachmentsBubble() {
-    BubbleContainer(
-        isOut = isOut,
-        hasTail = content.hasTail,
-        isContinuation = content.isContinuation,
-        bubbleColor = bubbleColor,
-        lockedTier = null,
-        onLockedAction = onLockedAction,
-        contentId = content.id,
-    ) {
-        ChatAttachmentRows(content, isOut, textColor, onOpenAttachment, onOpenPhotos, onOpenUrl)
-    }
-}
-
-@Composable
 internal fun ChatBubbleScope.PhotoBody(body: ChatBubbleBody.Image) {
-    val photos = listOfNotNull(body.url) + body.moreUrls
     val lockedTier = content.lockedTier?.takeIf { !isOut }
     Column(
         horizontalAlignment = if (isOut) Alignment.End else Alignment.Start,
@@ -58,10 +42,6 @@ internal fun ChatBubbleScope.PhotoBody(body: ChatBubbleBody.Image) {
             onLockedAction = onLockedAction,
             contentId = content.id,
             moreCount = maxOf(body.moreUrls.size, body.local.size - 1),
-            onOpen =
-                onOpenPhotos
-                    ?.takeIf { photos.isNotEmpty() && lockedTier == null }
-                    ?.let { open -> { open(photos, 0) } },
             onLongPress = onLongPress,
         )
         if (body.caption != null && lockedTier == null) {

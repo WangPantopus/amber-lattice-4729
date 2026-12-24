@@ -15,7 +15,9 @@ import app.pantopus.android.data.ai.AIConversationSession
 import app.pantopus.android.data.ai.AIPdfCheck
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.ai.AICardStateDto
+import app.pantopus.android.data.api.models.chats.ChatAskKindDto
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
+import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
 import app.pantopus.android.data.api.models.chats.ChatMessageReadReceipt
 import app.pantopus.android.data.api.models.chats.ChatMessageSender
@@ -51,7 +53,6 @@ import app.pantopus.android.data.chats.ChatSendTarget
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.data.links.LinkPreviewRepository
-import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.data.place.PlaceRepository
@@ -60,6 +61,8 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.sharein.ShareInRequest
+import app.pantopus.android.ui.screens.shared.media.PostMediaItem
+import app.pantopus.android.ui.screens.shared.media.PostMediaKind
 import app.pantopus.android.ui.theme.PantopusIcon
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -101,7 +104,6 @@ class ChatConversationViewModel
         private val uploadRepo: UploadRepository,
         private val aiRepo: AIChatRepository,
         private val gigsRepo: GigsRepository,
-        private val listingsRepo: ListingsRepository,
         private val geoApi: GeoApi,
         private val locationProvider: LocationProvider,
         private val blocksRepo: BlocksRepository,
@@ -152,18 +154,6 @@ class ChatConversationViewModel
 
         private val _queuedAttachments = MutableStateFlow<List<ChatQueuedAttachment>>(emptyList())
         val queuedAttachments: StateFlow<List<ChatQueuedAttachment>> = _queuedAttachments.asStateFlow()
-
-        private val _shareableGigs = MutableStateFlow<List<ChatShareGigOption>>(emptyList())
-        val shareableGigs: StateFlow<List<ChatShareGigOption>> = _shareableGigs.asStateFlow()
-
-        private val _shareableListings = MutableStateFlow<List<ChatShareListingOption>>(emptyList())
-        val shareableListings: StateFlow<List<ChatShareListingOption>> = _shareableListings.asStateFlow()
-
-        private val _isLoadingShareOptions = MutableStateFlow(false)
-        val isLoadingShareOptions: StateFlow<Boolean> = _isLoadingShareOptions.asStateFlow()
-
-        private val _shareOptionsError = MutableStateFlow<String?>(null)
-        val shareOptionsError: StateFlow<String?> = _shareOptionsError.asStateFlow()
 
         private val _isSharingLocation = MutableStateFlow(false)
         val isSharingLocation: StateFlow<Boolean> = _isSharingLocation.asStateFlow()
@@ -1139,57 +1129,19 @@ class ChatConversationViewModel
             composerChanged()
         }
 
-        fun loadShareableGigs() {
-            viewModelScope.launch {
-                _isLoadingShareOptions.value = true
-                _shareOptionsError.value = null
-                when (val result = gigsRepo.myGigs()) {
-                    is NetworkResult.Success ->
-                        _shareableGigs.value =
-                            result.data.gigs.map {
-                                ChatShareGigOption(
-                                    id = it.id,
-                                    title = it.title,
-                                    category = it.category,
-                                    price = it.price,
-                                    status = it.status,
-                                )
-                            }
-                    is NetworkResult.Failure -> {
-                        _shareOptionsError.value = result.error.message
-                        _shareableGigs.value = emptyList()
-                    }
-                }
-                _isLoadingShareOptions.value = false
+        /** Where the person is, with a readable place name; null when it can't be read. */
+        suspend fun currentPlace(): Map<String, Any>? {
+            val coordinate = locationProvider.requestCurrent() ?: return null
+            var address = String.format(Locale.US, "%.2f, %.2f", coordinate.latitude, coordinate.longitude)
+            try {
+                val locality = geoApi.reverse(coordinate.latitude, coordinate.longitude).normalized.localityLabel
+                if (locality.isNotEmpty()) address = locality
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // keep coordinate fallback
             }
-        }
-
-        fun loadShareableListings() {
-            viewModelScope.launch {
-                _isLoadingShareOptions.value = true
-                _shareOptionsError.value = null
-                when (val result = listingsRepo.myListings(limit = 100)) {
-                    is NetworkResult.Success ->
-                        _shareableListings.value =
-                            result.data.listings.mapNotNull { listing ->
-                                val title = listing.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                                ChatShareListingOption(
-                                    id = listing.id,
-                                    title = title,
-                                    category = listing.category,
-                                    price = listing.price,
-                                    isFree = listing.isFree == true,
-                                    condition = listing.condition,
-                                    imageUrl = listing.firstImage ?: listing.mediaUrls?.firstOrNull(),
-                                )
-                            }
-                    is NetworkResult.Failure -> {
-                        _shareOptionsError.value = result.error.message
-                        _shareableListings.value = emptyList()
-                    }
-                }
-                _isLoadingShareOptions.value = false
-            }
+            return mapOf("latitude" to coordinate.latitude, "longitude" to coordinate.longitude, "address" to address)
         }
 
         fun sendCurrentLocation() {
@@ -1197,71 +1149,43 @@ class ChatConversationViewModel
             viewModelScope.launch {
                 _isSharingLocation.value = true
                 try {
-                    val coordinate = locationProvider.requestCurrent() ?: return@launch
-                    var address =
-                        String.format(
-                            Locale.US,
-                            "%.2f, %.2f",
-                            coordinate.latitude,
-                            coordinate.longitude,
-                        )
-                    try {
-                        val response = geoApi.reverse(coordinate.latitude, coordinate.longitude)
-                        val locality = response.normalized.localityLabel
-                        if (locality.isNotEmpty()) address = locality
-                    } catch (_: Exception) {
-                        // keep coordinate fallback
-                    }
-                    sendRichMessage(
-                        messageText = address,
-                        messageType = "location",
-                        metadata =
-                            mapOf(
-                                "latitude" to coordinate.latitude,
-                                "longitude" to coordinate.longitude,
-                                "address" to address,
-                            ),
-                    )
+                    val place = currentPlace() ?: return@launch
+                    sendRichMessage(messageText = place["address"].toString(), messageType = "location", metadata = place)
                 } finally {
                     _isSharingLocation.value = false
                 }
             }
         }
 
-        fun sendGigOffer(gig: ChatShareGigOption) {
-            val metadata =
-                buildMap<String, Any> {
-                    put("gigId", gig.id)
-                    put("title", gig.title)
-                    gig.category?.let { put("category", it) }
-                    gig.price?.let { put("price", it) }
-                    gig.status?.let { put("status", it) }
-                }
-            sendRichMessage(
-                messageText = gig.title,
-                messageType = "gig_offer",
-                metadata = metadata,
-                topicForPerson = Triple("task", gig.id, gig.title),
-            )
-        }
+        /** The room things are sent into, made now for a new conversation; null when it can't be. */
+        suspend fun itemRoomId(): String? = ensureRoomId()
 
-        fun sendListingOffer(listing: ChatShareListingOption) {
-            val metadata =
-                buildMap<String, Any> {
-                    put("listingId", listing.id)
-                    put("title", listing.title)
-                    put("isFree", listing.isFree)
-                    listing.category?.let { put("category", it) }
-                    listing.price?.let { put("price", it) }
-                    listing.condition?.let { put("condition", it) }
-                    listing.imageUrl?.let { put("imageUrl", it) }
-                }
+        /** Something from Pantopus: an ordinary message that says what it is about. The server checks it and writes its words. */
+        fun sendItem(card: ChatItemCardDto) =
             sendRichMessage(
-                messageText = listing.title,
-                messageType = "listing_offer",
-                metadata = metadata,
-                topicForPerson = Triple("listing", listing.id, listing.title),
+                messageText = card.label,
+                messageType = "text",
+                metadata = mapOf("item" to mapOf("kind" to card.kind, "id" to card.id)),
+                // Tasks and listings are filed under their own topic in a person's conversation, as they always were.
+                topicForPerson = Triple(card.kind, card.id, card.title).takeIf { card.kind in ITEM_TOPICS },
             )
+
+        fun sendAsk(
+            ask: ChatAskKindDto,
+            fields: Map<String, Any>,
+        ) = sendRichMessage(messageText = ask.label, messageType = "text", metadata = mapOf("ask" to fields + ("type" to ask.type)))
+
+        /** A chat's photo or video as a file, to save or share; null when it can't be read now. */
+        suspend fun readMedia(
+            item: PostMediaItem,
+            directory: File,
+        ): File? {
+            val fileId = item.url.substringAfter("/api/chat/files/", "").substringBefore('?').takeIf { it.isNotBlank() } ?: return null
+            val folder = File(directory, UUID.randomUUID().toString()).apply { mkdirs() }
+            val target = File(folder, if (item.kind == PostMediaKind.Video) "video.mp4" else "photo.jpg")
+            if (repo.downloadFile(fileId, target) is NetworkResult.Success) return target
+            folder.deleteRecursively()
+            return null
         }
 
         private fun sendRichMessage(
@@ -2162,7 +2086,7 @@ class ChatConversationViewModel
             // What the upload sends, taken before it starts: where each photo is on the phone, and each PDF's name and size.
             val queued = if (sentAgain) emptyList() else _queuedAttachments.value.filter { it.bytes != null }
             val photos = queued.filter { it.mimeType.startsWith("image/") }.mapNotNull { it.sourceUri }
-            val files = queued.filter { it.mimeType == PDF_MIME }.map { ChatSentFile(it.filename, it.bytes?.size?.let(::fileSizeLabel)) }
+            val files = queued.filter { it.mimeType == PDF_MIME }.map { ChatSentFile(it.filename, it.bytes?.size?.let(::chatFileSize)) }
             val imageUrls = uploadAIMessageFiles(text, queued) ?: return
             val userMessage =
                 localMessage(
@@ -2498,7 +2422,7 @@ class ChatConversationViewModel
         fun resolveLinkPreview(url: String) {
             if (_linkPreviews.value.containsKey(url) || !linkPreviewsInFlight.add(url)) return
             viewModelScope.launch {
-                linkPreviewRepo.preview(url).onSuccess { preview ->
+                linkPreviewRepo.preview(url, inChat = true).onSuccess { preview ->
                     _linkPreviews.value = _linkPreviews.value + (url to preview)
                 }
                 linkPreviewsInFlight.remove(url)
@@ -4492,6 +4416,7 @@ class ChatConversationViewModel
                                 },
                             senderAvatarUrl = message.sender?.photoUrl?.takeIf { side == ChatMessageSide.Incoming },
                             attachments = message.attachments,
+                            linkedItem = linkedItemIn(message),
                         ),
                     ),
                 )
@@ -4562,7 +4487,7 @@ class ChatConversationViewModel
             val file = attachments.first()
             return ChatBubbleBody.Attachment(
                 filename = file.originalFilename ?: "Attachment",
-                sizeLabel = file.fileSize?.let(::fileSizeLabel),
+                sizeLabel = file.fileSize?.let(::chatFileSize),
                 caption = caption,
                 fileUrl = file.fileUrl,
                 mimeType = file.mimeType,
@@ -4577,7 +4502,11 @@ class ChatConversationViewModel
         }
 
         private fun bodyOf(message: ChatMessageDto): ChatBubbleBody =
-            localPhotoBodyOf(message) ?: attachmentBodyOf(message) ?: when (message.resolvedType) {
+            localPhotoBodyOf(message) ?: attachmentBodyOf(message) ?: itemIn(message)?.let(ChatBubbleBody::Item) ?: wordsBodyOf(message)
+
+        @Suppress("CyclomaticComplexMethod") // One branch a kind.
+        private fun wordsBodyOf(message: ChatMessageDto): ChatBubbleBody =
+            when (message.resolvedType) {
                 "ai_reply" ->
                     ChatBubbleBody.AiReply(
                         text = message.resolvedText,
@@ -4758,13 +4687,6 @@ class ChatConversationViewModel
                 repo.refreshToPayCount()
             }
         }
-
-        private fun fileSizeLabel(bytes: Int): String =
-            when {
-                bytes >= 1_000_000 -> String.format("%.1f MB", bytes.toDouble() / 1_000_000)
-                bytes >= 1_000 -> "${bytes / 1_000} KB"
-                else -> "$bytes B"
-            }
 
         private fun replyPreviewOf(
             message: ChatMessageDto,
@@ -4957,7 +4879,9 @@ class ChatConversationViewModel
             sameDay: Boolean,
         ): Boolean =
             neighbor != null && neighbor.resolvedType !in GROUP_BREAKING_TYPES &&
-                neighbor.userId == message.userId && sameDay
+                neighbor.userId == message.userId && sameDay &&
+                // A card stands on its own, with its own time.
+                itemIn(message) == null && itemIn(neighbor) == null
 
         private fun stampLabel(message: ChatMessageDto): String? =
             runCatching {
@@ -5166,3 +5090,6 @@ private const val MAX_TIMELINE_MESSAGES = 500
 /** Picked photos kept for the sends' own bubbles: a few recent messages, bounded in bytes. */
 private const val LOCAL_PHOTO_MAX_MESSAGES = 8
 private const val LOCAL_PHOTO_MAX_BYTES = 24L * 1024 * 1024
+
+/** The kinds of thing that start their own topic in a person's conversation. */
+private val ITEM_TOPICS = setOf("task", "listing")

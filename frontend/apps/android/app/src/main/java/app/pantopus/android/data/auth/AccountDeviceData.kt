@@ -7,6 +7,7 @@ import app.pantopus.android.core.notifications.LiveCards
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ChatBadgeCoordinator
 import app.pantopus.android.data.chats.ChatConversationPreferences
+import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.data.gigs.GigDraftQueue
@@ -60,6 +61,7 @@ class AccountDeviceData
         private val gigDrafts: GigDraftQueue,
         private val screenStore: ScreenStore,
         private val chatOutbox: ChatOutbox,
+        private val chatItems: ChatItemRepository,
         private val plans: PlansRepository,
         private val moments: MomentsRepository,
         private val momentsPosting: MomentsPosting,
@@ -78,6 +80,7 @@ class AccountDeviceData
             momentSignals.clearAccount()
             postcards.clearAccount()
             chatOutbox.clear()
+            chatItems.clear()
             screenStore.wipe()
             plans.clearAccount()
             // The next person must not see the last account's rings, nor send its photos and videos as theirs.

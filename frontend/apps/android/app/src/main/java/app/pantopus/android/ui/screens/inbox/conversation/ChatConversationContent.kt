@@ -7,6 +7,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
+import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.io.File
@@ -370,24 +371,19 @@ data class ChatListingOfferCard(
     val imageUrl: String? = null,
 )
 
+/**
+ * Something in Pantopus a message is about: a thing someone sent, or a request. [card] is null when this copy of the
+ * message didn't bring it, and it is asked for once it is on screen.
+ */
 @Immutable
-data class ChatShareGigOption(
-    val id: String,
-    val title: String,
-    val category: String? = null,
-    val price: Double? = null,
-    val status: String? = null,
-)
-
-@Immutable
-data class ChatShareListingOption(
-    val id: String,
-    val title: String,
-    val category: String? = null,
-    val price: Double? = null,
-    val isFree: Boolean = false,
-    val condition: String? = null,
-    val imageUrl: String? = null,
+data class ChatItemBubble(
+    val messageId: String,
+    /** What was sent, "plan:<id>"; null for a request or a link. */
+    val ref: String?,
+    val card: ChatItemCardDto?,
+    val words: String,
+    /** The message's own, so a changed one (a request was answered) has its card read again. */
+    val revision: Long? = null,
 )
 
 /** A downloaded chat attachment, ready to open in another app. */
@@ -438,6 +434,9 @@ sealed interface ChatBubbleBody {
     data class GigOfferCard(val card: ChatGigOfferCard) : ChatBubbleBody
 
     data class ListingOfferCard(val card: ChatListingOfferCard) : ChatBubbleBody
+
+    /** Anything else in Pantopus: one card for every kind, worked out by the server for this reader. */
+    data class Item(val item: ChatItemBubble) : ChatBubbleBody
 
     data class SystemLink(
         val label: String,
@@ -490,6 +489,8 @@ data class ChatBubbleContent(
     /** The photo of whoever sent an incoming message, in any thread; null for outgoing ones and senders without one. */
     val senderAvatarUrl: String? = null,
     val attachments: List<ChatAttachmentDto> = emptyList(),
+    /** The card of a Pantopus link among the message's words, drawn under them. */
+    val linkedItem: ChatItemBubble? = null,
 )
 
 @Immutable
