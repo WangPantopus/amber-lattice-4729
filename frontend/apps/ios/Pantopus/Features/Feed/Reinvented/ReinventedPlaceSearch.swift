@@ -228,9 +228,9 @@ struct ReinventedLensPlaces: View {
         .onDisappear { finding?.cancel() }
     }
 
+    /// Apple's "Starbucks Coffee Company" is our "Starbucks".
     private func isListed(_ place: ReinventedFoundPlace) -> Bool {
-        let name = SearchWords(place.completion.title)
-        return !place.isAddress && businesses.contains { name.match($0) && SearchWords($0).match(place.completion.title) }
+        !place.isAddress && businesses.contains { SearchWords($0).match(place.completion.title) }
     }
 
     /// Return: once the phone has looked the words up, the place they name.
