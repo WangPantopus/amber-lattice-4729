@@ -95,4 +95,4 @@ async function pickupNames(businessId) {
   }
 }
 
-module.exports = { pickupNames, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, bookedAt };
+module.exports = { pickupNames, placeName, MAX_LOCATIONS, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, bookedAt };
