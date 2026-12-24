@@ -53,7 +53,7 @@ export interface AwayPage {
   plans?: { title: string; line: string; link: string | null }[];
   goes_on?: TakenCareRow[];
   /** What was paused from here, once they are back. */
-  turn_on?: { title: string; rows: TakenCareRow[] } | null;
+  turn_on?: { /** The trip they were paused for, which may not be the one the page is about. */ id?: string | null; title: string; rows: TakenCareRow[] } | null;
   nothing_line?: string | null;
   /** Nobody else lives there on Pantopus. */
   alone?: { line: string; label: string; link: string } | null;
@@ -82,6 +82,10 @@ export async function askWhileAway(id: string, rowId: string, userId: string): P
 /** "It can wait": the row moves to the end; the task stays as it is. */
 export async function letItWait(id: string, rowId: string): Promise<AwayPage> {
   return act('hide', { id, row_id: rowId });
+}
+/** Undo of "It can wait". */
+export async function bringBack(id: string, rowId: string): Promise<AwayPage> {
+  return act('show', { id, row_id: rowId });
 }
 /** Paused until the person turns it on again; they are reminded when they are back. */
 export async function pauseWhileAway(id: string, ruleId: string): Promise<AwayPage> {

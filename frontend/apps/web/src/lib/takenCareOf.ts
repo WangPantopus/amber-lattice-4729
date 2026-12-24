@@ -16,8 +16,8 @@ export const MEMORY_PATH = '/app/settings/memory';
 export const WEEK_PATH = '/app/today/week';
 /** A table asked for at a café, by its request. */
 export const TABLES_PATH = '/app/tables';
-/** Home while they are away (contract 16). */
-export const AWAY_PATH = '/app/away';
+/** Home while they are away (contract 16). The address stays in a shared computer's history, so it says nothing of that. */
+export const AWAY_PATH = '/app/at-home';
 /** The café's side of them. */
 export const cafeTablesPath = (businessId: string) => `/app/businesses/${businessId}/tables`;
 

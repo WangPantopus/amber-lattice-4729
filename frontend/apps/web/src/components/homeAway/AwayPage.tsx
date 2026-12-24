@@ -54,27 +54,43 @@ export default function AwayPage() {
   // Sam's answer comes with a notice.
   useSocketEvent('notification:new', () => { void refetch(); });
   const page = off ? undefined : read.data;
+  const { isOnline } = useOnlineStatus();
   const box = useRef<HTMLDivElement>(null);
   useKeyboardKept(box, TITLE);
+  // Once they have left, an answer still on its way isn't kept.
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   return (
     <PageFrame titleId={TITLE} title={page?.title ?? 'At home'} back="/app/today" testId="away.screen"
       note={page?.line ? <span className="flex items-start gap-1.5">{page.state === 'none' ? null : <Lock aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />}<span>{page.line}</span></span> : null}>
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!page} />
+      {page && read.isError && isOnline ? <NotChecked readAt={read.dataUpdatedAt} trying={read.isFetching} onRetry={() => { void refetch(); }} /> : null}
       <div ref={box}>
         {page ? (
           <Home page={page} onPage={async (next) => {
             // A read that began before the tap would put the page from before it back.
             await client.cancelQueries({ queryKey: AWAY_KEY });
-            client.setQueryData(AWAY_KEY, next);
-          }} onAgain={async () => (await refetch()).data} onChanged={() => needsYouChanged(client)} />
-        ) : read.isError && !off ? <CouldNotLoad title="We couldn’t check what’s happening at home" body="It may be your connection, or it may be us. Nothing has changed at home." trying={read.isFetching} onRetry={() => { void refetch(); }} testId="away.error" />
+            if (here.current) client.setQueryData(AWAY_KEY, next);
+          }} onAgain={async () => { const { data, isError } = await refetch(); return isError ? undefined : data; }} onChanged={() => needsYouChanged(client)} />
+        ) : read.isError && !off ? <CouldNotLoad title="We couldn’t check what’s happening at home" body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void refetch(); }} testId="away.error" />
           : <RowsWaiting rows={4} label="Checking what falls in those days" />}
       </div>
     </PageFrame>
   );
 }
 
-interface Asking { row: homeAway.AwayRow; action: homeAway.AwayAction }
+/** What the sheet is open about. Only its names: the row, its words and the people are always the page's, as they are now. */
+interface Asking { rowId: string; kind: string }
+
+/** The page couldn't be read again: a tick on it may not be true any more. */
+function NotChecked({ readAt, trying, onRetry }: { readAt: number; trying: boolean; onRetry: () => void }) {
+  return (
+    <div role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2" data-testid="away.old">
+      <p className="min-w-0 flex-1 basis-52 text-[14px] font-semibold leading-5 text-app-warning">We couldn’t check what’s happening at home. This is from {new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.</p>
+      <button type="button" onClick={onRetry} disabled={trying} className={TEXT_BUTTON}>{trying ? 'Trying…' : 'Try again'}</button>
+    </div>
+  );
+}
 
 export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.AwayPage; onPage: (page: homeAway.AwayPage) => Promise<void>; onAgain: () => Promise<homeAway.AwayPage | undefined>; onChanged: () => void }) {
   const { isOnline } = useOnlineStatus();
@@ -82,6 +98,8 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   const [asking, setAsking] = useState<Asking | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The last tap may have gone through, and the page couldn't be read to see. */
+  const [unsure, setUnsure] = useState(false);
   const acted = useRef(false);
   const rows = page.rows ?? [];
   const settling = useSettling(`${rows.map((row) => `${row.id}:${row.state}`).join('|')}|${page.turn_on?.rows.length ?? ''}|${page.goes_on?.map((row) => row.state).join() ?? ''}`, acted);
@@ -97,12 +115,16 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
       const next = await act();
       if (next && Array.isArray((next as homeAway.AwayPage).rows)) await onPage(next); else await onAgain();
       onChanged();
+      if (inSheet) setAsking(null);
       return true;
     } catch (failure) {
-      // Only the answer may have been lost: what is so now decides.
-      if (inSheet && !isRefusal(failure)) {
-        const now = (await onAgain())?.rows?.find((row) => row.id === inSheet);
-        if (now && now.state !== 'open') { onChanged(); return true; }
+      // Only the answer may have been lost: what is so now decides, and the row says who has it.
+      if (!isRefusal(failure)) {
+        const now = await onAgain().catch(() => undefined);
+        onChanged();
+        if (!now && inSheet) { setUnsure(true); return false; }
+        if (now && inSheet && now.rows?.find((row) => row.id === inSheet)?.state !== 'open') { setAsking(null); return false; }
+        if (now && !inSheet) return false;
       }
       const changed = [404, 409].includes(statusOf(failure) ?? 0);
       if (inSheet && !changed) setProblem(whyNot(failure)); else toast.error(whyNot(failure));
@@ -115,17 +137,34 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   };
 
   // ── One row's buttons ──
-  const people = asking?.action.people ?? [];
+  const askedRow = asking ? rows.find((row) => row.id === asking.rowId) : undefined;
+  const askedAction = askedRow?.state === 'open' ? askedRow.actions.find((action) => action.kind === asking?.kind) : undefined;
+  // Someone else took it, or it is over, while the sheet was open: nothing is left to ask.
+  const stale = !!asking && !askedAction && busy === null;
+  useEffect(() => { if (stale) { setAsking(null); toast.info('That has changed. This is how it stands now.'); } }, [stale]);
+  const people = askedAction?.people ?? [];
   const person = people.find((one) => one.user_id === chosen) ?? people[0];
-  const open = (row: homeAway.AwayRow, action: homeAway.AwayAction) => { setProblem(null); setChosen(null); setAsking({ row, action }); };
+  const open = (row: homeAway.AwayRow, action: homeAway.AwayAction) => { setProblem(null); setUnsure(false); setChosen(null); setAsking({ rowId: row.id, kind: action.kind }); };
   const send = async () => {
-    if (!asking || !person) return;
-    const { row, action } = asking;
+    if (!askedRow || !askedAction || !person) return;
+    const row = askedRow;
+    const action = askedAction;
     const went = await run('send', async () => {
       if (action.kind === 'away_ask') return homeAway.askWhileAway(id, row.id, person.user_id);
       await homeProfile.updateHomeTask(action.home_id as string, action.task_id as string, { assigned_to: person.user_id });
     }, row.id);
-    if (went) { setAsking(null); toast.success(action.kind === 'away_ask' ? `${person.name} has been asked` : `${person.name} has it`); }
+    if (went) toast.success(action.kind === 'away_ask' ? `${person.name} has been asked` : `${person.name} has it`);
+  };
+  /** After a tap nobody knows the end of: the page first, and only then another try. */
+  const check = async () => {
+    if (busy) return;
+    acted.current = true;
+    setBusy('check');
+    const now = await onAgain().catch(() => undefined);
+    setBusy(null);
+    if (!now) return;
+    setUnsure(false);
+    if (now.rows?.find((row) => row.id === asking?.rowId)?.state === 'open') setProblem(DID_NOT_SAVE); else setAsking(null);
   };
   const buttonFor = (row: homeAway.AwayRow, action: homeAway.AwayAction, i: number) => {
     const name = `${row.id}:${action.kind}`;
@@ -136,6 +175,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
       case 'away_ask': return action.people?.length ? button(() => open(row, action)) : null;
       case 'task_give': return action.people?.length && action.home_id && action.task_id ? button(() => open(row, action)) : null;
       case 'away_hide': return button(() => { void run(name, () => homeAway.letItWait(id, row.id)); });
+      case 'away_show': return button(() => { void run(name, () => homeAway.bringBack(id, row.id)); });
       case 'take_back_ask': { const message = action.message_id; return message ? button(() => { void run(name, async () => { await chatItems.act(message, 'cancel'); }); }) : null; }
       case 'open': {
         const href = webPathForAppLink(action.link);
@@ -147,8 +187,9 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   };
 
   const sheet = (): Opened => {
-    if (!asking) return null;
-    const { row, action } = asking;
+    if (!askedRow || !askedAction) return null;
+    const row = askedRow;
+    const action = askedAction;
     const look = ROW_LOOK[row.kind] ?? LOOKS.home;
     const line = `${row.title} · ${row.day}`;
     const notNow = { label: 'Not now', disabled: busy !== null, onPress: () => setAsking(null) };
@@ -162,9 +203,9 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
       words: person.says ?? undefined,
       facts: [...(person.line ? [{ icon: Users, title: person.line }] : []), { icon: EyeOff, title: `${person.name} isn’t told that you’re away, or why you ask`, quiet: true }],
       options: people.length > 1 ? { list: people.map((one) => ({ id: one.user_id, label: one.name })), picked: person.user_id, onPick: (next) => { setChosen(next); setProblem(null); } } : undefined,
-      warning: !isOnline ? 'You’re offline. No one is asked.' : problem ?? (person.says ? undefined : 'We can’t show the exact words just now, so nothing can be sent. Try again in a while.'),
-      yes: { label, disabled: !isOnline || !person.says, working: busy === 'send' ? 'Sending…' : undefined, onPress: () => { void send(); } },
-      others: [notNow], nothing: 'If you do nothing, no one is told.',
+      warning: !isOnline ? 'You’re offline. No one is asked.' : unsure ? `We don’t know yet if that reached ${person.name}.` : problem ?? (person.says ? undefined : 'We can’t show the exact words just now, so nothing can be sent. Try again in a while.'),
+      yes: unsure ? { label: 'Check again', disabled: !isOnline, working: busy === 'check' ? 'Checking…' : undefined, onPress: () => { void check(); } } : { label, disabled: !isOnline || !person.says, working: busy === 'send' ? 'Sending…' : undefined, onPress: () => { void send(); } },
+      others: [notNow], nothing: unsure || busy === 'send' ? undefined : 'If you do nothing, no one is told.',
     } };
   };
 
@@ -175,9 +216,11 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   };
   const goesOn = (row: ai.TakenCareRow) => {
     const pausing = row.state === 'on' ? row.controls.find((control) => control.kind === 'pause' && control.id) : undefined;
+    const resting = row.state !== 'on' ? row.controls.find((control) => control.kind === 'turn_on' && control.id)?.id : undefined;
     const opens = webPathForAppLink(row.controls.find((control) => control.kind === 'open')?.link);
-    return <Row key={row.id} look={kindLook(row.kind)} title={row.title} line={row.line} href={pausing ? undefined : opens} testId="away.goesOn"
-      trailing={pausing ? <button type="button" onClick={() => { void pause(row, pausing.id as string); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON}>{busy === `pause:${pausing.id}` ? 'Saving…' : 'Pause'}<span className="sr-only">: {row.title}</span></button> : null} />;
+    return <Row key={row.id} look={kindLook(row.kind)} title={row.title} line={row.line} href={pausing || resting ? undefined : opens} testId="away.goesOn"
+      trailing={pausing ? <button type="button" onClick={() => { void pause(row, pausing.id as string); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON}>{busy === `pause:${pausing.id}` ? 'Saving…' : 'Pause'}<span className="sr-only">: {row.title}</span></button>
+        : resting ? <button type="button" onClick={() => { void run(`on:${resting}`, async () => { await ai.changeRule(resting, { enabled: true }); }); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON}>{busy === `on:${resting}` ? 'Saving…' : 'Turn on'}<span className="sr-only">: {row.title}</span></button> : null} />;
   };
 
   const turnOn = page.turn_on?.rows.length ? page.turn_on : null;
@@ -193,7 +236,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
             return <Row key={row.id} look={{ ...TURN_ON_LOOK, icon: kindLook(row.kind).icon }} title={row.title} line={row.line}
               trailing={rule ? <button type="button" onClick={() => { void run(`on:${rule}`, async () => { await ai.changeRule(rule, { enabled: true }); }); }} disabled={!isOnline || busy !== null} className={SOFT_BUTTON}>{busy === `on:${rule}` ? 'Saving…' : control.label}<span className="sr-only">: {row.title}</span></button> : null} />;
           })}</RowList>
-          <button type="button" onClick={() => { void run('done', () => homeAway.leaveOff(id)); }} disabled={!isOnline || busy !== null} className={`mt-1 ${TEXT_BUTTON}`}>{busy === 'done' ? 'Saving…' : 'Leave them off'}</button>
+          <button type="button" onClick={() => { void run('done', () => homeAway.leaveOff(turnOn.id ?? id)); }} disabled={!isOnline || busy !== null} className={`mt-1 ${TEXT_BUTTON}`}>{busy === 'done' ? 'Saving…' : 'Leave them off'}</button>
         </Section>
       ) : null}
       {bare ? (links.length ? links : [{ label: 'Give the dates', href: DATES }]).map((link) => <Link key={link.href} href={link.href} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>{link.label}</Link>) : (

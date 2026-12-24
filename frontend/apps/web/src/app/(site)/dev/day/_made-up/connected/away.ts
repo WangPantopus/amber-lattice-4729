@@ -30,7 +30,7 @@ export function awayServer(mode: string): Pretend {
   let turnOn = mode === 'away-back' || mode === 'away-none-back';
   const set = (id: string, change: Partial<homeAway.AwayRow>) => { rows = rows.map((one) => (one.id === id ? { ...one, ...change } : one)); };
   const page = (): homeAway.AwayPage => {
-    const back = turnOn ? { title: 'Turn these back on?', rows: [{ ...care('weekly_plan', 'Saturday walk', 'Paused on March 7', { kind: 'turn_on', label: 'Turn on' }), state: 'off' }] } : null;
+    const back = turnOn ? { id: 'last-trip', title: 'Turn these back on?', rows: [{ ...care('weekly_plan', 'Saturday walk', 'Paused on March 7', { kind: 'turn_on', label: 'Turn on' }), state: 'off' }] } : null;
     if (mode.startsWith('away-none')) return { state: 'none', id: null, title: 'Going away?', line: 'Give the days, and see what falls in them at home.', turn_on: back, rows: [] };
     const alone = mode === 'away-alone';
     return {
@@ -39,28 +39,33 @@ export function awayServer(mode: string): Pretend {
       asked_line: rows.some((one) => one.state === 'waiting') ? 'You asked Sam about the bins. We didn’t say why.' : 'You haven’t asked anyone.',
       mail_line: 'Your letters wait until the morning of March 12.',
       plans: mode === 'away-empty' ? [] : [{ title: 'Saturday walk', line: 'You host it on March 11. Change or cancel it?', link: `pantopus://plans/${PLAN}` }],
-      goes_on: mode === 'away-empty' ? [] : [{ ...care('weekly_plan', 'Saturday walk', paused ? 'Paused' : 'Posts again March 10', {}), state: paused ? 'off' : 'on' }, care('repeating_plan', 'Book club', 'Next on March 11', { kind: 'open', label: 'Open the plan', id: null, link: `pantopus://plans/${PLAN}` })],
+      goes_on: mode === 'away-empty' ? [] : [{ ...care('weekly_plan', 'Saturday walk', paused ? 'Paused' : 'Posts again March 10', paused ? { kind: 'turn_on', label: 'Turn on' } : {}), state: paused ? 'off' : 'on' }, care('repeating_plan', 'Book club', 'Next on March 11', { kind: 'open', label: 'Open the plan', id: null, link: `pantopus://plans/${PLAN}` })],
       turn_on: back, nothing_line: rows.length ? null : 'Nothing is on the household’s list for those days.',
       alone: alone ? { line: 'Nobody else is in your household on Pantopus. You can ask someone you know in a chat.', label: 'Open Messages', link: 'pantopus://chat' } : null,
       problem: mode === 'away-part' ? { title: 'We couldn’t check everything', line: 'Try again in a while.' } : null,
       actions: [{ kind: 'open', label: 'Change the dates', style: 'plain', link: 'pantopus://mailbox/vacation' }, { kind: 'open', label: 'Add something', style: 'plain', link: `pantopus://homes/${HOME}/tasks` }],
     };
   };
+  let down = false;
   return ({ method, path, body }): Answer => {
+    if (mode === 'away-down' && method !== 'GET' && !down) { down = true; setTimeout(() => { down = false; set('bins:2027-03-11', { who: 'Waiting for Sam', state: 'waiting', actions: [] }); }, 6000); return 'lost'; }
+    if (down) return 'lost';
+    if (mode === 'away-taken' && method === 'GET' && path.endsWith('/api/ai/away')) { tries += 1; if (tries > 1) set('task:biscuit', { who: 'Priya has it', state: 'covered', actions: [] }); }
     if (path.endsWith('/api/ai/away')) return mode === 'away-failed' ? { status: 503, json: { error: 'x', code: 'AWAY_UNAVAILABLE' } } : { json: page() };
     if (method === 'POST' && path.includes('/api/ai/away/')) {
       tries += 1;
       if (mode === 'away-lost' && tries === 1) return 'lost';
       if (mode === 'away-changed') { set('bins:2027-03-11', { who: 'Priya has them', state: 'covered', actions: [] }); return { status: 409, json: { error: 'x', code: 'CANT_ASK_NOW', message: 'Something changed at home. Nothing was sent.' } }; }
       if (path.endsWith('/ask')) set(body.row_id as string, { who: 'Waiting for Sam', state: 'waiting', actions: [{ kind: 'take_back_ask', label: 'Take it back', style: 'plain', message_id: TASK }] });
-      if (path.endsWith('/hide')) { const it = rows.find((one) => one.id === body.row_id); rows = it ? [...rows.filter((one) => one !== it), { ...it, who: 'You said it can wait', state: 'hidden', actions: [] }] : rows; }
+      if (path.endsWith('/hide')) { const it = rows.find((one) => one.id === body.row_id); rows = it ? [...rows.filter((one) => one !== it), { ...it, who: 'You said it can wait', state: 'hidden', actions: [{ kind: 'away_show', label: 'Undo', style: 'plain' }] }] : rows; }
+      if (path.endsWith('/show')) { const was = first.find((one) => one.id === body.row_id); rows = first.filter((one) => one === was || rows.some((other) => other.id === one.id)).map((one) => (one === was ? one : rows.find((other) => other.id === one.id) ?? one)); }
       if (path.endsWith('/pause')) paused = true;
-      if (path.endsWith('/done')) turnOn = false;
+      if (path.endsWith('/done')) { if (body.id !== 'last-trip') return { status: 404, json: { error: 'x', code: 'AWAY_GONE', message: 'That trip is over.' } }; turnOn = false; }
       return { json: page() };
     }
     if (method === 'PUT' && path.endsWith(`/tasks/${TASK}`)) { set('task:biscuit', { who: 'Sam has it', state: 'covered', actions: [] }); return { json: { task: {} } }; }
     if (path.endsWith('/api/chat/items/act')) { set('bins:2027-03-11', first[1]); return { json: {} }; }
-    if (method === 'PATCH' && path.includes('/api/ai/rules/')) { turnOn = false; return { json: {} }; }
+    if (method === 'PATCH' && path.includes('/api/ai/rules/')) { turnOn = false; paused = false; return { json: {} }; }
     return undefined;
   };
 }
