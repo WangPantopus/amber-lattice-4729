@@ -177,7 +177,8 @@ data class BusinessCatalogItemDraft(
             return "Enter 1 to 240 minutes, or leave it empty.".takeUnless { minutes in 1..MOST_PREP_MINUTES }
         }
 
-    private val optionsError: String?
+    /** What to fix in the options first; the form says it under them, since no one field is wrong. */
+    val optionsError: String?
         get() = if (orderable == true && canBeOrdered) CatalogOptionGroupDraft.problem(options) else null
 
     val priceError: String?

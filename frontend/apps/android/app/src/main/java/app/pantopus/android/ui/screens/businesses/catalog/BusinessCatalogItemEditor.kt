@@ -199,6 +199,14 @@ internal fun BusinessCatalogItemEditor(
                             fieldTestTag = "businessCatalog.editor.prep",
                         )
                         CatalogOptionsEditor(draft.options) { draft = draft.copy(options = it) }
+                        draft.optionsError?.let {
+                            Text(
+                                text = it,
+                                style = PantopusTextStyle.caption,
+                                color = PantopusColors.error,
+                                modifier = Modifier.testTag("businessCatalog.editor.options.error"),
+                            )
+                        }
                     }
                 }
             }
