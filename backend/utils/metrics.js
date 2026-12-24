@@ -289,6 +289,14 @@ const ideas = new client.Counter({
 });
 const countIdea = (want, state) => ideas.inc({ want, state });
 
+const weekJobs = new client.Counter({
+  name: 'pantopus_your_week_total',
+  help: 'Your week: jobs offered, added and undone, and requests sent to someone at home',
+  labelNames: ['what'],
+  registers: [registry],
+});
+const countWeek = (what, count) => { if (count > 0) weekJobs.inc({ what }, count); };
+
 // ── Socket.IO ────────────────────────────────────────────────────────────
 let socketServer = null;
 new client.Gauge({
@@ -371,5 +379,6 @@ module.exports = {
   observeBusinessMapOsmFallback,
   countBusinessMapOsmTimeout,
   countIdea,
+  countWeek,
   startServer,
 };

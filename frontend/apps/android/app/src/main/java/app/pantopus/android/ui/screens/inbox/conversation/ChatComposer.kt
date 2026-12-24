@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -548,6 +549,7 @@ internal fun Composer(
 @Composable
 internal fun AttachmentStripView(
     attachments: List<ChatQueuedAttachment>,
+    isPreparing: Boolean = false,
     onRemove: (String) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth().keepsKeyboard().background(PantopusColors.appSurface).testTag("chatAttachmentStrip")) {
@@ -561,6 +563,20 @@ internal fun AttachmentStripView(
         ) {
             attachments.forEach { attachment ->
                 AttachmentTile(attachment = attachment, onRemove = onRemove)
+            }
+            if (isPreparing) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.appSurfaceSunken)
+                            .semantics { contentDescription = "Getting your file ready" }
+                            .testTag("chatAttachmentPreparing"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = PantopusColors.appTextSecondary, strokeWidth = 2.dp)
+                }
             }
         }
     }

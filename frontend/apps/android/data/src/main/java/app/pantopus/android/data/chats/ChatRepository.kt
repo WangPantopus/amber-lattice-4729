@@ -36,7 +36,10 @@ import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.data.store.StoreTopics
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.data.store.asResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import retrofit2.HttpException
@@ -46,6 +49,7 @@ import java.net.HttpURLConnection.HTTP_BAD_METHOD
 import java.net.HttpURLConnection.HTTP_BAD_REQUEST
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -154,14 +158,26 @@ class ChatRepository
             }
         }
 
+        private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** For a short request that should finish although the screen that asked is gone: a read mark on the way out. */
+        fun afterLeaving(action: suspend () -> Unit) {
+            detached.launch { action() }
+        }
+
         suspend fun validateReplyRoom(
             target: ChatSendTarget,
             roomId: String,
-        ): NetworkResult<Unit> =
-            when (val result = room(roomId, target.asBusinessUserId)) {
+        ): NetworkResult<Unit> {
+            // A direct room keeps its two people for good, and the server checks every reply it stores: asking once is
+            // enough. Every reply used to wait for this answer, twice.
+            val known = target to roomId
+            if (known in replyRooms) return NetworkResult.Success(Unit)
+            return when (val result = room(roomId, target.asBusinessUserId)) {
                 is NetworkResult.Failure -> result
                 is NetworkResult.Success ->
                     if (replyRoomAllowed(target, roomId, result.data.room)) {
+                        replyRooms.add(known)
                         NetworkResult.Success(Unit)
                     } else {
                         NetworkResult.Failure(
@@ -169,6 +185,7 @@ class ChatRepository
                         )
                     }
             }
+        }
 
         suspend fun roomMessages(
             roomId: String,
@@ -570,4 +587,9 @@ class ChatRepository
             otherUserId: String,
             body: FindOrCreateTopicBody,
         ): NetworkResult<FindOrCreateTopicResponse> = safeApiCall { api.findOrCreateTopic(otherUserId, body) }
+
+        private companion object {
+            /** Rooms already found to be the reply's own conversation; a target names its account, so a switch shares nothing. */
+            val replyRooms: MutableSet<Pair<ChatSendTarget, String>> = ConcurrentHashMap.newKeySet()
+        }
     }

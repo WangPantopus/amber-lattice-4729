@@ -45,6 +45,7 @@ import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -111,6 +112,7 @@ internal fun PopulatedFrame(
     quoteCardActions: ChatQuoteCardActions = ChatQuoteCardActions(),
     /** The one card that asks "How was it?" (Wave C); null: none does. */
     reviewPrompt: ChatReviewPrompt? = null,
+    uploadProgress: StateFlow<Map<String, Float>>? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -332,6 +334,7 @@ internal fun PopulatedFrame(
                             bubble.senderUserId
                                 ?.takeIf { selectedMessageIds.isEmpty() }
                                 ?.let { userId -> onOpenSender?.let { open -> { open(userId) } } },
+                        uploadProgress = uploadProgress,
                     )
                 }
             }

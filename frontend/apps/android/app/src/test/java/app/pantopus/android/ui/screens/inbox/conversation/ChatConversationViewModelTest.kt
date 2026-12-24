@@ -155,6 +155,7 @@ class ChatConversationViewModelTest {
         every { aiRepo.streamChat(any(), any(), any()) } returns flowOf(AIChatStreamEvent.TextDelta("Hi"), AIChatStreamEvent.Done)
         coEvery { aiRepo.conversations() } returns NetworkResult.Success(AIConversationsResponse(emptyList()))
         coEvery { repo.markRoomRead(any()) } returns NetworkResult.Success(Unit)
+        every { repo.afterLeaving(any()) } just Runs
         coEvery { repo.markConversationRead(any()) } returns NetworkResult.Success(Unit)
         coEvery { repo.createDirectChat(any()) } returns
             NetworkResult.Success(CreateDirectChatResponse(roomId = "r1"))

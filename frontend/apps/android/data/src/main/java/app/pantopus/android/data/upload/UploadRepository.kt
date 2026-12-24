@@ -47,17 +47,34 @@ class UploadRepository
             roomId: String,
             files: List<UploadFile>,
             clientRequestId: String? = null,
+            onProgress: ((Float) -> Unit)? = null,
         ): NetworkResult<ChatMediaUploadResponse> =
             safeApiCall {
+                val meter = onProgress?.let { UploadMeter(files.sumOf { file -> file.contentLength() }, it) }
                 val parts =
                     files.map { file ->
-                        MultipartBody.Part.createFormData(
-                            name = "files",
-                            filename = file.filename,
-                            body = file.streamingBody ?: file.bytes.toRequestBody(file.mimeType.toMediaTypeOrNull()),
-                        )
+                        val body = file.streamingBody ?: file.bytes.toRequestBody(file.mimeType.toMediaTypeOrNull())
+                        MultipartBody.Part.createFormData(name = "files", filename = file.filename, body = meter?.counting(body) ?: body)
                     }
-                uploadApi.uploadChatMedia(roomId, parts, clientRequestId?.toRequestBody("text/plain".toMediaTypeOrNull()))
+                // A video's still follows the files, named by its place: the server keeps it with the video.
+                val posters = files.mapIndexedNotNull { index, file -> file.poster?.let { index to it } }
+                val stills =
+                    posters.map { (index, bytes) ->
+                        val still = bytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
+                        MultipartBody.Part.createFormData("files", "poster-$index.jpg", still)
+                    }
+                val slots =
+                    files.indices.joinToString(",", "[", "]") { index ->
+                        val still = posters.indexOfFirst { it.first == index }
+                        if (still < 0) "{\"fileIndex\":$index}" else "{\"fileIndex\":$index,\"posterIndex\":${files.size + still}}"
+                    }
+                val text = "text/plain".toMediaTypeOrNull()
+                uploadApi.uploadChatMedia(
+                    roomId,
+                    parts + stills,
+                    clientRequestId?.toRequestBody(text),
+                    slots.takeIf { posters.isNotEmpty() }?.toRequestBody(text),
+                )
             }
 
         suspend fun uploadAIMedia(files: List<UploadFile>): NetworkResult<AIMediaUploadResponse> =
@@ -211,7 +228,11 @@ data class UploadFile(
     val bytes: ByteArray = byteArrayOf(),
     /** The durable chat queue decrypts a bounded chunk directly to the network, without a full plaintext buffer. */
     val streamingBody: RequestBody? = null,
+    /** A video's still (a JPEG), for the others in the chat to see before it plays. */
+    val poster: ByteArray? = null,
 ) {
+    internal fun contentLength(): Long = streamingBody?.contentLength() ?: bytes.size.toLong()
+
     override fun equals(other: Any?): Boolean =
         this === other ||
             (

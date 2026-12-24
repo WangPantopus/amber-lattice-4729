@@ -45,11 +45,18 @@ function recordWkFailure() {
  *
  * @param {number} latitude
  * @param {number} longitude
- * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy: for a place someone gave for one
- *   answer (services/ideas/weather.js)
+ * @param {{ keep?: boolean, days?: number }} [options]
+ *   keep: false reads and writes no stored copy: for a place someone gave for one answer (services/ideas/weather.js)
+ *   days: how many days of the daily forecast, today counted: 7, which every screen shows, or 8 for Your week, which on
+ *   Sunday looks through the next one
  * @returns {Promise<import('./providerInterfaces').WeatherResult & {source: string}>}
  */
-async function fetchWeather(latitude, longitude, { keep = true } = {}) {
+async function fetchWeather(latitude, longitude, { keep = true, days = 7 } = {}) {
+  const weather = await readWeather(latitude, longitude, { keep });
+  return Array.isArray(weather.daily) && weather.daily.length > days ? { ...weather, daily: weather.daily.slice(0, days) } : weather;
+}
+
+async function readWeather(latitude, longitude, { keep }) {
   const startMs = Date.now();
 
   // Circuit breaker: skip WeatherKit if it's been failing

@@ -49,7 +49,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
-import app.pantopus.android.ui.screens.shared.media.LocalMediaHeaders
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
 import app.pantopus.android.ui.screens.shared.media.mediaPlayer
 import app.pantopus.android.ui.theme.PantopusColors
@@ -251,11 +250,10 @@ private fun ChatInlineVideo(
         return
     }
     val context = LocalContext.current
-    val headers = LocalMediaHeaders.current
     var player by remember(item.id) { mutableStateOf<ExoPlayer?>(null) }
     LifecycleStartEffect(item.id) {
         val made =
-            mediaPlayer(context, headers).apply {
+            mediaPlayer(context, item.url).apply {
                 setMediaItem(MediaItem.fromUri(item.url))
                 playWhenReady = true
                 prepare()

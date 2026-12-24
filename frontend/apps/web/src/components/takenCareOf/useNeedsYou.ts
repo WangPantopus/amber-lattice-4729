@@ -15,6 +15,8 @@ import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
+import { sayNotToday, saidNotToday } from '@/lib/findingThings';
+import { useFindingThings } from '@/lib/takenCareOf';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
@@ -57,6 +59,9 @@ export interface NeedsYou {
   pageLine: string | null;
   groups: { key: string; title: string; needs: Need[] }[];
   quiet: { title: string; line: string | null } | null;
+  /** While nothing needs them: one plan or event soon (`finding_things`), until "Not today". */
+  idea: ai.Idea | null;
+  notToday: () => void;
   /** Nothing found, and not everything could be checked. */
   problem: { title: string; line: string | null } | null;
   /** Something was found, but not everything could be checked. */
@@ -78,7 +83,7 @@ export interface NeedsYou {
 }
 
 /** `homeId`: the home Today shows. `onPickupDays`: shows the pickup days; without it, Today opens on them. */
-export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void }): NeedsYou {
+export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void; /** Whose Today this is: "Not today" is kept for them. Without one, no idea is shown. */ account?: string | null }): NeedsYou {
   const router = useRouter();
   const client = useQueryClient();
   const query = useQuery({
@@ -108,12 +113,24 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     return !(told === null || (told !== undefined && from.readAt <= told)) && !(item.hide_after && Date.parse(item.hide_after) <= now);
   });
 
+  // ── Today's idea ──
+  const finding = useFindingThings(enabled).on;
+  const [refused, setRefused] = useState(0);
+  const ideaOf = (from: ai.NeedsYouToday | undefined): ai.Idea | null => {
+    const idea = finding && from?.state === 'quiet' ? from.idea ?? null : null;
+    return idea && account && !(idea.hide_after && Date.parse(idea.hide_after) <= now) && !saidNotToday(account, from?.time_zone) && refused === 0 ? idea : null;
+  };
+
   // ── The first item stays still ──
   // A new answer with another first item waits until Today next appears, a refresh, or the person acts.
   const [shown, setShown] = useState<Shown | null>(null);
   useEffect(() => {
     if (!latest) return;
     const leads = shown?.homeId === homeId ? stillThere(shown)[0]?.id : undefined;
+    // Neither is an idea swapped while it is read, nor "You're all set" for one.
+    const reading = finding && !!shown && shown.homeId === homeId && shown.answer.state === 'quiet' && (!!ideaOf(shown.answer) || latest.state === 'quiet')
+      && (ideaOf(shown.answer)?.id ?? null) !== (ideaOf(latest)?.id ?? null);
+    if (reading && takeFrom.current === null) return;
     if (!leads || takeFrom.current !== null || leads === latest.lead?.id) setShown({ answer: latest, homeId, readAt: dataUpdatedAt });
     if (takeFrom.current !== null && dataUpdatedAt >= takeFrom.current) takeFrom.current = null;
     // Only a new answer (or another home) is weighed, against what is on the screen then.
@@ -141,8 +158,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
   const left = from ? stillThere(from) : [];
   // Wakes up when the next one's time has passed, and reads the list again.
-  const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)));
-  const leadHide = left[0]?.hide_after ? Date.parse(left[0].hide_after) : Infinity;
+  const idea = ideaOf(answer);
+  const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)), idea?.hide_after ? Date.parse(idea.hide_after) : Infinity);
+  const leadHide = left[0]?.hide_after ? Date.parse(left[0].hide_after) : idea ? nextHide : Infinity;
   useEffect(() => {
     if (!Number.isFinite(nextHide)) return;
     const timer = setTimeout(() => {
@@ -157,7 +175,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
   // ── A second press isn't for the next one ──
   // Counted from when the list changes on the screen: a plan's answer brings the next one only after the server's.
   const settledAt = useRef(0);
-  const listed = `${undoing?.itemId ?? ''}|${left.map((item) => item.id).join('|')}`;
+  const listed = `${undoing?.itemId ?? ''}|${idea?.id ?? ''}|${left.map((item) => item.id).join('|')}`;
   useLayoutEffect(() => {
     if (!acted.current) return;
     acted.current = false;
@@ -169,6 +187,13 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     onKeyDownCapture: (event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); },
   }), []);
   const undo = useCallback(() => { acted.current = true; undoIt(); }, [undoIt]);
+
+  const zone = answer?.time_zone;
+  const notToday = useCallback(() => {
+    sayNotToday(account, zone);
+    acted.current = true;
+    setRefused((n) => n + 1);
+  }, [account, zone]);
 
   // ── Buttons ──
   const [busy, setBusy] = useState<string | null>(null);
@@ -230,6 +255,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolea
     pageLine: same && same === answer ? answer.page_line : null,
     groups: (answer?.groups ?? []).map((group) => ({ ...group, needs: needs.filter((need) => need.group === group.key) })).filter((group) => group.needs.length > 0),
     quiet: state === 'quiet' ? answer?.quiet ?? null : null,
+    idea,
+    notToday,
     problem,
     incomplete: state === 'partial' && !!lead,
     elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
