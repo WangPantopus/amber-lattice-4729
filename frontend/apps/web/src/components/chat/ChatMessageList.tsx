@@ -9,6 +9,7 @@ import { chatReplyRoomHref } from './chatOutbox';
 import ChatDateSeparator from './ChatDateSeparator';
 import ChatMessageBubble from './ChatMessageBubble';
 import type { ChatMessage, ChatReplyQuote } from './ChatMessageBubble';
+import { MediaViewerProvider } from './messages/media/MediaViewerContext';
 import { QuoteDialogsProvider } from '@/components/quotes/QuoteContext';
 
 interface ChatMessageListProps {
@@ -29,8 +30,6 @@ interface ChatMessageListProps {
   headerContent?: React.ReactNode;
   /** Optional topic divider renderer */
   renderTopicDivider?: (msg: ChatMessage, prevMsg: ChatMessage | null) => React.ReactNode | null;
-  /** Called when an image attachment is clicked */
-  onImageClick?: (url: string, title?: string, roomId?: string, messageId?: string) => void;
   /** Called when a user reacts to a message */
   onReact?: (messageId: string, emoji: string) => void;
   /** Explicitly retry a failed send or a retained person reply after a refusal. */
@@ -76,7 +75,6 @@ export default function ChatMessageList({
   isOwnMessage,
   headerContent,
   renderTopicDivider,
-  onImageClick,
   onReact,
   onRetry,
   onRemovePending,
@@ -294,6 +292,7 @@ export default function ChatMessageList({
 
   return (
     <QuoteDialogsProvider onSent={onRefresh} showMessage={showMessage}>
+    <MediaViewerProvider>
     <section
       ref={scrollRef}
       onScroll={handleScroll}
@@ -364,7 +363,7 @@ export default function ChatMessageList({
                     {startsDate && <ChatDateSeparator label={formatDateLabel(dateKey)} />}
                     {renderTopicDivider?.(msg, previous)}
                     <ChatMessageBubble msg={msg} isMine={isMine} showSender={!isMine && (startsDate || senderId !== previousSenderId)} reply={reply}
-                      currentUserId={currentUserId} onEdit={!canChangeMessage || canChangeMessage(msg) ? onEdit : undefined} onDelete={!canChangeMessage || canChangeMessage(msg) ? onDelete : undefined} onImageClick={onImageClick} onReact={onReact} onRetry={onRetry} onRemovePending={onRemovePending}
+                      currentUserId={currentUserId} onEdit={!canChangeMessage || canChangeMessage(msg) ? onEdit : undefined} onDelete={!canChangeMessage || canChangeMessage(msg) ? onDelete : undefined} onReact={onReact} onRetry={onRetry} onRemovePending={onRemovePending}
                       onReply={onReply ? handleReply : undefined} />
                   </div>
                 );
@@ -385,6 +384,7 @@ export default function ChatMessageList({
         </div>
       )}
     </section>
+    </MediaViewerProvider>
     </QuoteDialogsProvider>
   );
 }

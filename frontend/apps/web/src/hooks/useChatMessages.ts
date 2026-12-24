@@ -302,7 +302,7 @@ export interface UseChatMessagesReturn {
    */
   sendRefusal: string | null;
   sendMessage: (text: string, files?: File[], draft?: ChatDraftCommit) => Promise<void>;
-  sendSharedMessage: (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest'> & { messageType: 'gig_offer' | 'listing_offer' }) => Promise<void>;
+  sendSharedMessage: (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest' | 'messageType'>) => Promise<void>;
   /** The message the next send replies to (the composer shows "Replying to …"), or null. */
   replyingTo: (ChatReplyTarget & { roomHref?: string }) | null;
   beginReply: (target: ChatReplyTarget) => void;
@@ -1311,7 +1311,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     } finally { if (isCurrentScope()) setSending(false); }
   }, [resolveSendTarget, currentUserId, isRoomMode, otherUserId, asBusinessUserId, topicId, isCurrentScope, initialMessageId]);
 
-  const sendSharedMessage = useCallback(async (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest'> & { messageType: 'gig_offer' | 'listing_offer' }) => {
+  const sendSharedMessage = useCallback(async (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest' | 'messageType'>) => {
     if (!isCurrentScope()) return;
     try {
       const target = resolveSendTarget();

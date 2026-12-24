@@ -6,6 +6,7 @@ import type { businessQuotes, businessReviews } from '@pantopus/api';
 
 /** What is open over the conversation. */
 export type QuoteDialog =
+  | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
   | { kind: 'detail'; quoteId: string }
   | { kind: 'decline'; card: businessQuotes.BusinessQuoteCard }
   | { kind: 'pay'; card: businessQuotes.BusinessQuoteCard; invoiceId: string; amountCents: number; amountText: string }
@@ -47,7 +48,7 @@ export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage }: 
       {children}
       {dialog && (dialog.kind === 'review'
         ? <ReviewSheet businessId={dialog.businessId} opening={dialog.opening} stars={dialog.stars} onClose={close} />
-        : dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
+        : dialog.kind === 'new' || dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
         ? <QuoteForms dialog={dialog} onClose={close} onSent={onSent} />
         : <QuoteDialogs dialog={dialog} onClose={close} onPaid={onPaid} />)}
     </QuoteContext.Provider>

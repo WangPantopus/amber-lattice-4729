@@ -62,7 +62,7 @@ export default function MiniChatView({ roomId, otherUserId, name, avatar, onBack
     }
   }, [chat]);
 
-  const attach = useChatAttachments({ chat, otherUserId, ready: Boolean(roomId || chat.resolvedRoomId) });
+  const attach = useChatAttachments({ chat, roomId: roomId || chat.resolvedRoomId, otherName: otherUserId ? name : undefined });
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">

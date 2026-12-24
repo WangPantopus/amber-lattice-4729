@@ -27,7 +27,6 @@ export interface ChatMessageView {
   time: string;
   currentUserId?: string | null;
   reply?: ChatReplyQuote;
-  onImageClick?: (url: string, title?: string, roomId?: string, messageId?: string) => void;
 }
 
 /**
