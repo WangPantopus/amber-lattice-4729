@@ -19,7 +19,7 @@ final class CallAudio {
     /// The sound comes out of the loudspeaker.
     private(set) var isOnSpeaker = false
     /// The phone has an earpiece to go back to (an iPad has none).
-    private(set) var hasEarpiece = true
+    private(set) var hasEarpiece = !WideLayout.isPad
     /// A headset, a car or another speaker is connected: the person picks from the system's list.
     private(set) var hasOtherRoutes = false
 

@@ -247,7 +247,7 @@ private struct CallBar: View {
                         Text(showing.person.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                         HStack(spacing: Spacing.s1) {
                             CallStatus(showing: showing)
-                            if showing.isMuted, showing.phase != .over { Text("· Muted") }
+                            if showing.isMuted, showing.phase != .over { Text("· Muted").accessibilityLabel("Muted") }
                         }
                         .font(.system(size: 13))
                     }
@@ -272,6 +272,8 @@ private struct CallBar: View {
                 .accessibilityIdentifier("callBarEnd")
             }
         }
+        // As high without its button, in the moment it says how the call ended.
+        .frame(minHeight: 36)
         .foregroundStyle(Theme.Color.appTextInverse)
         .padding(.vertical, Spacing.s2)
         .padding(.leading, Spacing.s2)
@@ -279,6 +281,8 @@ private struct CallBar: View {
         .background(Theme.Color.successSolid)
         .clipShape(Capsule())
         .padding(.horizontal, Spacing.s3)
+        // Where nothing of the system is above it (the iPhone Duo).
+        .padding(.top, Spacing.s1)
         .padBottomActionWidth()
     }
 }

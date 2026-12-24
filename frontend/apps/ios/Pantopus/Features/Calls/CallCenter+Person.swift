@@ -13,7 +13,8 @@ extension CallCenter {
     private static let refusedByPhone = "The phone couldn't start the call. End any other call and try again."
 
     func startCall(to person: CallPersonDTO) {
-        guard showing == nil || showing?.phase == .over else { return }
+        // On a call already: back to it.
+        guard showing == nil || showing?.phase == .over else { return isSmall = false }
         let mine = nextTurn()
         endpointId = UUID().uuidString.lowercased()
         systemId = UUID(uuidString: endpointId) ?? UUID()
