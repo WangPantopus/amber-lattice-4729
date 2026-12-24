@@ -38,7 +38,10 @@ export default function MediaGrid({ items, accountId, roomId, messageId, onOpen 
         <button key={item.key} type="button" onClick={() => onOpen(index)}
           aria-label={`Open ${item.kind === 'video' ? 'video' : 'photo'}${alone ? '' : ` ${index + 1} of ${items.length}`}`}
           className={`relative block h-full w-full overflow-hidden bg-app-surface-sunken focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 ${alone ? 'rounded-xl' : 'aspect-square'} ${shown.length === 3 && index === 0 ? 'col-span-2 !aspect-[2/1]' : ''}`}>
-          <ChatPhoto url={item.stillUrl} accountId={accountId} roomId={roomId} messageId={messageId} alt={item.kind === 'video' ? 'Video' : item.alt} />
+          {/* A video sent without a still shows its own first frame. */}
+          {item.kind === 'video' && !item.stillUrl
+            ? <video src={item.url} preload="metadata" muted playsInline tabIndex={-1} aria-hidden className="h-full w-full bg-black object-cover" />
+            : <ChatPhoto url={item.stillUrl} accountId={accountId} roomId={roomId} messageId={messageId} alt={item.kind === 'video' ? 'Video' : item.alt} />}
           {item.kind === 'video' && (
             <span className="absolute inset-0 flex items-center justify-center" aria-hidden>
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white"><Play className="h-5 w-5 fill-current" /></span>

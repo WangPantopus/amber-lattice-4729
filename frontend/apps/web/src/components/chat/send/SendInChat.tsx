@@ -33,12 +33,19 @@ function useRecipients(enabled: boolean) {
 }
 
 function Row({ thing, to, shut }: { thing: SharedThing; to: Recipient; shut: boolean }) {
+  // A group takes what some of its people can't open; its sender hears who before it goes.
+  const [missing, setMissing] = useState<string | null>(null);
   const send = useMutation({
     mutationFn: async () => {
+      if (to.group && !missing) {
+        const [first, ...more] = (await api.chatItems.checkItem({ kind: thing.kind, id: thing.id }, { roomId: to.id })).cannot_see;
+        if (first) { setMissing(more.length ? `${first.name} and ${more.length} more` : first.name); return false; }
+      }
       const roomId = to.group ? to.id : (await api.chat.createDirectChat(to.id)).roomId;
       await api.chat.sendMessage({ roomId, messageText: thing.title || 'Shared from Pantopus', metadata: { item: { kind: thing.kind, id: thing.id } }, clientMessageId: crypto.randomUUID() });
+      return true;
     },
-    onSuccess: () => thing.onShared?.(),
+    onSuccess: (sent) => { if (sent) thing.onShared?.(); },
   });
   const failure = send.error as { message?: string } | null;
   return (
@@ -49,14 +56,15 @@ function Row({ thing, to, shut }: { thing: SharedThing; to: Recipient; shut: boo
       </span>
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm font-medium ${shut ? 'text-app-text-secondary' : 'text-app-text'}`}>{to.name}</span>
+        {missing && !send.data && !failure && <span className="block text-xs text-app-text-secondary" role="status">{missing} can&rsquo;t open this</span>}
         {(shut || failure) && <span className={`block text-xs ${shut ? 'text-app-text-secondary' : 'text-red-600'}`} role={failure ? 'alert' : undefined}>{shut ? 'Can’t open this' : failure?.message || 'It wasn’t sent. Try again.'}</span>}
       </span>
-      {send.isSuccess ? (
+      {send.data ? (
         <Link href={to.group ? `/app/chat/${to.id}` : `/app/chat/conversation/${to.id}`} onClick={() => shareStore.close()}
           className="flex min-h-9 items-center rounded-full px-3 text-xs font-semibold text-primary-700 hover:underline">Sent · Open chat</Link>
       ) : (
         <button type="button" disabled={shut || send.isPending} onClick={() => send.mutate()} aria-label={`Send to ${to.name}`}
-          className="min-h-9 rounded-full bg-primary-600 px-4 text-xs font-semibold text-white hover:bg-primary-700 disabled:bg-app-surface-sunken disabled:text-app-text-muted">{send.isPending ? 'Sending…' : 'Send'}</button>
+          className="min-h-9 rounded-full bg-primary-600 px-4 text-xs font-semibold text-white hover:bg-primary-700 disabled:bg-app-surface-sunken disabled:text-app-text-muted">{send.isPending ? 'Sending…' : missing ? 'Send anyway' : 'Send'}</button>
       )}
     </li>
   );
