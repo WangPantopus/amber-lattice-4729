@@ -485,7 +485,7 @@ extension AddressTodayTabView {
     }
 
     private var firstVisitNeeds: some View {
-        TodayNowSection(now: TodayNowExtras(model: now, page: $nowPage, homeId: nil, tabs: rootTabs))
+        TodayNowSection(now: TodayNowExtras(model: now, page: $nowPage, homeId: nil, tabs: rootTabs), saysAllSet: false)
     }
 
     /// The assistant takes the side of Around you's second page. Turning to Around you beside it closes the story or post

@@ -20,6 +20,7 @@ enum IdeaSentences {
     static let looking = "Looking nearby\u{2026}"
     static let stop = "Stop"
     static let town = "Town or ZIP code"
+    static let typePlace = "Type a place"
     static let find = "Look there"
     static let noLocation = "We can\u{2019}t see where you are. Type a town or ZIP code instead."
     static let noLocationForFriends = "We can\u{2019}t see where you are, so we can\u{2019}t look for plans near you."
@@ -46,7 +47,7 @@ enum IdeaSentences {
         note: nil
     )
     static let tooMany = IdeaAnswerDTO.Message(
-        title: "That\u{2019}s a lot of ideas for now.",
+        title: "That\u{2019}s a lot of ideas for now",
         line: "Try again in a little while.",
         note: nil
     )

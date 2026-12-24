@@ -88,13 +88,14 @@ struct TodayNowExtras {
 /// What needs the person, and under it what Pantopus is taking care of.
 struct TodayNowSection: View {
     let now: TodayNowExtras
+    var saysAllSet = true
     @Environment(\.placeColumnsSplit) private var twoColumns
     @Environment(\.todayScreenSpace) private var screenSpace
     @State private var care = TakenCareOfViewModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            NeedsYouNowCard(model: now.model, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
+            NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in

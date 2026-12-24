@@ -28,6 +28,8 @@ final class OneIdeaModel {
     private(set) var want: IdeaWant?
     /// What shows: an idea, or why there is none.
     private(set) var answer: IdeaAnswerDTO?
+    /// The page's title from the last answer; it stays when an idea passes.
+    private(set) var heading: String?
     /// When it came: "This is from 12:15 PM."
     private(set) var readAt: Date?
     /// "Where are you?" or "Which Springfield?", over whatever shows.
@@ -72,7 +74,7 @@ final class OneIdeaModel {
         self.locate = locate
         guard let first else { return }
         want = first.want.flatMap(IdeaWant.init(rawValue:))
-        if first.isQuestion { question = first } else { show(first) }
+        if first.isQuestion { question = first } else { put(first) }
     }
 
     /// The idea that shows, while it is true.
@@ -98,6 +100,7 @@ final class OneIdeaModel {
     /// One of the four choices, or the card's own look around.
     func ask(_ want: IdeaWant) {
         self.want = want
+        heading = nil
         place = nil
         shown = []
         if !isCard { answer = nil }
@@ -162,7 +165,7 @@ final class OneIdeaModel {
     func askWhere() {
         stop()
         forgetQuestion()
-        question = .where(want ?? .eat, heading: answer?.heading)
+        question = .where(want ?? .eat, heading: heading)
     }
 
     /// Leaves the question; what showed stays.
@@ -191,6 +194,7 @@ final class OneIdeaModel {
         shown = []
         want = nil
         answer = nil
+        heading = nil
         question = nil
         hasPassed = false
         forgetQuestion()
@@ -261,6 +265,8 @@ final class OneIdeaModel {
         }
         if fresh.isQuestion {
             question = fresh
+            // The towns stand alone: what was typed, and that the phone can't say, are behind them.
+            if fresh.state == "which" { forgetQuestion() }
             return
         }
         self.place = place
@@ -271,13 +277,23 @@ final class OneIdeaModel {
     }
 
     private func show(_ fresh: IdeaAnswerDTO) {
+        put(fresh)
+        watchTime()
+    }
+
+    private func put(_ fresh: IdeaAnswerDTO) {
         answer = fresh
+        heading = fresh.heading ?? heading
         readAt = Date()
         hasPassed = false
         settledAt = Date().addingTimeInterval(0.5)
         if let id = fresh.idea?.id, !shown.contains(id) { shown.append(id) }
+    }
+
+    /// Takes the answer away when it stops being true. A card in a conversation starts it when it comes into view.
+    func watchTime() {
         passes?.cancel()
-        guard let until = fresh.passesAt else { return }
+        guard let until = answer?.passesAt else { return }
         passes = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
             guard let self, !Task.isCancelled else { return }
@@ -285,7 +301,9 @@ final class OneIdeaModel {
             hasPassed = true
         }
     }
+}
 
+extension OneIdeaModel {
     private func fail(_ error: any Error) {
         switch error {
         case APIError.notFound:
@@ -327,7 +345,7 @@ extension IdeaAnswerDTO {
     /// The server's own question, for when the first answer didn't need to ask it.
     static func `where`(_ want: IdeaWant, heading: String?) -> IdeaAnswerDTO {
         var actions = [IdeaActionDTO(kind: .useLocation, label: "Use my location", style: "filled")]
-        if want != .friends { actions.append(IdeaActionDTO(kind: .typePlace, label: "Type a place", style: "plain")) }
+        if want != .friends { actions.append(IdeaActionDTO(kind: .typePlace, label: IdeaSentences.typePlace, style: "plain")) }
         return IdeaAnswerDTO(state: "where", want: want.rawValue, heading: heading, message: IdeaSentences.where, actions: actions)
     }
 }

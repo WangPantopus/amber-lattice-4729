@@ -19,7 +19,7 @@ struct IdeaQuestion: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(question.message?.title ?? IdeaSentences.where.title)
+                Text(title)
                     .scaledFont(21, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
@@ -36,8 +36,15 @@ struct IdeaQuestion: View {
                     .accessibilityIdentifier("idea.noLocation")
             }
             VStack(spacing: 10) {
-                ForEach((question.places ?? []).prefix(6)) { town in
-                    DecisionButton(act: Decision.Act(id: town.id, title: town.label, style: .outlined)) { model.pick(town) }
+                if !model.asksForTown {
+                    ForEach((question.places ?? []).prefix(6)) { town in
+                        DecisionButton(act: Decision.Act(id: town.id, title: town.label, style: .outlined)) { model.pick(town) }
+                    }
+                    if question.state == "which" {
+                        DecisionButton(act: Decision.Act(id: "other", title: IdeaSentences.typePlace, style: .quiet)) {
+                            model.asksForTown = true
+                        }
+                    }
                 }
                 if model.asksForTown { field }
                 ForEach(IdeaActs.shown(question.actions), id: \.self) { action in
@@ -62,6 +69,12 @@ struct IdeaQuestion: View {
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("idea.question")
+    }
+
+    /// None of the towns was the one: it asks for a place again.
+    private var title: String {
+        let asksAgain = question.state == "which" && model.asksForTown
+        return (asksAgain ? nil : question.message?.title) ?? IdeaSentences.where.title
     }
 
     private func act(_ action: IdeaActionDTO) -> Decision.Act {

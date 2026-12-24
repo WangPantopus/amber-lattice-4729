@@ -20,7 +20,7 @@ struct OneIdeaView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: model.answer?.heading ?? title, subtitle: model.answer?.near?.label, onBack: onBack)
+            TakenCareTopBar(title: model.heading ?? title, subtitle: model.answer?.near?.label, onBack: onBack)
             ScrollView {
                 WideColumns {
                     if let age {
@@ -61,8 +61,10 @@ struct OneIdeaView: View {
                 }
             } else if let trouble = model.trouble {
                 IdeaMessageCard(message: IdeaSentences.words(for: trouble)) {
-                    let again = Decision.Act(id: "again", title: IdeaSentences.tryAgain, style: .outlined, isEnabled: model.canRetry)
-                    DecisionButton(act: again) { model.tryAgain() }
+                    // Asked to wait: no button that would do nothing.
+                    if trouble != .tooMany {
+                        DecisionButton(act: Decision.Act(id: "again", title: IdeaSentences.tryAgain, style: .outlined)) { model.tryAgain() }
+                    }
                 }
             }
             status
@@ -112,7 +114,7 @@ struct OneIdeaView: View {
     @ViewBuilder private var status: some View {
         if model.isSlow, model.question == nil {
             IdeaLooking { model.stop() }
-        } else if let trouble = model.trouble, model.answer != nil, model.question == nil {
+        } else if let trouble = model.trouble, model.answer != nil || model.hasPassed, model.question == nil {
             IdeaTroubleLine(trouble: trouble)
         }
     }

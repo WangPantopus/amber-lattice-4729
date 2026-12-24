@@ -361,7 +361,8 @@ public struct ChatConversationView: View {
             run: { [weak viewModel] cardId, itemId, actionId in
                 Task { await viewModel?.runAIAction(cardId: cardId, itemId: itemId, actionId: actionId) }
             },
-            dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) }
+            dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) },
+            changeAsk: { [weak viewModel] words in viewModel?.changeAsk(words) }
         ))
         .task { await viewModel.load() }
         .onChange(of: hasLoadedContent, initial: true) { _, loaded in
@@ -394,7 +395,6 @@ public struct ChatConversationView: View {
         .sheet(isPresented: $sendItemPresented) { ChatSendItemSheet(viewModel: viewModel) }
         .sheet(isPresented: $askPresented) { ChatAskSheet(viewModel: viewModel) }
         .environment(\.chatItems, itemHandlers)
-        .environment(\.changesAsk) { [weak viewModel] words in viewModel?.changeAsk(words) }
         .sheet(isPresented: $chatMediaPickerPresented) {
             PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { media, error in
                 for item in media {

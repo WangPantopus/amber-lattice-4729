@@ -9,11 +9,6 @@
 
 import SwiftUI
 
-extension EnvironmentValues {
-    /// Puts words back in the assistant's box, not sent; nil for the person's own last question.
-    @Entry var changesAsk: ((String?) -> Void)?
-}
-
 extension ChatAIDraftCard {
     /// The assistant's `idea` card; nil when it can't be read or isn't true any more.
     init?(idea draft: [String: Any]) {
@@ -37,7 +32,7 @@ struct IdeaChatCard: View {
     @State private var model: OneIdeaModel
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
-    @Environment(\.changesAsk) private var changesAsk
+    @Environment(\.chatAIActions) private var handlers
 
     init(answer: IdeaAnswerDTO) {
         _model = State(initialValue: OneIdeaModel(first: answer))
@@ -70,6 +65,7 @@ struct IdeaChatCard: View {
                 }
             }
         }
+        .onAppear { model.watchTime() }
         .onDisappear { model.stop() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatIdeaCard")
@@ -106,8 +102,8 @@ struct IdeaChatCard: View {
 
     private func run(_ action: IdeaActionDTO) {
         switch action.known {
-        case .change: changesAsk?(nil)
-        case .ask: changesAsk?(action.text)
+        case .change: handlers.changeAsk(nil)
+        case .ask: handlers.changeAsk(action.text)
         case .tryAgain: model.tryAgain()
         case .useLocation, .typePlace: model.askWhere()
         default: IdeaOpener(tabs: tabs, openURL: openURL).run(action)
