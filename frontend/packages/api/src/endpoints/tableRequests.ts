@@ -54,6 +54,12 @@ export interface TablePreview {
   nothing_line: string;
 }
 
+export interface TablePlace { id: string; name: string; time_zone: string }
+/** Where this person may ask this business for a table; none when it can't be asked at all. Theirs alone, so never on the business's public page. */
+export async function getTablePlaces(businessId: string): Promise<{ places: TablePlace[] }> {
+  return get<{ places: TablePlace[] }>('/api/table-requests/places', { business_id: businessId }, QUIET);
+}
+
 /** Sends nothing. */
 export async function previewTable(ask: TableAsk): Promise<TablePreview> {
   return get<TablePreview>('/api/table-requests/preview', { ...ask }, QUIET);

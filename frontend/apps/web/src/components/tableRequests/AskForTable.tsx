@@ -14,12 +14,10 @@ import { LOOKS } from '@/components/dayHelp/looks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { dateFromToday, wallTime, zonedIso } from '@/components/quotes/zonedTime';
 import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
-import { TABLES_PATH } from '@/lib/takenCareOf';
+import { TABLES_PATH, useTableRequests } from '@/lib/takenCareOf';
 import { isRefusal, whyNot } from './moves';
 
 const MAYBE_ASKED = 'We don’t know yet if they were asked. Try again: they can’t be asked twice.';
-
-export interface TablePlace { id: string; name: string; time_zone: string }
 
 const FEWEST = 2;
 const MOST = 20;
@@ -29,7 +27,20 @@ const LABEL = 'mb-1.5 block text-[15px] font-semibold text-app-text';
 
 interface Wanted { planId: string | null; date: string; time: string; people: number; placeId: string }
 
-export default function AskForTable({ businessId, name, places, className = '' }: { businessId: string; name: string; places: TablePlace[]; className?: string }) {
+type TablePlace = tableRequests.TablePlace;
+
+/** On the café's page: nothing at all unless this person may ask it now. */
+export default function AskForTable({ businessId, name, className = '' }: { businessId: string; name: string; className?: string }) {
+  const { on, known } = useTableRequests();
+  const read = useQuery({
+    queryKey: ['table-places', businessId], queryFn: () => tableRequests.getTablePlaces(businessId), enabled: on && known, staleTime: 60_000, retry: false,
+  });
+  const places = on && known ? read.data?.places ?? [] : [];
+  return places.length ? <AskAt businessId={businessId} name={name} places={places} className={className} /> : null;
+}
+
+/** The button, and the sheet it opens. */
+export function AskAt({ businessId, name, places, className = '' }: { businessId: string; name: string; places: TablePlace[]; className?: string }) {
   const router = useRouter();
   const { isOnline } = useOnlineStatus();
   const [open, setOpen] = useState(false);

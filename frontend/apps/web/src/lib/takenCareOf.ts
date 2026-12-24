@@ -32,6 +32,8 @@ const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
 const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
 /** And for `home_while_away`: only whether the door is there, never whether they are away. */
 const HOME_AWAY_KEPT = 'pantopus.homeWhileAway';
+/** And for `table_requests`. */
+const TABLE_REQUESTS_KEPT = 'pantopus.tableRequests';
 
 function keptFor(key: string): string | null {
   try {
@@ -87,6 +89,8 @@ function useInnerSwitch(name: string, key: string, enabled: boolean): { on: bool
 export const useFindingThings = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('finding_things', FINDING_THINGS_KEPT, enabled);
 /** Your week (`your_week`). */
 export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);
+/** Asking a café for a table (`table_requests`). */
+export const useTableRequests = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('table_requests', TABLE_REQUESTS_KEPT, enabled);
 /** Telling a plan's group, and the forecast on Taken care of (`plan_messages`). */
 export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);
 /** Home while you're away (`home_while_away`). */
