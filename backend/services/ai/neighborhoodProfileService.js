@@ -191,6 +191,27 @@ async function geocodeToTract(lat, lng) {
   }
 }
 
+/**
+ * The medians of the Census tract a point sits in, from coordinates alone (no address, no FEMA, no Walk Score).
+ * @returns {Promise<{tract_id: string, median_year_built: number|null, median_home_value: number|null}|null>}
+ *   null when no tract covers the point or the Census has no figures for it.
+ */
+const NO_MEDIANS_MS = 10 * 60 * 1000;
+const noMedians = new Map(); // tract id -> { value, until }: the Census had nothing, or didn't answer
+
+async function getTractMedians(lat, lng) {
+  const tract = await geocodeToTractCached(lat, lng);
+  if (!tract) return null;
+  const { tractId, stateCode, countyCode } = tract;
+  if (memoGet(noMedians, tractId)) return null;
+  const acs = await fetchCensusACS(stateCode, countyCode, tractId.slice(stateCode.length + countyCode.length));
+  if (!acs) {
+    memoSet(noMedians, tractId, true, Date.now() + NO_MEDIANS_MS);
+    return null;
+  }
+  return { tract_id: tractId, median_year_built: acs.median_year_built, median_home_value: acs.median_home_value };
+}
+
 // ── Census ACS Fetch ─────────────────────────────────────────────────────
 
 /**
@@ -393,8 +414,9 @@ async function fetchFloodZone(lat, lng, { throwOnFailure = false } = {}) {
   const url = `https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?${params}`;
 
   try {
-    const { response: data, fetchedAt } = await readResponse({
-      provider: 'FEMA_NFHL', url, maxAgeMs: 90 * 86400000,
+    const { response: data, fetchedAt, stale } = await readResponse({
+      // Past 90 days FEMA is asked again; when it can't be, or is slow, the zone it gave before still answers.
+      provider: 'FEMA_NFHL', url, maxAgeMs: 90 * 86400000, allowStale: true, patienceMs: 1200,
       isUsable: (data) => !data?.error && hasData(data?.features),
       // A failure throws (every caller sharing this request sees it) and
       // each caller decides below what it means for them.
@@ -417,6 +439,7 @@ async function fetchFloodZone(lat, lng, { throwOnFailure = false } = {}) {
       flood_zone_subtype: subtype,
       flood_zone_description: zoneDescription(zone, subtype),
       fetched_at: fetchedAt || null,
+      ...(stale ? { stale: true } : {}),
     };
   } catch (err) {
     logger.warn('FEMA flood zone lookup failed', { error: err.message });
@@ -596,5 +619,6 @@ module.exports = {
   fetchCensusACS,
   fetchWalkScore,
   fetchFloodZone,
+  getTractMedians,
   FLOOD_ZONE_DESC,
 };
