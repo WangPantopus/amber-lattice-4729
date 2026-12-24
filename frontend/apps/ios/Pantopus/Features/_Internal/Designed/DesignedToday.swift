@@ -132,7 +132,7 @@ struct DesignedTodayView: View {
         }
     }
 
-    @ViewBuilder private var middle: some View {
+    private var middle: some View {
         VStack(alignment: .leading, spacing: 0) {
             switch day.middle {
             case let .needs(answer):
