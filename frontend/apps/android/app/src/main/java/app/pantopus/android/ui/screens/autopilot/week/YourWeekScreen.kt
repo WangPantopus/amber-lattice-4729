@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +44,7 @@ import app.pantopus.android.ui.screens.place.today.pageAgeWords
 import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.screens.settings.rules.CareEmpty
 import app.pantopus.android.ui.screens.settings.rules.CarePage
+import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -80,24 +80,18 @@ fun YourWeekScreen(
     }
     RefreshOnStoreChange(viewModel::recheck)
     LaunchedEffect(state.off) { if (state.off) routes.onBack() }
-    var pulled by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.page.refreshing) { if (!state.page.refreshing) pulled = false }
     val scroll = rememberScrollToTop(state.toTop)
 
     BoxWithConstraints(Modifier.fillMaxSize().restsAfterAChange(viewModel, viewModel::justChanged).testTag("week.page")) {
         val shape = WeekShape.of(state, wide = maxWidth >= BESIDE_FROM && !largestText)
         // Back from a question opened from the list goes to the list.
-        BackHandler(enabled = shape.opened && state.busy == null) { viewModel.closeQuestion() }
+        BackHandler(enabled = shape.opened && !state.holds) { viewModel.closeQuestion() }
         val week = state.week
         CarePage(
             title = week?.title ?: "Your week",
             onBack = routes.onBack,
             subtitle = week?.line,
-            refreshing = pulled && state.page.refreshing,
-            onRefresh = {
-                pulled = true
-                viewModel.load()
-            },
+            pull = rememberCarePull(state.page.refreshing, viewModel::load),
             width = if (shape.beside) BESIDE_WIDTH else COLUMN,
             scroll = scroll,
         ) {

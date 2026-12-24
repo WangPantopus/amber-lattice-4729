@@ -61,6 +61,14 @@ function timestampMicros(value) {
   return BigInt(ms) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3, 6));
 }
 
+/** Whether something from this moment is in what a member may read: someone added to a group later reads from then on. */
+function mayReadFrom(member, createdAt) {
+  if (!member?.history_from) return true;
+  const from = timestampMicros(member.history_from);
+  const at = timestampMicros(createdAt);
+  return from !== null && at !== null && at >= from;
+}
+
 // Existing message DTOs already understand read_at. A direct conversation has
 // one recipient; group reads need per-recipient semantics and stay unset.
 async function applyDirectReadReceipts(messages, viewerId, { required = false, identityUserId = viewerId } = {}) {
@@ -125,4 +133,4 @@ async function applyDirectReadReceipts(messages, viewerId, { required = false, i
   }
 }
 
-module.exports = { markChatRead, applyDirectReadReceipts, timestampMicros };
+module.exports = { markChatRead, applyDirectReadReceipts, timestampMicros, mayReadFrom };

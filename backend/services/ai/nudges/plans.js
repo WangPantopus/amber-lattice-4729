@@ -122,7 +122,7 @@ async function heatRiskDays(latitude, longitude) {
       cacheKey: `geo:${encodeGeohash(latitude, longitude, 5)}`,
       sectionId: 'heat_cold',
       ttlMs: 6 * HOUR_MS,
-      fetch: () => fetchHeatRisk(latitude, longitude),
+      fetch: () => fetchHeatRisk(latitude, longitude, { throwOnFailure: true }),
     });
     return Array.isArray(payload?.days) ? payload.days : [];
   } catch (_) {

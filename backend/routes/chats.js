@@ -18,7 +18,7 @@ const {
   serializeUserIdentityForViewer,
 } = require('../serializers/identitySerializers');
 const { verifiedResidentUserIds } = require('../utils/identityProfiles');
-const { isUnpublishedBusiness, unpublishedBusinessIds, unpublishedAmong } = require('../utils/visibilityPolicy');
+const { isUnpublishedBusiness, unpublishedAmong } = require('../utils/visibilityPolicy');
 const {
   chatAccessUnavailable,
   UNPUBLISHED_BUSINESS_REFUSAL,
@@ -49,9 +49,10 @@ const { react } = require('../services/chatReactions');
 const { clientMetadata } = require('../services/chatMetadata');
 const { chatAttachmentDetails, PREVIEWED_IMAGES } = require('../services/chatAttachments');
 const chatItems = require('../services/chatItems');
+const groupChats = require('../services/groupChats');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
-const { markChatRead, applyDirectReadReceipts, timestampMicros } = require('../services/chatReadState');
+const { markChatRead, applyDirectReadReceipts, timestampMicros, mayReadFrom } = require('../services/chatReadState');
 const { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, buildReactionSummary } = require('../services/chatSync');
 const chatRealtime = require('../services/chatRealtime');
 const syncChangedService = require('../services/syncChangedService');
@@ -61,7 +62,6 @@ const notificationService = require('../services/notificationService');
 const rateLimit = require('express-rate-limit');
 const { pipeline } = require('stream/promises');
 const { randomUUID } = require('crypto');
-const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { namesHold } = require('../utils/typedWords');
 const CHAT_DELETED_REDACT_DAYS = Math.max(parseInt(process.env.CHAT_DELETED_REDACT_DAYS || '180', 10) || 180, 1);
 const REDACTED_DELETED_MESSAGE = '[deleted message]';
@@ -184,7 +184,7 @@ const messageBurstLimiter = chatRateLimiter(5_000, 12, 'message-burst');
 // Idempotent get-or-create; UI may resolve the same peer from multiple effects — keep headroom.
 const directChatMax = Math.max(parseInt(process.env.CHAT_DIRECT_RATE_LIMIT_PER_MIN || '40', 10) || 40, 1);
 const directChatLimiter = chatRateLimiter(60_000, directChatMax, 'direct-chat');
-const groupChatLimiter = chatRateLimiter(60_000, 5, 'group-chat');
+const groupChatLimiter = chatRateLimiter(60_000, 10, 'group-chat');
 const reactionLimiter = chatRateLimiter(60_000, 60, 'reaction');
 const messageEditLimiter = chatRateLimiter(60_000, 20, 'message-edit');
 const messageDeleteLimiter = chatRateLimiter(60_000, 20, 'message-delete');
@@ -222,10 +222,18 @@ const createDirectChatSchema = Joi.object({
 });
 
 const createGroupChatSchema = Joi.object({
+  // Chosen by the app: a request sent again after a lost answer finds the group it already made.
+  id: Joi.string().uuid().optional(),
   roomName: Joi.string().min(1).max(255).required(),
   roomDescription: Joi.string().max(1000).optional(),
-  participantIds: Joi.array().items(Joi.string().uuid()).min(1).max(50).required()
+  participantIds: Joi.array().items(Joi.string().uuid()).min(1).max(groupChats.GROUP_LIMIT).required()
 });
+
+const addToGroupSchema = Joi.object({
+  userIds: Joi.array().items(Joi.string().uuid()).min(1).max(groupChats.GROUP_LIMIT),
+  // One person, as before.
+  userId: Joi.string().uuid(),
+}).xor('userIds', 'userId');
 
 const sendMessageSchema = Joi.object({
   roomId: Joi.string().uuid().required(),
@@ -314,15 +322,18 @@ async function messageWriterIdentities(message, actorUserId) {
   return (await businessMembership(message.room_id, actorUserId, message.user_id)) ? [String(message.user_id)] : null;
 }
 
-// The refusal for writing as senderUserId in a direct room with a draft or closed business, else null.
+const CLOSED_GROUP_REFUSAL = { code: 'ROOM_INACTIVE', error: 'This group was closed. You can still read earlier messages.' };
+
+// The refusal for writing as senderUserId in a closed group, or in a direct room with a draft or closed business, else null.
 async function unpublishedRoomRefusal(roomId, senderUserId) {
   const [{ data: room, error: roomError }, { data: members, error: membersError }] = await Promise.all([
-    supabaseAdmin.from('ChatRoom').select('type').eq('id', roomId).maybeSingle(),
+    supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', roomId).maybeSingle(),
     supabaseAdmin.from('ChatParticipant').select('user_id').eq('room_id', roomId).eq('is_active', true),
   ]);
   if (roomError || membersError || !Array.isArray(members)) {
     throw new Error(roomError?.message || membersError?.message || 'chat room unavailable');
   }
+  if (room?.type === 'group' && room.is_active === false) return CLOSED_GROUP_REFUSAL;
   if (room?.type !== 'direct') return null;
   return unpublishedDirectRoomRefusal(senderUserId, members.map((member) => member.user_id));
 }
@@ -581,7 +592,15 @@ async function readBusinessNotices(userId, businessUserId, roomIds) {
 }
 
 // The room's active members as the emitters below need them.
-const EMIT_MEMBER_COLUMNS = 'user_id, unread_count, user:user_id(account_type)';
+const EMIT_MEMBER_COLUMNS = 'user_id, unread_count, history_from, user:user_id(account_type)';
+
+// A room's type never changes, so one read of it serves every later signal: in a group, who else is in it needn't be
+// read each time somebody reads a message.
+const roomTypes = new Map();
+function rememberRoomType(room) {
+  roomTypes.set(String(room.id), room.type);
+  if (roomTypes.size > 5000) roomTypes.delete(roomTypes.keys().next().value);
+}
 
 async function emitNewMessage(io, { room, message, actorUserId, identityUserId, members }) {
   const { connectedUsers } = require('../socket/chatSocketio');
@@ -675,15 +694,28 @@ async function emitCommittedChatChange(io, change, prepared) {
       .eq('room_id', change.r).eq('user_id', change.u).eq('is_active', true).maybeSingle();
     return prepared?.message ? { data: prepared.message } : supabaseAdmin.from('ChatMessage').select('*').eq('id', change.m).maybeSingle();
   };
-  const [{ data: room, error: roomError }, { data: row, error }, members] = await Promise.all([
+  // Nobody is shown who has read a group, so a read there is told only to the reader's own devices (and, where a
+  // business reads, its team's). In a direct or task chat the other person sees "Read".
+  const forReader = (type) => !messageChange && type !== undefined && !['direct', 'gig'].includes(type);
+  const readMembers = async () => {
+    if (!forReader(roomTypes.get(String(change.r)))) return readChatParticipants([change.r], EMIT_MEMBER_COLUMNS);
+    const { data, error: readerError } = await supabaseAdmin.from('ChatParticipant').select(EMIT_MEMBER_COLUMNS)
+      .eq('room_id', change.r).eq('user_id', change.u).eq('is_active', true);
+    if (readerError) throw readerError;
+    return data || [];
+  };
+  const [{ data: room, error: roomError }, { data: row, error }, everyone] = await Promise.all([
     prepared?.room ? { data: prepared.room }
       : supabaseAdmin.from('ChatRoom').select('id, type, gig_id').eq('id', change.r).maybeSingle(),
     readRow(),
-    prepared?.members || readChatParticipants([change.r], EMIT_MEMBER_COLUMNS),
+    prepared?.members || readMembers(),
   ]);
   if (roomError) throw roomError;
   if (!room) return Number(change.v || 0);
+  rememberRoomType(room);
   if (error) throw error;
+  const members = forReader(room.type) ? everyone.filter((member) => String(member.user_id) === String(change.u))
+    : messageChange && row ? everyone.filter((member) => mayReadFrom(member, row.created_at)) : everyone;
   if (!messageChange) {
     // The topic event has a separate name: old clients must never apply a
     // selected-topic boundary to every message in the room.
@@ -1320,7 +1352,7 @@ router.get('/rooms', verifyToken, async (req, res) => {
 
     const [allOtherParts, { data: roomPreviews, error: previewError }, planStates] = await Promise.all([
       roomPagePeople(allRoomIds, userId),
-      supabaseAdmin.rpc('get_room_previews', { p_room_ids: allRoomIds }),
+      supabaseAdmin.rpc('get_room_previews', { p_room_ids: allRoomIds, p_user_id: userId }),
       loadPlanChatStates(roomList.map((p) => p.room)),
     ]);
 
@@ -1586,6 +1618,7 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
       room.is_active = roomIsActive(room, planStates);
     }
     const members = Array.isArray(room.participants) ? room.participants : [];
+    if (room.type === 'group') room.group = await groupChats.forViewer({ user: req.user, room, participants: members });
     const people = await loadChatPeople(members.map((p) => p.user?.id || p.user_id), { required: true });
     res.json({ room: serializeChatRoomForViewer(room, people) });
     
@@ -1710,104 +1743,50 @@ router.post('/direct', verifyToken, directChatLimiter, validate(createDirectChat
   }
 });
 
+// A refusal from services/groupChats in its own words, or `fallback` for anything unexpected.
+function sendGroupError(req, res, error, fallback) {
+  if (error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({ error: error.message, code: error.code, ...(error.extra || {}) });
+  }
+  logger.error('Group chat error', { requestId: req.requestId, userId: req.user?.id, roomId: req.params.roomId, path: req.route?.path, error: error.message });
+  return res.status(500).json({ error: fallback });
+}
+
 /**
- * POST /api/chat/group
- * Create a group chat
+ * Group chats people start themselves (services/groupChats, behind the switch `group_chats`):
+ *
+ * GET    /api/chat/group/people?roomId=                       who this person may add, and who is in that group already
+ * POST   /api/chat/group                                      { id?, roomName, participantIds }
+ * PUT    /api/chat/rooms/:roomId                              { roomName?, roomDescription? }: anyone in it
+ * POST   /api/chat/rooms/:roomId/participants                 { userIds }: anyone in it
+ * DELETE /api/chat/rooms/:roomId/participants/:participantUserId   the owner removes someone; anyone leaves
+ * DELETE /api/chat/rooms/:roomId                              the owner closes it for everyone
  */
+router.get('/group/people', verifyToken, async (req, res) => {
+  try {
+    const roomId = req.query.roomId ? String(req.query.roomId) : null;
+    if (roomId && !isUuid(roomId)) return res.status(400).json({ error: 'Invalid group' });
+    if (roomId && await refuseUnlessGroupRoom(roomId, res)) return;
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(await groupChats.people({ user: req.user, roomId }));
+  } catch (error) {
+    return sendGroupError(req, res, error, 'Failed to load people');
+  }
+});
+
 router.post('/group', verifyToken, groupChatLimiter, validate(createGroupChatSchema), async (req, res) => {
   try {
-    const userId = req.user.id;
-    const { roomName, roomDescription, participantIds } = req.body;
-
-    // Curator accounts cannot initiate group chats
-    if (req.user.accountType === 'curator') {
-      return res.status(403).json({ error: 'This account cannot send messages' });
-    }
-
-    // Ids are compared as the database returns them (lower case).
-    const otherParticipantIds = [...new Set(participantIds.map((id) => String(id).toLowerCase()))]
-      .filter((id) => id !== String(userId));
-
-    // Fail-closed checks across all invited participants, read together: no block either way, and every target
-    // exists, is not a curator account, and is not an unpublished business.
-    if (otherParticipantIds.length > 0) {
-      const [blocked, { data: targetUsers, error: targetUsersError }, unpublished] = await Promise.all([
-        blockedUserIds(userId),
-        supabaseAdmin.from('User').select('id, account_type').in('id', otherParticipantIds),
-        unpublishedBusinessIds(otherParticipantIds),
-      ]);
-      if (otherParticipantIds.some((id) => blocked.has(id))) {
-        return res.status(403).json({ error: 'Unable to message one or more selected users' });
-      }
-      if (targetUsersError) {
-        logger.error('Error verifying group chat participants', { requestId: req.requestId, userId, error: targetUsersError.message });
-        return res.status(500).json({ error: 'Failed to create group chat' });
-      }
-      const userById = new Map((targetUsers || []).map((u) => [String(u.id), u]));
-      for (const targetId of otherParticipantIds) {
-        const target = userById.get(targetId);
-        if (!target || unpublished.has(targetId)) {
-          return res.status(404).json({ error: 'One or more users were not found' });
-        }
-        if (target.account_type === 'curator') {
-          return res.status(403).json({ error: 'This account does not accept messages' });
-        }
-      }
-    }
-    
-    // Create room
-    const { data: room, error: roomError } = await supabaseAdmin
-      .from('ChatRoom')
-      .insert({
-        type: 'group',
-        name: roomName,
-        description: roomDescription
-      })
-      .select()
-      .single();
-    
-    if (roomError) {
-      logger.error('Error creating group chat', { requestId: req.requestId, userId, error: roomError.message });
-      return res.status(500).json({ error: 'Failed to create group chat' });
-    }
-    
-    // Add creator as owner
-    const participants = [
-      { room_id: room.id, user_id: userId, role: 'owner' }
-    ];
-    
-    // Add other participants
-    for (const participantId of otherParticipantIds) {
-      participants.push({
-        room_id: room.id,
-        user_id: participantId,
-        role: 'member'
-      });
-    }
-    
-    const { error: participantError } = await supabaseAdmin
-      .from('ChatParticipant')
-      .insert(participants);
-    
-    if (participantError) {
-      // Rollback room creation
-      await supabaseAdmin.from('ChatRoom').delete().eq('id', room.id);
-      logger.error('Error adding participants', { requestId: req.requestId, userId: req.user?.id, roomId: room.id, error: participantError.message });
-      return res.status(500).json({ error: 'Failed to add participants' });
-    }
-    
-    incCounter('chat.room.created', { type: 'group' });
-    logger.info('Group chat created', { requestId: req.requestId, roomId: room.id, userId, participantCount: participants.length });
-
-    res.status(201).json({
-      room: room,
-      participantCount: participants.length
+    const { id, roomName, roomDescription, participantIds } = req.body;
+    const { room, again, memberCount } = await groupChats.start({
+      user: req.user, roomId: id || randomUUID(), name: roomName, description: roomDescription, memberIds: participantIds,
     });
-    
-  } catch (err) {
-    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
-    logger.error('Group chat creation error', { requestId: req.requestId, userId: req.user?.id, error: err.message });
-    res.status(500).json({ error: 'Failed to create group chat' });
+    if (!again) {
+      incCounter('chat.room.created', { type: 'group' });
+      logger.info('Group chat created', { requestId: req.requestId, roomId: room.id, userId: req.user.id, participantCount: memberCount });
+    }
+    return res.status(201).json({ room, participantCount: memberCount });
+  } catch (error) {
+    return sendGroupError(req, res, error, 'Failed to create group chat');
   }
 });
 
@@ -1816,7 +1795,7 @@ router.post('/group', verifyToken, groupChatLimiter, validate(createGroupChatSch
  * Update room details (name, description)
  */
 /**
- * Only a group chat (type 'group') has members and a name its owner and admins manage here. A direct chat is its two
+ * Only a group chat (type 'group') has members and a name its people manage here. A direct chat is its two
  * people; a plan's chat changes only through the Plans endpoints (routes/plans.js), which keep it in step with who's
  * in; a Support Train's, a home's and a task's chat follow their own memberships.
  * Answers for the caller and returns true when the room is not a group chat (or can't be read).
@@ -1838,49 +1817,28 @@ async function refuseUnlessGroupRoom(roomId, res) {
   return false;
 }
 
-router.put('/rooms/:roomId', verifyToken, validate(updateRoomSchema), async (req, res) => {
+router.put('/rooms/:roomId', verifyToken, participantLimiter, validate(updateRoomSchema), async (req, res) => {
   try {
     const { roomId } = req.params;
-    const userId = req.user.id;
-    const { roomName, roomDescription } = req.body;
+    if (!isUuid(roomId)) return res.status(404).json({ error: 'Room not found' });
     if (await refuseUnlessGroupRoom(roomId, res)) return;
-    
-    // Verify user is owner/admin
-    const { data: participant } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('role')
-      .eq('room_id', roomId)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .is('left_at', null)
-      .single();
-    
-    if (!participant || !['owner', 'admin'].includes(participant.role)) {
-      return res.status(403).json({ error: 'Not authorized to update room' });
-    }
-    
-    const updates = {};
-    if (roomName) updates.name = roomName;
-    if (roomDescription !== undefined) updates.description = roomDescription;
-    updates.updated_at = new Date().toISOString();
-    
-    const { data, error } = await supabaseAdmin
-      .from('ChatRoom')
-      .update(updates)
-      .eq('id', roomId)
-      .select()
-      .single();
-    
-    if (error) {
-      logger.error('Error updating room', { requestId: req.requestId, userId: req.user?.id, roomId, error: error.message });
-      return res.status(500).json({ error: 'Failed to update room' });
-    }
-    
-    res.json({ room: data });
-    
-  } catch (err) {
-    logger.error('Room update error', { requestId: req.requestId, userId: req.user?.id, roomId: req.params.roomId, error: err.message });
-    res.status(500).json({ error: 'Failed to update room' });
+    const { roomName, roomDescription } = req.body;
+    return res.json({ room: await groupChats.rename({ user: req.user, roomId, name: roomName, description: roomDescription }) });
+  } catch (error) {
+    return sendGroupError(req, res, error, 'Failed to update room');
+  }
+});
+
+router.delete('/rooms/:roomId', verifyToken, participantLimiter, async (req, res) => {
+  try {
+    const { roomId } = req.params;
+    if (!isUuid(roomId)) return res.status(404).json({ error: 'Room not found' });
+    if (await refuseUnlessGroupRoom(roomId, res)) return;
+    await groupChats.close({ userId: req.user.id, roomId });
+    logger.info('Group chat closed', { requestId: req.requestId, roomId, userId: req.user.id });
+    return res.json({ message: 'Group closed' });
+  } catch (error) {
+    return sendGroupError(req, res, error, 'Failed to close the group');
   }
 });
 
@@ -2304,6 +2262,8 @@ router.get('/rooms/:roomId/messages', verifyToken, async (req, res) => {
         .limit(lim + 1);
 
       if (leftAt) q = q.lte('created_at', leftAt);
+      // Someone added to a group later reads from then on.
+      if (participant.history_from) q = q.gte('created_at', participant.history_from);
       q = applyCursorPagination(q, before, after);
       return q;
     };
@@ -2419,7 +2379,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     // (with their block checks and business identity) carry the conversation on.
     if (await isRoomClosedForWrites(roomId, room)) {
       return res.status(403).json({
-        error: room.type === 'plan' ? 'This chat has closed.' : 'This chat has closed. Message them directly to keep talking.',
+        error: room.type === 'plan' ? 'This chat has closed.' : room.type === 'group' ? 'This group was closed.'
+          : 'This chat has closed. Message them directly to keep talking.',
         code: 'ROOM_INACTIVE',
       });
     }
@@ -2754,8 +2715,8 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       ({ data: message, error } = await insertMessage(downgradedPayload));
     }
 
-    if (error?.code === 'PT403' && error.message === 'PLAN_CHAT_CLOSED') {
-      return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+    if (error?.code === 'PT403' && ['PLAN_CHAT_CLOSED', 'GROUP_CHAT_CLOSED'].includes(error.message)) {
+      return res.status(403).json({ error: error.message === 'PLAN_CHAT_CLOSED' ? 'This chat has closed.' : 'This group was closed.', code: 'ROOM_INACTIVE' });
     }
     if (error?.code === '23505' && clientMessageId) {
       // A concurrent same-scope insert may have won after the initial lookup.
@@ -2881,8 +2842,8 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
       .select()
       .single();
 
-    if (error?.code === 'PT403' && error.message === 'PLAN_CHAT_CLOSED') {
-      return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+    if (error?.code === 'PT403' && ['PLAN_CHAT_CLOSED', 'GROUP_CHAT_CLOSED'].includes(error.message)) {
+      return res.status(403).json({ error: error.message === 'PLAN_CHAT_CLOSED' ? 'This chat has closed.' : 'This group was closed.', code: 'ROOM_INACTIVE' });
     }
     if (error) {
       logger.error('Error editing message', { requestId: req.requestId, userId: req.user?.id, messageId, error: error.message });
@@ -3136,224 +3097,48 @@ router.patch('/rooms/:roomId/preferences', verifyToken, validate(chatPreferences
 
 // ============ PARTICIPANT ROUTES ============
 
-/**
- * POST /api/chat/rooms/:roomId/participants
- * Add participant to room
- */
-router.post('/rooms/:roomId/participants', verifyToken, participantLimiter, async (req, res) => {
+router.post('/rooms/:roomId/participants', verifyToken, participantLimiter, validate(addToGroupSchema), async (req, res) => {
   try {
     const { roomId } = req.params;
-    const userId = req.user.id;
-    const { userId: newUserId } = req.body;
-    
-    if (!newUserId) {
-      return res.status(400).json({ error: 'userId required' });
-    }
-    if (!isUuid(newUserId)) {
-      return res.status(400).json({ error: 'Invalid userId' });
-    }
+    const { userId: one, userIds } = req.body;
+    if (!isUuid(roomId)) return res.status(404).json({ error: 'Room not found' });
     if (await refuseUnlessGroupRoom(roomId, res)) return;
-    
-    // Verify user is owner/admin
-    const { data: participant } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('role')
-      .eq('room_id', roomId)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .is('left_at', null)
-      .single();
-    
-    if (!participant || !['owner', 'admin'].includes(participant.role)) {
-      return res.status(403).json({ error: 'Not authorized to add participants' });
-    }
+    const { added, memberCount } = await groupChats.add({ user: req.user, roomId, memberIds: userIds || [one] });
+    if (one && !added.length) return res.status(400).json({ error: 'User is already a participant' });
 
-    if (req.user.accountType === 'curator') {
-      return res.status(403).json({ error: 'This account cannot send messages' });
+    // They are in either way; without their names the app reads the group again.
+    let participants = [];
+    if (added.length) {
+      const { data, error } = await supabaseAdmin.from('ChatParticipant')
+        .select('user_id, role, joined_at, is_active, user:user_id(id, username, name, profile_picture_url)')
+        .eq('room_id', roomId).in('user_id', added);
+      if (error) logger.warn('group_chat.added_not_read', { requestId: req.requestId, roomId, error: error.message });
+      const people = await loadChatPeople(added);
+      participants = (data || []).map((row) => serializeChatParticipantForViewer(row, people));
     }
-
-    // Fail-closed block, curator, and unpublished-business checks before adding/reactivating, read together.
-    const [blocked, { data: targetUser, error: targetUserError }, unpublished] = await Promise.all([
-      isBlocked(userId, newUserId),
-      supabaseAdmin.from('User').select('id, account_type').eq('id', newUserId).maybeSingle(),
-      isUnpublishedBusiness(newUserId),
-    ]);
-    if (blocked) {
-      return res.status(403).json({ error: 'Unable to message this user' });
-    }
-    if (targetUserError || !targetUser || unpublished) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    if (targetUser.account_type === 'curator') {
-      return res.status(403).json({ error: 'This account does not accept messages' });
-    }
-    
-    const participantSelection = `*, user:user_id(id, username, name, profile_picture_url)`;
-    // Keep the existing membership row when an owner adds a departed group member again.
-    // Active duplicates still fail, and rejoining never restores an old admin role.
-    let { data: newParticipant, error } = await supabaseAdmin
-      .from('ChatParticipant')
-      .insert({
-        room_id: roomId,
-        user_id: newUserId,
-        role: 'member'
-      })
-      .select(participantSelection)
-      .single();
-
-    if (error?.code === '23505') {
-      const { data: room, error: roomError } = await supabaseAdmin
-        .from('ChatRoom').select('type').eq('id', roomId).maybeSingle();
-      if (roomError) throw roomError;
-      if (room?.type === 'group') {
-        ({ data: newParticipant, error } = await supabaseAdmin
-          .from('ChatParticipant')
-          .update({ is_active: true, left_at: null, role: 'member' })
-          .eq('room_id', roomId).eq('user_id', newUserId)
-          .eq('is_active', false).not('left_at', 'is', null)
-          .select(participantSelection).maybeSingle());
-        if (!error && !newParticipant) {
-          return res.status(400).json({ error: 'User is already a participant' });
-        }
-      }
-    }
-    
-    if (error) {
-      if (error.code === '23505') { // Unique constraint violation
-        return res.status(400).json({ error: 'User is already a participant' });
-      }
-      logger.error('Error adding participant', { requestId: req.requestId, userId: req.user?.id, roomId, error: error.message });
-      return res.status(500).json({ error: 'Failed to add participant' });
-    }
-    
-    // Create system message. The direct-room admission gate
-    // (20260916010000_direct_message_block_admission) can refuse this insert with
-    // PT403 when the room is direct and a block is active. That is the intended
-    // direction, but the result was previously discarded entirely, so record it:
-    // the participant change itself already succeeded and must still be reported.
-    // The room names the new member as the chat list does.
-    const people = await loadChatPeople([newParticipant.user?.id || newUserId]);
-    const added = chatPersonRow(newParticipant.user, people);
-    const { error: addNoticeError } = await supabaseAdmin
-      .from('ChatMessage')
-      .insert({
-        room_id: roomId,
-        user_id: userId,
-        message: `added ${added?.name || chosenUsernameOrNull(added?.username) || 'someone'}`,
-        type: 'system'
-      });
-    if (addNoticeError) {
-      logger.warn('system_message_not_recorded', {
-        requestId: req.requestId, roomId, userId, kind: 'participant_added',
-        blockedAtPersistence: addNoticeError.code === 'PT403', error: addNoticeError.message,
-      });
-    }
-
-    res.status(201).json({ participant: serializeChatParticipantForViewer(newParticipant, people) });
-    
-  } catch (err) {
-    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
-    logger.error('Add participant error', { requestId: req.requestId, userId: req.user?.id, roomId: req.params.roomId, error: err.message });
-    res.status(500).json({ error: 'Failed to add participant' });
+    return res.status(201).json({ participants, added, memberCount, ...(one ? { participant: participants[0] || null } : {}) });
+  } catch (error) {
+    return sendGroupError(req, res, error, 'Failed to add participant');
   }
 });
 
-/**
- * DELETE /api/chat/rooms/:roomId/participants/:participantUserId
- * Remove participant from room
- */
 router.delete('/rooms/:roomId/participants/:participantUserId', verifyToken, participantLimiter, async (req, res) => {
   try {
     const { roomId, participantUserId } = req.params;
-    const userId = req.user.id;
+    if (!isUuid(roomId) || !isUuid(participantUserId)) return res.status(404).json({ error: 'Not found' });
     if (await refuseUnlessGroupRoom(roomId, res)) return;
-    
-    // Check if removing self or if user is admin/owner
-    const isSelf = userId === participantUserId;
-    
-    if (!isSelf) {
-      const [{ data: participant, error: participantError }, { data: target, error: targetError }] = await Promise.all([
-        supabaseAdmin
-          .from('ChatParticipant')
-          .select('role')
-          .eq('room_id', roomId)
-          .eq('user_id', userId)
-          .eq('is_active', true)
-          .is('left_at', null)
-          .maybeSingle(),
-        supabaseAdmin
-          .from('ChatParticipant')
-          .select('role')
-          .eq('room_id', roomId)
-          .eq('user_id', participantUserId)
-          .eq('is_active', true)
-          .maybeSingle(),
-      ]);
-
-      if (participantError || targetError) {
-        logger.error('Error checking participant roles', { requestId: req.requestId, userId, roomId, error: (participantError || targetError).message });
-        return res.status(503).json({ error: 'Chat access is temporarily unavailable. Please retry.' });
-      }
-      if (!participant || !['owner', 'admin'].includes(participant.role)) {
-        return res.status(403).json({ error: 'Not authorized to remove participants' });
-      }
-      if (target?.role === 'owner' && participant.role !== 'owner') {
-        return res.status(403).json({ error: 'Only a room owner can remove an owner' });
+    const { changed } = await groupChats.remove({ userId: req.user.id, roomId, memberId: participantUserId });
+    if (changed) {
+      // Their open connections stop receiving the room's live messages now, not at the next signal.
+      const io = req.app.get('io');
+      const { connectedUsers } = require('../socket/chatSocketio');
+      for (const socketId of connectedUsers.get(participantUserId.toLowerCase()) || []) {
+        io?.sockets?.sockets?.get(socketId)?.leave(roomId);
       }
     }
-    
-    // Mark participant as inactive
-    const { data: removed, error } = await supabaseAdmin
-      .from('ChatParticipant')
-      .update({
-        is_active: false,
-        left_at: new Date().toISOString()
-      })
-      .eq('room_id', roomId)
-      .eq('user_id', participantUserId)
-      .eq('is_active', true)
-      .select('id');
-
-    if (error) {
-      logger.error('Error removing participant', { requestId: req.requestId, userId: req.user?.id, roomId, error: error.message });
-      return res.status(500).json({ error: 'Failed to remove participant' });
-    }
-    // Nobody active by that id was in the room (they already left, or never belonged): nothing changed, so nothing
-    // is posted to the room.
-    if (!Array.isArray(removed) || removed.length === 0) {
-      return res.json({ message: 'Participant removed successfully' });
-    }
-
-    // Their open connections stop receiving the room's live messages now, not at the next reconnect.
-    const io = req.app.get('io');
-    const { connectedUsers } = require('../socket/chatSocketio');
-    for (const socketId of connectedUsers.get(participantUserId) || []) {
-      io?.sockets?.sockets?.get(socketId)?.leave(roomId);
-    }
-    
-    // Create system message. Same admission gate as the add path above; a direct
-    // room under an active block refuses this with PT403. The removal already
-    // succeeded, so the denial is logged rather than surfaced to the caller.
-    const { error: removeNoticeError } = await supabaseAdmin
-      .from('ChatMessage')
-      .insert({
-        room_id: roomId,
-        user_id: userId,
-        message: isSelf ? 'left the chat' : `removed a participant`,
-        type: 'system'
-      });
-    if (removeNoticeError) {
-      logger.warn('system_message_not_recorded', {
-        requestId: req.requestId, roomId, userId, kind: isSelf ? 'participant_left' : 'participant_removed',
-        blockedAtPersistence: removeNoticeError.code === 'PT403', error: removeNoticeError.message,
-      });
-    }
-
-    res.json({ message: 'Participant removed successfully' });
-    
-  } catch (err) {
-    logger.error('Remove participant error', { requestId: req.requestId, userId: req.user?.id, roomId: req.params.roomId, error: err.message });
-    res.status(500).json({ error: 'Failed to remove participant' });
+    return res.json({ message: 'Participant removed successfully' });
+  } catch (error) {
+    return sendGroupError(req, res, error, 'Failed to remove participant');
   }
 });
 
@@ -3462,6 +3247,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         _type: 'room',
         ...(room.type === 'plan' ? { plan_id: planStates.get(room.id)?.post_id || null,
           is_active: roomIsActive(room, planStates) } : {}),
+        ...(room.type === 'group' ? { is_active: room.is_active !== false } : {}),
       };
     });
     const last = page.entries.at(-1);
@@ -3638,7 +3424,7 @@ router.get('/messages/:messageId/reactions', verifyToken, async (req, res) => {
     // Verify message exists and is not deleted
     const { data: message, error: msgErr } = await supabaseAdmin
       .from('ChatMessage')
-      .select('id, room_id')
+      .select('id, room_id, created_at')
       .eq('id', messageId)
       .eq('deleted', false)
       .maybeSingle();
@@ -3650,7 +3436,7 @@ router.get('/messages/:messageId/reactions', verifyToken, async (req, res) => {
     // Verify user is an active participant of the room
     const { data: participant } = await supabaseAdmin
       .from('ChatParticipant')
-      .select('id')
+      .select('id, history_from')
       .eq('room_id', message.room_id)
       .eq('user_id', userId)
       .eq('is_active', true)
@@ -3659,6 +3445,7 @@ router.get('/messages/:messageId/reactions', verifyToken, async (req, res) => {
     if (!participant) {
       return res.status(403).json({ error: 'Access denied' });
     }
+    if (!mayReadFrom(participant, message.created_at)) return res.status(404).json({ error: 'Message not found' });
     if (await isGigRoomClosedTo(message.room_id, userId)) {
       return res.status(403).json({ error: 'Access denied' });
     }
@@ -3719,7 +3506,7 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     // Look up the file record
     const readFile = (id) => supabaseAdmin
       .from('File')
-      .select('id, file_path, file_url, original_filename, mime_type, file_size, metadata, is_deleted, file_type, access_count')
+      .select('id, file_path, file_url, original_filename, mime_type, file_size, metadata, is_deleted, file_type, access_count, created_at')
       .eq('id', id)
       .maybeSingle();
     const { data: file, error: fileErr } = await readFile(fileId);
@@ -3744,7 +3531,7 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     const [{ data: participant, error: membershipError }, room, { data: deletedWith, error: deletedWithError }, posterRead] = await Promise.all([
       supabaseAdmin
         .from('ChatParticipant')
-        .select('id')
+        .select('id, history_from')
         .eq('room_id', roomId)
         .eq('user_id', userId)
         .eq('is_active', true)
@@ -3771,6 +3558,14 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     }
     if (!room || (await closedGigRoomIds([room], userId, actingFor ? [actingFor] : [])).size) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
+    }
+    // A file from before this person joined the group: theirs to see only where a message since then carries it.
+    if (participant && !mayReadFrom(participant, file.created_at)) {
+      const { data: sentSince, error: sentError } = await supabaseAdmin.from('ChatMessage').select('id')
+        .eq('room_id', roomId).eq('deleted', false).gte('created_at', participant.history_from)
+        .contains('attachments', JSON.stringify([{ id: file.id }])).limit(1);
+      if (sentError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
+      if (!sentSince?.length) return res.status(403).json({ error: 'Not authorized to access this file' });
     }
     if (deletedWithError) {
       logger.error('Chat file message check failed', { requestId: req.requestId, fileId, error: deletedWithError.message });

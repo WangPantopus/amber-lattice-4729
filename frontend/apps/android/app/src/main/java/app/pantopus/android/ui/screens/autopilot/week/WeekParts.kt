@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import app.pantopus.android.data.api.models.week.WeekQuestionDto
 import app.pantopus.android.data.api.models.week.WeekRowDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRows
 import app.pantopus.android.ui.components.CareTone
@@ -60,6 +62,16 @@ internal fun WeekSaid(
     viewModel: YourWeekViewModel,
     routes: YourWeekRoutes,
 ) {
+    state.unsure?.let { WeekUnsure(state.busy == YourWeekViewModel.CHECK, online, viewModel::checkAgain) }
+    if (state.others) {
+        Text(
+            "Already on the list. Someone at home added them.",
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            color = PantopusColors.appText,
+            modifier = Modifier.padding(horizontal = 2.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("week.others"),
+        )
+    }
     val added = state.week?.house?.added
     added?.line?.let { line ->
         WeekDoneCard(
@@ -69,7 +81,7 @@ internal fun WeekSaid(
             action = (if (state.busy == "undo") "Undoing…" else "Undo").takeIf { added.canUndo },
             onAction = viewModel::undo,
             problem = state.partly ?: state.problem?.takeIf { it.at == WeekPlace.Added }?.words,
-            enabled = online && state.busy == null,
+            enabled = online && !state.holds,
         )
     }
     state.asked?.let { name ->
@@ -92,6 +104,26 @@ internal fun WeekSaid(
     }
 }
 
+/** No answer came to the last tap. Asked again, it is only looked up: nothing is sent twice. */
+@Composable
+private fun WeekUnsure(
+    checking: Boolean,
+    online: Boolean,
+    onCheck: () -> Unit,
+) = CareCard(Modifier.testTag("week.unsure")) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        WeekProblemLine("We couldn't tell if that went through.")
+        CareButton(
+            if (checking) "Checking…" else "Check again",
+            onCheck,
+            Modifier.fillMaxWidth().testTag("week.checkAgain"),
+            kind = CareButtonKind.Filled,
+            enabled = online,
+            busy = checking,
+        )
+    }
+}
+
 /** The house's jobs. Once some are added, only what can still be: the rest is said above. */
 @Composable
 internal fun WeekJobs(
@@ -110,7 +142,7 @@ internal fun WeekJobs(
         onAdd = viewModel::add,
         title = house.title,
         adding = state.busy == "add",
-        enabled = online && (state.busy == null || state.busy == "add"),
+        enabled = online && state.unsure == null && (state.busy == null || state.busy == "add"),
         problem = state.partly.takeIf { house.added?.line == null } ?: state.problem?.takeIf { it.at == WeekPlace.House }?.words,
     )
 }
@@ -202,7 +234,7 @@ internal fun WeekAsked(
                     place.testTag("week.${action.kind}"),
                     kind = if (action.style == "filled") CareButtonKind.Filled else CareButtonKind.Quiet,
                     // A page can be opened offline; nothing can be sent.
-                    enabled = action.kind == YourWeekViewModel.OPEN || (online && (state.busy == null || busy)),
+                    enabled = action.kind == YourWeekViewModel.OPEN || (online && state.unsure == null && (state.busy == null || busy)),
                     busy = busy,
                 )
             }
@@ -212,11 +244,12 @@ internal fun WeekAsked(
         sent = question.message?.text,
         choose =
             if (home && question.people.size > 1) {
-                { WhoToAsk(question.people, person, enabled = state.busy == null) { viewModel.choose(question.id, it.userId) } }
+                { WhoToAsk(question.people, person, enabled = !state.holds) { viewModel.choose(question.id, it.userId) } }
             } else {
                 null
             },
         problem = state.problem?.takeIf { it.at == WeekPlace.Question && it.about?.id == question.id }?.words,
+        onSkip = viewModel::skip.takeIf { after > 0 && !state.holds },
     )
 }
 

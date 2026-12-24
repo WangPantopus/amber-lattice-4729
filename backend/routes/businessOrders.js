@@ -283,7 +283,7 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
         note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null, ...(await giftView(req)) });
     } catch (err) {
       // The request it started from is gone, or was answered: the order as it stands goes along.
-      if (!req.body?.ask_id || !['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS'].includes(err.code)) throw err;
+      if (!req.body?.ask_id || !['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code)) throw err;
       return await refusedHelp(res, err, async () => orders.viewForBusiness(order, await permsOf(req), await giftView(req)));
     }
     res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });

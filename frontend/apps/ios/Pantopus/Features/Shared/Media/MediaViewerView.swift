@@ -9,6 +9,7 @@
 //
 
 import AVKit
+import Combine
 import PDFKit
 import SwiftUI
 
@@ -243,6 +244,8 @@ private struct VideoSlideView: View {
     @State private var player: AVPlayer?
     @State private var localFile: URL?
     @State private var failed = false
+    /// Streaming a chat's video didn't work: it is fetched whole instead.
+    @State private var needsWholeFile = false
     /// Half folded like a book, an upright video is on one side of the Duo's fold; so is what shows until its shape is known.
     @State private var isUpright = true
 
@@ -257,11 +260,23 @@ private struct VideoSlideView: View {
             }
         }
         .besideFold(isUpright, at: fold)
-        .task(id: url) {
+        .task(id: needsWholeFile) {
             if player == nil {
                 do {
                     let source: URL
-                    if ChatMediaURL.isChatFile(url) {
+                    if ChatMediaURL.isChatFile(url), !needsWholeFile, let stream = await ChatMediaURL.stream(url) {
+                        // Plays from its first second while the rest arrives.
+                        let item = AVPlayerItem(asset: stream)
+                        player = AVPlayer(playerItem: item)
+                        if isActive { player?.play() }
+                        await readShape()
+                        for await status in item.publisher(for: \.status).values where status == .failed {
+                            player = nil
+                            needsWholeFile = true
+                            return
+                        }
+                        return
+                    } else if ChatMediaURL.isChatFile(url) {
                         let file = try await ChatMediaURL.download(raw: url.absoluteString, filename: "video.mp4", mimeType: "video/mp4")
                         if Task.isCancelled {
                             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())

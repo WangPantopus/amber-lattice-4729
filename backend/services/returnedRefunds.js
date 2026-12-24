@@ -23,7 +23,8 @@ const sum = (rows, of) => rows.reduce((total, row) => total + of(row), 0);
 
 /**
  * How one refund that came back stands, in cents, or null for one that didn't come back: { cents, made (reached them after all), again
- * (made again, not confirmed), settled, owed, extra (refunded beyond it), over (settled another way, and refunded as well) }. Pure.
+ * (made again, not confirmed), settled, owed, extra (refunded beyond it), gone (the same, also while Stripe hasn't confirmed it), over
+ * (settled another way, and refunded as well) }. Pure.
  */
 function standOf(refund) {
   const note = refund?.metadata?.returned;
@@ -35,7 +36,11 @@ function standOf(refund) {
   const left = cents - made - again;
   const said = note.settled ? note.settled.cents ?? left : 0;
   const settled = Math.min(left, said);
-  return { cents, made, again, settled, owed: left - settled, extra: sum((note.extra || []).filter((one) => one.status === 'succeeded'), (one) => one.cents), over: said - settled };
+  const extra = Array.isArray(note.extra) ? note.extra : [];
+  return {
+    cents, made, again, settled, owed: left - settled, extra: sum(extra.filter((one) => one.status === 'succeeded'), (one) => one.cents),
+    gone: sum(extra.filter((one) => !FAILED.includes(one.status)), (one) => one.cents), over: Math.max(0, made + said - cents),
+  };
 }
 
 /** The same for all the refunds of one payment, or null when none came back. Pure. */
@@ -43,7 +48,7 @@ function standOfAll(refunds) {
   const back = refunds.map((refund) => ({ stand: standOf(refund) })).filter(({ stand }) => stand);
   if (!back.length) return null;
   const total = (key) => sum(back, ({ stand }) => stand[key]);
-  return { cents: total('cents'), made: total('made'), again: total('again'), settled: total('settled'), owed: total('owed'), extra: total('extra'), over: total('over') };
+  return { cents: total('cents'), made: total('made'), again: total('again'), settled: total('settled'), owed: total('owed'), extra: total('extra'), gone: total('gone'), over: total('over') };
 }
 
 /** When the last of a payment's refunds that did reach the customer went to them (ms), or null. Pure. */
@@ -101,11 +106,11 @@ function customerLines(returned, refunded) {
   };
 }
 
-/** The shop's sentence about it: that this money isn't theirs to refund again, whoever asks. Pure. */
-function shopNote(returned, firstName) {
+/** The shop's sentence about it: that this money isn't theirs to refund again, whoever asks. `disputed`: the bank had or has the payment too. Pure. */
+function shopNote(returned, firstName, { disputed = false } = {}) {
   if (!returned) return null;
   const what = `The bank sent back ${money(returned.cents)} of ${/s$/i.test(firstName) ? `${firstName}'` : `${firstName}'s`} refund`;
-  if (returned.owed > 0) return `${what}. Pantopus is repaying it, so don't refund it again.`;
+  if (returned.owed > 0) return `${what}. Pantopus is ${disputed ? 'looking at' : 'repaying'} it, so don't refund it again.`;
   if (returned.again > 0) return `${what}. Pantopus is refunding it again, so don't refund it yourself.`;
   return `${what}. ${returned.settled > 0 ? 'It was settled another way' : 'Pantopus refunded it again'}, so there is nothing left to refund for it.`;
 }
