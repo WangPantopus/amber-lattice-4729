@@ -10,6 +10,7 @@
 // their own state (the Home dashboard) hear the same topics via
 // lib/syncSignals.ts. Called once, in the app shell.
 
+import { isRoomEcho } from '@/lib/chatEcho';
 import { useEffect } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/contexts/SocketContext';
@@ -87,7 +88,8 @@ export function useSyncChanged(): void {
     const changed = (payload: { topics?: unknown } | null) => {
       const topics = Array.isArray(payload?.topics) ? payload.topics.filter((t): t is string => typeof t === 'string') : [];
       topics.filter((topic) => topic !== 'chats').forEach((topic) => markTopic(client, topic));
-      if (topics.includes('chats') && !inboxRefresh) inboxRefresh = setTimeout(() => {
+      // A new message has already moved its row in the Messages list (lib/conversationEvents).
+      if (topics.includes('chats') && !isRoomEcho(topics, { newMessagesOnly: true }) && !inboxRefresh) inboxRefresh = setTimeout(() => {
         inboxRefresh = undefined;
         markTopic(client, 'chats');
       }, 500);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { authSessionMarker, getApiBaseUrl, getAuthToken, onTokenChange } from '@pantopus/api';
+import { authSessionMarker, getApiBaseUrl, getAuthToken, onTokenChange, refreshAuthSession } from '@pantopus/api';
 import { activateChatStorage, deleteChatRecords, isChatStorageCurrent, onChatHistoryRetired,
   readChatHistoryGeneration, readChatReceivedMedia, retireChatHistoryRooms, writeChatRecords } from '@/components/chat/chatStorage';
 
@@ -12,7 +12,8 @@ const goneMedia = new Set<string>();
 let downloads = 0;
 const waiting: Array<() => void> = [];
 
-async function download(url: string, signal: AbortSignal): Promise<Blob> {
+/** `started` is told when its turn comes: only then does its time count. */
+async function download(url: string, signal: AbortSignal, started: () => void = () => {}): Promise<Blob> {
   signal.throwIfAborted();
   if (downloads >= 4) await new Promise<void>((resolve, reject) => {
     const ready = () => { signal.removeEventListener('abort', cancel); resolve(); };
@@ -27,7 +28,18 @@ async function download(url: string, signal: AbortSignal): Promise<Blob> {
   else downloads++;
   try {
     signal.throwIfAborted();
-    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal });
+    started();
+    const ask = () => fetch(url, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal });
+    let response = await ask();
+    // The access cookie lasts an hour and only the API client renews it. A photo asked for first after a sleep gets
+    // this 401, which says nothing about the room: renew once and ask again before believing it.
+    if (response.status === 401) {
+      void response.body?.cancel();
+      const renewed = await refreshAuthSession({ trigger: 'response_401' });
+      signal.throwIfAborted();
+      if (renewed.status === 'transient') throw new Error('Attachment unavailable');
+      if (renewed.status === 'success') response = await ask();
+    }
     if (!response.ok) throw Object.assign(new Error('Attachment unavailable'), { status: response.status });
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || '';
     if (!passiveMedia.test(type) || Number(response.headers.get('content-length') || 0) > MAX_FILE_BYTES) {
@@ -78,7 +90,12 @@ export function useChatMedia(url: string | null | undefined, accountId?: string 
     let objectUrl: string | undefined;
     const controller = new AbortController();
     let timedOut = false;
-    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30_000);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    // A preview is small; an original can be 25 MB.
+    const startClock = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => { timedOut = true; controller.abort(); }, source.endsWith('?variant=thumbnail') ? 30_000 : 180_000);
+    };
     const marker = authSessionMarker();
     const mediaKey = `${roomId}:${source}`;
     const retireView = () => {
@@ -91,9 +108,10 @@ export function useChatMedia(url: string | null | undefined, accountId?: string 
     const stopHistory = onChatHistoryRetired((event) => {
       if (event.account !== JSON.stringify([getApiBaseUrl(), accountId])) return;
       if (event.cleared || event.rooms.includes(roomId) && (!event.messageIds || event.messageIds.includes(messageId))) retireView();
-      else if (!disposed) setVersion(value => value + 1);
+      // Something else was deleted: what is on screen stays, what is still loading starts over behind the new fence.
+      else if (!disposed && !objectUrl) setVersion(value => value + 1);
     });
-    const online = () => { if (!disposed) setVersion(value => value + 1); };
+    const online = () => { if (!disposed && !objectUrl) setVersion(value => value + 1); };
     window.addEventListener('online', online);
     setResult({ key, url: null, error: false, loading: true });
     void (async () => {
@@ -110,15 +128,20 @@ export function useChatMedia(url: string | null | undefined, accountId?: string 
       let blob: Blob | null = null;
       if (navigator.onLine) {
         try {
-          try { blob = await download(source, controller.signal); }
+          try { blob = await download(source, controller.signal, startClock); }
           catch (error) {
             // Older servers may have no thumbnail variant; the original still
             // requires its own successful authorization before it is shown.
             if ((error as { status?: number }).status !== 404 || !source.endsWith('?variant=thumbnail')) throw error;
-            blob = await download(source.split('?')[0], controller.signal);
+            blob = await download(source.split('?')[0], controller.signal, startClock);
           }
           if (!await current()) return;
-          // Quota/storage failure must not hide a freshly authorized image.
+          // Shown first, kept after: saving it (behind whatever else is being saved) is not worth waiting for, and a
+          // full disk must not hide it.
+          if (passiveMedia.test(blob.type) && blob.size <= MAX_FILE_BYTES) {
+            objectUrl = URL.createObjectURL(blob);
+            setResult({ key, url: objectUrl, error: false, loading: false });
+          }
           if (scope && generation !== null && !goneMedia.has(`${scope.account}|${roomId}:${source.split('?')[0]}`)) {
             await writeChatRecords(scope, [{ kind: 'received-media', key: mediaKey, bytes: await blob.arrayBuffer(),
               roomId, messageId, historyGeneration: generation, mimeType: blob.type }]).catch(() => {});
@@ -154,6 +177,7 @@ export function useChatMedia(url: string | null | undefined, accountId?: string 
         try { blob = await readChatReceivedMedia(scope, mediaKey); }
         catch { await deleteChatRecords(scope, [{ kind: 'received-media', key: mediaKey }]).catch(() => {}); }
       }
+      if (objectUrl) return;
       if (!await current()) return;
       if (!blob || !passiveMedia.test(blob.type) || blob.size > MAX_FILE_BYTES) throw new Error('Attachment unavailable offline');
       objectUrl = URL.createObjectURL(blob);

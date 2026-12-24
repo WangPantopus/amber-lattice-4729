@@ -1056,7 +1056,7 @@ async function request<T = any>(config: ApiRequestConfig): Promise<HttpResponse<
   const merged = withDefaults(config);
   let response: HttpResponse<T>;
   try {
-    response = await dispatchRequest(await prepareRequest(merged), earlyReadAdapter);
+    response = await dispatchRequest(await prepareRequest(merged), merged.adapter || earlyReadAdapter);
   } catch (error) {
     return handleRequestError(error);
   }
