@@ -97,8 +97,12 @@ fun MarketplaceScreen(
     // Re-fires when popping back from the compose wizard or a listing
     // detail — refresh so a just-posted listing appears (iOS onAppear).
     LaunchedEffect(Unit) {
-        if (!startsWith.isNullOrBlank() && viewModel.searchText.value.isBlank()) viewModel.setSearchText(startsWith)
-        viewModel.load()
+        if (!startsWith.isNullOrBlank() && viewModel.searchText.value.isBlank()) {
+            viewModel.setSearchText(startsWith)
+            viewModel.submitSearch()
+        } else {
+            viewModel.load()
+        }
     }
 
     val pullState = rememberPullRefreshState(refreshing = isRefreshing, onRefresh = viewModel::refresh)
