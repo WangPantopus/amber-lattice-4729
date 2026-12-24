@@ -212,7 +212,7 @@ No new tabs, on the phone or in Business Mode. The side menu gains one row, "Tak
 
 ### Dark mode
 
-Use the app's own dark colors, one for one; the screens show the result. The sky keeps its real colors. On the open Duo, a decision's page is the lighter card color, so the two pages stay apart.
+Use each app's own dark colors, one for one; the screens show the result. The website's black is a little bluer than the iPhone's, and its links use it too. The sky keeps its real colors. On the open Duo, a decision's page is the lighter card color, so the two pages stay apart.
 
 iPhone, iPad and the web follow the device today. The Android app has only its light look, and this work doesn't change that.
 
