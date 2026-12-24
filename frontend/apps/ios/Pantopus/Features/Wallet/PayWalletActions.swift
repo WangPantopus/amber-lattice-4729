@@ -181,6 +181,7 @@ struct PayWalletPersonPicker: View {
     @State private var failed = false
     @State private var search = ""
     @State private var opening: String?
+    @State private var asking: Task<Void, Never>?
     @State private var problem: String?
 
     var body: some View {
@@ -264,6 +265,8 @@ struct PayWalletPersonPicker: View {
             }
         }
         .task { await load() }
+        // Closed while it asks about someone: that answer opens nothing.
+        .onDisappear { asking?.cancel() }
         .accessibilityIdentifier("payWallet.picker")
         // On an iPad a card as tall as the people in it (a search changes nothing about it), up to the window's height.
         .presentationFitsRowsOnIPad(max(4, people.count), rowHeight: 60, rest: mode == .request ? 190 : onBusiness == nil ? 275 : 320)
@@ -282,7 +285,7 @@ struct PayWalletPersonPicker: View {
     private func personRow(_ relationship: RelationshipDTO) -> some View {
         let name = Self.name(of: relationship) ?? "Member"
         return Button {
-            Task { await open(relationship, name: name) }
+            asking = Task { await open(relationship, name: name) }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Circle()
@@ -331,6 +334,7 @@ struct PayWalletPersonPicker: View {
         defer { opening = nil }
         do {
             let moneyPeople: MoneyPeopleDTO = try await APIClient.shared.request(MoneyEndpoints.people(userId: userId))
+            guard !Task.isCancelled else { return }
             onPicked(PersonMoneyViewModel(mode: mode, otherUserId: userId, otherName: name, people: moneyPeople))
         } catch {
             problem = MoneyErrorBody.message(for: error, fallback: "Couldn't start this. Try again.")
