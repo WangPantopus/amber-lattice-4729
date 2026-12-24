@@ -405,18 +405,16 @@ private struct BusinessRefundAsk: View {
                 title: refund.label,
                 isMain: true,
                 rests: isBusy,
-                identifier: "businessOrders.refundAsk.yes",
-                action: { actions.onRefund() }
-            ))
+                identifier: "businessOrders.refundAsk.yes"
+            ) { actions.onRefund() })
         }
         if let decline = ask.decline {
             acts.append(NeedsYouActLabel(
                 title: decline.label,
                 isMain: false,
                 rests: isBusy,
-                identifier: "businessOrders.refundAsk.no",
-                action: { actions.onDeclineRefund() }
-            ))
+                identifier: "businessOrders.refundAsk.no"
+            ) { actions.onDeclineRefund() })
         }
         return acts
     }

@@ -11,26 +11,8 @@ import SwiftUI
 
 @MainActor
 struct BusinessOrdersView: View {
-    private enum Sheet: Identifiable {
-        case decline(BusinessOrderDTO)
-        case refund(BusinessOrderDTO)
-        case declineRefund(BusinessOrderDTO)
-        case stock
-        case settings
-
-        var id: String {
-            switch self {
-            case let .decline(order): "decline-\(order.id)"
-            case let .refund(order): "refund-\(order.id)"
-            case let .declineRefund(order): "declineRefund-\(order.id)"
-            case .stock: "stock"
-            case .settings: "settings"
-            }
-        }
-    }
-
     @State private var viewModel: BusinessOrdersViewModel
-    @State private var sheet: Sheet?
+    @State private var sheet: BusinessOrdersSheet?
     @State private var asksPause = false
     @State private var missed: BusinessOrderDTO?
     /// The room the tickets have, and the Duo's fold down through it: for the board on a big screen.
@@ -112,7 +94,7 @@ struct BusinessOrdersView: View {
     }
 
     @ViewBuilder
-    private func sheetBody(_ sheet: Sheet) -> some View {
+    private func sheetBody(_ sheet: BusinessOrdersSheet) -> some View {
         switch sheet {
         case let .decline(order):
             BusinessOrderDeclineSheet(order: order, viewModel: viewModel)

@@ -7,6 +7,25 @@
 
 import SwiftUI
 
+/// What can stand over the orders.
+enum BusinessOrdersSheet: Identifiable {
+    case decline(BusinessOrderDTO)
+    case refund(BusinessOrderDTO)
+    case declineRefund(BusinessOrderDTO)
+    case stock
+    case settings
+
+    var id: String {
+        switch self {
+        case let .decline(order): "decline-\(order.id)"
+        case let .refund(order): "refund-\(order.id)"
+        case let .declineRefund(order): "declineRefund-\(order.id)"
+        case .stock: "stock"
+        case .settings: "settings"
+        }
+    }
+}
+
 /// Why, what to tell the customer, and which items to stop selling.
 @MainActor
 struct BusinessOrderDeclineSheet: View {
