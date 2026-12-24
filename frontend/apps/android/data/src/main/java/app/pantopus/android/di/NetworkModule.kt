@@ -193,6 +193,7 @@ import app.pantopus.android.data.api.services.UserSocialApi
 import app.pantopus.android.data.api.services.UsersApi
 import app.pantopus.android.data.api.services.ViewingLocationApi
 import app.pantopus.android.data.api.services.WalletApi
+import app.pantopus.android.data.api.services.WeekApi
 import app.pantopus.android.data.auth.AuthInterceptor
 import app.pantopus.android.data.auth.DPoPReplayGuard
 import app.pantopus.android.data.auth.DeviceIdentityInterceptor
@@ -851,6 +852,10 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideIdeasApi(retrofit: Retrofit): IdeasApi = retrofit.create(IdeasApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideWeekApi(retrofit: Retrofit): WeekApi = retrofit.create(WeekApi::class.java)
 
     @Provides
     @Singleton

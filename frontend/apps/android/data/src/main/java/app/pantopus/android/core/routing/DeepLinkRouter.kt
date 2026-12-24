@@ -296,6 +296,9 @@ object DeepLinkRouter {
          */
         data object RulesSettings : Destination
 
+        /** `pantopus://week` and the web's `/app/today/week`: Your week (`your_week`), over Today. */
+        data object YourWeek : Destination
+
         /**
          * A14.8 — `pantopus://mailbox/vacation` opens the Vacation hold
          * screen (scheduling or active variant depending on server state
@@ -1290,8 +1293,11 @@ object DeepLinkRouter {
                 when {
                     segments.size == 1 -> Destination.TodayTab
                     segments.size == 3 && segments[1] == "around" -> Destination.AroundStory(segments[2])
+                    segments.size == 2 && segments[1] == "week" -> Destination.YourWeek
                     else -> Destination.Unknown(raw)
                 }
+            // Your week: the app's own address. `pantopus.com/week` can be a person's own ([ProfileWebLink]).
+            "week" -> if (segments.size == 1 && !scheme.startsWith("http")) Destination.YourWeek else Destination.Unknown(raw)
             // The Hub left the apps. Its web addresses open what replaced it: `/app/hub` Your Place (as on the web),
             // `/app/hub/today` the Today tab. `pantopus.com/hub` can be a person's own address ([ProfileWebLink]).
             "hub" ->

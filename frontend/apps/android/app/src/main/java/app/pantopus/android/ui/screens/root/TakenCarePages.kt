@@ -17,6 +17,8 @@ import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
+import app.pantopus.android.ui.screens.autopilot.week.YourWeekRoutes
+import app.pantopus.android.ui.screens.autopilot.week.YourWeekScreen
 import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
 import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
 import app.pantopus.android.ui.screens.plans.PlansRoutes
@@ -42,6 +44,9 @@ object TakenCarePages {
 
     /** Everything that needs the person, behind Today's "2 more". */
     const val NEEDS_YOU = "today/needs-you"
+
+    /** Your week (`your_week`), from its item in Needs you. */
+    const val WEEK = "today/week"
 }
 
 /** What the app's root needs of `taken_care_of`. Off, everything here says so, and the app is as it was. */
@@ -87,7 +92,7 @@ private fun NavHostController.openOnce(route: String) = navigate(route) { launch
  */
 private fun NavHostController.openLink(link: String) {
     val to = DeepLinkRouter.resolveString(link)
-    val route = to.planRoute() ?: takenCareLinkRoute(to)
+    val route = if (to == DeepLinkRouter.Destination.YourWeek) TakenCarePages.WEEK else to.planRoute() ?: takenCareLinkRoute(to)
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
 
@@ -137,6 +142,12 @@ fun NavGraphBuilder.takenCarePages(
     composable(TakenCarePages.EARLIER) { WhileOn(host, back) { CareEarlierScreen(host.routes) } }
     composable(TakenCarePages.NEEDS_YOU) {
         WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink) }
+    }
+    composable(TakenCarePages.WEEK) {
+        // By its own name: both switches can close it at the same moment, and the page under it stays.
+        val leave: () -> Unit = { nav.popBackStack(TakenCarePages.WEEK, inclusive = true) }
+        val routes = remember(nav) { YourWeekRoutes(leave, { nav.openOnce(TakenCarePages.LIST) }, nav::openLink) }
+        WhileOn(host, leave) { YourWeekScreen(routes) }
     }
 }
 

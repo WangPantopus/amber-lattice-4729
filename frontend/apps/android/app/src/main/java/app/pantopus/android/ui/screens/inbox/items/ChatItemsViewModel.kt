@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.inbox.items
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.chats.ChatItemActionDto
@@ -46,6 +47,9 @@ class ChatItemsViewModel
         private val readAt = mutableMapOf<String, Long?>()
         private var asking: Job? = null
 
+        /** When each message's last answer came back. */
+        private val answeredAt = mutableMapOf<String, Long>()
+
         /** A card came on screen: one the message didn't bring is asked for, a page at a time. */
         fun appeared(item: ChatItemBubble) {
             shown[item.messageId] = item.card
@@ -80,14 +84,22 @@ class ChatItemsViewModel
             input: Map<String, Any> = emptyMap(),
             onDone: () -> Unit = {},
         ) {
+            // The second of two quick taps on "I'll do it" isn't an answer to what has taken that button's place.
+            if (SystemClock.uptimeMillis() - (answeredAt[item.messageId] ?: -REST_MS) < REST_MS) return
             note(item.messageId, ChatItemAnswering(item.messageId, actionId = action.id))
             viewModelScope.launch {
                 when (val result = repo.act(item.messageId, action.id, input, item.card)) {
                     is NetworkResult.Success -> {
+                        answeredAt[item.messageId] = SystemClock.uptimeMillis()
                         note(item.messageId, null)
                         onDone()
                     }
-                    is NetworkResult.Failure -> refuse(item.messageId, result.error.message)
+                    is NetworkResult.Failure -> {
+                        // Answered, taken back or closed meanwhile: the card says how it stands now.
+                        if (result.error.code == CONFLICT) repo.read(mapOf(item.messageId to item.card))
+                        answeredAt[item.messageId] = SystemClock.uptimeMillis()
+                        refuse(item.messageId, result.error.message)
+                    }
                 }
             }
         }
@@ -128,5 +140,7 @@ class ChatItemsViewModel
         private companion object {
             const val GATHER_MS = 60L
             const val REFRESH_MS = 60_000L
+            const val REST_MS = 500L
+            const val CONFLICT = 409
         }
     }

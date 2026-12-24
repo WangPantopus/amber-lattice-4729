@@ -134,6 +134,7 @@ class NeedsYouActions internal constructor(
             TASK_DONE -> action.homeId != null && action.taskId != null
             STILL_COMING -> action.planId != null && action.coming != null
             PICKUP_DAYS -> true
+            WEEK_NOT_NOW -> action.weekId != null
             else -> false
         }
 
@@ -147,6 +148,7 @@ class NeedsYouActions internal constructor(
             // Leaving a plan tells its host: the plan's own page asks first, and so does this.
             STILL_COMING -> if (action.coming == false) onAskCantCome(item, action) else needs.stillComing(item, action)
             PICKUP_DAYS -> onPickupDays()
+            WEEK_NOT_NOW -> needs.notThisWeek(item, action)
         }
     }
 
@@ -160,7 +162,8 @@ class NeedsYouActions internal constructor(
         const val TASK_DONE = "task_done"
         const val STILL_COMING = "still_coming"
         const val PICKUP_DAYS = "pickup_days"
-        val SENDS = setOf(TASK_DONE, STILL_COMING)
+        const val WEEK_NOT_NOW = "week_not_now"
+        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW)
     }
 }
 
@@ -333,7 +336,8 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "appointment", "booking_new_time" -> PantopusIcon.CalendarCheck
         "quote" -> PantopusIcon.FileText
         "mail" -> PantopusIcon.Mail
-        "pickup_tomorrow" -> PantopusIcon.Trash2
+        "pickup_tomorrow", "home_ask_back" -> PantopusIcon.Trash2
+        "your_week" -> PantopusIcon.CalendarDays
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }
@@ -342,7 +346,7 @@ internal fun needsNowTone(type: String): CareTone =
     when (type) {
         "business_orders" -> CareTone.Business
         "order_ready" -> CareTone.Amber
-        "pickup_tomorrow" -> CareTone.Home
+        "pickup_tomorrow", "home_ask_back" -> CareTone.Home
         else -> CareTone.Sky
     }
 
@@ -375,13 +379,18 @@ fun rememberSimplerToday(
  * Two quick taps on "Done": the list moves up, or its Undo appears, under the second one. For half a second after a change
  * no tap on the page does anything, whatever it lands on; scrolling still works and nothing looks different.
  */
-internal fun Modifier.restsAfterAChange(needs: NeedsNow): Modifier =
-    pointerInput(needs) {
+internal fun Modifier.restsAfterAChange(needs: NeedsNow): Modifier = restsAfterAChange(needs, needs::justChanged)
+
+internal fun Modifier.restsAfterAChange(
+    of: Any,
+    justChanged: () -> Boolean,
+): Modifier =
+    pointerInput(of) {
         awaitPointerEventScope {
             var resting = false
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.type == PointerEventType.Press && needs.justChanged()) resting = true
+                if (event.type == PointerEventType.Press && justChanged()) resting = true
                 // Without its "up" a touch is no tap, but it can still scroll.
                 if (resting) event.changes.filter { it.changedToUp() }.forEach { it.consume() }
                 if (event.changes.none { it.pressed }) resting = false
