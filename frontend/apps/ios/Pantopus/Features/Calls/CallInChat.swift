@@ -125,7 +125,8 @@ struct ChatCallLineView: View {
 
     /// What can be done about it, in words.
     private var next: String? {
-        if line.state != "ended" { return isHere ? "Return to call" : nil }
+        if line.state != "ended", !isHere { return nil }
+        if isHere { return line.state == "ringing" && !isMine ? "Open call" : "Return to call" }
         return person == nil ? nil : isMine ? "Call again" : "Call back"
     }
 
