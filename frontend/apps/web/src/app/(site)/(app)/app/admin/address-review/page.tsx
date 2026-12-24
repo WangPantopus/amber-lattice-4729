@@ -10,8 +10,8 @@ import { formatTimeAgo } from '@pantopus/ui-utils';
 import ModalShell from '@/components/ui/ModalShell';
 import { toast } from '@/components/ui/toast-store';
 import {
-  accessNow, addressLine, decidedAs, decisions, formatDate, headline, kindLabel, personName, placeLine, proofLine, roleName,
-  sheetOf, stillLivesHere, story, warning, type Decision,
+  accessNow, addressLine, decidedAs, decisions, formatDate, headline, holdNow, kindLabel, lifting, personName, placeLine,
+  proofLine, roleName, sheetOf, stillLivesHere, story, warning, type Decision,
 } from '@/components/homes/addressReviewWording';
 
 type Case = api.admin.AddressReviewCase;
@@ -23,6 +23,7 @@ const PAGE = 50;
 const TABS: { key: Group; label: string; about: string; empty: string }[] = [
   { key: 'people', label: 'People', about: 'Someone’s place in a home waits on these.', empty: 'Nobody is waiting on a decision.' },
   { key: 'records', label: 'Addresses and records', about: 'These only record what you find. Nobody’s access changes.', empty: 'No addresses or records to look at.' },
+  { key: 'blocked', label: 'Blocked', about: 'An admin said these look wrong. Each block stays until someone lifts it here.', empty: 'Nobody is blocked.' },
 ];
 const MAY_REMOVE = new Set(['moved_out_report', 'removal_vote']);
 const statusOf = (err: any) => err?.statusCode ?? err?.status;
@@ -72,8 +73,19 @@ function saveSheet(item: Case) {
   URL.revokeObjectURL(url);
 }
 
+function OwnHomeNote({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl dark:bg-amber-950/30 dark:border-amber-800" data-testid="address-review-own-home">
+      <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0" aria-hidden />
+      <p className="text-sm text-amber-800 dark:text-amber-200">{text}</p>
+    </div>
+  );
+}
+
 function CaseDetail({ item, onDecide }: { item: Detail; onDecide: (decision: Decision) => void }) {
-  const open = item.status === 'open' || item.status === 'in_review';
+  const open = !item.hold_kept && (item.status === 'open' || item.status === 'in_review');
+  const lift = item.hold_kept ? lifting(item) : null;
+  const hold = open ? null : holdNow(item);
   const blocked = open ? warning(item) : null;
   // The server sends the household only with a case that decides something for a person.
   const access = item.household && item.person ? accessNow(item) : null;
@@ -152,14 +164,26 @@ function CaseDetail({ item, onDecide }: { item: Detail; onDecide: (decision: Dec
             <p className="text-sm font-semibold text-app-text">{decidedAs(item)}</p>
             <p className="mt-1 text-xs text-app-text-secondary">Decided by {personName(item.resolver, 'an admin')} on {formatDate(item.resolved_at)}</p>
             {item.resolution_note ? <p className="mt-2 text-sm text-app-text whitespace-pre-wrap break-words">{item.resolution_note}</p> : null}
+            {hold ? <p className="mt-2 text-sm text-app-text break-words">{hold}</p> : null}
+            {item.hold_lifted ? (
+              <div className="mt-3 pt-3 border-t border-app-border">
+                <p className="text-sm font-semibold text-app-text">The block was lifted</p>
+                <p className="mt-1 text-xs text-app-text-secondary">By {personName(item.hold_lifted.by, 'an admin')} on {formatDate(item.hold_lifted.at)}</p>
+                {item.hold_lifted.note ? <p className="mt-2 text-sm text-app-text whitespace-pre-wrap break-words">{item.hold_lifted.note}</p> : null}
+              </div>
+            ) : null}
           </div>
+          {lift && !item.can_decide ? <div className="mt-2"><OwnHomeNote text="This block is about your own home, so you can’t lift it. Another Pantopus admin has to." /></div> : lift ? (
+            <div className="mt-2 bg-app-surface border border-app-border rounded-xl p-4">
+              <p id="effect-lift" className="text-sm text-app-text break-words">{lift.effect}</p>
+              <button type="button" onClick={() => onDecide(lift)} aria-describedby="effect-lift"
+                className="mt-3 w-full py-2.5 px-4 text-sm font-semibold rounded-xl border border-app-border text-app-text hover:bg-app-hover transition">{lift.label}</button>
+            </div>
+          ) : null}
         </Section>
       ) : !item.can_decide ? (
         <Section title="Your decision">
-          <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl dark:bg-amber-950/30 dark:border-amber-800" data-testid="address-review-own-home">
-            <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0" aria-hidden />
-            <p className="text-sm text-amber-800 dark:text-amber-200">This case is about your own home, so you can’t decide it. Another Pantopus admin has to.</p>
-          </div>
+          <OwnHomeNote text="This case is about your own home, so you can’t decide it. Another Pantopus admin has to." />
         </Section>
       ) : (
         <Section title="Your decision">
@@ -192,8 +216,8 @@ function CaseDetail({ item, onDecide }: { item: Detail; onDecide: (decision: Dec
 
 /**
  * The address review queue (/api/admin/address-review): people a household turned down who proved the address, reports
- * that someone moved out, contested household votes, and the address and record checks. The open case is ?case=<id>, so
- * the alert email links to it and Back on a phone returns to the list.
+ * that someone moved out, contested household votes, the address and record checks, and the holds an admin kept. The open
+ * case is ?case=<id>, so the alert email links to it and Back on a phone returns to the list.
  */
 function AddressReview() {
   const router = useRouter();
@@ -266,7 +290,9 @@ function AddressReview() {
     setSaving(true);
     setRefusal('');
     try {
-      await api.admin.resolveAddressReviewCase(detail.id, { outcome: deciding.outcome, note: note.trim() || undefined, seen: detail.updated_at });
+      const saved = { note: note.trim() || undefined, seen: detail.updated_at };
+      if (deciding.outcome === 'lift') await api.admin.liftAddressReviewHold(detail.id, saved);
+      else await api.admin.resolveAddressReviewCase(detail.id, { outcome: deciding.outcome, ...saved });
       toast.success(deciding.done);
       setDeciding(null);
       close();
@@ -309,7 +335,7 @@ function AddressReview() {
               <KindTag item={item} />
               {stillLivesHere(item) ? <span className="text-[11px] font-bold px-2 py-1 rounded-md bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-200">They answered</span> : null}
             </span>
-            <span className="text-xs text-app-text-secondary flex-shrink-0">{formatTimeAgo(item.created_at)}</span>
+            <span className="text-xs text-app-text-secondary flex-shrink-0">{formatTimeAgo((item.hold_kept && item.resolved_at) || item.created_at)}</span>
           </span>
           <span className="block text-sm font-semibold text-app-text break-words">{headline(item)}</span>
           <span className="flex items-center justify-between gap-2 mt-2">

@@ -4,11 +4,13 @@
 // owner powers still need the address verified. Behind the home_instant_claim flag, off by default; turning it off
 // stops new claims (claim_home_private_setup reads the flag row itself). The address watch decides first: a high
 // level holds the claim until the address is proven (and opens an admin review case), a medium one gives the claim
-// 14 days to settle instead of 7, and a watch that can't read holds it too.
+// 14 days to settle instead of 7, and a watch that can't read holds it too. So does a case still in force, open or kept
+// by a reviewer, after its signals have passed, as homeListService's claim_held already says.
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const featureFlagService = require('./featureFlagService');
 const { watchResidencyRequest } = require('../utils/homeSecurityPolicy');
+const addressReviewService = require('./addressValidation/addressReviewService');
 const { validityDays } = require('../utils/verificationAge');
 
 const FLAG = 'home_instant_claim';
@@ -43,7 +45,7 @@ async function claimPrivateSetup({ homeId, user, source, skipAdminAlert = false 
     return { claimed: false, reason: 'HOME_CLAIM_UNAVAILABLE', status: 409, message: postalHold.message };
   }
   const watch = await watchResidencyRequest({ homeId, userId, source });
-  if (!watch || watch.level === 'high') {
+  if (!watch || watch.level === 'high' || await addressReviewService.watchHolds(homeId, userId).catch(() => true)) {
     return { claimed: false, reason: 'held', status: 200,
       message: 'We need to check this address first. Verify it by mail to open your household tools.' };
   }

@@ -15,7 +15,8 @@ export interface StoryItem {
 
 /** One way to decide a case: what it does to people's access and who is told, said before it's chosen. */
 export interface Decision {
-  outcome: api.admin.AddressReviewOutcome;
+  /** lift ends a hold that "It looks wrong" kept. */
+  outcome: api.admin.AddressReviewOutcome | 'lift';
   label: string;
   effect: string;
   /** It takes someone's access away. */
@@ -122,7 +123,7 @@ export function proofLine(source?: string | null, at?: string | null) {
 export function accessNow(c: Detail): { text: string; on: boolean } {
   const m = c.membership;
   if (!m) return { text: 'Isn’t in this home on Pantopus.', on: false };
-  if (m.verification_status === 'suspended_challenged') return { text: 'Access is off because the household said no. It stays off until this is decided.', on: false };
+  if (m.verification_status === 'suspended_challenged') return { text: `Access is off because the household said no.${c.trigger === 'probation_dispute' ? ' It stays off until this is decided.' : ''}`, on: false };
   if (!m.is_active || m.verification_status === 'moved_out' || m.verification_status === 'inactive') return { text: 'No longer in this home.', on: false };
   if (m.verification_status === 'verified') return { text: `Has access now (${roleName(m.role_base || m.role) || 'Member'}).`, on: true };
   return { text: 'Asked to join. No access to the household yet.', on: false };
@@ -196,10 +197,13 @@ export function story(c: Detail): StoryItem[] {
       return [{ title: 'The vote to remove them passed', at: c.created_at,
         detail: `${name} proved the address and contested the vote, so it waits for Pantopus. How anyone voted is never shown.` }];
     case 'address_watch':
-      return c.reasons.map((signal) => ({ title: typeof signal === 'string' ? SIGNALS[signal] || sentence(signal) : sentence(signal.code) }));
-    case 'postcard_report':
-      return [{ title: 'Someone at the home scanned a verification postcard and said it wasn’t theirs', at: c.created_at,
+      return c.reasons.flatMap((signal) => (typeof signal === 'string' ? [{ title: SIGNALS[signal] || sentence(signal) }] : []));
+    case 'postcard_report': {
+      const items: StoryItem[] = [{ title: 'Someone at the home scanned a verification postcard and said it wasn’t theirs', at: c.created_at,
         detail: `${name} asked for that postcard. It was canceled, so its code no longer works.` }];
+      if (c.proved_at) items.push({ title: `${name} proved this address`, at: c.proved_at });
+      return items.sort((a, b) => Date.parse(a.at || c.created_at) - Date.parse(b.at || c.created_at));
+    }
     case 'record_problem':
       return c.reasons.map((r) => (typeof r === 'object' ? recordLine(r) : { title: sentence(r) }));
     case 'floor_plan_sheet': {
@@ -223,6 +227,43 @@ export function warning(c: Detail): string | null {
   if (!c.postcard) return 'The postcard behind this case can’t be found, so the server won’t let them in on it.';
   if (!c.postcard.matches_home) return 'The postcard went to a different address than the home has now, so the server won’t let them in on it.';
   return null;
+}
+
+/** What ending a hold gives back. The same whether a case is closed or a kept hold is lifted later. */
+function holdEnds(c: Detail) {
+  const name = personName(c.person);
+  if (c.trigger === 'postcard_report') {
+    return `${name} can use the quick address check at ${homeName(c)} again, and ask for a postcard there. Nobody’s access changes, and nobody is told.`;
+  }
+  const who = c.person ? `${name}’s request` : 'requests from people new to this home';
+  if (c.home_held) return `This hold on ${name} ends, but everyone new to this home is still held, and so are they. Nobody is told.`;
+  return `The hold ends: ${who} can go ahead again if the household doesn’t answer. Nobody gets in just because you ended it, and nobody is told. Pantopus checks again then, and may open a new case.`;
+}
+
+/** What "It looks wrong" keeps: the hold as it is while the case is open. */
+function holdStays(c: Detail) {
+  const until = 'It stays until a Pantopus admin lifts it, under “Blocked”. Nobody is told.';
+  const name = personName(c.person);
+  if (c.trigger === 'postcard_report') {
+    const again = c.proved_at && !accessNow(c).on ? ` They proved this address on ${formatDate(c.proved_at)}; this also stops them from proving it by mail again.` : '';
+    return `${name} stays blocked at ${homeName(c)}: no quick address check, and no more postcards.${again} Nobody’s access changes. ${until}`;
+  }
+  if (c.person && accessNow(c).on) return `The hold on ${name} stays, but it doesn’t touch the access they have now. ${until}`;
+  return c.person
+    ? `${name} stays blocked at ${homeName(c)}: they can’t claim it, and they don’t get in when the household doesn’t answer. They can still prove the address by mail, or join if the household says yes. ${until}`
+    : `Everyone new to this home stays blocked: they can’t claim it, and they don’t get in when the household doesn’t answer. They can still prove the address by mail, or join if the household says yes. People who already live here aren’t affected. ${until}`;
+}
+
+/** The hold an admin kept, and how to end it. */
+export function lifting(c: Detail): Decision {
+  return { outcome: 'lift', label: 'Lift the block', effect: holdEnds(c), done: 'The block is lifted.' };
+}
+
+/** Whether a decided case still holds anyone, for the cases that can. */
+export function holdNow(c: Detail): string | null {
+  if (c.trigger !== 'address_watch' && c.trigger !== 'postcard_report') return null;
+  if (!c.hold_kept) return c.hold_lifted ? null : 'The hold ended with this decision.';
+  return c.person ? `${personName(c.person)} is still blocked at ${homeName(c)}.` : 'Everyone new to this home is still blocked.';
 }
 
 const RECORD_ONLY = 'Nothing changes for anyone, and nobody is told.';
@@ -270,23 +311,12 @@ export function decisions(c: Detail): Decision[] {
       { outcome: 'dismissed', label: 'Close without deciding',
         effect: `The vote is set aside, the same as “They stay”: ${name} keeps their access and is told.`, done: `Case closed. ${name} stays.` },
     ];
-    case 'address_watch': {
-      const who = c.person ? `${name}’s request` : 'requests from people new to this home';
-      const lifted = `The hold ends: ${who} can go ahead again if the household doesn’t answer. Nobody gets in just because you closed this, and nobody is told. Pantopus checks again then, and may open a new case.`;
-      return [
-        { outcome: 'approved', label: 'It looks fine', effect: lifted, done: 'Case closed. The hold has ended.' },
-        { outcome: 'rejected', label: 'It looks wrong', effect: `This does not block anyone. ${lifted} To keep the hold, leave this case open.`, done: 'Case closed. The hold has ended.' },
-        { outcome: 'dismissed', label: 'Close without deciding', effect: lifted, done: 'Case closed. The hold has ended.' },
-      ];
-    }
-    case 'postcard_report': {
-      const lifted = `${name} can use the quick address check at ${home} again. Nobody’s access changes, and nobody is told.`;
-      return [
-        { outcome: 'approved', label: 'It looks fine', effect: lifted, done: 'Case closed.' },
-        { outcome: 'rejected', label: 'It looks wrong', effect: `This does not block anyone: ${lifted} To keep them from using it, leave this case open.`, done: 'Case closed.' },
-        { outcome: 'dismissed', label: 'Close without deciding', effect: lifted, done: 'Case closed.' },
-      ];
-    }
+    case 'address_watch':
+    case 'postcard_report': return [
+      { outcome: 'approved', label: 'It looks fine', effect: holdEnds(c), done: 'Case closed. The hold has ended.' },
+      { outcome: 'rejected', label: 'It looks wrong', effect: holdStays(c), done: c.person ? `Case closed. ${name} stays blocked.` : 'Case closed. The hold stays.' },
+      { outcome: 'dismissed', label: 'Close without deciding', effect: holdEnds(c), done: 'Case closed. The hold has ended.' },
+    ];
     case 'record_problem': return [
       { outcome: 'approved', label: 'The record is wrong', effect: `Saves that you agree with them. ${RECORD_ONLY} The home’s page keeps showing what the record says.`, done: 'Saved.' },
       { outcome: 'rejected', label: 'The record is right', effect: `Saves that the record is right. ${RECORD_ONLY}`, done: 'Saved.' },
@@ -307,5 +337,6 @@ export function decisions(c: Detail): Decision[] {
 
 /** How a decided case was decided, in the words of its button. */
 export function decidedAs(c: Detail) {
-  return decisions(c).find((d) => d.outcome === c.status)?.label || words(c.status);
+  const outcome = c.hold_kept ? 'rejected' : c.status;
+  return decisions(c).find((d) => d.outcome === outcome)?.label || words(outcome);
 }
