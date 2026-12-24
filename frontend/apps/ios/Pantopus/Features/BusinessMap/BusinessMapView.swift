@@ -188,7 +188,8 @@ struct BusinessMapView: View {
         // one beside the list comes (an iPad's first moments): its last word is a height of nothing, which put the list's
         // own top line under the search box.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if $0 > 0 { headerHeight = $0 } }
-        .overlay(alignment: .topLeading) { suggestOverlay.frame(maxWidth: sides?.line) }
+        // From the top: the card first asks for more height than it takes, and a frame would centre it in that.
+        .overlay(alignment: .topLeading) { suggestOverlay.frame(maxWidth: sides?.line, alignment: .top) }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
             // content (as `ReinventedPulseSheet` notes).

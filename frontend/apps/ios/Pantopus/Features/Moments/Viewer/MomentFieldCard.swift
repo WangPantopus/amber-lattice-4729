@@ -258,7 +258,8 @@ struct MomentFixSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         // On a big screen a tap beside the sheet doesn't drop them; Cancel does.
         .keepsTypedWords(written.fix.isChanged)
-        .onAppear { typing = true }
+        // A phone's keyboard waits for a tap in the box, as it did.
+        .onAppear { if WideLayout.isBigScreen { typing = true } }
         .mailClosesOnEscape("Cancel", dropsWords: written.fix.isChanged, perform: onDone)
     }
 
