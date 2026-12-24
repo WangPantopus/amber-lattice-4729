@@ -27,6 +27,8 @@ final class PlaceDetailViewModel {
     private(set) var loadedAt: Date?
     /// Set when a pull to refresh fails while the content stays on screen.
     var refreshFailureMessage: String?
+    /// Counts the pulls to refresh and Try agains: the cards with a read of their own ask again with each.
+    private(set) var refreshes = 0
     let homeId: String
     let savedPlaceId: String?
     /// Today for the city around someone with no address yet (TABCARD 4a),
@@ -95,6 +97,8 @@ final class PlaceDetailViewModel {
         sessionScope = HomeClaimSessionScope(api: api)
         self.onStartVerify = onStartVerify
         self.onOpenVerificationStatus = onOpenVerificationStatus
+        // The first frame is the copy another page already holds, where it may show before the re-check.
+        if let copy = storedCopy { show(copy) }
     }
 
     /// Guests and service providers can't verify this address (server `verify_available`),
@@ -156,7 +160,14 @@ final class PlaceDetailViewModel {
 
     /// Pull to refresh and Try again: always fetches now.
     func refresh() async {
+        refreshes += 1
         await fetch(quietly: false, force: true)
+    }
+
+    /// An alerts check that found none says so for 30 minutes, on a page that stays open too.
+    private func markOldAlerts() {
+        guard case let .loaded(shown) = state, let marked = shown.markingAlerts(checkedAt: loadedAt) else { return }
+        state = .loaded(marked)
     }
 
     /// A change signal concerns this page's copy: one of its topics (`today`,
@@ -204,6 +215,7 @@ final class PlaceDetailViewModel {
     /// answer, and with nothing loaded the error shows.
     private func fetch(quietly: Bool, force: Bool) async {
         discardTemporaryCopy()
+        markOldAlerts()
         let revision = copyRevision
         let hadFallback = fallbackCalendar != nil
         do {

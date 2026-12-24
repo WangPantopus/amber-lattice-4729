@@ -426,9 +426,6 @@ public enum HubRoute: Hashable {
     case placePulse(homeId: String)
     /// Wedge v2 §2 — the privacy mirror: this home as a neighbor sees it.
     case privacyMirror(homeId: String)
-    /// W5 — the verify status screen (B2 pending → B3 success / B4 failed)
-    /// after a method is chosen in the verify sheet.
-    case placeVerifyStatus(homeId: String, method: PlaceVerifyMethod, address: String)
     /// FASTVERIFY — "Phone check": the texted code and the phone records' answer for this Home.
     case phoneCheck(homeId: String)
     /// FASTVERIFY — "Location check": one reading at home, with the device proof.
@@ -1381,16 +1378,18 @@ public struct HubTabRoot: View {
         return home?.roleBase == "lease_resident" || home?.occupancy?.roleBase == "lease_resident"
     }
 
-    /// A fast check passed: back to Your Place, which reads the new level.
+    /// A fast check passed: back to Your Place for this Home, which reads the new level. From the Mail tab its link
+    /// opens it on the Place tab, the check's screen leaving the mail behind it.
     @MainActor
     private func leaveFastCheck(homeId: String) {
-        HomeVerifyOptionsStore.shared.forget(homeId: homeId)
+        guard mode != .hub else { return openPlaceRoot(homeId: homeId) }
         path.removeAll { route in
             switch route {
-            case .phoneCheck, .locationCheck: true
+            case .phoneCheck, .locationCheck, .verifyResidency: true
             default: false
             }
         }
+        router.handle(path: "/place/\(homeId)")
     }
 
     /// After Add Home in two steps: Your Place for the new Home, and its verify sheet once the sheet knows its rows.
@@ -3225,13 +3224,7 @@ public struct HubTabRoot: View {
                         }
                         path.append(.postcardVerification(homeId: homeId))
                     },
-                    onGoToPlace: {
-                        HomeVerifyOptionsStore.shared.forget(homeId: homeId)
-                        path.removeAll { route in
-                            if case .verifyResidency = route { return true }
-                            return false
-                        }
-                    }
+                    onGoToPlace: { leaveFastCheck(homeId: homeId) }
                 )
             )
         case let .verifyLandlord(homeId):
@@ -4897,19 +4890,6 @@ public struct HubTabRoot: View {
                 onGoToPlace: { leaveFastCheck(homeId: homeId) },
                 onBack: { pop() }
             )
-        case let .placeVerifyStatus(homeId, method, address):
-            PlaceVerifyStatusView(
-                address: address,
-                method: method,
-                onBack: { pop() },
-                onDone: {
-                    path.removeAll { route in
-                        if case .placeVerifyStatus = route { return true }
-                        return false
-                    }
-                }
-            )
-            .id(homeId)
         case let .neighborCompose(homeId, address, recipient):
             NeighborMessageComposeView(
                 viewModel: NeighborMessageComposeViewModel(
@@ -4962,8 +4942,7 @@ public struct HubTabRoot: View {
                 onManageHomes: { path.append(.myHomes) },
                 // A new default changes where Place lands next time, not the Home on screen now.
                 onDefaultHomeChanged: { if isRoot, currentHomeId == nil { currentHomeId = homeId } },
-                // The sheet's doors open the REAL flows (Wedge Phase 2, D3);
-                // the simulated status screen stays only for previews.
+                // The sheet's doors open the REAL flows (Wedge Phase 2, D3).
                 onStartVerify: { method, _ in
                     path.append(Self.verifyRoute(method, homeId: homeId))
                 },

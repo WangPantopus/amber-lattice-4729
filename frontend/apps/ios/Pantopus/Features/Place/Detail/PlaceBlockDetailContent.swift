@@ -57,7 +57,7 @@ struct PlaceBlockDetailContent: View {
                 PlaceDetailSectionLabel(text: "Block founders")
                 if intel.tier == .t4 {
                     PlaceBlockFoundersSection(vm: founders, onMailCode: vm.mailCodeAction)
-                        .task { await founders.load() }
+                        .task(id: vm.refreshes) { await founders.load() }
                 } else {
                     PlaceLockedCard(
                         icon: .crown,

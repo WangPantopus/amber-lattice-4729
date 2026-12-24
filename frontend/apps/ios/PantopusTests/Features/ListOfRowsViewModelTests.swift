@@ -27,17 +27,17 @@ final class ListOfRowsViewModelTests: XCTestCase {
     // MARK: - MyHomesListViewModel
 
     func testMyHomesHappyPath() async {
-        SequencedURLProtocol.sequence = [
-            .status(200, body: """
+        SequencedURLProtocol.routeResponses = [
+            "/api/homes/my-homes": [.status(200, body: """
             {"homes":[
               {"id":"00000000-0000-4000-8000-000000000001","name":"Main","address":"1 Main","city":"X","state":"CA","zipcode":"90000",
                "ownership_status":"verified","is_primary_owner":true,
                "access_kind":"shared","has_home_access":true,"role_base":"owner","can_delete_home":true,
                "verification_tier":"attom","occupancy":null,"pending_claim_id":null}
             ]}
-            """),
-            .status(200, body: "{\"claims\":[]}"),
-            .status(200, body: "{\"requests\":[],\"next_cursor\":null}")
+            """)],
+            "/api/homes/my-ownership-claims": [.status(200, body: "{\"claims\":[]}")],
+            "/api/homes/my-residency": [.status(200, body: "{\"requests\":[],\"next_cursor\":null}")]
         ]
         let vm = MyHomesListViewModel(api: makeAPI(), identity: { "list-tests" }, onOpenHome: { _ in })
         await vm.load()
@@ -50,10 +50,10 @@ final class ListOfRowsViewModelTests: XCTestCase {
     }
 
     func testMyHomesEmptyState() async {
-        SequencedURLProtocol.sequence = [
-            .status(200, body: "{\"homes\":[]}"),
-            .status(200, body: "{\"claims\":[]}"),
-            .status(200, body: "{\"requests\":[],\"next_cursor\":null}")
+        SequencedURLProtocol.routeResponses = [
+            "/api/homes/my-homes": [.status(200, body: "{\"homes\":[]}")],
+            "/api/homes/my-ownership-claims": [.status(200, body: "{\"claims\":[]}")],
+            "/api/homes/my-residency": [.status(200, body: "{\"requests\":[],\"next_cursor\":null}")]
         ]
         let vm = MyHomesListViewModel(api: makeAPI(), identity: { "list-tests" }, onOpenHome: { _ in })
         await vm.load()

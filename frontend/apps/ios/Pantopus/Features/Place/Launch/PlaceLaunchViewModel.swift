@@ -135,8 +135,8 @@ final class PlaceLaunchViewModel {
     }
 
     func retryPreview() {
-        guard !isLoadingPreview, let selected else { return }
-        loadPreview(address: selected.label)
+        guard !isLoadingPreview, let lookedUpAddress else { return }
+        loadPreview(address: lookedUpAddress)
     }
 
     func prepareForAuth() -> Bool {

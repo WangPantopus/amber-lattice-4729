@@ -47,10 +47,14 @@ final class PlaceRateWatchViewModel {
                 RecordWatchEndpoints.get(homeId: homeId)
             )
             state = response.watch.map(State.loaded) ?? .none
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your watch.")
         } catch {
-            state = .error(message: "Couldn't load your watch.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            switch state {
+            case .none, .loaded: return
+            case .loading, .error:
+                state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your watch.")
+            }
         }
     }
 

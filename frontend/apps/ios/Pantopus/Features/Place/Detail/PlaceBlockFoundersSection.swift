@@ -62,10 +62,11 @@ final class PlaceBlockFoundersViewModel {
                 BlockFoundersEndpoints.status(homeId: homeId)
             )
             state = .loaded(response.block)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your block.")
         } catch {
-            state = .error(message: "Couldn't load your block.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            if case .loaded = state { return }
+            state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your block.")
         }
     }
 
@@ -108,6 +109,8 @@ final class PlaceBlockFoundersViewModel {
             inviteError = "Enter the home's street address, city, two-letter state, and ZIP."
             return
         }
+        // One real card a tap: a second tap waits for the first card's answer.
+        guard !isSending else { return }
         isSending = true
         inviteError = nil
         inviteSent = nil

@@ -78,6 +78,9 @@ struct PlaceCivicDetailContent: View {
                        election.status == .ready || election.status == .stale {
                         ElectionCard(data: data)
                         PlaceSourceNote(name: electionSource(election), asOf: nil)
+                    } else if election.status == .error {
+                        // A read that failed isn't "no election".
+                        vm.fallbackCard(election)
                     } else {
                         NoElectionCard(office: vm.section(.civicDistricts, in: intel)?.civicDistricts?.electionOffice)
                     }
@@ -267,10 +270,7 @@ private struct ElectionCard: View {
     /// Election Day arrives date-only ("2026-11-03"): read and show it as that calendar day.
     private var monthAbbrev: String {
         guard let d = PlacePresentation.parseCalendarDay(data.date) else { return "" }
-        let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "MMM"
-        return f.string(from: d).uppercased()
+        return PlaceFormatters.date("MMM", timeZone: PlaceFormatters.utc).string(from: d).uppercased()
     }
 
     private var dayNumber: String {

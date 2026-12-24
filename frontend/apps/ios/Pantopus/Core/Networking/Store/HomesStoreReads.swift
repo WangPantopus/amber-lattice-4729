@@ -27,7 +27,10 @@ enum HomesStoreReads {
             showsBeforeRecheck: gate
         )
         // Today or Place first on the bar, the next time the app opens (`RootTabOrder`).
-        if store === ScreenStore.shared { RootTabOrder.note(snapshot.value) }
+        if store === ScreenStore.shared {
+            RootTabOrder.note(snapshot.value)
+            HouseholdHomes.note(snapshot.value)
+        }
         return snapshot
     }
 

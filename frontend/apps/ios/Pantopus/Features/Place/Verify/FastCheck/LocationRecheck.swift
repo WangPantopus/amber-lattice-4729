@@ -20,7 +20,7 @@ enum LocationRecheck {
     static func runIfDue(_ options: HomeVerifyOptions, homeId: String, now: Date = Date()) async -> Bool {
         guard options.level == .fast, let fast = options.fast, fast.kind == "location" else { return false }
         let awaitingSecondDay = fast.recheckDueAt != nil && !isToday(fast.at, now: now)
-        let endingSoon = date(fast.expiresAt).map { $0.timeIntervalSince(now) < 30 * 86400 } ?? false
+        let endingSoon = PlacePresentation.parseISO(fast.expiresAt).map { $0.timeIntervalSince(now) < 30 * 86400 } ?? false
         guard awaitingSecondDay || endingSoon else { return false }
         let status = CLLocationManager().authorizationStatus
         guard status == .authorizedWhenInUse || status == .authorizedAlways else { return false }
@@ -32,15 +32,8 @@ enum LocationRecheck {
         return check.stage == .verified
     }
 
-    private static func date(_ iso: String?) -> Date? {
-        guard let iso else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-    }
-
     private static func isToday(_ iso: String?, now: Date) -> Bool {
-        guard let day = date(iso) else { return false }
+        guard let day = PlacePresentation.parseISO(iso) else { return false }
         return Calendar.current.isDate(day, inSameDayAs: now)
     }
 }

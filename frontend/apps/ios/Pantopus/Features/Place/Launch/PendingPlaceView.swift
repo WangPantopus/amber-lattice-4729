@@ -37,6 +37,7 @@ struct PendingPlaceView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .navigationTitle("Address preview")
         .accessibilityIdentifier("place.arrival")
         .task { await viewModel.loadPreview() }

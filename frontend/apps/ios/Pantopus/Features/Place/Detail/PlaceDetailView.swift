@@ -12,17 +12,25 @@
 import SwiftUI
 
 struct PlaceDetailView: View {
-    @State private var viewModel: PlaceDetailViewModel
+    @State private var kept: KeptModel<PlaceDetailViewModel>
     /// The assistant, opened from the header about this section.
     @State private var askTopic: AIAskTopic?
     /// The Today page's "Open your ballot"; without it, Back.
     var onOpenBallot: (() -> Void)?
     var onBack: () -> Void
 
-    init(viewModel: PlaceDetailViewModel, onOpenBallot: (() -> Void)? = nil, onBack: @escaping () -> Void) {
-        _viewModel = State(initialValue: viewModel)
+    init(
+        viewModel: @autoclosure @escaping @MainActor () -> PlaceDetailViewModel,
+        onOpenBallot: (() -> Void)? = nil,
+        onBack: @escaping () -> Void
+    ) {
+        _kept = State(initialValue: KeptModel(viewModel))
         self.onOpenBallot = onOpenBallot
         self.onBack = onBack
+    }
+
+    private var viewModel: PlaceDetailViewModel {
+        kept.model
     }
 
     var body: some View {
@@ -35,8 +43,10 @@ struct PlaceDetailView: View {
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .refreshFailureToast($viewModel.refreshFailureMessage)
-            .task { await viewModel.load() }
+            .refreshFailureToast(Bindable(viewModel).refreshFailureMessage)
+            // Coming back shows the last copy; the store asks again only once it is out of date.
+            .task { await viewModel.refreshIfStale() }
+            .rechecksOldAlerts(checkedAt: viewModel.group == .today ? viewModel.loadedAt : nil) { await viewModel.refreshIfStale() }
             // The home or today's conditions changed: the open page re-reads, its copy staying shown.
             .refreshesOnStoreChange(
                 affects: viewModel.isAffected(by:),
@@ -44,7 +54,7 @@ struct PlaceDetailView: View {
             ) { await viewModel.refreshIfStale() }
             .onDisappear { viewModel.discardTemporaryCopy() }
             .askPantopus($askTopic)
-            .sheet(isPresented: $viewModel.showVerify) {
+            .sheet(isPresented: Bindable(viewModel).showVerify) {
                 PlaceVerifySheet(
                     address: verifyAddress,
                     homeId: viewModel.savedPlaceId == nil ? viewModel.homeId : nil,
@@ -118,7 +128,9 @@ struct PlaceDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, Spacing.s10)
                 }
-                .refreshable { await viewModel.refresh() }
+                // Outside the pull's own task: clearing a guest's or a claimant's copy takes the pulled page away,
+                // which would cancel the read and leave the placeholder up.
+                .refreshable { await Task { await viewModel.refresh() }.value }
                 // Each page lays its sections out in two columns where two fit (`PlaceColumns`), as Your Place does:
                 // there the reading column leaves it the screen's width.
                 .placeColumnsWiden()
@@ -256,7 +268,6 @@ extension PlaceDetailViewModel {
             unavailableTitle: env.id == .yourHome ? env.unavailableReason : nil,
             chip: reading.chip,
             statusDot: reading.statusDot,
-            sparkline: false,
             inline: false,
             onTap: nil,
             onRetry: retry,
