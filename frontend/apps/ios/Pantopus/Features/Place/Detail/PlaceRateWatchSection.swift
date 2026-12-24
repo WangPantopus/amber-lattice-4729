@@ -99,8 +99,6 @@ final class PlaceRateWatchViewModel {
 
 struct RateWatchSection: View {
     let vm: PlaceRateWatchViewModel
-    /// The proof someone verified by a fast check still needs for the watch.
-    var neededProof: PlaceNeededProof?
 
     var body: some View {
         switch vm.state {
@@ -116,7 +114,16 @@ struct RateWatchSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    PlaceProofRetry(proof: neededProof) { await vm.load() }
+                    Button {
+                        Task { await vm.load() }
+                    } label: {
+                        Text("Try again")
+                            .font(.system(size: 13, weight: .semibold))
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .accessibilityIdentifier("place.tryAgain")
                 }
             }
         case .none:

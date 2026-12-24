@@ -4,10 +4,10 @@
 //
 //  A person verified by a fast check (FASTVERIFY) is refused the mail-level
 //  parts of Place (letters and passes, the fridge card, Block founders, Rate
-//  watch). Trying again can't change that, so they get the way to the proof
-//  it needs: "Mail me a code" or, while no postcard can be sent, "Add a
-//  document". Everyone else, and everyone while the switch is off, keeps
-//  today's cards and "Try again".
+//  watch). A form or "Try again" can't change that, so they get the proof
+//  it needs in place of the form: "Mail me a code" or, while no postcard can
+//  be sent, "Add a document". Everyone else, and everyone while the switch is
+//  off, keeps today's cards.
 //
 
 import SwiftUI
@@ -28,7 +28,7 @@ struct PlaceNeededProof {
     }
 }
 
-/// The whole card, where a form the server would refuse would be.
+/// The card where a form the server would refuse would be.
 struct PlaceNeededProofCard: View {
     let icon: PantopusIcon
     let title: String
@@ -36,37 +36,5 @@ struct PlaceNeededProofCard: View {
 
     var body: some View {
         PlaceLockedCard(icon: icon, title: title, reason: proof.reason, cta: proof.cta, onTap: proof.open)
-    }
-}
-
-/// The button under a Place card's load error.
-struct PlaceProofRetry: View {
-    let proof: PlaceNeededProof?
-    let retry: () async -> Void
-
-    var body: some View {
-        Button {
-            if let proof {
-                proof.open()
-            } else {
-                Task { await retry() }
-            }
-        } label: {
-            // Drawn as today's "Try again" link, so nothing moves while the switch is off.
-            Text(proof?.cta ?? "Try again")
-                .font(.system(size: 13, weight: .semibold))
-                .pointerHighlightsWords()
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.Color.primaryInk)
-        .accessibilityIdentifier(identifier)
-    }
-
-    private var identifier: String {
-        switch proof?.method {
-        case nil: "place.tryAgain"
-        case .mail: "place.mailCode"
-        default: "place.addDocument"
-        }
     }
 }

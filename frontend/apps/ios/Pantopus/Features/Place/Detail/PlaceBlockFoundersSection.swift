@@ -158,8 +158,6 @@ final class PlaceBlockFoundersViewModel {
 
 struct PlaceBlockFoundersSection: View {
     let vm: PlaceBlockFoundersViewModel
-    /// The proof someone verified by a fast check still needs for block founders.
-    var neededProof: PlaceNeededProof?
 
     var body: some View {
         switch vm.state {
@@ -173,7 +171,16 @@ struct PlaceBlockFoundersSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    PlaceProofRetry(proof: neededProof) { await vm.load() }
+                    Button {
+                        Task { await vm.load() }
+                    } label: {
+                        Text("Try again")
+                            .font(.system(size: 13, weight: .semibold))
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .accessibilityIdentifier("place.tryAgain")
                 }
             }
             .accessibilityIdentifier("place.blockFounders.error")
