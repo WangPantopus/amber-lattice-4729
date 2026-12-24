@@ -58,6 +58,7 @@ export * as gigs from './endpoints/gigs';
 export * as homes from './endpoints/homes';
 export type { MyHome, MyHomeOccupancy } from './endpoints/homes';
 export * as chat from './endpoints/chat';
+export * as calls from './endpoints/calls'; // Voice calls between two people
 export * as files from './endpoints/files';
 export * as mailbox from './endpoints/mailbox';
 export * as mailboxV2 from './endpoints/mailboxV2';
