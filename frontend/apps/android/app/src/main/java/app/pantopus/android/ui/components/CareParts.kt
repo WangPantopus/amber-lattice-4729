@@ -50,6 +50,9 @@ private const val ORDINARY_TEXT = 1.3f
 /** From here a header's button takes its own line. */
 private const val HEADER_ONE_LINE_TEXT = 1.1f
 
+/** The letters that fit on a line in a third of a phone's width. */
+private const val WORDY_LABEL = 8
+
 /** The person reads at one of the accessibility text sizes: icons give way to words and nothing sits side by side. */
 val largestText: Boolean
     @Composable
@@ -320,15 +323,24 @@ fun CareButton(
     }
 }
 
-/** Up to a few buttons side by side, sharing the width; one under another at the largest text sizes. */
+/**
+ * Up to a few buttons side by side, sharing the width; one under another at the largest text sizes. With [wordy] labels a
+ * third button goes under the first two, where its words still fit on a line.
+ */
 @Composable
 fun CareButtons(
     buttons: List<@Composable (Modifier) -> Unit>,
     modifier: Modifier = Modifier,
+    wordy: Boolean = false,
 ) {
     if (largestText) {
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             buttons.forEach { it(Modifier.fillMaxWidth()) }
+        }
+    } else if (wordy && buttons.size > 2) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CareButtons(buttons.take(2))
+            CareButtons(buttons.drop(2))
         }
     } else {
         Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -336,6 +348,9 @@ fun CareButtons(
         }
     }
 }
+
+/** Too long for a third of a phone's width, with the sign that shows while it sends. */
+fun wordyLabels(labels: List<String>): Boolean = labels.any { it.length > WORDY_LABEL }
 
 /** A page's own header: back, its name, one line under it, and one button that takes its own line when text is large. */
 @Composable
