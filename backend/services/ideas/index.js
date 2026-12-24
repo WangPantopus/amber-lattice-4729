@@ -33,6 +33,7 @@ const PLACES_MS = 3500;
 const WEATHER_MS = 2500;
 // Whether something could be ordered nearby is only a way on: it never holds up a place to eat.
 const INSTEAD_MS = 500;
+const INSTEAD_AFTER_MS = 150;
 // A plan or an event: time to get there, and still this part of the day.
 const STARTS_FROM = { minutes: 30 };
 const STARTS_TO = { hours: 6 };
@@ -117,7 +118,7 @@ const WHY_NOT = {
   dark: "It's dark or getting dark, and nothing else is on nearby.",
 };
 
-const orderInstead = async (ask) => (await ordersOn(ask.user)) && within(INSTEAD_MS, canOrderNear(ask));
+const orderInstead = (ask) => within(INSTEAD_MS, (async () => (await ordersOn(ask.user)) && canOrderNear({ ...ask, until: Date.now() + INSTEAD_MS }))());
 
 // ─── The choices ───────────────────────────────────────────────────────────
 
@@ -127,7 +128,8 @@ const CHOICES = {
     const instead = ask.user ? orderInstead(ask).catch(() => false) : false;
     const { of, failed } = await readAll({ eat: [PLACES_MS, () => toEat(ask)] }, ask.until);
     if (failed.length) return { failed };
-    const beside = (await instead) ? [button('order_instead', 'Order something to pick up')] : [];
+    // The place to eat is ready: the other look gets a moment more, never its whole time.
+    const beside = instead && (await within(INSTEAD_AFTER_MS, instead).catch(() => false)) ? [button('order_instead', 'Order something to pick up')] : [];
     const { ideas, nearest, known, unread } = of.eat;
     const sure = isNight(ask.now) ? "Nothing we're sure is open right now" : "Nothing we're sure is open nearby";
     return {
@@ -138,7 +140,7 @@ const CHOICES = {
 
   /** One order to look at. A place to eat is looked for beside it: in most towns that is the answer. */
   async order(ask) {
-    const eat = within(PLACES_MS, toEat({ ...ask, shown: [] })).catch(() => null);
+    const eat = within(Math.min(PLACES_MS, Math.max(0, ask.until - Date.now())), toEat({ ...ask, shown: [] })).catch(() => null);
     const { of, failed } = await readAll({ order: [PLACES_MS, () => toOrder(ask)] }, ask.until);
     if (failed.length) return { failed };
     const { ideas, more, seen, late } = of.order;
@@ -150,7 +152,7 @@ const CHOICES = {
     const place = seen ? null : await eat;
     return {
       ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: [button('change', 'Change my ask')],
-      nothing: () => (late ? say("That time has passed today", 'Try a later one.')
+      nothing: () => (late ? say('That time has passed today', 'Try a later one.')
         : say('Nothing we can order for you nearby', 'No shop near you takes orders on Pantopus for that right now.')),
     };
   },

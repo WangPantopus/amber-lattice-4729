@@ -273,6 +273,7 @@ const TOOL_STATUS = {
   find_recommendations: 'Looking at what people near you recommend…',
   find_around_you: 'Looking at what’s around you…',
   find_idea: 'Looking nearby…',
+  find_order: 'Looking nearby…',
   get_place_facts: 'Checking your home…',
   get_saved_place_facts: 'Checking your saved place…',
   get_today: 'Checking today…',

@@ -74,10 +74,11 @@ function wantedOrder({ words, by, most_cents: most, avoid }) {
 
 async function runOrder(args, ctx) {
   if (!ctx.ordersEnabled) return { error: "This isn't available to them yet." };
+  const leftOut = Array.isArray(args.avoid) && args.avoid.length > 5 ? { avoid_note: `Only these were left out: ${wantedOrder(args).avoid.join(', ')}. Say so, and that they should ask the shop about the rest.` } : {};
   const answer = await oneIdea({ user: ctx.user, want: 'order', shown: (args.shown || []).slice(0, 20), deviceZone: ctx.timeZone || null, order: wantedOrder(args) });
   const told = {
     state: answer.state, near: answer.near?.label || null, order: answer.idea ? orderForModel(answer.idea) : null, place_to_eat: forModel(answer.nearest),
-    says: answer.message ? [answer.message.title, answer.message.line].filter(Boolean).map((text) => (/[.?!]$/.test(text) ? text : `${text}.`)).join(' ') : null, rules: ORDER_RULES,
+    says: answer.message ? [answer.message.title, answer.message.line].filter(Boolean).map((text) => (/[.?!]$/.test(text) ? text : `${text}.`)).join(' ') : null, rules: ORDER_RULES, ...leftOut,
   };
   if (answer.state === 'unavailable') return { ...told, next: "It couldn't be checked just now. Say so; never say there is nothing." };
   if (ctx.orderCard) return { ...told, next: 'They see it as a card. Write one short sentence, without repeating the card.', draftType: 'order', draft: answer, valid: true };

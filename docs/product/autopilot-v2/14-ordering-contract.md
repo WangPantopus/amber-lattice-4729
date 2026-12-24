@@ -27,11 +27,13 @@ Anything that changes after this page is agreed is listed here with its date and
   - **With the switch off**, nothing is left on an order once its request was taken back.
 - **December 24, while building sections 4 and 5:**
   - **`by` is an hour and minutes** where the person is, "12:30" (4.1).
-  - **Wanted for much later** (4.3): when it would be ready long before `by`, a pickup time close to `by` is suggested, where the shop offers them. The link then carries `pickup_at`, which the shop's page reads already.
+  - **Wanted for much later** (4.3): when it would be ready long before `by`, a pickup time close to `by` is suggested, where the shop offers them. The link then carries `pickup_at`, which the shop's page reads already. Not for a dish that needs a choice first: its link can't carry a pickup time, so it is for now.
   - **`by_line`** in `order`: "We can't tell how long the way takes.", or `null`.
   - **`avoid` knows families:** "shellfish" leaves out what mentions shrimp or crab, "dairy" what mentions milk or cheese. It only ever leaves out more.
   - **A shop about to close** isn't suggested: it must still be able to accept and make it.
-  - **`look`** is `food`, or `shop` for something that isn't food. `care_line` is `null` then.
+  - **`look`** is `food`, or `shop` for something that isn't food. `care_line` is `null` then, unless they named something they avoid. A grocery counts as food.
+  - **`by` after midnight,** said in the evening, is tonight's: "00:00" at 6 PM.
+  - **Three are priced at a time** (4.3), until one can really be ordered. A shop that can't take this person's order at all doesn't hide the next one.
 
 ---
 
@@ -169,7 +171,7 @@ The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), the
 2. **One place of the shop:** the nearest one that sells it, **among those the checkout offers for pickup:** the ones with an address the shop shows and that are nobody's home, or its main one when there is none of these. Distance, hours, time zone and checkout are all that place's.
 3. **The dish:** can be ordered there, is in stock, has one price, and mentions nothing in `avoid`.
 4. **Priced for this person** by the checkout's own rules. If the checkout would refuse it for any reason, it isn't suggested.
-5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. At most three are priced before the answer.
+5. **Which one:** how well it fits the words, by the search that exists. Without words, whatever the shops nearby sell to eat, which is a new read. Then under 0.75 miles, under 3, under 10. Then the shop's own order of its menu, changing from day to day. Three are priced at a time, until one can be ordered or the time is up.
 6. **With `by`:** only if the shop's time to answer and its time to prepare both fit, with ten minutes to spare. When it would be ready more than 45 minutes before `by`, the last pickup time that ends before `by`, where the shop offers them. The answer adds: "We can't tell how long the way takes."
 
 **`by` has passed already:** "That time has passed today" · "Try a later one."
