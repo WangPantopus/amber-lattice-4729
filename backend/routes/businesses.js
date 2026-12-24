@@ -134,6 +134,7 @@ const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
 const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
+const soldAt = require('../services/businessCommerce/soldAt');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -399,7 +400,7 @@ const createCatalogItemSchema = Joi.object({
   gallery_file_ids: Joi.array().items(Joi.string().uuid()).max(20).optional(),
   status: Joi.string().valid(...CATALOG_ITEM_STATUSES).optional(),
   is_featured: Joi.boolean().optional(),
-  available_at_location_ids: Joi.array().items(Joi.string().uuid()).optional(),
+  available_at_location_ids: Joi.array().items(Joi.string().uuid()).unique().max(soldAt.MAX_LOCATIONS).optional(),
   tags: Joi.array().items(Joi.string().max(50)).max(20).optional(),
   details: Joi.object().optional(),
   sort_order: Joi.number().integer().min(0).optional(),
@@ -2400,7 +2401,12 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
       logger.error('Post-location-delete completeness calculation failed', { businessId, error: err.message });
     });
     await writeAuditLog(businessId, userId, 'delete_location', 'BusinessLocation', locationId, { label: removed.label });
-    res.json({ message: 'Location deleted' });
+    // What was sold only there is sold nowhere now: the owner is told, and chooses. The location is gone either way.
+    const unsold = await soldAt.leftWithout(businessId, locationId).catch((err) => {
+      logger.warn('Items of a deleted location unread', { businessId, error: err.message });
+      return 0;
+    });
+    res.json({ message: 'Location deleted', items_sold_nowhere: unsold });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
     res.status(500).json({ error: 'Failed to delete location' });
@@ -2969,7 +2975,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     }
     const pricesProblem = catalogItems.priceProblem(req.body);
     if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
-    const orderingProblem = storefrontPage.checkItem(req.body);
+    const orderingProblem = storefrontPage.checkItem(req.body) || await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (orderingProblem) return res.status(400).json(orderingProblem);
 
     const { client_request_id: requestId, ...sent } = req.body;
@@ -3104,6 +3110,8 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (placesProblem) return res.status(400).json(placesProblem);
 
     const { data: item, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
@@ -3246,7 +3254,8 @@ router.post('/:businessId/catalog/items/reorder', verifyToken, validate(catalogI
 
 /**
  * POST /:businessId/catalog/items/bulk — one change to many items, all or none.
- * Body: { item_ids, and any of status, category_id (null: none), is_featured, price_percent (with price_round_cents) }.
+ * Body: { item_ids, and any of status, category_id (null: none), is_featured, price_percent (with price_round_cents),
+ * available_at_location_ids (empty: every location) }.
  * Archiving needs catalog.manage, as archiving one does.
  */
 router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItems.bulkSchema), async (req, res) => {
@@ -3258,6 +3267,8 @@ router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItem
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (placesProblem) return res.status(400).json(placesProblem);
     const result = await catalogItems.changeItems(businessId, req.body);
     const { item_ids: _ids, ...changes } = req.body;
     await writeAuditLog(businessId, userId, 'bulk_update_catalog', 'BusinessCatalogItem', null, { count: result.updated, changes });

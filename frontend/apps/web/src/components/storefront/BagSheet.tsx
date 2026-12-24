@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, CreditCard, MapPin, Store } from 'lucide-react';
 import type { Appearance } from '@stripe/stripe-js';
-import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus/api';
+import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
@@ -16,20 +16,21 @@ import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards
 import PhoneSteps from '@/components/phone/PhoneSteps';
 import { usePhoneProof } from '@/components/phone/usePhoneProof';
 import { formatCents, requestId } from '@/components/money/money';
+import { onlyAt, placeName } from '@/components/business/shared/placeNames';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { toast } from '@/components/ui/toast-store';
 import useViewerHome from '@/hooks/useViewerHome';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself, stillSignedIn } from './asMyself';
-import { emptyBag, linesFor, setCoupon, setPickup, setQuantity } from './bag';
+import { emptyBag, linesFor, setCoupon, setLocation, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
 import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
 import Stepper from './Stepper';
-import { needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
+import { commerceAt, needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
 import { useStorefront } from './Storefront';
 import TipChips, { tipCentsOf, type Tip } from './TipChips';
 
@@ -62,14 +63,18 @@ function useSettled<T>(value: T, ms: number): T {
  * The bag and its checkout. Everything shown as money is the server's preview of this very bag; paying now puts a hold on
  * the card that the business takes when it accepts the order, and paying at pickup sends the order straight away.
  */
-export default function BagSheet({ location, onClose }: { location: BusinessLocation | null; onClose: () => void }) {
+export default function BagSheet({ onClose }: { onClose: () => void }) {
   const store = useStorefront();
   const router = useRouter();
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
   const { offerDeliveryId, wayIn, pickup } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null };
-  const commerce = store?.commerce;
+  const places = store?.places ?? [];
+  const location = store?.place ?? null;
+  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
+  const locationId = places.length > 1 ? location?.id ?? null : null;
+  const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
 
   // A sign-in that ran out while the page was open is renewed first, so its owner isn't taken for a guest.
@@ -109,8 +114,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const scheduling = canSchedule && (closedNow || (later ?? pickup !== null));
   // What this bag takes to prepare, as the last preview said (below): the times listed are ones it can have.
   const [bagPrep, setBagPrep] = useState<number | null>(null);
-  const slots = usePickupSlots(businessId, scheduling, bagPrep);
+  const slots = usePickupSlots(businessId, scheduling, bagPrep, locationId);
   const [lost, setLost] = useState<LostSlot[]>([]);
+  // Another location's times are its own.
+  useEffect(() => setLost([]), [locationId]);
   // A refusal is remembered only while the server's list could be older than it: a list read after that knows better.
   const slotsReadAt = slots.dataUpdatedAt;
   useEffect(() => {
@@ -138,7 +145,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   }, [slotGone, pickup, loseSlot]);
 
   const input = useMemo<OrderInput>(() => ({
-    location_id: null,
+    location_id: locationId,
     fulfillment_mode: 'pickup',
     payment_mode: mode,
     items: linesFor(ready),
@@ -149,7 +156,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     ...(wantsReward && !coupon && mode === 'prepaid' ? { apply_loyalty_reward: true } : {}),
     ...(giftCard && mode === 'prepaid' ? (giftCard.id ? { gift_card_id: giftCard.id } : { gift_card_code: giftCard.code }) : {}),
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
-  }), [mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
+  }), [locationId, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   const wanted = JSON.stringify(input);
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
@@ -443,6 +450,15 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
             {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && open.open) && (
               <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
             )}
+            {places.length > 1 && location && (
+              <label className="flex items-center gap-2 font-medium text-app-text">
+                <span className="shrink-0">Pick up at</span>
+                <select value={location.id} disabled={busy} data-testid="bag-place" onChange={(e) => { setLocation(businessId, e.target.value); setSlotProblem(null); setMessage(null); }}
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-app-border bg-app-surface px-3 text-sm text-app-text">
+                  {places.map((place) => <option key={place.id} value={place.id}>{placeName(place)}</option>)}
+                </select>
+              </label>
+            )}
             {location && (
               <p className="flex items-start gap-2 text-app-text-secondary">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -471,6 +487,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
               const left = line.problem ? undefined : shortOf.get(line.itemId);
               const problem = line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
                 : line.problem === 'gone' ? 'No longer on the menu'
+                  : line.problem === 'not_here' ? `Not sold here. ${onlyAt(line.item?.sold_at_location_ids, places) ?? 'It’s sold at another location'}.`
                   : line.problem === 'options_changed' ? 'Its options changed: take it out and add it again'
                     : left !== undefined ? `Only ${left} left` : null;
               return (
