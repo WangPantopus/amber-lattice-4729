@@ -43,11 +43,6 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -79,6 +74,7 @@ import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.ui.components.AvatarWithIdentityRing
 import app.pantopus.android.ui.components.IdentityPillar
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.screens.auth.sign_up.ErrorBanner
 import app.pantopus.android.ui.screens.settings.legal.LegalDocument
 import app.pantopus.android.ui.theme.MarkVariant
@@ -791,19 +787,6 @@ private fun submitSignIn(
     focusManager.clearFocus()
     signIn()
 }
-
-/**
- * A hardware keyboard's Enter runs [action] when the key comes back up, and both halves of the press stop
- * here. A field acts on Enter's key-down; once that moved focus (signing in clears it), the key-up landed on
- * the next focused control, so signing in also opened "Not you?"'s "Remove this account" dialog. The soft
- * keyboard's Next / Go still arrive as [KeyboardActions].
- */
-private fun Modifier.onHardwareEnter(action: () -> Unit): Modifier =
-    onPreviewKeyEvent { event ->
-        if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
-        if (event.type == KeyEventType.KeyUp) action()
-        true
-    }
 
 @Suppress("LongParameterList")
 @Composable

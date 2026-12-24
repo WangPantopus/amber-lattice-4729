@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.ai
 
+import app.pantopus.android.data.api.models.ideas.IdeaDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -14,6 +15,7 @@ import com.squareup.moshi.JsonClass
 data class AINeedsTodayResponse(
     val view: String? = null,
     @Json(name = "as_of") val asOf: String? = null,
+    @Json(name = "time_zone") val timeZone: String? = null,
     /** `items`, `quiet` or `partial`; only `quiet` may say that nothing waits. */
     val state: String? = null,
     val lead: AINeedsTodayItemDto? = null,
@@ -25,6 +27,8 @@ data class AINeedsTodayResponse(
     val problem: AICareWordsDto? = null,
     val elsewhere: AINeedsElsewhereDto? = null,
     @Json(name = "taking_care") val takingCare: AITakingCareLineDto? = null,
+    /** "Right now", while nothing needs them (`finding_things`; 11-finding-things-contract.md, section 7). */
+    val idea: IdeaDto? = null,
 )
 
 /** One thing that waits (section 3.1). */

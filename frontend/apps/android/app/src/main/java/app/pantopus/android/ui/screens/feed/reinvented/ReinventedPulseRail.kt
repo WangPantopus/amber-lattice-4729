@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.search.PlaceWords
 import app.pantopus.android.ui.screens.feed.living.LivingAskState
 import app.pantopus.android.ui.screens.feed.living.LivingAskViewModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -287,6 +288,7 @@ internal fun reinventedAskWords(state: LivingAskState): String? {
         state.error != null -> state.error
         state.lit == null -> heard
         q == null -> heard
+        state.shown == 0 && PlaceWords.isSomewhere(q) -> "Couldn't find “$q”. Check it, or add the town."
         headline != null -> if (state.shown > 0) "$headline · ${state.shown} lit" else headline
         state.shown == 0 -> "Nothing here for “$q”. Move the map or try other words."
         else -> "${state.shown} lit for “$q”" + if (state.more) ", and more beyond these" else ""

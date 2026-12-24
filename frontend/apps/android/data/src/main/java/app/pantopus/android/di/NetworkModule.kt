@@ -72,6 +72,7 @@ import app.pantopus.android.data.api.services.BusinessPostsApi
 import app.pantopus.android.data.api.services.BusinessQuotesApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
 import app.pantopus.android.data.api.services.BusinessesApi
+import app.pantopus.android.data.api.services.CallsApi
 import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.CatalogImportApi
 import app.pantopus.android.data.api.services.ChatApi
@@ -112,6 +113,7 @@ import app.pantopus.android.data.api.services.HomeTasksApi
 import app.pantopus.android.data.api.services.HomeVerificationApi
 import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.api.services.HubApi
+import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
 import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.ListingOffersApi
@@ -837,11 +839,18 @@ object NetworkModule {
     @Provides @Singleton
     fun provideChatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
 
+    /** Voice calls between two people. */
+    @Provides @Singleton
+    fun provideCallsApi(retrofit: Retrofit): CallsApi = retrofit.create(CallsApi::class.java)
+
     @Provides @Singleton
     fun provideChatItemApi(retrofit: Retrofit): ChatItemApi = retrofit.create(ChatItemApi::class.java)
 
     @Provides @Singleton
     fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)
+
+    @Provides @Singleton
+    fun provideIdeasApi(retrofit: Retrofit): IdeasApi = retrofit.create(IdeasApi::class.java)
 
     @Provides
     @Singleton

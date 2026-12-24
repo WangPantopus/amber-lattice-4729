@@ -82,7 +82,7 @@ class PlaceArrivalTest {
         assertTrue(PlacePendingStore.stash(suggestion, now))
         val draft = requireNotNull(PlacePendingStore.read(now))
         assertEquals(suggestion.label, draft.label)
-        assertEquals(45.6, draft.latitude, 0.0)
+        assertEquals(45.6, requireNotNull(draft.latitude), 0.0)
         assertEquals(draft, PlacePendingStore.read(now))
         assertNull(PlacePendingStore.read(now + PlacePendingStore.TTL_MS))
         assertTrue(storage.all.isEmpty())

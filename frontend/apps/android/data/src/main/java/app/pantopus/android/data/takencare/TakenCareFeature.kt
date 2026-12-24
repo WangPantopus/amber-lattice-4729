@@ -44,6 +44,9 @@ class TakenCareFeature
 
         @Volatile private var userId: String? = null
 
+        /** The server itself has said so for this account; what the phone remembers only draws the page. */
+        @Volatile private var known = false
+
         /** The simpler Today is on for the signed-in person (off while signed out). */
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
@@ -66,8 +69,9 @@ class TakenCareFeature
                 auth.state.collect { state ->
                     val id = (state as? AuthRepository.State.SignedIn)?.user?.id
                     if (id == userId) return@collect
-                    userId = id
                     reading?.cancel()
+                    known = false
+                    userId = id
                     pausedAsk.reset()
                     set(id != null && prefs.getBoolean(id, false))
                     if (id != null) refresh()
@@ -84,6 +88,7 @@ class TakenCareFeature
             val id = userId ?: return
             if (!_on.value) return
             reading?.cancel()
+            known = true
             pausedAsk.reset()
             prefs.edit().putBoolean(id, false).apply()
             set(false)
@@ -101,9 +106,18 @@ class TakenCareFeature
                     val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled ?: return@launch
                     // An account switch while the read ran: its answer isn't this account's.
                     if (userId != id) return@launch
+                    known = true
                     prefs.edit().putBoolean(id, answer).apply()
                     set(answer)
                 }
+        }
+
+        /** Whether it is on as the server said it, after the read that is out; null while that can't be read. */
+        suspend fun saidOn(): Boolean? {
+            if (!_on.value) return false
+            if (!known && reading?.isActive != true) refresh()
+            reading?.join()
+            return _on.value.takeIf { known || !it }
         }
 
         private companion object {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -31,6 +32,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +61,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedListItemDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -65,6 +69,7 @@ import app.pantopus.android.data.living.LivingConstellationsDto
 import app.pantopus.android.data.living.LivingFollowedPlaceDto
 import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.location.LocationProvider
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.feed.reinvented.MomentPicture
 import app.pantopus.android.ui.theme.PantopusColors
@@ -249,16 +254,21 @@ private fun LivingPlaceFinder(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<List<LivingFoundPlace>>(emptyList()) }
-    LaunchedEffect(text) {
-        val words = text.trim()
+    var find by remember { mutableStateOf(PlaceFind()) }
+    var tries by remember { mutableIntStateOf(0) }
+    val words = text.trim()
+    LaunchedEffect(words, tries) {
         if (words.length < 2) {
-            found = emptyList()
+            find = PlaceFind()
             return@LaunchedEffect
         }
+        // The places for the letters before stay until the new ones come, so the list doesn't blink.
+        find = find.copy(looking = true, failed = false)
         delay(FIND_WAIT_MS)
-        found = findPlaces(context, words)
+        val found = findPlaces(context, words)
+        find = PlaceFind(found.orEmpty(), answered = true, failed = found == null)
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -278,7 +288,15 @@ private fun LivingPlaceFinder(
                 singleLine = true,
                 textStyle = TextStyle(color = PantopusColors.appText, fontSize = 15.sp),
                 cursorBrush = SolidColor(PantopusColors.appText),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // The Search key puts the keyboard away, and picks the place when the words are its name.
+                keyboardActions =
+                    KeyboardActions(
+                        onSearch = {
+                            focus.clearFocus()
+                            find.places.firstOrNull { TypedWords(words).isNameOf(it.label) }?.let(onPick)
+                        },
+                    ),
                 modifier = Modifier.fillMaxWidth().testTag("reinventedPlaces.finder.field"),
                 decorationBox = { inner ->
                     Box(
@@ -294,7 +312,38 @@ private fun LivingPlaceFinder(
                     }
                 },
             )
-            found.forEach { place ->
+            FoundPlaces(find, onRetry = { tries++ }, onPick = onPick)
+        }
+    }
+}
+
+/** What the finder has for the words typed: the places, that it is still looking, or that it couldn't. */
+private data class PlaceFind(
+    val places: List<LivingFoundPlace> = emptyList(),
+    val looking: Boolean = false,
+    /** These words were looked up: with no [places] there is none by that name. */
+    val answered: Boolean = false,
+    val failed: Boolean = false,
+)
+
+@Composable
+private fun FoundPlaces(
+    find: PlaceFind,
+    onRetry: () -> Unit,
+    onPick: (LivingFoundPlace) -> Unit,
+) {
+    when {
+        find.failed -> SearchFailedLine(onRetry = onRetry, message = "Couldn't look up places.")
+        find.places.isEmpty() && find.looking -> Text("Looking…", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+        find.places.isEmpty() && find.answered ->
+            Text(
+                "No place by that name. Check the spelling, or add its state.",
+                fontSize = 13.sp,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.testTag("reinventedPlaces.finder.none"),
+            )
+        else ->
+            find.places.forEach { place ->
                 Column(
                     modifier =
                         Modifier
@@ -307,7 +356,6 @@ private fun LivingPlaceFinder(
                     if (place.line.isNotEmpty()) Text(place.line, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
                 }
             }
-        }
     }
 }
 
@@ -315,15 +363,15 @@ private const val FIND_WAIT_MS = 400L
 private const val MAX_FIND = 60
 private const val MOST_FOUND = 6
 
-/** Up to six places for [words] from the phone's own geocoder; none where the phone has no geocoder (also the Pulse lens's). */
-internal suspend fun findPlaces(
+/** Up to six places for [words] from the phone's own geocoder; null when it couldn't look, or the phone has none. */
+private suspend fun findPlaces(
     context: Context,
     words: String,
-): List<LivingFoundPlace> =
+): List<LivingFoundPlace>? =
     withContext(Dispatchers.IO) {
-        if (!Geocoder.isPresent()) return@withContext emptyList()
+        if (!Geocoder.isPresent()) return@withContext null
         val geocoder = Geocoder(context, Locale.getDefault())
-        val addresses: List<Address> =
+        val addresses: List<Address>? =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 suspendCancellableCoroutine { done ->
                     geocoder.getFromLocationName(
@@ -332,15 +380,15 @@ internal suspend fun findPlaces(
                         object : Geocoder.GeocodeListener {
                             override fun onGeocode(found: MutableList<Address>) = done.resume(found)
 
-                            override fun onError(errorMessage: String?) = done.resume(emptyList())
+                            override fun onError(errorMessage: String?) = done.resume(null)
                         },
                     )
                 }
             } else {
                 @Suppress("DEPRECATION")
-                runCatching { geocoder.getFromLocationName(words, MOST_FOUND) }.getOrNull().orEmpty()
+                runCatching { geocoder.getFromLocationName(words, MOST_FOUND).orEmpty() }.getOrNull()
             }
-        addresses.filter { it.hasLatitude() && it.hasLongitude() }.map { address ->
+        addresses?.filter { it.hasLatitude() && it.hasLongitude() }?.map { address ->
             val street = listOfNotNull(address.subThoroughfare, address.thoroughfare).joinToString(" ").trim()
             val isAddress = street.isNotEmpty()
             val label = if (isAddress) street else (address.locality ?: address.featureName ?: words)
@@ -357,7 +405,7 @@ internal suspend fun findPlaces(
                 longitude = address.longitude,
                 isAddress = isAddress,
             )
-        }.distinctBy { it.label + it.line }
+        }?.distinctBy { it.label + it.line }
     }
 
 @Composable

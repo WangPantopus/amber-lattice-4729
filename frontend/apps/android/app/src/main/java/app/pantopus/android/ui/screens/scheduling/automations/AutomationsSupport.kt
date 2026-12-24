@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.automations
 
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /**
@@ -287,13 +288,10 @@ object TemplateVariableCatalog {
 
     /** Catalog grouped + filtered by a search query (case-insensitive on label). */
     fun grouped(filter: String): List<VariableSection> {
-        val needle = filter.trim().lowercase()
+        val typed = TypedWords(filter)
         return TemplateVariable.Group.entries.mapNotNull { group ->
             val items =
-                all.filter { variable ->
-                    variable.group == group &&
-                        (needle.isEmpty() || variable.label.lowercase().contains(needle) || variable.key.contains(needle))
-                }
+                all.filter { variable -> variable.group == group && typed.foundIn(variable.label, variable.key) }
             if (items.isEmpty()) null else VariableSection(group, items)
         }
     }

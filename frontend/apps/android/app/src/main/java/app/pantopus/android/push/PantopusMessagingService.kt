@@ -17,6 +17,7 @@ import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreTopics
 import app.pantopus.android.data.store.isConnectionNotice
+import app.pantopus.android.ui.screens.calls.CallManager
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
@@ -73,6 +74,8 @@ class PantopusMessagingService : FirebaseMessagingService() {
 
     @Inject lateinit var liveCards: dagger.Lazy<LiveCards>
 
+    @Inject lateinit var callManager: dagger.Lazy<CallManager>
+
     // FCM invokes Service callbacks on the main thread. Hop off it
     // before doing IO so the binder thread is freed quickly.
     // Not cancelled in onDestroy: a token registration or sign-in refresh cut half-way can lose a rotated token.
@@ -102,6 +105,7 @@ class PantopusMessagingService : FirebaseMessagingService() {
                 .onFailure { Timber.w(it, "device re-registration after FCM rotation failed") }
             // The cards on the lock screen are reached by this token too.
             liveCards.get().resume()
+            callManager.get().tokenChanged()
         }
     }
 
@@ -123,6 +127,11 @@ class PantopusMessagingService : FirebaseMessagingService() {
         // The next step of an order or a task whose card this phone shows: it is redrawn where it is.
         if (type == LiveCards.PUSH_TYPE) {
             liveCards.get().receive(message.data)
+            return
+        }
+        // A voice call rings, or no longer does (`backend/services/calls/callPush.js`).
+        if (type == TYPE_CALL || type == TYPE_CALL_OVER) {
+            if (type == TYPE_CALL) callManager.get().heardPush(message.data) else callManager.get().heardOver(message.data)
             return
         }
         // A connection request or acceptance: Connections reads its lists again, even when its socket was down.
@@ -151,5 +160,7 @@ class PantopusMessagingService : FirebaseMessagingService() {
     private companion object {
         /** `backend/services/authDeviceService.js` `sendToDevice(... data: { type: 'session_revoked' })`. */
         const val TYPE_SESSION_REVOKED = "session_revoked"
+        const val TYPE_CALL = "voice_call"
+        const val TYPE_CALL_OVER = "voice_call_over"
     }
 }

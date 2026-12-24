@@ -102,8 +102,9 @@ class PlaceRepository
         private val homesApi: HomesApi,
         private val store: ScreenStore,
     ) {
-        /** Address typeahead for the signed-out funnel (keyless). */
-        suspend fun geoAutocomplete(query: String): NetworkResult<GeoAutocompleteResponse> = safeApiCall { geoApi.autocomplete(query) }
+        /** Address typeahead for the signed-out funnel (keyless): street addresses only. */
+        suspend fun geoAutocomplete(query: String): NetworkResult<GeoAutocompleteResponse> =
+            safeApiCall { geoApi.autocomplete(query, kind = "address") }
 
         /** Nearby POIs + locality for the compose place tagger. */
         suspend fun geoNearbyPlaces(

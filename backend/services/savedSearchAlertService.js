@@ -16,6 +16,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { createBulkNotifications } = require('./notificationService');
 const logger = require('../utils/logger');
+const { typedWords, holdsWord } = require('../utils/typedWords');
 const { canonicalGigCategory } = require('./magicTaskService');
 
 const THROTTLE_MINUTES = 30;
@@ -44,9 +45,9 @@ function matches(search, gig, gigLat, gigLon) {
   if (search.schedule_type && search.schedule_type !== gig.schedule_type) return false;
   if (search.pay_type && search.pay_type !== gig.pay_type) return false;
   if (search.search) {
-    const needle = String(search.search).toLowerCase();
-    const haystack = `${gig.title || ''} ${gig.description || ''}`.toLowerCase();
-    if (!haystack.includes(needle)) return false;
+    // As the task search finds it: every word, in any order.
+    const texts = [gig.title, gig.description, gig.category, ...(gig.tags || [])];
+    if (!typedWords(search.search).every((word) => holdsWord(texts, word))) return false;
   }
   const radius = Number(search.radius_miles) || 5;
   return haversineMiles(search.latitude, search.longitude, gigLat, gigLon) <= radius;

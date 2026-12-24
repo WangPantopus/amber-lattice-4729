@@ -418,6 +418,10 @@ fun ChatConversationScreen(
                 onDismiss = viewModel::dismissAIAction,
                 onOpenLink = { url -> if (DeepLinkRouter.canRoute(url)) DeepLinkRouter.handle(url) },
                 canOpen = DeepLinkRouter::canRoute,
+                onChangeAsk = { card, words ->
+                    viewModel.changeAsk(card, words)
+                    focusComposer = true
+                },
                 onVerifyIdentity = {
                     identityScope.launch {
                         if (!viewModel.canAskIdentity()) return@launch
@@ -514,6 +518,8 @@ fun ChatConversationScreen(
                         onOpenDetails = { showDetailsSheet = true },
                         onOpenProfile = profileTapFor(args.mode, conversationMode, onOpenProfile),
                         momentsUserId =
+                            (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
+                        callUserId =
                             (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
                         onNewAiChat = viewModel::startNewAiConversation,
                         onDeleteAiChat = { showAiDeleteConfirm = true },
