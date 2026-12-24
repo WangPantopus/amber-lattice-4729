@@ -314,10 +314,31 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     // buyer (the key is absent otherwise); and what is left for a card to pay.
     ...(loyaltyKey ? { loyalty: loyaltyKey } : {}),
     ...(priced.giftCard !== undefined ? { gift_card: tender.tenderPreview(priced.giftCard) } : {}),
+    ...(await suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal })),
     amount_due_cents: priced.dueCents, amount_due_text: shared.money(priced.dueCents),
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
+  };
+}
+
+/** "Ginger bowl" inside a sentence: "ginger bowl"; a name with other capitals stays as it is ("BLT", "Turkey Club"). */
+const inSentence = (name) => (/[A-Z]/.test(name.slice(1)) ? name : name.charAt(0).toLowerCase() + name.slice(1));
+
+/**
+ * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
+ * can be canceled, and whether its price changed since it was shown (`seen_total_cents`: the things and their tax, without tip,
+ * coupon or reward). None of it for anyone else, nor with the switch off.
+ */
+async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
+  if (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer))) return {};
+  const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
+  const what = priced.lines.length === 1 ? inSentence(priced.lines[0].name) : 'order';
+  return {
+    changed: seen !== null && seen !== pickupTotal
+      ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when we found it.` } : null,
+    cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid
+      ? `${ctx.business.name} accepts card orders right away, so you can't cancel after you pay.` : 'You can cancel until they accept.',
   };
 }
 
@@ -1321,6 +1342,13 @@ async function dashboardKeys(businessUserId, perms = {}) {
     const asked = await help.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
       .catch((err) => { logger.warn('order_help.count_unread', { businessUserId, error: err.message }); return []; });
     if (asked.length) out.refund_asks = { count: asked.length, line: help.countWords(asked.length), order_id: asked[0].order.id };
+  }
+  // "A table for 7 on Saturday?", for staff who run orders or bookings (services/tables); nothing while none waits.
+  if (perms.orders || perms.bookings) {
+    const tables = require('../tables');
+    const waiting = await tables.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
+      .catch((err) => { logger.warn('tables.count_unread', { businessUserId, error: err.message }); return []; });
+    if (waiting.length) out.table_requests = { count: waiting.length, line: tables.countWords(waiting), request_id: waiting.length === 1 ? waiting[0].id : null };
   }
   return out;
 }

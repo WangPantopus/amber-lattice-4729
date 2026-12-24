@@ -79,9 +79,11 @@ import app.pantopus.android.ui.screens.autopilot.PersonDot
 import app.pantopus.android.ui.screens.autopilot.QuietChoice
 import app.pantopus.android.ui.screens.autopilot.RegularOrderContent
 import app.pantopus.android.ui.screens.autopilot.TripContent
+import app.pantopus.android.ui.screens.autopilot.WeekDoneCard
+import app.pantopus.android.ui.screens.autopilot.WeekHouse
+import app.pantopus.android.ui.screens.autopilot.WeekQuestion
+import app.pantopus.android.ui.screens.autopilot.WeekThen
 import app.pantopus.android.ui.screens.autopilot.WhereAreYouSheet
-import app.pantopus.android.ui.screens.autopilot.YourWeekAdded
-import app.pantopus.android.ui.screens.autopilot.YourWeekPlan
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHomeTop
 import app.pantopus.android.ui.screens.businesses.mode.BusinessModeBar
 import app.pantopus.android.ui.screens.businesses.mode.BusinessQuickAction
@@ -626,15 +628,14 @@ private fun WeekPage(path: GalleryPath) {
     var ticked by rememberSaveable { mutableStateOf(DrawnContent.jobs.map { it.key }) }
     Framed {
         CarePage("Your week", onBack = path::back, subtitle = "March 1 to 7") {
-            YourWeekPlan(
+            WeekHouse(
                 DrawnContent.jobs,
                 ticked.toSet(),
                 onTick = { job -> ticked = if (job.key in ticked) ticked - job.key else ticked + job.key },
                 whoSees = "Sam will see these too.",
                 onAdd = { path.replace("week.added") },
-                asks = DrawnContent.asks,
-                onAsk = { path.go(if (it.key == "bins") "idea/tell" else "week.added") },
             )
+            WeekThen(DrawnContent.asks, onAsk = { path.go(if (it.key == "bins") "idea/tell" else "week.added") })
         }
     }
 }
@@ -645,14 +646,20 @@ private fun WeekAddedPage(path: GalleryPath) {
     val bins = DrawnContent.asks.last()
     Framed {
         CarePage("Your week", onBack = path::back, subtitle = "March 1 to 7") {
-            YourWeekAdded(
-                "3 added for the house",
-                "Sam sees them too",
-                onUndo = { path.replace("week") },
-                ask = if (answered) bins else DrawnContent.friendsNow,
-                yes = if (answered) DecisionButton("See the message", "see") else DecisionButton("Say yes", "yes"),
-                no = DecisionButton("Not this time", "no"),
-                onAnswer = { if (answered) path.replace("quiet") else answered = true },
+            WeekDoneCard("3 added for the house", "Sam sees them too", "week.added", onAction = { path.replace("week") })
+            WeekQuestion(
+                if (answered) bins else DrawnContent.friendsNow,
+                listOf(
+                    { place ->
+                        CareButton(
+                            if (answered) "See the message" else "Say yes",
+                            { if (answered) path.replace("quiet") else answered = true },
+                            place,
+                            kind = CareButtonKind.Filled,
+                        )
+                    },
+                    { place -> CareButton("Not this time", { if (answered) path.replace("quiet") else answered = true }, place) },
+                ),
                 after = "1 more after this".takeUnless { answered },
             )
         }
