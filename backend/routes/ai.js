@@ -731,7 +731,7 @@ router.delete('/memory', verifyToken, memoryRoute(async (req, res) => {
 router.get('/needs-you', verifyToken, asyncHandler(async (req, res) => {
   if (req.query.view === 'today' && await isFeatureEnabled(pauses.SWITCH, req.user)) {
     return res.json(await needsYouToday({
-      user: req.user, homeId: req.query.home_id, opens: req.query.opens, deviceZone: req.query.device_time_zone,
+      user: req.user, homeId: req.query.home_id, opens: req.query.opens, kept: typeof req.query.kept === 'string' ? req.query.kept.slice(0, 200) : null, deviceZone: req.query.device_time_zone,
     }));
   }
   res.json(await needsYou({ userId: req.user.id, user: { id: req.user.id, role: req.user.role || null } }));

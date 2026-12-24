@@ -36,7 +36,7 @@ const TEMPLATES = {
     : `Temperature is ${s.data.temp_f}°F. Stay hydrated and limit outdoor exposure.`,
 
   bill_due: (s) => {
-    const when = isWithin24h(s.data.due_date) ? 'today' : 'in the next few days';
+    const when = s.due === 'soon' ? 'in the next few days' : s.due || (isWithin24h(s.data.due_date) ? 'today' : 'in the next few days');
     return `Your ${s.data.amount ? '$' + Number(s.data.amount).toFixed(0) + ' ' : ''}${s.label.replace('Bill due: ', '')} bill is due ${when}.`;
   },
 
