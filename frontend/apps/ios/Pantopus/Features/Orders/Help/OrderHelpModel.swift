@@ -43,6 +43,8 @@ final class OrderHelpModel {
     private(set) var problem: String?
     /// Said on the card, where a button of its own was refused.
     private(set) var cardProblem: String?
+    /// How the letter opens.
+    private var opening = ""
     @ObservationIgnored private var movedAt = Date.distantPast
     @ObservationIgnored private let api: APIClient
     /// Shows an order the server just sent.
@@ -79,8 +81,17 @@ final class OrderHelpModel {
 
     func write(about order: StorefrontOrderDTO, from reason: String? = nil) {
         guard !hasJustMoved else { return }
-        if letter.isEmpty { letter = "About order \(order.orderNumber) from \(order.business.name): " }
+        if letter.isEmpty {
+            opening = "About order \(order.orderNumber) from \(order.business.name): "
+            letter = opening
+        }
         go(to: .team(from: reason))
+    }
+
+    /// Something stands after the line it opens with.
+    var hasLetter: Bool {
+        let written = letter.trimmingCharacters(in: .whitespacesAndNewlines)
+        return written.count >= 5 && written != opening.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -174,22 +185,32 @@ extension OrderHelpModel {
 
     private func sendLetter() {
         let message = letter.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard message.count >= 5 else { return }
+        guard hasLetter else { return }
         busy = "letter"
         problem = nil
         Task {
             do {
-                let _: EmptyResponse = try await StorefrontAPI.send(OrderHelpEndpoints.writeToPantopus(message), api: api)
+                _ = try await api.request(OrderHelpEndpoints.writeToPantopus(message))
                 busy = nil
                 letter = ""
                 go(to: .done(title: "Sent to Pantopus", line: "The answer comes by email."))
             } catch {
                 busy = nil
-                let failure = error as? StorefrontFailure
-                // Nothing here can tell whether a letter arrived, so it is said as it is.
-                problem = failure?.refusal.map { $0.message ?? OrderHelpWords.didNotSend } ?? OrderHelpWords.letterUnsure
+                problem = Self.whyNoLetter(error)
                 movedAt = Date()
             }
+        }
+    }
+}
+
+private extension OrderHelpModel {
+    /// The server says when it couldn't send it. Without an answer nothing can tell whether it arrived, and that is said.
+    static func whyNoLetter(_ error: any Error) -> String {
+        switch error {
+        case let APIError.clientError(_, body): APIError.friendlyClientMessage(body) ?? OrderHelpWords.didNotSend
+        case let APIError.server(_, body): APIError.friendlyClientMessage(body) ?? OrderHelpWords.letterUnsure
+        case APIError.forbidden, APIError.notFound, APIError.unauthorized: OrderHelpWords.didNotSend
+        default: OrderHelpWords.letterUnsure
         }
     }
 }
@@ -199,8 +220,6 @@ enum OrderHelpWords {
     static let open = "Something was wrong"
     static let question = "Was something wrong?"
     static let ownWords = "What was wrong?"
-    static let askForRefund = "Ask for a refund"
-    static let justTell = "Just let them know"
     static let write = "Write to Pantopus"
     static let didNotSend = "That didn\u{2019}t send. Try again."
     static let unsure = "We couldn\u{2019}t tell if that went through. Pressing again won\u{2019}t send it twice."

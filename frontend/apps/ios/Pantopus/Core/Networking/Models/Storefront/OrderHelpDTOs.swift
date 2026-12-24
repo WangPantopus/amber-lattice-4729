@@ -53,6 +53,9 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
 
     public struct Action: Decodable, Sendable, Hashable {
         public enum Kind: String, Sendable {
+            case ask = "ask_refund"
+            /// Gone once a note was sent.
+            case tell = "tell_shop"
             case takeBack = "take_back_refund"
             case write = "write_to_pantopus"
         }
@@ -76,6 +79,10 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
     /// "Mill Café has your note", once one was sent.
     public let toldLine: String?
     public let actions: [Action]
+
+    public func action(_ kind: Action.Kind) -> Action? {
+        actions.first { $0.known == kind }
+    }
 
     /// The person picks what was wrong; everything else is a card that says how it stands.
     public var isChoosing: Bool {

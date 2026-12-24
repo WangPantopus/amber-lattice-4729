@@ -30,8 +30,14 @@ struct OrderHelpSection: View {
 
     private var choosing: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            GhostButton(title: OrderHelpWords.open) { model.open() }
-                .accessibilityIdentifier("orderHelp.open")
+            if !help.reasons.isEmpty {
+                GhostButton(title: OrderHelpWords.open) { model.open() }
+                    .accessibilityIdentifier("orderHelp.open")
+            } else if let write = help.action(.write) {
+                // Nothing left to send to the shop: the team is still there.
+                GhostButton(title: write.label) { model.write(about: order) }
+                    .accessibilityIdentifier("orderHelp.write")
+            }
             if let told = help.toldLine {
                 Text(told)
                     .scaledFont(14)
@@ -82,7 +88,7 @@ struct OrderHelpSection: View {
             ForEach(help.facts, id: \.self) { fact in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                     if !typeSize.isAccessibilitySize {
-                        Icon(factIcon(fact), size: 15, color: Theme.Color.appTextSecondary)
+                        Icon(help.state == .asked ? .clock : .info, size: 15, color: Theme.Color.appTextSecondary)
                             .accessibilityHidden(true)
                     }
                     Text(fact)
@@ -93,11 +99,6 @@ struct OrderHelpSection: View {
                 .accessibilityElement(children: .combine)
             }
         }
-    }
-
-    private func factIcon(_ fact: String) -> PantopusIcon {
-        if isMoney, fact == help.facts.first { return .creditCard }
-        return help.state == .asked ? .clock : .info
     }
 
     private var acts: [NeedsYouActLabel] {
@@ -117,7 +118,7 @@ struct OrderHelpSection: View {
                 return NeedsYouActLabel(title: title, isMain: false, rests: model.busy != nil, identifier: "orderHelp.write") {
                     model.write(about: order)
                 }
-            case nil:
+            case .ask, .tell, nil:
                 return nil
             }
         }

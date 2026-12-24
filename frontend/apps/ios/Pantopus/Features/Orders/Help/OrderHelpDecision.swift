@@ -26,7 +26,7 @@ extension OrderHelpModel {
         case let .team(reason):
             return letterDecision(order, isFromReason: reason != nil)
         case .why:
-            guard let help = order.help, help.isChoosing else { return nil }
+            guard let help = order.help, help.isChoosing, !help.reasons.isEmpty else { return nil }
             return Decision(
                 id: "orderHelp.why",
                 look: .of("bill"),
@@ -49,25 +49,24 @@ extension OrderHelpModel {
         var facts = [Decision.Fact(icon: .store, title: ask?.seenBy ?? "Only \(order.business.name) sees this", line: ask?.after)]
         if let told = help.toldLine { facts.append(Decision.Fact(icon: .messageCircle, title: told)) }
         var acts: [Decision.Act] = []
-        if ask != nil {
+        if let button = help.action(.ask) {
             acts.append(Decision.Act(
                 id: "ask",
-                title: busy == "ask" ? "Sending\u{2026}" : OrderHelpWords.askForRefund,
+                title: busy == "ask" ? "Sending\u{2026}" : button.label,
                 isBusy: busy == "ask",
                 isEnabled: canSend
             ))
         }
-        // One note for each order: once it was sent, the button is gone.
-        if help.toldLine == nil {
+        if let button = help.action(.tell) {
             acts.append(Decision.Act(
                 id: "tell",
-                title: busy == "tell" ? "Sending\u{2026}" : OrderHelpWords.justTell,
+                title: busy == "tell" ? "Sending\u{2026}" : button.label,
                 style: ask == nil ? .filled : .outlined,
                 isBusy: busy == "tell",
                 isEnabled: canSend
             ))
         }
-        if help.state == .support { acts.append(Decision.Act(id: "team", title: OrderHelpWords.write, style: .outlined)) }
+        if let button = help.action(.write) { acts.append(Decision.Act(id: "team", title: button.label, style: .outlined)) }
         acts.append(Decision.Act(id: "back", title: "Back", style: .quiet))
         return Decision(
             id: "orderHelp.words.\(reason.key)",
@@ -98,7 +97,7 @@ extension OrderHelpModel {
                     id: "letter",
                     title: busy == "letter" ? "Sending\u{2026}" : "Send",
                     isBusy: busy == "letter",
-                    isEnabled: isOnline && letter.trimmingCharacters(in: .whitespacesAndNewlines).count >= 5
+                    isEnabled: isOnline && hasLetter
                 ),
                 Decision.Act(id: isFromReason ? "back" : "close", title: isFromReason ? "Back" : "Close", style: .quiet)
             ]
