@@ -76,6 +76,8 @@ final class NeedsYouNowModel {
     @ObservationIgnored private var savedTasks: Set<String> = []
     /// Goes up when something done here is saved: "Coming up at home" reads its list again.
     private(set) var savedCount = 0
+    /// "Not today" was said to an idea: none on Today until midnight.
+    private var saidNotToday = false
     /// When what shows last moved: the person did something, or another thing came first. A second tap meant for what
     /// was there before does nothing.
     @ObservationIgnored private var movedAt: Date?
@@ -131,6 +133,13 @@ extension NeedsYouNowModel {
     var quiet: NeedsYouAnswer.Words? {
         guard isLive, !couldNotRead, things.isEmpty, answer?.standing == .quiet else { return nil }
         return answer?.quiet
+    }
+
+    /// One plan or event soon, in the place of "You're all set", until "Not today" or its own time.
+    var idea: IdeaDTO? {
+        guard FindingThingsFlags.shared.isOn, quiet != nil, let idea = answer?.idea, !saidNotToday,
+              idea.hideAfter.flatMap(IdeaTime.date).map({ $0 > clock }) ?? true else { return nil }
+        return idea
     }
 
     /// What couldn't be checked, with nothing to show instead.
@@ -209,6 +218,7 @@ extension NeedsYouNowModel {
         undoWait?.cancel()
         hideWait?.cancel()
         account = newAccount
+        saidNotToday = IdeaNotToday.wasSaid(by: newAccount)
         answer = nil
         waiting = nil
         readAt = nil
@@ -238,6 +248,7 @@ extension NeedsYouNowModel {
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.needsYouToday(homeId: homeId, opens: Self.opens(homeId: homeId))
         clock = Date()
+        saidNotToday = IdeaNotToday.wasSaid(by: account)
         if reason == .shown, let waiting { put(waiting) }
         if answer == nil, let saved = store.peek(endpoint, as: AINeedsYouTodayResponse.self), let kept = NeedsYouAnswer(saved.value) {
             put(kept)
@@ -281,7 +292,9 @@ extension NeedsYouNowModel {
     /// An answer that comes by itself with another thing first waits: only the line under the one shown follows it.
     private func take(_ fresh: NeedsYouAnswer, reason: Reason) {
         let first = fresh.things.first { !isGone($0) }
-        if reason == .changed, let shown = lead, first?.id != shown.id {
+        // Neither is an idea swapped while it is read, nor "You're all set" for one.
+        let swapsIdea = lead == nil && first == nil && quiet != nil && fresh.standing == .quiet && fresh.idea?.id != answer?.idea?.id
+        if reason == .changed, swapsIdea || (lead.map { first?.id != $0.id } ?? false) {
             waiting = fresh
             answer?.moreLine = fresh.moreLine
             answer?.takingCare = fresh.takingCare
@@ -305,7 +318,8 @@ extension NeedsYouNowModel {
     /// Looks again the moment the next thing's time passes.
     private func hideInTime() {
         hideWait?.cancel()
-        guard let next = answer?.things.compactMap(\.hideAfter).filter({ $0 > Date() }).min() else { return }
+        let times = (answer?.things.compactMap(\.hideAfter) ?? []) + [answer?.idea?.hideAfter.flatMap(IdeaTime.date)].compactMap(\.self)
+        guard let next = times.filter({ $0 > Date() }).min() else { return }
         hideWait = Task { [weak self] in
             try? await Task.sleep(for: .seconds(next.timeIntervalSinceNow + 0.5))
             guard let self, !Task.isCancelled else { return }
@@ -358,6 +372,14 @@ extension NeedsYouNowModel {
             guard !Task.isCancelled else { return }
             self?.settle()
         }
+    }
+
+    /// "Not today": no idea on Today until midnight, on this phone, for this account. Nothing is sent.
+    func notToday() {
+        guard !hasJustChanged else { return }
+        IdeaNotToday.say(by: account)
+        saidNotToday = true
+        noteMove(byPerson: true)
     }
 
     func undo() {

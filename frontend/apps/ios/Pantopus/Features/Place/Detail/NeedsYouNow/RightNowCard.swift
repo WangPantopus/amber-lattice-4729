@@ -15,8 +15,11 @@ struct RightNowIdea: Identifiable, Equatable {
     let title: String
     /// "Ginger bowl at Pier Kitchen, $12.40", then "6-minute walk from work".
     let lines: [String]
-    let yes: String
-    let no: String
+    /// Nil where this build opens nothing for it.
+    let yes: String?
+    let no: String?
+    /// Where its facts come from: always shown.
+    var source: IdeaDTO.Source?
 }
 
 struct RightNowCard: View {
@@ -25,6 +28,8 @@ struct RightNowCard: View {
     /// Its decision is open beside this page.
     var isOpenBeside = false
     var topSpace: CGFloat = Spacing.s5
+    /// A tap on its words.
+    var onOpen: (() -> Void)?
     let onYes: () -> Void
     let onNo: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -58,13 +63,12 @@ struct RightNowCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { if !isOpenBeside { onOpen?() } }
                 .accessibilityElement(children: .combine)
-                if !isOpenBeside {
-                    NeedsYouActs(acts: [
-                        NeedsYouActLabel(title: idea.yes, isMain: true, identifier: "rightNow.yes", action: onYes),
-                        NeedsYouActLabel(title: idea.no, isMain: false, identifier: "rightNow.no", action: onNo)
-                    ])
-                }
+                .accessibilityAddTraits(onOpen == nil ? [] : .isButton)
+                if let source = idea.source, !isOpenBeside { IdeaSource(source: source) }
+                if !isOpenBeside, !acts.isEmpty { NeedsYouActs(acts: acts) }
             }
             .padding(Spacing.s4)
             .background(isOpenBeside ? Theme.Color.primary50 : Theme.Color.appSurface, in: shape)
@@ -73,6 +77,13 @@ struct RightNowCard: View {
         .padding(.top, topSpace)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rightNow.card")
+    }
+
+    private var acts: [NeedsYouActLabel] {
+        [
+            idea.yes.map { NeedsYouActLabel(title: $0, isMain: true, identifier: "rightNow.yes", action: onYes) },
+            idea.no.map { NeedsYouActLabel(title: $0, isMain: false, identifier: "rightNow.no", action: onNo) }
+        ].compactMap(\.self)
     }
 
     private var shape: RoundedRectangle {

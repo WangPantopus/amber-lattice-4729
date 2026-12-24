@@ -656,6 +656,7 @@ extension AuthManager {
         PulseReinventedFlags.shared.signedOut()
         TakenCareOfCount.shared.reset()
         TakenCareOfFlags.shared.signedOut()
+        FindingThingsFlags.shared.signedOut()
         PostcardWidgetStore.clear()
         ReinventedCirclesModel.shared.signedOut()
         ReinventedPlacesYouFollow.shared.signedOut()

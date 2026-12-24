@@ -23,6 +23,8 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
     /// The surface's starter prompts. One ending in "…" goes into the
     /// composer for the person to finish; the others ask at once.
     public let starters: [String]
+    /// Words to put in the box, not sent ("What needs doing?").
+    var words: String?
 
     var starterChips: [ChatPromptChip] {
         starters.enumerated().map { ChatPromptChip(id: "starter_\($0.offset)", label: $0.element, icon: .sparkles) }
@@ -176,11 +178,23 @@ private final class AskPantopusThreads {
     }
 
     private var kept: Kept?
+    /// The topic whose words the box has been given.
+    private var wordsGiven: UUID?
     private var listening: ChatConversationViewModel?
     /// How many views draw the thread: two for a moment while a tab gives its sheet new content.
     var onScreen = 0
 
     func model(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
+        let model = thread(for: topic, userId: userId)
+        // Once each time it opens with some, and never over words of the person's own.
+        if let words = topic.words, wordsGiven != topic.id {
+            wordsGiven = topic.id
+            if model.composerText.isEmpty { model.composerText = words }
+        }
+        return model
+    }
+
+    private func thread(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
         if let kept, kept.context == topic.context, kept.userId == userId { return kept.model }
         let model = ChatConversationViewModel(
             mode: .ai,

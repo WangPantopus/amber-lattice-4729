@@ -28,6 +28,8 @@ struct NeedsYouNowCard: View {
             if let lead = model.lead {
                 heading
                 waiting(lead)
+            } else if let idea = model.idea {
+                TodayIdeaCard(idea: idea) { model.notToday() }
             } else if let quiet = model.quiet {
                 NeedsYouQuietCard(words: quiet)
             } else if let problem = model.problem {
