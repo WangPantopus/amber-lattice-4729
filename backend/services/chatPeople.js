@@ -27,12 +27,13 @@ const localProfilePeople = new WeakSet();
 
 /**
  * The people with these account ids, by id, each as a local identity. People it can't read are
- * left out (a read error leaves them all out), and callers name them as before.
+ * left out (a read error leaves them all out), and callers name them as before. With `required`, a read error is
+ * thrown instead: a conversation is read again rather than showing the account names a Local Profile hides.
  *
  * @param {string[]} userIds
  * @returns {Promise<Map<string, object>>} user id → identity
  */
-async function loadChatPeople(userIds) {
+async function loadChatPeople(userIds, { required = false } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   try {
@@ -40,6 +41,7 @@ async function loadChatPeople(userIds) {
     return chatPeopleFrom(users, profiles);
   } catch (error) {
     logger.warn('chat.people_lookup_error', { error: error.message });
+    if (required) throw error;
     return new Map();
   }
 }
@@ -67,19 +69,17 @@ async function readPeople(ids) {
   // cap. Keep identity reads bounded without dropping any member's profile.
   for (let offset = 0; offset < ids.length; offset += 100) {
     const batch = ids.slice(offset, offset + 100);
-    const [userPage, profilePage] = await Promise.all([
-      supabaseAdmin
-        .from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type')
-        .in('id', batch),
-      supabaseAdmin
-        .from('LocalProfile')
-        .select('user_id, handle, display_name, avatar_url')
-        .in('user_id', batch),
-    ]);
-    if (userPage.error || profilePage.error) throw userPage.error || profilePage.error;
-    users.push(...userPage.data || []);
-    profiles.push(...profilePage.data || []);
+    // Together in one read: every message names its sender this way.
+    const { data, error } = await supabaseAdmin
+      .from('User')
+      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type, '
+        + 'local:LocalProfile(user_id, handle, display_name, avatar_url)')
+      .in('id', batch);
+    if (error) throw error;
+    for (const { local, ...user } of data || []) {
+      users.push(user);
+      profiles.push(...[].concat(local || []));
+    }
   }
   return { users, profiles };
 }
