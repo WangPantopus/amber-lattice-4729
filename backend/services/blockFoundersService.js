@@ -282,6 +282,8 @@ async function getBlockStatus({ home, userId }) {
     }),
     invites_remaining: Math.max(0, WEEKLY_INVITE_CAP - (weekCount || 0)),
     invites_weekly_cap: WEEKLY_INVITE_CAP,
+    // False while no printer is set up or invitations are paused: the apps leave the form out.
+    invites_by_mail: mailVendorService.blockFoundersMailEnabled(),
     founding: {
       is_founding: isFounding,
       slot: isFounding ? founder.rank : null,

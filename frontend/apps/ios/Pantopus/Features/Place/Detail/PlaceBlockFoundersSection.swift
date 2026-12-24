@@ -182,7 +182,9 @@ struct PlaceBlockFoundersSection: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     BlockFounderRankCard(status: status)
                     BlockFounderMetersCard(meters: status.meters ?? [])
-                    BlockInviteForm(vm: vm, status: status)
+                    if status.invitesByMail != false {
+                        BlockInviteForm(vm: vm, status: status)
+                    }
                 }
             } else {
                 BlockFoundersUnavailableCard()

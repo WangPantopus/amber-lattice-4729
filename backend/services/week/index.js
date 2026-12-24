@@ -438,8 +438,8 @@ async function notNow({ user, weekId }) {
 /** "I'll do it": the question is closed and nothing is sent. */
 async function mine({ user, weekId, questionId, deviceZone = null, now: at = new Date() }) {
   const { read, kept } = await openWeek({ user, weekId, deviceZone, at });
-  // For that pickup, whichever day it was asked about: "bins:2027-03-04", or "bins:2027-03-04:today" on the day itself.
-  const [, pickup] = /^(bins:\d{4}-\d{2}-\d{2})(?::today)?$/.exec(questionId) || [];
+  // For that pickup, whichever day it was asked about: "bins:2027-03-04:2027-02-28", its second date being the day it was on the screen.
+  const [, pickup] = /^(bins:\d{4}-\d{2}-\d{2})(?::(?:today|\d{4}-\d{2}-\d{2}))?$/.exec(questionId) || [];
   if (!pickup) throw new WeekError(400, 'INVALID_REQUEST', "That didn't work. Please try again.");
   const saved = await store.change(user.id, kept.id, (outcome) => (outcome.mine.includes(pickup) || outcome.mine.length >= 7 ? null
     : { ...outcome, mine: [...outcome.mine, pickup] }));

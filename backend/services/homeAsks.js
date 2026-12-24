@@ -21,10 +21,13 @@ const { ORIGIN } = require('./week/quiet');
 
 const KIND = 'home_ask';
 const HOUR_MS = 60 * 60 * 1000;
-// The bins go out on the evening before pickup. An answer comes two hours earlier, and nobody is asked for it later than this.
+// The bins go out on the evening before pickup. An answer comes two hours earlier, or two days after asking when that is sooner,
+// and nobody is asked for it later than this, nor earlier than six days before: the words name only a weekday.
 const DUE_HOUR = 20;
 const ANSWER_HOUR = 18;
 const LAST_ASK_HOUR = 16;
+const ANSWER_DAYS = 2;
+const FIRST_ASK_DAYS = 6;
 // Somebody asked must have this long outside their quiet hours to answer.
 const AWAKE_MS = 2 * HOUR_MS;
 // Somebody said yes, and it holds.
@@ -153,10 +156,13 @@ async function peopleToAsk(homeId, userId) {
   })).filter((one) => one.name);
 }
 
-/** The times of a request for the bins of `pickupDate`, in the home's time zone. */
-function binTimes(pickupDate, zone) {
-  const evening = DateTime.fromISO(pickupDate, { zone }).minus({ days: 1 });
-  return { evening, due: evening.set({ hour: DUE_HOUR }), answerBy: evening.set({ hour: ANSWER_HOUR }), lastAsk: evening.set({ hour: LAST_ASK_HOUR }) };
+/** The times of a request for the bins of `pickupDate` made at `now`, in the home's time zone. */
+function binTimes(pickupDate, now) {
+  const evening = DateTime.fromISO(pickupDate, { zone: now.zoneName }).minus({ days: 1 });
+  return {
+    evening, due: evening.set({ hour: DUE_HOUR }), firstAsk: evening.minus({ days: FIRST_ASK_DAYS }), lastAsk: evening.set({ hour: LAST_ASK_HOUR }),
+    answerBy: DateTime.min(evening, now.startOf('day').plus({ days: ANSWER_DAYS })).set({ hour: ANSWER_HOUR }),
+  };
 }
 
 /** Their plans somewhere else that evening. One at this home, theirs or a household member's, leaves them at home. */
@@ -194,7 +200,7 @@ async function inPlans(plans, userIds) {
  */
 async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] }) {
   // Without a plan in the evening nothing else needs looking up, and most weeks have none.
-  if (!dates.some((date) => plansThatEvening(plans, binTimes(date, now.zoneName).evening, new Set()).length)) return null;
+  if (!dates.some((date) => plansThatEvening(plans, binTimes(date, now).evening, new Set()).length)) return null;
   const { nextHouseholdPickup } = require('./addressCalendarService');
   let found;
   try {
@@ -205,11 +211,12 @@ async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] })
   }
   const zone = now.zoneName;
   const household = await householdOf(homeId);
-  const out = (date) => plansThatEvening(plans, binTimes(date, zone).evening, household);
+  const out = (date) => plansThatEvening(plans, binTimes(date, now).evening, household);
+  const inTime = (date) => { const { firstAsk, lastAsk } = binTimes(date, now); return now >= firstAsk && now < lastAsk; };
   const day = found.days.find(({ date }) => dates.includes(date) && !settled.includes(`bins:${date}`)
-    && now < binTimes(date, zone).lastAsk && out(date).length);
+    && inTime(date) && out(date).length);
   if (!day) return null;
-  const times = binTimes(day.date, zone);
+  const times = binTimes(day.date, now);
   const [{ data: rules, error }, before, everyone] = await Promise.all([
     supabaseAdmin.from('AgentRule').select('id').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(1),
     asksFor(homeId, day.date), peopleToAsk(homeId, userId),
@@ -226,10 +233,12 @@ async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] })
   if (!me) return null;
   const today = times.evening.hasSame(now, 'day');
   const what = JOBS.bins.what(today ? 'this evening' : `on ${times.evening.toFormat('cccc')}`);
-  const terms = `Just this once. Please answer by 6:00 PM${today ? '' : ' that day'}, or ${me} will do it.`;
+  // The same words from wherever it is asked: they never tell whether the asker is at home (16-home-while-away-contract.md).
+  const until = times.answerBy.hasSame(now, 'day') ? '' : `${times.answerBy.toFormat('cccc')} at `;
+  const terms = `Just this once. Please answer by ${until}6:00 PM. After that it's back with ${me}.`;
   return {
-    // The words change on the day itself, so the question does too: only what was on the screen is ever sent.
-    id: `bins:${day.date}${today ? ':today' : ''}`, job: 'bins', date: day.date, evening: times.evening, due: times.due, answerBy: times.answerBy,
+    // The words change from day to day, so the question does too: only what was on the screen is ever sent.
+    id: `bins:${day.date}:${now.toISODate()}`, job: 'bins', date: day.date, evening: times.evening, due: times.due, answerBy: times.answerBy,
     people, title: JOBS.bins.title(people[0].name), line: `You have a plan ${today ? 'this evening' : `on ${times.evening.toFormat('cccc')} evening`}`, what, terms,
   };
 }
@@ -276,14 +285,14 @@ async function withState(rows) {
   });
 }
 
-/** The rows of everyone's requests at this home for the bins of one day, by the people who live there: that is what is indexed. */
+/** The rows of everyone's requests at this home for the bins of one day, by the people who live there: that is what is indexed. By the day of the job, however long ago it was sent. */
 async function rowsFor(homeId, date) {
   const household = await householdOf(homeId);
   if (!household.size) return [];
   const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).in('user_id', [...household]).eq('kind', KIND).eq('home_id', homeId)
-    .gte('created_at', new Date(Date.now() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: true }).limit(50);
+    .eq('outcome->>date', date).order('created_at', { ascending: true }).limit(50);
   if (error) throw new Error(`Requests read failed: ${error.message}`);
-  return (data || []).filter((row) => row.outcome?.date === date);
+  return data || [];
 }
 
 /** Everyone's requests at this home for the bins of one day, as they stand. */
@@ -292,9 +301,9 @@ const asksFor = async (homeId, date) => withState(await rowsFor(homeId, date));
 /** What this person asked for and what still matters: until the job's evening is over. */
 async function mine(userId, now = new Date()) {
   const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS).eq('user_id', userId).eq('kind', KIND)
-    .gte('created_at', new Date(now.getTime() - 10 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: false }).limit(20);
+    .gt('outcome->>due_at', now.toISOString()).order('created_at', { ascending: false }).limit(20);
   if (error) throw new Error(`Requests read failed: ${error.message}`);
-  const asks = await withState((data || []).filter((row) => Date.parse(row.outcome?.due_at) > now.getTime()));
+  const asks = await withState(data || []);
   const who = (ask) => (HAS.includes(ask.state) && ask.holder) || ask.asked;
   const names = asks.length ? await localDisplayNames(asks.flatMap((ask) => [who(ask), ask.asked])) : new Map();
   const nameOf = (id) => firstNameOf({ name: names.get(id) }) || 'They';
@@ -410,8 +419,8 @@ async function relink(row) {
   return data ? { ...row, outcome } : null;
 }
 
-/** Tells the asker the job is theirs again, once. Names nobody: it can show on a locked phone. */
-async function tellAsker(ask, { title, body }) {
+/** Tells the asker the job is theirs again, once. Names nobody: it can show on a locked phone. `once`: what it is told once for. */
+async function tellAsker(ask, { title, body, once = ask.id }) {
   const pauses = require('./ai/pauses');
   // Someone who paused everything hears nothing from Pantopus; the card and Today say it all the same.
   if (await pauses.isPaused(ask.user_id)) return;
@@ -419,10 +428,18 @@ async function tellAsker(ask, { title, body }) {
   const quiet = inQuietHours(await quietHoursOf(ask.user_id), new Date());
   await require('./notificationService').createNotification({
     userId: ask.user_id, type: KIND, title, body, icon: '🗑️', link: `/app/chat/${ask.room_id}`,
-    metadata: { home_id: ask.home_id, room_id: ask.room_id }, idempotencyKey: `${KIND}:${ask.id}`, sendPush: !quiet,
+    metadata: { home_id: ask.home_id, room_id: ask.room_id }, idempotencyKey: `${KIND}:${once}`, sendPush: !quiet,
     // One that couldn't be written is tried again by the next run.
     orThrow: true,
   });
+}
+
+/** Notes how a request stands that goes on waiting for its evening. */
+async function noteSeen(ask) {
+  if (ask.state === ask.seen) return;
+  const { error } = await supabaseAdmin.from('AgentRequest').update({ outcome: { ...ask.row.outcome, state: ask.state }, updated_at: new Date().toISOString() })
+    .eq('id', ask.id).eq('status', 'waiting');
+  if (error) throw new Error(`Request note failed: ${error.message}`);
 }
 
 async function follow(found, now) {
@@ -436,10 +453,15 @@ async function follow(found, now) {
   const stored = ask.message?.metadata?.ask?.state;
   // Once the bins should be out there is nothing left to tell: nobody is to put them out tonight.
   const late = now > Date.parse(ask.due_at);
+  const evening = now >= Date.parse(ask.due_at) - (DUE_HOUR - ANSWER_HOUR) * HOUR_MS;
   if (ask.state === 'closed') {
     // An answer given at the very last moment wins or loses as a whole.
     if (stored === 'open' && !(await chatItems.settle(ask.message, 'closed'))) return;
-    if (!late) await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.' });
+    // Until that evening somebody else can still be asked, so nothing is told before it, nor when somebody has them by then.
+    if (!evening) return noteSeen(ask);
+    if (!late && !(await asksFor(ask.home_id, ask.date)).some((other) => HAS.includes(other.state))) {
+      await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.', once: `${ask.home_id}:${ask.date}:${ask.user_id}` });
+    }
   }
   if (ask.state === 'returned' && stored === 'accepted' && !late) {
     // They removed the task, which nobody told the asker: "I can't after all" sends a message, and giving it to them a notice.

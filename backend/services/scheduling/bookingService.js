@@ -1543,7 +1543,7 @@ function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
  * Reschedule a booking to a new start (same duration). Re-checks availability; the exclusion
  * constraint guarantees atomicity (the booking's own row releases its old range on UPDATE).
  */
-async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole = 'host', requestedHostId = null) {
+async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole = 'host', requestedHostId = null, { suggested = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reschedule');
@@ -1576,7 +1576,8 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   const avail = await availabilityService.isSlotAvailable({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: eventTypeFor(booking, eventType),
+    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
+    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
     startIso: newStartIso,
     endIso: newEndIso,
     hostUserId: booking.host_user_id,
@@ -1620,6 +1621,8 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
       previous_start_at: booking.start_at,
       ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
       host_user_id: nextHost,
+      // A new time somebody suggested before is not the question any more.
+      proposed_start_at: null, proposed_host_id: null, proposed_by: null,
       // iTIP revision: strictly increasing, so calendar clients apply the update. The old
       // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
       ics_sequence: (booking.ics_sequence || 0) + 1,
@@ -1654,6 +1657,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
         previous_start_at: booking.previous_start_at,
         ...(policySnapshot ? { policy_snapshot: booking.policy_snapshot } : {}),
         host_user_id: booking.host_user_id,
+        proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by,
         ics_sequence: booking.ics_sequence || 0, // nothing was mailed for the failed move
         updated_at: new Date().toISOString(),
       })
