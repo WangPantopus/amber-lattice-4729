@@ -7,6 +7,9 @@
  *   - `expo` — legacy Expo tokens (`ExponentPushToken[…]`), kept alive
  *              behind a flag during the dual-write migration window.
  *
+ * A fourth, `apns_voip`, is an iPhone's PushKit token: it takes voice calls and
+ * nothing else (services/calls/callPush.js), so no other send may use it.
+ *
  * These helpers decide the provider both at registration time (from the
  * platform/provider the client declared) and at send time (from the
  * stored row, falling back to token-format sniffing for legacy rows that
@@ -20,6 +23,8 @@ const EXPO_TOKEN_RE = /^Expo(nent)?PushToken\[.+\]$/;
 
 const PROVIDERS = ['apns', 'fcm', 'expo'];
 const PLATFORMS = ['ios', 'android'];
+/** Only for calls: Apple refuses anything else sent to one, and the token would be thrown away as dead. */
+const CALL_PROVIDER = 'apns_voip';
 
 /** True when the token is an Expo push token. */
 function isExpoToken(token) {
@@ -83,10 +88,16 @@ function classifyProvider({ token, platform, provider } = {}) {
   return 'expo';
 }
 
+/** True for a stored token that takes ordinary notices. */
+function takesNotices(row) {
+  return normalize(row?.provider) !== CALL_PROVIDER;
+}
+
 module.exports = {
   EXPO_TOKEN_RE,
   PROVIDERS,
   PLATFORMS,
+  takesNotices,
   isExpoToken,
   resolveRegistration,
   classifyProvider,
