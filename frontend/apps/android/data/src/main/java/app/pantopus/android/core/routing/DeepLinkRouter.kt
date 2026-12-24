@@ -600,6 +600,11 @@ object DeepLinkRouter {
         /** Nearby Plans: `/plans/new` opens the host flow (H1). */
         data object NewPlan : Destination
 
+        /** `/saved?category=`: everything the person saved, on one kind of it (null: all of it). */
+        data class Saved(
+            val category: String?,
+        ) : Destination
+
         /** `/plans` opens the Plans tab (Pulse build S3). Behind the `plans` flag. */
         data object PlansTab : Destination
 
@@ -1527,6 +1532,7 @@ object DeepLinkRouter {
                             ?: Destination.Unknown(raw)
                     else -> Destination.Unknown(raw)
                 }
+            "saved" -> Destination.Saved(Paths.queryParam(queryPart, "category")?.ifBlank { null })
             "plans" -> {
                 // Nearby Plans: `/plans/new`, `/plans/:id`, `/plans/:id/requests` (brief section 7) and `/plans/:id/guests`.
                 val id = segments.getOrNull(1)

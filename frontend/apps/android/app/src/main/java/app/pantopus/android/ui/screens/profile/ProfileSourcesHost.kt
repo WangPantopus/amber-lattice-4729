@@ -89,6 +89,7 @@ import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
 import app.pantopus.android.ui.screens.profile.sources.withOwnDoors
 import app.pantopus.android.ui.screens.profile.sources.withOwnShelf
+import app.pantopus.android.ui.screens.saved.SavedRecordCard
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import kotlinx.coroutines.flow.StateFlow
@@ -425,6 +426,7 @@ internal fun ProfileSourcesPage(
                 owner?.takeIf { preview == null && !workHasRoles }?.let {
                     { OwnerRolesCard(title = null, lines = emptyList(), onEdit = { role -> roleEditor = newRoleEditor(role) }) }
                 },
+            recordSaved = if (owner != null && preview == null) ({ SavedRecordCard() }) else null,
             pageEnd = {
                 if (owner != null) {
                     OwnerAccountSection(

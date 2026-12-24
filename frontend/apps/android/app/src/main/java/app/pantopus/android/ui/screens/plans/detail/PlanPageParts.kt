@@ -87,6 +87,8 @@ fun PlanPageScaffold(
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     /** Ask Pantopus about this plan (AI assistant phase 1); null hides the button. */
     onAsk: (() -> Unit)? = null,
+    /** Save, beside Share; null hides the button. */
+    save: PlanSave? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
@@ -118,7 +120,7 @@ fun PlanPageScaffold(
                     content = content,
                 )
             }
-            PlanPageTopButtons(onBack = onBack, share = share, menu = menu, onAsk = onAsk)
+            PlanPageTopButtons(onBack = onBack, share = share, menu = menu, onAsk = onAsk, save = save)
         }
         if (footer != null) PlanFooter(content = footer)
     }
@@ -173,12 +175,19 @@ fun PlanPlainScaffold(
     }
 }
 
+/** Whether the viewer saved the plan, and the tap that changes it. */
+data class PlanSave(
+    val isSaved: Boolean,
+    val onToggle: () -> Unit,
+)
+
 @Composable
 private fun PlanPageTopButtons(
     onBack: () -> Unit,
     share: Pair<String, () -> Unit>?,
     menu: List<PlanMenuItem>,
     onAsk: (() -> Unit)? = null,
+    save: PlanSave? = null,
 ) {
     Row(
         modifier =
@@ -197,6 +206,15 @@ private fun PlanPageTopButtons(
                     onClick = onAsk,
                     modifier = Modifier.testTag("planAskPantopus"),
                     iconTint = PantopusColors.magic,
+                )
+            }
+            if (save != null) {
+                PlanRoundButton(
+                    icon = PantopusIcon.Bookmark,
+                    label = if (save.isSaved) "Saved. Remove from Saved" else "Save",
+                    onClick = save.onToggle,
+                    modifier = Modifier.testTag("planSave"),
+                    iconTint = if (save.isSaved) PantopusColors.primary600 else PantopusColors.appTextMuted,
                 )
             }
             share?.let { (planId, onShareLink) ->

@@ -46,6 +46,7 @@ import app.pantopus.android.data.api.models.users.InviteProgressDto
 import app.pantopus.android.data.api.models.users.MonthlyReceiptDto
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.you.me.InviteProgressCard
 import app.pantopus.android.ui.screens.you.me.MonthlyReceiptCard
 import app.pantopus.android.ui.theme.PantopusColors
@@ -374,6 +375,8 @@ internal fun OwnerAccountSection(
     onShareMonth: () -> Unit,
     onOpenInvite: () -> Unit,
     onLogOut: () -> Unit,
+    /** This page has no Record tab, where Saved is otherwise. */
+    listsSaved: Boolean = false,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).testTag("ownerAccountSection"),
@@ -396,6 +399,10 @@ internal fun OwnerAccountSection(
                 AboutDivider()
                 AccountRow(PantopusIcon.Hand, "Support trains", null, navigation.onOpenSupportTrains, "ownerRowSupportTrains")
                 AboutDivider()
+                if (listsSaved) {
+                    AccountRow(PantopusIcon.Bookmark, "Saved", null, { SavedDoor.openAll() }, "ownerRowSaved")
+                    AboutDivider()
+                }
                 AccountRow(PantopusIcon.Bookmark, "Saved places", null, navigation.onOpenSavedPlaces, "ownerRowSavedPlaces")
                 AboutDivider()
                 AccountRow(

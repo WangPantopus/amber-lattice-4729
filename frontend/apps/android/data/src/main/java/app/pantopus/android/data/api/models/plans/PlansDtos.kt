@@ -279,6 +279,8 @@ data class PlanDto(
     @Json(name = "chat_open") val chatOpen: Boolean? = null,
     /** The host's note when they cancelled. */
     @Json(name = "cancel_note") val cancelNote: String? = null,
+    /** Whether the viewer saved it; null from a server that can't save a plan, and on a list's card. */
+    val saved: Boolean? = null,
     /** The viewer's own request, any status (top level of the card and the detail). */
     @Json(name = "my_request") val myRequest: PlanMyRequestDto? = null,
     // The host only.
