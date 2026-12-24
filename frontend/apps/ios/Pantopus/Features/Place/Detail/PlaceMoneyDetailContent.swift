@@ -54,6 +54,7 @@ struct PlaceMoneyDetailContent: View {
                 title: "Deed & lien alerts",
                 subtitle: "Know within days if anyone records against your home"
             )
+            .padding(.top, Spacing.s3)
         }
     }
 
