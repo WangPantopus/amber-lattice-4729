@@ -14,14 +14,16 @@ data class LinkPreview(
     val site: String,
     val title: String?,
     val description: String?,
+    /** The page's picture as Pantopus serves it (a path on the API): never the site's own address. */
+    val imagePath: String? = null,
 )
 
 /**
  * Previews for http(s) URLs found in chat message text, read through
  * `GET /api/link-preview`. The server reads the page, so this device never
  * contacts the linked host and whoever controls a link can't learn
- * recipients' IP addresses. Text only: the server never offers the page's
- * image.
+ * recipients' IP addresses. The picture is one the server fetched, re-encoded
+ * and serves itself, for chats only.
  *
  * Settled answers (a preview, an invalid or blocked link, a page that isn't
  * HTML, nothing to show) live in an in-memory [LruCache] so scrolling back
@@ -42,11 +44,14 @@ class LinkPreviewRepository
          * The preview for [url]: success with null when the link has no card
          * for good, failure when the answer may change.
          */
-        suspend fun preview(url: String): Result<LinkPreview?> {
+        suspend fun preview(
+            url: String,
+            inChat: Boolean = false,
+        ): Result<LinkPreview?> {
             if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return Result.success(null)
-            synchronized(cache) { cache.get(url) }?.let { return Result.success(it.preview) }
+            synchronized(cache) { cache.get("$inChat $url") }?.let { return Result.success(it.preview) }
             val preview =
-                when (val result = safeApiCall { api.preview(url) }) {
+                when (val result = safeApiCall { api.preview(url, chat = if (inChat) 1 else null) }) {
                     is NetworkResult.Success -> result.data.toPreview(url)
                     is NetworkResult.Failure -> {
                         // An invalid or blocked link (400), or not a web page (422), is settled.
@@ -54,7 +59,7 @@ class LinkPreviewRepository
                         null
                     }
                 }
-            synchronized(cache) { cache.put(url, CachedPreview(preview)) }
+            synchronized(cache) { cache.put("$inChat $url", CachedPreview(preview)) }
             return Result.success(preview)
         }
 
@@ -64,7 +69,14 @@ class LinkPreviewRepository
             val description = description.nonBlank()
             if (title == null && description == null) return null
             val host = url.toHttpUrlOrNull()?.host?.removePrefix("www.") ?: url
-            return LinkPreview(url = url, site = siteName.nonBlank() ?: host, title = title, description = description)
+            return LinkPreview(
+                url = url,
+                site = siteName.nonBlank() ?: host,
+                title = title,
+                description = description,
+                // Only Pantopus's own copy: an address of any other host is never loaded.
+                imagePath = imageUrl.nonBlank()?.takeIf { it.startsWith("/api/link-preview/picture/") },
+            )
         }
 
         private fun String?.nonBlank(): String? = this?.trim()?.takeIf { it.isNotEmpty() }

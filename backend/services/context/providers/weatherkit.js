@@ -249,10 +249,10 @@ function normalizeDaily(fd) {
  *
  * @param {number} latitude
  * @param {number} longitude
- * @param {Object} [options]
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy
  * @returns {Promise<import('../providerInterfaces').WeatherResult & {source: string}>}
  */
-async function fetchWeather(latitude, longitude, options = {}) {
+async function fetchWeather(latitude, longitude, { keep = true } = {}) {
   const token = getJwt();
   if (!token) {
     return {
@@ -268,11 +268,11 @@ async function fetchWeather(latitude, longitude, options = {}) {
   const geohash = ngeohash.encode(latitude, longitude, GEOHASH_PRECISION);
 
   // ── Check cache for all three data sets ──
-  const [cachedCurrent, cachedHourly, cachedDaily] = await Promise.all([
+  const [cachedCurrent, cachedHourly, cachedDaily] = keep ? await Promise.all([
     getContextCache(PROVIDER, 'weather_current', geohash),
     getContextCache(PROVIDER, 'weather_hourly', geohash),
     getContextCache(PROVIDER, 'weather_daily', geohash),
-  ]);
+  ]) : [];
 
   if (cachedCurrent && cachedHourly && cachedDaily) {
     logger.debug('WeatherKit: all cache hit', { geohash });
@@ -301,7 +301,7 @@ async function fetchWeather(latitude, longitude, options = {}) {
     });
 
     if (!res.ok) {
-      logger.warn('WeatherKit API error', { status: res.status, geohash });
+      logger.warn('WeatherKit API error', { status: res.status });
       return {
         current: null,
         hourly: [],
@@ -322,7 +322,7 @@ async function fetchWeather(latitude, longitude, options = {}) {
     // ── Cache each data set separately with different TTLs ──
     // Written in the background (setContextCache never rejects): a slow database write must not hold
     // the forecast the caller is waiting for, nor a Place section's time budget.
-    void Promise.all([
+    if (keep) void Promise.all([
       current && setContextCache(PROVIDER, 'weather_current', geohash, current, TTL_CURRENT),
       hourly.length > 0 && setContextCache(PROVIDER, 'weather_hourly', geohash, hourly, TTL_HOURLY),
       daily.length > 0 && setContextCache(PROVIDER, 'weather_daily', geohash, daily, TTL_DAILY),
@@ -338,9 +338,9 @@ async function fetchWeather(latitude, longitude, options = {}) {
     };
   } catch (err) {
     if (err.name === 'AbortError') {
-      logger.warn('WeatherKit fetch timeout', { provider: PROVIDER, geohash, lat: latitude, lng: longitude, timeout_ms: FETCH_TIMEOUT_MS });
+      logger.warn('WeatherKit fetch timeout', { provider: PROVIDER, timeout_ms: FETCH_TIMEOUT_MS });
     } else {
-      logger.error('WeatherKit fetch error', { provider: PROVIDER, geohash, lat: latitude, lng: longitude, error: err.message });
+      logger.error('WeatherKit fetch error', { provider: PROVIDER, error: err.message });
     }
     return {
       current: null,
@@ -408,9 +408,10 @@ function normaliseWkAlert(a) {
  *
  * @param {number} latitude
  * @param {number} longitude
+ * @param {{ keep?: boolean }} [options]  as fetchWeather's
  * @returns {Promise<{ alerts: import('../providerInterfaces').Alert[], source: string, fetchedAt: string } | null>}
  */
-async function fetchAlerts(latitude, longitude) {
+async function fetchAlerts(latitude, longitude, { keep = true } = {}) {
   const token = getJwt();
   if (!token) {
     return null;
@@ -421,7 +422,7 @@ async function fetchAlerts(latitude, longitude) {
   // Check cache. ContextCache's context_type check allows 'alerts'; the
   // 'weather_alerts' this used before was refused on every write, so no alert
   // list was ever cached and every read asked WeatherKit again.
-  const cached = await getContextCache(PROVIDER, 'alerts', geohash);
+  const cached = keep ? await getContextCache(PROVIDER, 'alerts', geohash) : null;
   if (cached) {
     logger.debug('WeatherKit alerts: cache hit', { geohash });
     return {
@@ -446,7 +447,7 @@ async function fetchAlerts(latitude, longitude) {
     });
 
     if (!res.ok) {
-      logger.warn('WeatherKit alerts API error', { status: res.status, geohash });
+      logger.warn('WeatherKit alerts API error', { status: res.status });
       return null;
     }
 
@@ -455,7 +456,7 @@ async function fetchAlerts(latitude, longitude) {
     const wkAlerts = (raw.weatherAlerts && raw.weatherAlerts.alerts) || [];
     const normalized = wkAlerts.map(normaliseWkAlert);
 
-    void setContextCache(PROVIDER, 'alerts', geohash, normalized, TTL_ALERTS); // in the background, as above
+    if (keep) void setContextCache(PROVIDER, 'alerts', geohash, normalized, TTL_ALERTS); // in the background, as above
 
     return {
       alerts: normalized,
@@ -464,9 +465,9 @@ async function fetchAlerts(latitude, longitude) {
     };
   } catch (err) {
     if (err.name === 'AbortError') {
-      logger.warn('WeatherKit alerts timeout', { geohash, lat: latitude, lng: longitude });
+      logger.warn('WeatherKit alerts timeout');
     } else {
-      logger.error('WeatherKit alerts error', { geohash, lat: latitude, lng: longitude, error: err.message });
+      logger.error('WeatherKit alerts error', { error: err.message });
     }
     return null;
   } finally {

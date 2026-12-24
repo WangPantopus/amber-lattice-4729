@@ -77,6 +77,11 @@ class MomentsRepository
         private val _scheduled = MutableStateFlow<List<MomentDto>>(emptyList())
         val scheduled: StateFlow<List<MomentDto>> = _scheduled.asStateFlow()
 
+        /** The same Moments, as the new Pulse's strip brought them. */
+        fun noteScheduled(moments: List<MomentDto>) {
+            _scheduled.value = moments.filter { it.state == "scheduled" }
+        }
+
         private val _heightsOn = MutableStateFlow(false)
 
         /** Heights are on for you, as the last map read said (contract v3.9): the map offers "Elevation". */

@@ -209,7 +209,7 @@ function itemPrice(item) {
 }
 
 const catalogItem = {
-  kind: 'catalog_item', label: 'Item', plural: 'Items', noun: 'something from a business', icon: 'tag', action: 'See it',
+  kind: 'catalog_item', label: 'Item', plural: 'Items', noun: 'an item from a business', icon: 'tag', action: 'See it',
   async read(ids, viewer) {
     const items = await rowsBy('BusinessCatalogItem', 'id, business_user_id, name, description, kind, price_cents, price_max_cents, image_url, status, track_inventory, in_stock', ids, 'id', (q) => q.eq('status', 'active'));
     const owners = await businessesBy([...items.values()].map((item) => item.business_user_id), viewer);

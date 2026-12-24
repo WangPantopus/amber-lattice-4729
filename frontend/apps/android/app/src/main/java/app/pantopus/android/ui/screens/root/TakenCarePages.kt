@@ -1,0 +1,153 @@
+package app.pantopus.android.ui.screens.root
+
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
+import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
+import app.pantopus.android.ui.screens.plans.PlansRoutes
+import app.pantopus.android.ui.screens.settings.rules.CareEarlierScreen
+import app.pantopus.android.ui.screens.settings.rules.CareThingScreen
+import app.pantopus.android.ui.screens.settings.rules.RulesSettingsScreen
+import app.pantopus.android.ui.screens.settings.rules.TakenCareRoutes
+import app.pantopus.android.ui.screens.settings.rules.TakenCareScreen
+import app.pantopus.android.ui.screens.settings.rules.TakenCareViewModel
+
+/** The simpler Today's pages (`taken_care_of`, founder 2026-12-24) and how they open one another. */
+object TakenCarePages {
+    /** Settings → What Pantopus does for you, which grew into Taken care of. */
+    const val LIST = "settings/rules"
+
+    /** One thing on Taken care of, by its id there. */
+    const val THING = "$LIST/thing/{${TakenCareViewModel.THING_KEY}}"
+
+    fun thing(id: String): String = "$LIST/thing/${Uri.encode(id)}"
+
+    /** What Pantopus did before today. */
+    const val EARLIER = "$LIST/earlier"
+
+    /** Everything that needs the person, behind Today's "2 more". */
+    const val NEEDS_YOU = "today/needs-you"
+}
+
+/** What the app's root needs of `taken_care_of`. Off, everything here says so, and the app is as it was. */
+@Stable
+class TakenCareHost internal constructor(
+    onNow: State<Boolean>,
+    private val takingCare: State<AITakingCareLineDto?>,
+    private val todayRoutes: SimplerTodayRoutes,
+    internal val routes: TakenCareRoutes,
+) {
+    val on: Boolean by onNow
+
+    /** The menu row's number; null leaves the row out. Never above zero while everything is paused. */
+    val menuCount: Int? get() = if (on) takingCare.value?.takeUnless { it.paused }?.count ?: 0 else null
+
+    /** Today's one Ask bar and one thing at a time; null: Today as it was. */
+    val today: SimplerTodayRoutes? get() = todayRoutes.takeIf { on }
+
+    /** The simpler Today says it is offline itself, with the time its page is from. */
+    fun saysOffline(route: String?): Boolean = on && route == PantopusRoute.Today.path
+}
+
+@Composable
+fun rememberTakenCareHost(
+    nav: NavHostController,
+    menuOpen: Boolean,
+): TakenCareHost {
+    val gate: TakenCareGateViewModel = hiltViewModel()
+    val on = gate.on.collectAsStateWithLifecycle()
+    val takingCare = gate.takingCare.collectAsStateWithLifecycle()
+    // One for as long as the app's root stands, so a new number doesn't make the navigation graph again.
+    val host = remember(nav, gate) { TakenCareHost(on, takingCare, simplerTodayRoutes(nav), takenCareRoutes(nav)) }
+    LaunchedEffect(menuOpen, host.on) { if (menuOpen && host.on) gate.menuOpened() }
+    if (host.on) EverythingPausedQuestion(gate)
+    return host
+}
+
+private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
+
+/**
+ * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were
+ * tapped on, so Back returns there; the app's own way for these links, made for notifications, moves to another tab.
+ */
+private fun NavHostController.openLink(link: String) {
+    val to = DeepLinkRouter.resolveString(link)
+    val route = to.planRoute() ?: takenCareLinkRoute(to)
+    if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
+}
+
+private fun DeepLinkRouter.Destination.planRoute(): String? =
+    when (val plan = takeIf { DeepLinkRouter.plansEnabled() }) {
+        is DeepLinkRouter.Destination.Plan -> PlansRoutes.plan(plan.id, invite = plan.invite, open = plan.open, spot = plan.spot)
+        is DeepLinkRouter.Destination.PlanRequests -> PlansRoutes.requests(plan.id)
+        is DeepLinkRouter.Destination.PlanGuests -> PlansRoutes.guests(plan.id)
+        is DeepLinkRouter.Destination.PlanCheck -> PlansRoutes.check(plan.id)
+        else -> null
+    }
+
+private fun takenCareRoutes(nav: NavHostController) =
+    TakenCareRoutes(
+        onBack = { nav.popBackStack() },
+        onOpenThing = { id -> nav.openOnce(TakenCarePages.thing(id)) },
+        onEarlier = { nav.openOnce(TakenCarePages.EARLIER) },
+        onMemory = { nav.openOnce(settingsMemoryRoute()) },
+        onAsk = { nav.navigate(askAboutTodayRoute()) },
+        onOpenLink = nav::openLink,
+    )
+
+private fun simplerTodayRoutes(nav: NavHostController) =
+    SimplerTodayRoutes(
+        onOpenNeeds = { nav.openOnce(TakenCarePages.NEEDS_YOU) },
+        onOpenTakenCare = { nav.openOnce(TakenCarePages.LIST) },
+        onOpenLink = nav::openLink,
+    )
+
+/** Taken care of at Settings' own address, the page about one thing, Earlier, and Needs you's list. */
+fun NavGraphBuilder.takenCarePages(
+    nav: NavHostController,
+    host: TakenCareHost,
+) {
+    val back: () -> Unit = { nav.popBackStack() }
+    composable(TakenCarePages.LIST) { TakenCareOrRules(host, back) }
+    composable(
+        route = TakenCarePages.THING,
+        arguments = listOf(navArgument(TakenCareViewModel.THING_KEY) { type = NavType.StringType }),
+    ) { WhileOn(host, back) { CareThingScreen(host.routes) } }
+    composable(TakenCarePages.EARLIER) { WhileOn(host, back) { CareEarlierScreen(host.routes) } }
+    composable(TakenCarePages.NEEDS_YOU) {
+        WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink) }
+    }
+}
+
+@Composable
+private fun TakenCareOrRules(
+    host: TakenCareHost,
+    onBack: () -> Unit,
+) {
+    if (host.on) TakenCareScreen(host.routes) else RulesSettingsScreen(onBack = onBack)
+}
+
+/** A page of the simpler Today closes when the switch goes off under it. */
+@Composable
+private fun WhileOn(
+    host: TakenCareHost,
+    onOff: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    LaunchedEffect(host.on) { if (!host.on) onOff() }
+    if (host.on) content()
+}

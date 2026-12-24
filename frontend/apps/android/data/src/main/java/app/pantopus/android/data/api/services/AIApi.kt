@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.ai.AICardStateReportBody
+import app.pantopus.android.data.api.models.ai.AICareEarlierResponse
 import app.pantopus.android.data.api.models.ai.AIConversationMessagesResponse
 import app.pantopus.android.data.api.models.ai.AIConversationsResponse
 import app.pantopus.android.data.api.models.ai.AIDraftListingVisionRequest
@@ -15,11 +16,13 @@ import app.pantopus.android.data.api.models.ai.AIMemoryForgetAllResponse
 import app.pantopus.android.data.api.models.ai.AIMemoryItemResponse
 import app.pantopus.android.data.api.models.ai.AIMemoryListResponse
 import app.pantopus.android.data.api.models.ai.AIMemoryReviewedResponse
+import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AINeedsYouResponse
 import app.pantopus.android.data.api.models.ai.AIPostDraftResponse
 import app.pantopus.android.data.api.models.ai.AIRuleChangeBody
 import app.pantopus.android.data.api.models.ai.AIRuleResponse
 import app.pantopus.android.data.api.models.ai.AIRulesResponse
+import app.pantopus.android.data.api.models.ai.AITakenCareResponse
 import app.pantopus.android.data.api.models.place.NeighborhoodPulse
 import retrofit2.Response
 import retrofit2.http.Body
@@ -158,6 +161,50 @@ interface AIApi {
     suspend fun needsYou(
         @Header("If-None-Match") etag: String?,
     ): Response<AINeedsYouResponse>
+
+    /**
+     * The simpler Today's Needs you (`taken_care_of`; 10-first-part-contract.md, section 3): the one item that leads, the
+     * others and every sentence. [opens] names what this app can open. Route `backend/routes/ai.js`.
+     */
+    @GET("api/ai/needs-you?view=today")
+    suspend fun needsToday(
+        @Query("home_id") homeId: String?,
+        @Query("opens") opens: String,
+        @Query("device_time_zone") zone: String,
+        @Header("If-None-Match") etag: String?,
+    ): Response<AINeedsTodayResponse>
+
+    /** What Pantopus takes care of, and the page about each thing (section 4). `404` while the switch is off. */
+    @GET("api/ai/taken-care-of")
+    suspend fun takenCareOf(
+        @Query("device_time_zone") zone: String,
+        @Header("If-None-Match") etag: String?,
+    ): Response<AITakenCareResponse>
+
+    /** What was done before today, newest first (section 4.4). */
+    @GET("api/ai/taken-care-of/earlier")
+    suspend fun takenCareEarlier(
+        @Query("before") before: String?,
+        @Query("device_time_zone") zone: String,
+    ): AICareEarlierResponse
+
+    /** Pause everything; answers with the page, already changed (section 5). */
+    @POST("api/ai/taken-care-of/pause")
+    suspend fun pauseTakenCare(
+        @Query("device_time_zone") zone: String,
+    ): AITakenCareResponse
+
+    /** Everything back on; nothing is sent late (section 5). */
+    @POST("api/ai/taken-care-of/resume")
+    suspend fun resumeTakenCare(
+        @Query("device_time_zone") zone: String,
+    ): AITakenCareResponse
+
+    /** Cancel a check-back that hasn't come yet. */
+    @DELETE("api/ai/follow-ups/{id}")
+    suspend fun cancelFollowUp(
+        @Path("id") id: String,
+    ): Unit
 
     /** The person's standing rules with their last runs (AI assistant phase 3 contract §18.5). Route `backend/routes/ai.js:688`. */
     @GET("api/ai/rules")

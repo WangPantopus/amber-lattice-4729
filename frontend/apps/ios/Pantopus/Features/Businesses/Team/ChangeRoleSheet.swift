@@ -31,6 +31,18 @@ public struct ChangeRoleSheet: View {
         self.onPick = onPick
     }
 
+    /// The owner's role, tapped: asked about first, since the app has no way back.
+    @State private var newOwner: BusinessRolePresetDTO?
+
+    private func role(_ preset: BusinessRolePresetDTO) -> BusinessRole {
+        BusinessRole.parse(preset.roleBase)
+    }
+
+    private func pick(_ preset: BusinessRolePresetDTO) {
+        onPick(preset)
+        dismiss()
+    }
+
     /// The iPad card's height for this form at the default text size.
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 560
 
@@ -54,10 +66,13 @@ public struct ChangeRoleSheet: View {
                         ForEach(presets) { preset in
                             RolePresetTile(
                                 preset: preset,
-                                isCurrent: BusinessRole.parse(preset.roleBase) == currentRole
+                                isCurrent: role(preset) == currentRole
                             ) {
-                                onPick(preset)
-                                dismiss()
+                                if role(preset) == .owner, currentRole != .owner {
+                                    newOwner = preset
+                                } else {
+                                    pick(preset)
+                                }
                             }
                         }
                         .padding(.horizontal, Spacing.s4)
@@ -76,6 +91,17 @@ public struct ChangeRoleSheet: View {
             }
         }
         .accessibilityIdentifier("businessTeam.changeRoleSheet")
+        .alert(
+            "Make \(memberName) an owner?",
+            isPresented: Binding { newOwner != nil } set: { if !$0 { newOwner = nil } },
+            presenting: newOwner
+        ) { preset in
+            Button("Cancel", role: .cancel) {}
+            Button("Make owner", role: .destructive) { pick(preset) }
+                .accessibilityIdentifier("businessTeam.makeOwner.confirm")
+        } message: { _ in
+            Text("An owner can do everything here, with the money and the team too. You can't take it back in the app.")
+        }
         .closesOnEscape("Cancel") { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])

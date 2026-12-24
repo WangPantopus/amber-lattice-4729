@@ -7,19 +7,26 @@
  * person who gave it.
  *
  * An entry:
- *  - `label`, `icon`: in the + menu; `with`: 'person' or 'business', who it can be asked of; `about(name)`, `submit(name)`: what
- *    happens when it is sent, and its button, for one that isn't plain from its fields;
+ *  - `label`, `icon`: in the + menu; `with`: 'person' or 'business', who it can be asked of, or 'server': only Pantopus sends it,
+ *    after the asker's tap somewhere else (`ask` in index.js), so no menu has it and no app can send one; `about(name)`,
+ *    `submit(name)`: what happens when it is sent, and its button, for one that isn't plain from its fields;
  *  - `heading(name)`, `mine`: over the question on its card, for the one asked and for the asker;
  *  - `fields`: what the asker fills in: { key, kind: text | time | home | plan, label, placeholder?, max?, optional? };
- *  - `question(fields)`: the message, in the asker's words to the other person;
+ *  - `question(fields)`: the message, in the asker's words to the other person; `title(ask)` and `detail(ask)`: the question on its
+ *    card, and what goes with it while it is open;
  *  - `actions(ask)`: the buttons the person asked gets: { id, label, style, needs? }. `needs` names the one thing the app
  *    asks for before it sends the answer: home | location | business | time;
- *  - `outcome(who, state)`: how it ended, `who` being "You" or a first name;
- *  - `answers`: action id → async ({ ask, input, answerer, asker }) => { state, reply?, ask? }. `state` ends it (accepted
- *    or declined) or leaves it `open`; `reply` is the answerer's message (`alone`: it says it all, with no need to quote the question);
- *    `ask` is what changes on the question itself;
+ *  - `outcome(who, state, { mine, other })`: how it ended, `who` being "You" or a first name;
+ *  - `later(ask)`: the buttons left for the one who said yes, once it is accepted;
+ *  - `answers`: action id → async ({ ask, input, answerer, asker, messageId }) => { state, reply?, ask?, undo? }. `state` ends
+ *    it (accepted or declined) or leaves it `open`; `reply` is the answerer's message (`alone`: it says it all, with no need to
+ *    quote the question); `ask` is what changes on the question itself; `undo()` takes back what the answer did when it couldn't be
+ *    recorded and the request has ended another way;
+ *  - `ended({ ask, messageId, state })`: what follows once a request has ended in anything but a yes, however it came to that;
  *  - `start(context)`: a request another part of Pantopus carries out (an invitation): it runs that part's own flow and
  *    answers { item }, the thing the message shows instead of a question.
+ *
+ * A request may carry `answer_by`: from that moment nobody can answer it any more, whether or not a job has closed it yet.
  *
  * Money has its own request card and payment steps (services/moneyRequests.js); it is not repeated here.
  */
@@ -192,6 +199,32 @@ const ASKS = [
     },
   },
 ];
+
+/**
+ * One job at home, once ("Can you put the bins out on Wednesday?"), sent by Pantopus after the asker's tap on Your week
+ * (docs/product/autopilot-v2/12-your-week-contract.md, section 7; services/homeAsks.js). The words are fixed and carry no reason.
+ * The yes makes the task of the person who gave it, under this message's id, so a second tap finds the same one. Any other end
+ * takes that task away, also one left by a yes that couldn't be recorded.
+ */
+const homeAsks = () => require('../homeAsks');
+ASKS.push({
+  type: 'home_job', with: 'server', heading: (name) => `${name} asked you`, mine: 'You asked', icon: 'home', fields: [],
+  title: ({ what }) => what,
+  detail: ({ terms }) => terms,
+  actions: () => [{ id: 'accept', label: "I'll do it", style: 'primary' }, { ...DECLINE, label: 'Not this time' }],
+  later: (ask) => (Date.parse(ask.due_at) > Date.now() ? [{ id: 'hand_back', label: "I can't after all", style: 'plain' }] : []),
+  outcome: (who, state, { mine, other }) => {
+    if (state === 'accepted') return who === 'You' ? "You'll do it" : `${who} will do it`;
+    if (state === 'closed') return mine ? "No answer, so it's yours" : `This request has closed. ${other} will do it.`;
+    return `${who} can't ${state === 'returned' ? 'after all' : 'this time'}`;
+  },
+  answers: {
+    accept: ({ ask, answerer, asker, messageId }) => homeAsks().accept({ ask, answerer, asker, messageId }),
+    decline: declined("Sorry, I can't this time."),
+    hand_back: ({ ask, messageId }) => homeAsks().handBack({ ask, messageId }),
+  },
+  ended: ({ ask, messageId }) => homeAsks().dropTask(ask.home_id, messageId),
+});
 
 const byType = new Map(ASKS.map((ask) => [ask.type, ask]));
 

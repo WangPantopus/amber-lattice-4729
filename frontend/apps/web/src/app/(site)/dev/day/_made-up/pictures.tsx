@@ -1,11 +1,4 @@
 // Pictures for the made-up screens.
-export const FIELDS = (
-  <svg viewBox="0 0 600 170" preserveAspectRatio="xMidYMid slice" className="block h-36 w-full sm:h-44">
-    <defs><linearGradient id="dev-sky" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#0B5FA5" /><stop offset=".6" stopColor="#1D8FD8" /><stop offset="1" stopColor="#7CC8F2" /></linearGradient></defs>
-    <path fill="url(#dev-sky)" d="M0 0h600v170H0z" /><circle cx="370" cy="48" r="24" fill="#FFE08A" />
-    <path fill="#5FA877" d="M0 128c120-28 250 10 370-10s170-6 230 4v48H0z" /><path fill="#3F8F5E" d="M0 150c150-14 300 8 600-6v26H0z" />
-  </svg>
-);
 export const LOOP = (
   <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A map: the loop runs along the river and back">
     <path fill="#EDEFEA" d="M0 0h400v300H0z" /><path stroke="#fff" strokeWidth="9" d="M60 0l14 190M150 0l8 190M240 0l10 190M330 0l8 190M0 60l400-16M0 130l400-12" />

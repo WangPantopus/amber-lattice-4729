@@ -23,6 +23,7 @@ import SwiftUI
 public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
+    @State private var sendingInChat: ChatItemRef?
     @State private var following = BusinessFollowModel()
     @State private var endorsing = BusinessEndorsementModel()
     @State private var showsEndorse = false
@@ -114,6 +115,7 @@ public struct BusinessProfileView: View {
         }
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
+        .sendsInChat($sendingInChat)
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
         .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel) { bookingStart = .service($0) })
@@ -310,9 +312,16 @@ public struct BusinessProfileView: View {
             onEdit: ownedBusinessId.map { id in { onEdit(id) } },
             onToggleSaved: saved.map { pending in { savedStore.toggle(pending) } },
             isSaved: saved.map(savedPlaceIsSaved) ?? false,
+            onSendInChat: sendInChat,
             onShare: shareBusiness,
             onReport: openReport
         )
+    }
+
+    /// Its page in a chat, once it is published.
+    private var sendInChat: (@MainActor () -> Void)? {
+        guard case let .loaded(payload) = viewModel.state, payload.hasPublicPage else { return nil }
+        return { sendingInChat = ChatItemRef(kind: "business", id: payload.businessId) }
     }
 
     private func openReport() {

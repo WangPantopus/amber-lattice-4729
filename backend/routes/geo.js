@@ -25,8 +25,7 @@ const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const { geocodeLimiter } = require('../middleware/rateLimiter');
 const { namesAgree } = require('../utils/businessTieRule');
-const { HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
-const supabaseAdmin = require('../config/supabaseAdmin');
+const { stillThere, metersApart, SAME_PLACE_M } = require('../services/geo/stillThere');
 const router = express.Router();
 
 /** Label for geo provider in log events. */
@@ -321,39 +320,6 @@ router.get('/reverse', verifyToken, geocodeLimiter, async (req, res) => {
   }
 });
 
-/** Of these businesses, the ones that keep their address to themselves; all of them when that can't be read. */
-async function keepingTheirAddress(businessIds) {
-  if (!businessIds.length) return new Set();
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('business_user_id, location_type, show_exact_location')
-    .in('business_user_id', businessIds).eq('is_active', true);
-  if (error) logger.warn('geo_failure', { endpoint: '/geo/places', source: 'private addresses', error: error.message });
-  return new Set(error ? businessIds
-    : (data || []).filter((l) => HIDDEN_ADDRESS_TYPES.has(l.location_type) && l.show_exact_location !== true).map((l) => l.business_user_id));
-}
-
-/**
- * The venues without the shops the business map hides (closed, no business), knows by another name or elsewhere by now,
- * or whose business serves an area or keeps its address to itself. All of them when that can't be read.
- */
-async function stillThere(places) {
-  const { osmListingIdFromRef } = require('../services/businessMap/osmFallback');
-  const ex = await require('../services/businessMap/exclusions').current().catch(() => null);
-  if (!ex || !places.length) return places;
-  const around = (ex.taken || []).filter((was) => places.some((place) => metersApart(was, place.center) < SAME_PLACE_M));
-  const venuesHere = places.map((place) => ({ id: osmListingIdFromRef(place.place_id), name: place.name, ...place.center }));
-  const claimedBy = [...around, ...venuesHere].map(({ id }) => ex.claimed.get(id)).filter(Boolean);
-  const theirOwn = await keepingTheirAddress([...new Set(claimedBy)]);
-  // One listed twice is still there: its other listing says so.
-  const isGone = (was) => {
-    const now = ex.overrides.get(was.id);
-    return (ex.suppressed.has(was.id) && !ex.twice?.has(was.id)) || theirOwn.has(ex.claimed.get(was.id)) || now?.serves_area === true
-      || Boolean(now?.name && !namesAgree(now.name, was.name)) || (now?.lat != null && metersApart(was, now) > SAME_PLACE_M);
-  };
-  const gone = around.filter(isGone);
-  return places.filter((place, i) => !isGone(venuesHere[i])
-    && !gone.some((was) => metersApart(was, place.center) < SAME_PLACE_M && namesAgree(was.name, place.name)));
-}
-
 // ── GET /geo/places/nearby?lat=..&lng=.. ─────────────────────
 // The place-tag picker's NEARBY list: named venues around the point (OpenStreetMap, services/geo/venues.js)
 // and the town or city it's in (Mapbox) as the fallback row. `loading: true` while a new area's venues are
@@ -454,20 +420,11 @@ router.get('/places/nearby', verifyToken, geocodeLimiter, async (req, res) => {
 // Mapbox's towns, addresses and any points of interest it still has, then the rest of the venues. lat/lng are
 // optional proximity hints; without them only Mapbox answers.
 
-const SAME_PLACE_M = 150;
 const SIDE_BY_SIDE_M = 60;
 // A business farther than this (about 31 miles) isn't where somebody is.
 const TAG_WITHIN_M = 50_000;
 // How many venues a search lists ahead of Mapbox's towns and addresses (all a search listed until November 17, 2026).
 const VENUES_BEFORE_MAPBOX = 8;
-
-function metersApart(a, b) {
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
   const startTime = process.hrtime.bigint();

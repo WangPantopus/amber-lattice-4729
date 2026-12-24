@@ -37,6 +37,7 @@ anything Pantopus can do, in the chat, with links, photos and videos shown prope
 | Person, Beacon | yes | | anyone, with no block |
 | Around you story | by its link | | anyone |
 | Household | an invitation only | join my household | the two people |
+| One job at home, once (the bins) | | only from Your week, after the asker's tap there; closed at a stated time | the two people |
 | Address, place on the map | as an answer, or Location in the + menu | an address, where someone is | the chat |
 
 Never, because one person's word must not hand them to another: access codes and guest passes, home documents and records,

@@ -16,6 +16,7 @@ const { draftPickupSchedule } = require('./pickupDraft');
 const { readToolDefinitions, runReadTool, PLACE_POST_TYPES } = require('./readTools');
 const { nearbyReadToolDefinitions, runNearbyReadTool } = require('./readToolsNearby');
 const { aroundReadToolDefinitions, runAroundReadTool } = require('./readToolsAround');
+const { ideaReadToolDefinitions, runIdeaReadTool } = require('./readToolsIdeas');
 const { supportTrainReadToolDefinitions, runSupportTrainReadTool } = require('./readToolsSupportTrains');
 const { composeToolDefinitions, runComposeTool, COMPOSE_CLOSINGS } = require('./composeDrafts');
 const { verificationReadToolDefinitions, runVerificationReadTool } = require('./readToolsVerification');
@@ -242,6 +243,8 @@ const toolDefinitions = [
   ...nearbyReadToolDefinitions,
   // Around you, Today's second half: what local outlets report near them (readToolsAround.js).
   ...aroundReadToolDefinitions,
+  // One good idea for right now, for people who have Finding things (readToolsIdeas.js).
+  ...ideaReadToolDefinitions,
   ...verificationReadToolDefinitions,
   // Their Mail: the Mail tab's lists, search and Sent, and one piece in full (readToolsMail.js).
   ...mailReadToolDefinitions,
@@ -442,6 +445,8 @@ async function _executeToolImpl(name, args, ctx) {
   if (nearby) return nearby;
   const around = await runAroundReadTool(name, args, ctx);
   if (around) return around;
+  const idea = await runIdeaReadTool(name, args, ctx);
+  if (idea) return idea;
   const trains = await runSupportTrainReadTool(name, args, ctx);
   if (trains) return trains;
   const verification = await runVerificationReadTool(name, args, ctx);

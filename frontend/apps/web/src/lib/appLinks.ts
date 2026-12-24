@@ -89,6 +89,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // A business's private quote request, or the job it became (Track A).
   m = path.match(one(`business/(${UUID})/dispatch/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
+  // A business's public page, by its username.
+  m = path.match(one('business/([a-z0-9_.-]{1,60})'));
+  if (m) return `/b/${m[1]}`;
   // What waits with businesses: a business's new orders, an order's pickup code, a bill, and the hub's segments.
   m = path.match(one(`businesses/(${UUID})/orders`));
   if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders`;

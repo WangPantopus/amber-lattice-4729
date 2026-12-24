@@ -599,13 +599,14 @@ fun LivePhotoTile(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var playing by remember { mutableStateOf(false) }
+    val headers = LocalMediaHeaders.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var visible by remember { mutableStateOf(false) }
 
     fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
         val created =
-            ExoPlayer.Builder(context).build().apply {
+            mediaPlayer(context, headers).apply {
                 val clip = item.liveVideoUrl ?: item.url
                 setMediaItem(MediaItem.fromUri(clip))
                 repeatMode = Player.REPEAT_MODE_OFF

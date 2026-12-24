@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.links.LinkPreview
+import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -55,11 +57,17 @@ internal const val NEAR_BOTTOM_ROW_SLACK = 2
 /** The key of a row the server wrote: a card, or the line it starts as. */
 internal const val CARD_ROW_PREFIX = "system_"
 
-/** How tall each card on screen is. */
-internal fun LazyListState.cardSizes(): Map<Any, Int> =
+/** How tall each card on screen is: the server's rows, and [others], the messages that carry one. */
+internal fun LazyListState.cardSizes(others: Set<String> = emptySet()): Map<Any, Int> =
     layoutInfo.visibleItemsInfo
-        .filter { it.key.toString().startsWith(CARD_ROW_PREFIX) }
+        .filter { it.key.toString().startsWith(CARD_ROW_PREFIX) || it.key in others }
         .associate { it.key to it.size }
+
+/** The messages about something in Pantopus, whose card is read once they are on screen. */
+private fun itemRowIds(rows: List<ChatTimelineRow>): Set<String> =
+    rows.filter { it is ChatTimelineRow.Bubble && (it.content.body is ChatBubbleBody.Item || it.content.linkedItem != null) }
+        .map { it.rowId }
+        .toSet()
 
 internal data class ChatPrependAnchor(val rowId: String, val scrollOffset: Int, val oldestMessageId: String)
 
@@ -92,7 +100,7 @@ internal fun PopulatedFrame(
     linkPreviews: Map<String, LinkPreview?> = emptyMap(),
     onResolveLink: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
-    onOpenPhotos: ((List<String>, Int) -> Unit)? = null,
+    onOpenPhotos: ((List<PostMediaItem>, Int) -> Unit)? = null,
     onOpenAttachment: ((ChatBubbleBody.Attachment) -> Unit)? = null,
     /** Opens the profile of a room message's sender, from their name and photo; null leaves them plain. */
     onOpenSender: ((String) -> Unit)? = null,
@@ -213,10 +221,11 @@ internal fun PopulatedFrame(
     }
     // A card arrives as its one line and grows once it's read, and can gain a button or its stars later. A reader at the
     // newest message stays there, and sees all of it.
+    val itemRows by rememberUpdatedState(remember(rows) { itemRowIds(rows) })
     LaunchedEffect(listState) {
         var sizes = emptyMap<Any, Int>()
         var wasAtBottom = false
-        snapshotFlow { listState.cardSizes() to !listState.canScrollForward }
+        snapshotFlow { listState.cardSizes(itemRows) to !listState.canScrollForward }
             .collect { (now, atBottom) ->
                 val grew = now.any { (key, size) -> size > (sizes[key] ?: size) }
                 if (grew && wasAtBottom && !atBottom) {
