@@ -23,10 +23,16 @@ Anything that changes after this page is agreed is listed here with its date and
   - **Before the bins can be asked for,** `who` says so: "Nobody's yet. You can ask from March 4."
   - **Only tasks that everyone at home sees** can be given from here. For the others there is "Open the task".
   - **In `goes_on`** every row has one control: `pause`, `turn_on` for what was paused from here, or `open`.
-  - **In Needs you,** "Sam can't take the bins" says "Nobody has them on Wednesday" to somebody who is away then, instead of "They're yours".
+  - **In Needs you,** "Sam can't take the bins" says "Nobody has them on Wednesday" to somebody who is away then, instead of "They're yours". It is `private: true` then, and only for apps that send `away`.
   - **With the switch off,** something paused from here still brings the page back once, with only `turn_on`: "What you paused".
   - **`home_clock.times_line`** is `null` in the rare case that the server doesn't write its times for the home either.
   - **After a cancellation** the reminder lasts three days from when the server sees it, within the hour.
+- **December 24, after a review of the server:**
+  - **Who has something** is somebody who still lives there or stays there on that day: a yes or a task of somebody who left counts no more, and a guest's only for as long as the stay lasts.
+  - **Today counts only the days that are left.** On the page a task from yesterday that nobody did is still there; a past day of one that comes back isn't.
+  - **"Turn these back on?"** asks only about what is still off from that trip. Turning something on ends it for every trip, and pausing it again for the next one doesn't bring the last one's question back.
+  - **Two trips in a row:** the letters wait until the end of the second, and `mail_line` says so.
+  - **The log** says neither who opened or used this page nor from where.
 
 ---
 
@@ -157,7 +163,7 @@ So both get the same changes. The code of Your week and contract 12 change toget
 - **"I can't after all"** and a deleted task open the row again, and Needs you says so, also while she is away.
 - **Two pickups in one trip** are two rows and two requests.
 - **Requests are found by the day of the job,** not by when they were sent. Today the server looks at those of the last ten days.
-- A household that asked in Your week for the same pickup sees that answer here, and the other way round. It doesn't need the switch `your_week`.
+- A household that asked in Your week for the same pickup sees that answer here, and the other way round. **It needs the switch `your_week` too:** without it every such request would come from this page, and so tell whoever gets it that the asker is away.
 
 ---
 

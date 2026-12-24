@@ -55,4 +55,13 @@ async function change(userId, holdId, change_) {
   throw new Error('The record of a trip kept changing while it was saved');
 }
 
-module.exports = { KIND, MOST_HIDDEN, recordId, fingerprint, read, rows, byId, listFor, change };
+/** A thing that is on again, or was paused for a later trip, belongs to no earlier one: nothing asks about it for those any more. */
+async function forget(userId, ruleId, { exceptHold = null } = {}) {
+  for (const record of await listFor(userId)) {
+    if (record.subject?.id === exceptHold || !record.outcome.paused?.includes(ruleId)) continue;
+    // eslint-disable-next-line no-await-in-loop -- one or two at most
+    await change(userId, record.subject.id, (outcome) => ({ ...outcome, paused: outcome.paused.filter((one) => one !== ruleId) }));
+  }
+}
+
+module.exports = { KIND, MOST_HIDDEN, recordId, fingerprint, read, rows, byId, listFor, change, forget };

@@ -38,7 +38,7 @@ function route(schema, handler) {
     } catch (err) {
       const status = err.status || err.statusCode;
       if (status >= 400 && status < 500 && err.code) return res.status(status).json({ error: err.message, code: err.code });
-      logger.warn('away.failed', { userId: req.user.id, path: req.path, error: err.message });
+      logger.warn('away.failed', { path: req.path, error: err.message });
       return res.status(503).json({ error: "We couldn't check what's happening at home.", code: 'AWAY_UNAVAILABLE' });
     }
   };

@@ -323,7 +323,8 @@ const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|resi
 //
 // Finding things (routes/ideas.js) promises that the place somebody gives is used for one answer
 // and forgotten, so who asked, and from which network, isn't written down either.
-const NO_CALLER_ID_PATH = /^\/api\/(?:public\/unlisted|ideas)\/?$/i;
+// Home while you're away (routes/away.js): a tap there says that somebody's home is empty.
+const NO_CALLER_ID_PATH = /^\/api\/(?:public\/unlisted|ideas|ai\/away(?:\/[a-z]+)?)\/?$/i;
 // A link for one purpose (routes/profilePage.js): its key is its only credential, so the log keeps ":key".
 const PROFILE_LINK_KEY_PATH = /^(\/api\/profile-page\/[^/]+\/v)\/[^/]+/i;
 // Which build is asking, as its X-Client-Platform header says: ios-2.0.7, android-2.0.9, web-1a2b3c4d. A bare

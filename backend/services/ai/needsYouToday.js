@@ -36,7 +36,6 @@ const newTime = require('../scheduling/newTime');
 const planTell = require('../plans/planTell');
 const tables = require('../tables');
 const away = require('../away');
-const { awayOn } = require('../away/trip');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -477,12 +476,13 @@ async function binsBackItems(read) {
     const until = DateTime.min(inZone(ended, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
     if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
     const day = dayWords(evening, read.now);
-    // They aren't for somebody who won't be there: then nobody has them.
-    const gone = await awayOn(read.userId, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
+    // They aren't for somebody who won't be there: then nobody has them. Only on their own screen, in an app that has that page.
+    const gone = Boolean(read.names?.has('away')) && await away.awayAt(read.userId, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
     return [{
       id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: silent ? `${ask.name} didn't answer about the bins` : `${ask.name} can't take the bins`,
       subtitle: `${gone ? 'Nobody has them' : "They're yours"} ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
       subject: { type: 'home', id: ask.home_id }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
+      ...(gone ? { private: true } : {}),
     }];
   }));
   return found.flat();
@@ -642,10 +642,6 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   ].filter(([, run]) => run);
   // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
   // the list partial.
-  const unread = (name, otherwise) => (err) => {
-    logger.warn(`needs_you.${name}_failed`, { userId: user.id, error: err.message });
-    return otherwise;
-  };
   const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
     withinTime(takingCare.summary(user.id, at)).catch((err) => {
@@ -658,8 +654,12 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
       return [];
     }) : [],
     // Also after its switch went off: what was paused from there can still be turned on again.
-    names?.has('away') ? withinTime(awayParts(read)).catch(unread('away', { away: null, items: [] })) : { away: null, items: [] },
-    trips ? withinTime(homeClock(read, deviceZone)).catch(unread('home_clock', null)) : null,
+    names?.has('away') ? withinTime(awayParts(read)).catch((err) => {
+      // Not whose: it is slowest for somebody with travel dates.
+      logger.warn('needs_you.away_failed', { error: err.message });
+      return { away: null, items: [] };
+    }) : { away: null, items: [] },
+    trips ? withinTime(homeClock(read, deviceZone)).catch(() => null) : null,
   ]);
   const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));

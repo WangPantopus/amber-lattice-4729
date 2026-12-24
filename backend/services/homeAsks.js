@@ -13,6 +13,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
+const { currentOccupancy } = require('../utils/homeAccessPolicy');
 const { localDisplayNames } = require('../utils/identityProfiles');
 const homeRecordService = require('./homeRecordService');
 const { firstNameOf } = require('./ai/assistantKit');
@@ -180,12 +181,16 @@ function plansThatEvening(plans, evening, household) {
     && Date.parse(plan.starts_at) < to.toMillis() && Date.parse(plan.ends_at || plan.starts_at) > from.toMillis());
 }
 
-/** Who lives here now, by id. */
-async function householdOf(homeId) {
-  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', homeId).eq('is_active', true).limit(50);
+/** Everyone with a place at these homes, guests and helpers too: [{ user_id, home_id, … }]. Whose access is over by then, `currentOccupancy` says. */
+async function placesAt(homeIds) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('user_id, home_id, is_active, start_at, end_at, access_start_at, access_end_at')
+    .in('home_id', homeIds).eq('is_active', true).limit(50 * homeIds.length);
   if (error) throw new Error(`Household read failed: ${error.message}`);
-  return new Set((data || []).map((row) => String(row.user_id)));
+  return data || [];
 }
+
+/** Who lives here now, by id. */
+const householdOf = async (homeId) => new Set((await placesAt([homeId])).filter((row) => currentOccupancy(row)).map((row) => String(row.user_id)));
 
 /** Who of these people is in one of these plans too, so is out that evening as well. */
 async function inPlans(plans, userIds) {
@@ -280,6 +285,9 @@ async function withState(rows) {
   const messageOf = new Map((messages.data || []).map((message) => [message.id, message]));
   const taskFor = new Map((tasks.data || []).map((task) => [task.details.ref, task]));
   const { stateOf } = require('./chatItems');
+  const yes = sent.filter((row) => messageOf.get(row.outcome.message_id)?.metadata?.ask?.state === 'accepted');
+  const places = yes.length ? await placesAt([...new Set(yes.map((row) => row.home_id))]) : [];
+  const livesAt = (homeId, id) => places.some((place) => place.home_id === homeId && String(place.user_id) === id && currentOccupancy(place));
   return sent.map((row) => {
     const { outcome } = row;
     const message = messageOf.get(outcome.message_id);
@@ -293,8 +301,9 @@ async function withState(rows) {
     // A message that is gone altogether can't be answered.
     else if (state === 'asked') state = 'cancelled';
     if (state === 'accepted' && task?.status === 'done') state = 'done';
-    // They can give the task to somebody else, who then has the bins. Given to the asker, or to nobody, it is the asker's again.
-    else if (state === 'accepted' && (!holder || task.status === 'canceled' || holder === String(row.user_id))) state = 'returned';
+    // They can give the task to somebody else, who then has the bins. Given to the asker, to nobody, or held by somebody who has
+    // left the home, it is the asker's again.
+    else if (state === 'accepted' && (!holder || task.status === 'canceled' || holder === String(row.user_id) || !livesAt(row.home_id, holder))) state = 'returned';
     return {
       id: row.id, user_id: String(row.user_id), home_id: row.home_id, row, message, room_id: outcome.room_id, asked: outcome.asked, holder,
       job: outcome.job, date: outcome.date, due_at: outcome.due_at, answer_by: outcome.answer_by, state, seen: outcome.state,
@@ -478,8 +487,8 @@ async function follow(found, now) {
     if (stored === 'open' && !(await chatItems.settle(ask.message, 'closed'))) return;
     // Until that evening somebody else can still be asked, so nothing is told before it, nor when somebody has them by then.
     if (!evening) return noteSeen(ask);
-    // Somebody who is away isn't told that they are theirs tonight.
-    const away = () => require('./away/trip').awayOn(ask.user_id, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
+    // Somebody who is away, and has the page that says so, isn't told that they are theirs tonight (services/away).
+    const away = () => require('./away').awayAt(ask.user_id, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
     if (!late && !(await asksFor(ask.home_id, ask.date)).some((other) => HAS.includes(other.state)) && !(await away())) {
       await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.', once: `${ask.home_id}:${ask.date}:${ask.user_id}` });
     }
@@ -530,4 +539,4 @@ async function runHomeAsks({ now = Date.now() } = {}) {
   return { open: asks.length, failed };
 }
 
-module.exports = { KIND, JOBS, peopleAtHome, faceOf, questionFor, binTimes, householdOf, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };
+module.exports = { KIND, JOBS, peopleAtHome, faceOf, questionFor, binTimes, placesAt, householdOf, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };

@@ -234,4 +234,4 @@ async function vacationLine(userId, now = new Date()) {
     held_count: count || 0, release_at: w.release.toISOString(), hold_id: w.hold.id };
 }
 
-module.exports = { holdWindows, heldUntil, syncHeldMail, syncHeldMailSafe, settleForBlock, vacationLine, BUNDLE_LABEL };
+module.exports = { holdWindows, holding, heldUntil, syncHeldMail, syncHeldMailSafe, settleForBlock, vacationLine, BUNDLE_LABEL };

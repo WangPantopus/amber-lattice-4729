@@ -22,7 +22,7 @@ const { clip, zoneOr } = require('../ai/assistantKit');
 const { validTimezone } = require('../../utils/timezone');
 const { iso, monthDay, dayWords } = require('../ai/plainTimes');
 const { within } = require('../ideas/words');
-const { tripOf, homeWithZone } = require('./trip');
+const { tripOf, awayOn, homeWithZone } = require('./trip');
 const { rowsFor, pickupsIn, keyOf, listed, ROW_ID, NO_NAME } = require('./rows');
 const { goesOn, turnOn, ruleToPause, tidy } = require('./goesOn');
 const store = require('./store');
@@ -47,13 +47,22 @@ const words = (title, line) => ({ title, line });
 const open = (label, link) => ({ kind: 'open', label, style: 'plain', link });
 const things = (n, what) => `${n} ${n === 1 ? 'thing' : 'things'} ${what} ${n === 1 ? 'has' : 'have'} nobody yet`;
 
-/** Is it on for this person? Only with the simpler Today, and where Mail, which has the dates, is on. */
+/** Is it on for this person (or their id)? Only with the simpler Today, and where Mail, which has the dates, is on. */
 async function isOn(user) {
   if (!isLaunchFeatureEnabled('mailbox')) return false;
-  const person = { id: user.id, role: user.role || null };
+  const person = typeof user === 'string' ? user : { id: user.id, role: user.role || null };
   const [on, today] = await Promise.all([isFeatureEnabled(SWITCH, person), isFeatureEnabled('taken_care_of', person)]);
   return on && today;
 }
+
+/** Whether this person is away from this home on this local day, by a page they have. */
+const awayAt = async (userId, homeId, isoDate) => (await isOn(String(userId))) && awayOn(userId, homeId, isoDate);
+
+/**
+ * Whether the bins may be asked for from here: only for somebody who could ask the same from Your week. Without that, every such request
+ * would come from this page, and so tell whoever gets it where the asker is.
+ */
+const canAsk = (user) => isFeatureEnabled('your_week', { id: user.id, role: user.role || null });
 
 /** Only apps with the simpler Today open this page, and they draw every kind of plan (needsYouToday.js says the same). */
 const readerOf = (user) => ({ id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true });
@@ -104,7 +113,8 @@ async function page(person, { now: at = new Date() } = {}) {
   const care = careOf(user, trip, at);
   const late = [];
   const part = (name, run, otherwise) => within(PART_MS, run()).catch((err) => {
-    logger.warn('away.part_unread', { userId: user.id, part: name, error: err.message });
+    // Not whose: most parts are read only for somebody with travel dates.
+    logger.warn('away.part_unread', { part: name, error: err.message });
     late.push(name);
     return otherwise;
   });
@@ -118,14 +128,14 @@ async function page(person, { now: at = new Date() } = {}) {
   if (!trip) return { ...blank(at, null), turn_on: turnOnView(await back), problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null };
   const record = records.find((one) => one.id === trip.id) || null;
   const [found, plans, going, again] = await Promise.all([
-    part('rows', () => rowsFor({ userId: user.id, trip, record }), null), part('plans', () => plansIn(user, trip), []),
+    part('rows', async () => rowsFor({ userId: user.id, trip, record, canAsk: await canAsk(user) }), null), part('plans', () => plansIn(user, trip), []),
     part('goes_on', async () => goesOn({ userId: user.id, trip, record, care: await care() }), []), back,
   ]);
   return {
     ...blank(at, trip.zone), state: trip.state, id: trip.id, title: `Away ${spanWords(trip)}`, line: 'Only you can see this page.', home: { id: trip.home.id, name: trip.home.name },
     rows: found?.rows || [],
     asked_line: !found ? null : found.asked.length ? `You asked ${listed(found.asked)} about the bins. We didn't say why.` : "You haven't asked anyone.",
-    mail_line: `Your letters wait until the morning of ${trip.back.toFormat('LLLL d')}.`,
+    mail_line: `Your letters wait until the morning of ${trip.mail_until.toFormat('LLLL d')}.`,
     plans, goes_on: going, turn_on: turnOnView(again),
     nothing_line: !found ? null : found.unseen ? "You can't see the household's tasks, so only the bins would be here." : found.rows.length ? null : "Nothing is on the household's list for those days.",
     alone: found?.alone ? { line: 'Nobody else is in your household on Pantopus. You can ask someone you know in a chat.', label: 'Open Messages', link: 'pantopus://chat' } : null,
@@ -150,7 +160,7 @@ async function ask(user, { id, row_id: rowId, user_id: to }, { io, now: at = new
   const [kind, date] = rowId.split(':');
   const me = String(user.id);
   const there = kind === 'bins' && (await pickupsIn(trip, me)).some((pickup) => pickup.date === date);
-  if (!there) throw changed();
+  if (!there || !(await canAsk(user))) throw changed();
   const [before, people] = await Promise.all([homeAsks.asksFor(trip.home.id, date), homeAsks.peopleAtHome(trip.home.id, me)]);
   // The same tap again finds its request sent.
   if (before.some((one) => one.user_id === me && one.asked === to && ['asked', 'accepted', 'done'].includes(one.state))) return page(user, { now: at });
@@ -182,6 +192,7 @@ async function pause(user, { id, rule_id: ruleId }, { now: at = new Date() }) {
   if (!rule.off) {
     // Remembered first: one that is remembered and still on isn't asked about, and one that is off would never be.
     await store.change(user.id, trip.hold_id, (outcome) => ({ ...outcome, done: false, paused: [...outcome.paused.filter((one) => one !== ruleId), ruleId].slice(-20) }));
+    await store.forget(user.id, ruleId, { exceptHold: trip.hold_id });
     await rules.changeRule(user, ruleId, { enabled: false }).catch((err) => { throw err.code === 'RULE_NOT_FOUND' ? none() : err; });
   }
   return page(user, { now: at });
@@ -202,7 +213,7 @@ async function done(user, { id }, { now: at = new Date() }) {
 // ─── On Today ──────────────────────────────────────────────────────────────
 
 /** One line about home for someone who is away (contract, section 7). Never rests on half of what there is. */
-function todayLine({ rows, unseen }, trip) {
+function todayLine({ left: rows, unseen }, trip) {
   const count = (state) => rows.filter((row) => row.state === state).length;
   if (count('open')) return things(count('open'), 'on the list');
   const waiting = rows.find((row) => row.state === 'waiting');
@@ -227,14 +238,14 @@ async function today({ user, opens, now: at = new Date() }) {
   const item = (id, type, title, subtitle, hideAfter) => items.push({ id: `${type}:${id}`, type, title, subtitle, hide_after: hideAfter, link: LINK });
   const near = trip && (trip.state === 'away' || trip.first.diff(trip.now.startOf('day'), 'days').days <= READY_DAYS);
   const [found, back] = await Promise.all([
-    near ? rowsFor({ userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null }) : null,
+    near ? canAsk(user).then((may) => rowsFor({ userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null, canAsk: may })) : null,
     turnOn({ records, care }),
   ]);
   if (back && back.until > at.getTime()) {
     const [first, ...more] = back.rows;
     item(back.id, 'away_back', 'Turn these back on?', more.length ? `${first.title}, and ${more.length} more` : first.title, back.until);
   }
-  const loose = found ? found.rows.filter((row) => row.state === 'open').length : 0;
+  const loose = found ? found.left.filter((row) => row.state === 'open').length : 0;
   if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', things(loose, 'on the list at home'), trip.first.toMillis());
   // On the morning they are back there is no day left to say anything about.
   const line = trip?.state === 'away' && trip.now < trip.back ? todayLine(found, trip) : null;
@@ -252,4 +263,4 @@ async function homeClock({ homeId, deviceZone, zone, now }) {
   return { time_zone: home.zone, label: 'at home', times_line: offset(zone) === offset(home.zone) ? 'Times here are the time at home.' : null };
 }
 
-module.exports = { AwayError, ROW_ID, isOn, page, ask, hide, pause, done, today, homeClock, tidy };
+module.exports = { AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };
