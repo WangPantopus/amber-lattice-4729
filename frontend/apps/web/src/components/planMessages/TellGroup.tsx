@@ -94,7 +94,7 @@ function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell;
       onSent?.();
     } catch (error) {
       const status = statusOf(error);
-      const refused = !!status && status >= 400 && status < 500 && status !== 408 && status !== 429;
+      const refused = !!status && status >= 400 && status < 500 && status !== 408;
       const why = refused ? messageOf(error) || DID_NOT_SEND : MAYBE_SENT;
       setUnsure(refused ? null : message);
       keep({ words, unsure: refused ? null : message });
