@@ -24,6 +24,8 @@ export interface CallView {
   since: number | null;
   /** Why it ended or didn't start, in words. */
   note: string | null;
+  /** The note says what to do, so it stays until the person closes it. */
+  stays: boolean;
   /** Pressed Answer or Call: waiting for the microphone or the server. */
   busy: boolean;
 }
@@ -31,6 +33,7 @@ export interface CallView {
 /** Never connected in this long: give up. Lost for this long: it is over. */
 const CONNECT_MS = 25_000;
 const LOST_MS = 30_000;
+const SAY_LOST_MS = 1_000;
 const NOTE_MS = 4000;
 const ASK_MS = 4000;
 
@@ -62,7 +65,7 @@ export const current = () => view;
 
 function show(next: Partial<CallView> | null) {
   view = next && { ...(view ?? { phase: 'calling', other: { id: '', name: '', photo_url: null }, ringing: false, muted: false,
-    since: null, note: null, busy: false }), ...next } as CallView;
+    since: null, note: null, stays: false, busy: false }), ...next } as CallView;
   listeners.forEach((listener) => listener());
 }
 
@@ -79,8 +82,8 @@ function waitAtMost(ms: number, then: () => void) {
   deadline = setTimeout(then, ms);
 }
 
-/** Puts everything of the call away. `note` stays for a moment; without one the panel goes at once. */
-function finish(note: string | null) {
+/** Puts everything of the call away. `note` stays for a moment, or until it is closed; without one the panel goes at once. */
+function finish(note: string | null, stays = false) {
   turn += 1;
   stopRinging();
   if (deadline) clearTimeout(deadline);
@@ -97,9 +100,15 @@ function finish(note: string | null) {
   call = null;
   window.removeEventListener('beforeunload', askBeforeLeaving);
   if (!note || !view) { show(null); return; }
-  show({ phase: 'over', note, busy: false });
+  show({ phase: 'over', note, stays, busy: false });
+  if (stays) return;
   const shown = view;
   setTimeout(() => { if (view === shown) show(null); }, NOTE_MS);
+}
+
+/** Closes the last word of a call that ended or didn't start. */
+export function dismiss() {
+  if (view?.phase === 'over') show(null);
 }
 
 /** What the end of a call says to this person. */
@@ -137,7 +146,7 @@ export async function startCall(other: calls.VoiceCall['other']) {
   turn += 1;
   const mine = turn;
   endpointId = uuid();
-  show({ phase: 'calling', other, ringing: false, muted: false, since: null, note: null, busy: true });
+  show({ phase: 'calling', other, ringing: false, muted: false, since: null, note: null, stays: false, busy: true });
   try {
     const stream = await openMicrophone();
     if (mine !== turn) { stream.getTracks().forEach((track) => track.stop()); return; }
@@ -158,7 +167,7 @@ export async function startCall(other: calls.VoiceCall['other']) {
     waitAtMost((started.call.ring_seconds_left + 10) * 1000, () => { void hangUp(); });
     await attach();
   } catch (err) {
-    if (mine === turn) finish(apiError(err).message);
+    if (mine === turn) finish(apiError(err).message, true);
   }
 }
 
@@ -209,7 +218,8 @@ async function takeCall(mine: number) {
     // Without a refusal the server may have given this tab the call: then nobody is on it.
     if (!refused(status)) void tellEnded(id, with_, true);
     if (mine !== turn) return;
-    finish(code === 'ANSWERED_ELSEWHERE' ? 'Answered on another device.' : message);
+    const elsewhere = code === 'ANSWERED_ELSEWHERE';
+    finish(elsewhere ? 'Answered on another device.' : message, !elsewhere);
   }
 }
 
@@ -271,8 +281,11 @@ function connect() {
         deadline = null;
         show({ phase: 'connected', since: view?.since ?? Date.now() });
       } else if (state === 'lost' && view?.since && view.phase !== 'reconnecting') {
-        show({ phase: 'reconnecting' });
-        waitAtMost(LOST_MS, () => giveUp(false));
+        // A moment without sound isn't said: it heals, or the other side hung up and the server's word is on its way.
+        waitAtMost(SAY_LOST_MS, () => {
+          show({ phase: 'reconnecting' });
+          waitAtMost(LOST_MS, () => giveUp(false));
+        });
       }
     },
   });

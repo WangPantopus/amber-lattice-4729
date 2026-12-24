@@ -23,6 +23,7 @@ const placeIntelligenceService = require('../placeIntelligenceService');
 const { PLACE_SECTION_IDS } = require('../../serializers/placeIntelligenceSerializer');
 const homeRecordService = require('../homeRecordService');
 const homeDetailService = require('../homeDetailService');
+const { quietFor } = require('../week/quiet');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const {
   OTHERS_WORDS, isUuid, clip, chosenHome, homesOf, zoneOr, whenLabel, dayLabel, todayIn, firstNameOf, distanceWords,
@@ -854,7 +855,8 @@ async function getToday(args, ctx) {
         .map((card) => planForModel(card, ctx.timeZone));
     })().catch(() => null),
   ]);
-  const due = tasks ? dueByToday(tasks.records, ctx.timeZone) : null;
+  // `ctx.alert`: written to go out as a notification, so without what was promised to alert nobody.
+  const due = tasks ? dueByToday(ctx.alert ? tasks.records.filter((task) => !quietFor(task, ctx.userId)) : tasks.records, ctx.timeZone) : null;
   const read = sectionsOf(intelligence);
   const zone = intelligence?.time_zone || ctx.timeZone;
   // The screen's cards come first, so a long day's context is cut in its plans and tasks

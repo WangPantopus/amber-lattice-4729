@@ -18,6 +18,7 @@ const { composeBriefing, composeTemplate } = require('./briefingComposer');
 const { getRecentBriefings } = require('./briefingHistoryService');
 const { getLocalUpdateContext } = require('./localUpdateProvider');
 const addressCalendarService = require('../addressCalendarService');
+const homeAsks = require('../homeAsks');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const syncChangedService = require('../syncChangedService');
 const {
@@ -404,14 +405,15 @@ async function getHubToday(userId, options = {}) {
   // 3. Seasonal context (deterministic, no async)
   const seasonal = getSeasonalContext({ latitude, longitude, state: location.state });
 
-  // 4. Rank signals
+  // 4. Rank signals. Somebody at home may have said they would do this person's bins; not known: they are named.
+  const ownCalendar = await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar);
   const rankedOutput = rankSignals({
     weather,
     aqi,
     alerts,
     seasonal: buildSeasonalInput(seasonal),
     internal,
-    addressCalendar,
+    addressCalendar: ownCalendar,
     timeOfDay: getTimeOfDay(location.timezone),
     isWeekend: isWeekend(location.timezone),
   });
@@ -643,7 +645,7 @@ async function composeMorningBriefing(userId, location) {
     alerts,
     seasonal: buildSeasonalInput(seasonal),
     internal,
-    addressCalendar,
+    addressCalendar: await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar),
     timeOfDay: 'morning',
     isWeekend: weekend,
     recentBriefings: briefingHistory,
@@ -762,6 +764,11 @@ async function composeEveningBriefing(userId, location) {
   // A confirmed pickup can change while public providers are pending too.
   if (buildTomorrowPickupSignal(addressCalendar, location.timezone, briefingHistory)) {
     addressCalendar = await fetchAddressCalendar(location, userId);
+    // Somebody at home said they would do this person's bins. Not known: the reminder goes out.
+    addressCalendar = await homeAsks.withoutTaken(addressCalendar, userId).catch((err) => {
+      logger.warn('orchestrator: home requests unavailable', { userId, error: err.message });
+      return addressCalendar;
+    });
   }
 
   const selectedSignal = selectEveningSignal({

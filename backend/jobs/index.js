@@ -1097,6 +1097,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Asking someone at home ───
+  // Every 5 minutes: closes the requests nobody answered in time and notes how the others ended
+  // (services/homeAsks.js). Whatever the switch your_week says: the other person was told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('homeAsks', () => require('../services/homeAsks').runHomeAsks()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Assistant: standing pickup reminders ───
   // Hourly at :12: household members someone asked Pantopus to remind, at the member's evening
   // briefing time the evening before each pickup day the household set (services/ai/rules.js).

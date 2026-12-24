@@ -22,6 +22,7 @@ const { linkFor } = require('./appGuide');
 const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
+const homeAsks = require('../homeAsks');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
@@ -61,8 +62,9 @@ async function alertsOf(userId) {
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
 async function facts(userId, now) {
-  const [paused, ruleRows, waiting, plans, alerts] = await Promise.all([
+  const [paused, ruleRows, waiting, plans, alerts, asks] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+    homeAsks.mine(userId, new Date(now)),
   ]);
   return {
     paused,
@@ -74,10 +76,12 @@ async function facts(userId, now) {
     alerts: alerts.off ? [] : alerts.alerts,
     alertsOff: alerts.off ? alerts.alerts : [],
     alertsWhy: alerts.off,
+    // Asked of someone at home, until they answer or the job is done.
+    asks: asks.filter((ask) => ['asked', 'accepted'].includes(ask.state)),
   };
 }
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length;
+const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date()) {
@@ -230,6 +234,29 @@ function alertRow(alert, { now, state, off }) {
   }, { state, why: off?.why || null });
 }
 
+/**
+ * "The bins, Wednesday": asked of someone at home (services/homeAsks.js). It goes on while everything else is paused, since the other
+ * person was told when it ends. Taking it back is the chat card's own `cancel`.
+ */
+function askRow(ask, { now }) {
+  const due = inZone(ask.due_at, now.zoneName);
+  const answerBy = inZone(ask.answer_by, now.zoneName);
+  const day = capital(dayWords(due, now));
+  const has = ask.state === 'accepted';
+  const until = `${dayWords(answerBy, now)} at ${fullClock(answerBy)}`;
+  return row({
+    id: `home_ask:${ask.id}`, kind: 'home_ask', title: `The bins, ${day.toLowerCase() === 'today' ? 'tonight' : day}`, at: has ? ask.due_at : ask.answer_by,
+    line: has ? `${ask.name} has them` : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes.`,
+    sentence: has ? `${ask.name} is putting the bins out, just this once.` : `You asked ${ask.name} to put the bins out, just this once.`,
+    next: has ? `By ${dayAndTime(due, now)}` : `${ask.name} can answer until ${until}`,
+    note: ask.gave ? `${ask.gave} gave them to ${ask.name}.` : has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
+    controls: [
+      ...(has ? [] : [control('take_back_ask', 'Take it back', { id: ask.message_id })]),
+      control('open', 'Open the chat', { link: linkFor('chat', ask.room_id) }),
+    ],
+  });
+}
+
 // ─── What was done ─────────────────────────────────────────────────────────
 
 // The cards a person approved, in the past tense: a card's own title is a question, or only a name. `of`: what it was
@@ -297,7 +324,7 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
   const [runs, cards] = await Promise.all([
     between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
-      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${DONE_RULES.join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE})`), 'closed_at', 'request'),
+      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${DONE_RULES.join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
     between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
       .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
@@ -335,6 +362,8 @@ async function worded(page, now) {
     const { run } = item;
     const done = run.status === 'done';
     const opened = isUuid(run.outcome?.notification_id) ? `${linkFor('assistant')}?nudge=${run.outcome.notification_id}` : null;
+    // Who ticked it off isn't known, so nobody is named.
+    if (run.kind === homeAsks.KIND) return out(run.kind, 'The bins are out', time);
     if (run.origin === 'follow_up') {
       const about = clip(run.summary, 140);
       if (done) return out('check_back', `Checked back: ${about}`, `You got a notification at ${time}`, opened);
@@ -383,7 +412,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     ? weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as })
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state }))].sort(byNext),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now }))].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [
