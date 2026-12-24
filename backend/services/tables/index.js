@@ -173,8 +173,23 @@ async function preview(user, input, now = Date.now()) {
   };
 }
 
+// One person's requests are asked one after the other, so that each sees the ones before it.
+const turns = new Map();
+async function inTurn(key, run) {
+  const before = turns.get(key) || Promise.resolve();
+  const mine = before.catch(() => {}).then(run);
+  turns.set(key, mine);
+  try {
+    return await mine;
+  } finally {
+    if (turns.get(key) === mine) turns.delete(key);
+  }
+}
+
 /** POST /api/table-requests. Pressing twice asks once. */
-async function ask(user, input, now = Date.now()) {
+const ask = (user, input, now = Date.now()) => inTurn(String(user.id), () => askNow(user, input, now));
+
+async function askNow(user, input, now) {
   const wanted = asked(input);
   if (!UUID.test(String(input.client_request_id || ''))) throw invalid();
   const id = store.requestId(user.id, input.client_request_id);
@@ -188,7 +203,8 @@ async function ask(user, input, now = Date.now()) {
   }).select(store.FIELDS);
   if (error?.code === '23505') return store.byId(id);
   if (error) throw new Error(`Table request save failed: ${error.message}`);
-  // Several sent at the same moment didn't see each other above: whatever came after the limit goes again, before anybody is told.
+  // Several sent at the same moment to two of our servers, or by several people to one café, didn't see each other above: whatever
+  // came after the limit goes again, before anybody is told.
   const [row] = data;
   const earlier = (one) => Date.parse(one.created_at) - Date.parse(row.created_at) || (one.id < row.id ? -1 : 1);
   const [mine, waiting] = await Promise.all([askedLately(user.id, now), waitingThere(cafe.id)]);
