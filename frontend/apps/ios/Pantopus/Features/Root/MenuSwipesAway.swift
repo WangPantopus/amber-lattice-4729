@@ -21,11 +21,17 @@ private struct MenuSwipesAway: ViewModifier {
     let putAway: @MainActor () -> Void
     /// How far the finger has moved the menu. It leaves from there, and comes back as a new view, in its place.
     @State private var moved: CGFloat = 0
+    /// A thumb's flick on a phone is short and not as fast as one across a big screen: 60 pt in a tenth of a second counts.
+    private static let phoneFlick: CGFloat = 70
 
     func body(content: Content) -> some View {
         content
             .offset(x: -moved)
-            .plansListSwipesAway(enabled: true, onPhones: true) { moved = $0 } onEnd: { completes in
+            .plansListSwipesAway(
+                enabled: true,
+                onPhones: true,
+                flick: WideLayout.isBigScreen ? PlansListStow.flick : Self.phoneFlick
+            ) { moved = $0 } onEnd: { completes in
                 if completes {
                     putAway()
                 } else {
