@@ -25,6 +25,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,9 +49,41 @@ import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** The widest a page of words grows on a tablet or an unfolded phone. */
 private val PAGE_WIDTH = 640.dp
+
+/** Pulling a page down: whether its sign shows, and what the pull does. */
+class CarePull(
+    val refreshing: Boolean,
+    val onPull: () -> Unit,
+)
+
+/** The sign of a pull stays until the page has been read; a read nobody asked for shows none. */
+@Composable
+fun rememberCarePull(
+    reading: Boolean,
+    onRead: () -> Unit,
+): CarePull {
+    var pulled by rememberSaveable { mutableStateOf(false) }
+    val busy by rememberUpdatedState(reading)
+    LaunchedEffect(pulled) {
+        if (pulled) {
+            // A read that ends at once, as offline, still shows that it was asked for.
+            delay(PULL_SHOWS_MS)
+            snapshotFlow { busy }.first { !it }
+            pulled = false
+        }
+    }
+    return CarePull(pulled) {
+        pulled = true
+        onRead()
+    }
+}
+
+private const val PULL_SHOWS_MS = 500L
 
 /** A page of the simpler Today: its header stays, the rest scrolls and can be pulled to read again. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,8 +94,7 @@ fun CarePage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    refreshing: Boolean = false,
-    onRefresh: (() -> Unit)? = null,
+    pull: CarePull? = null,
     action: (@Composable (Modifier) -> Unit)? = null,
     width: Dp = PAGE_WIDTH,
     scroll: ScrollState = rememberScrollState(),
@@ -84,8 +122,8 @@ fun CarePage(
     }
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         if (!large) header()
-        if (onRefresh != null) {
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { page() }
+        if (pull != null) {
+            PullToRefreshBox(isRefreshing = pull.refreshing, onRefresh = pull.onPull, modifier = Modifier.fillMaxSize()) { page() }
         } else {
             page()
         }

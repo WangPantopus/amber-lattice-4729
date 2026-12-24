@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.profile.sources
 
+import app.pantopus.android.data.api.models.profile.ProfileCoverDto
 import app.pantopus.android.data.api.models.profile.ProfileInCommonResponse
 import app.pantopus.android.data.api.models.profile.ProfilePageDto
 import app.pantopus.android.data.api.models.profile.ProfilePageMonthDto
@@ -79,6 +80,7 @@ fun mapProfilePage(
                         }
                     },
                 rings = rings,
+                cover = mapProfileCover(header.cover),
             ),
         summary = summary,
         tabs = tabs,
@@ -87,6 +89,16 @@ fun mapProfilePage(
         previewAs = dto.previewAs?.let { ProfileView.fromApi(it) },
         previewKey = dto.previewAs?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
     )
+}
+
+/** The picture at the top; null when there is none, or not enough of it to draw. */
+fun mapProfileCover(dto: ProfileCoverDto?): ProfileCover? {
+    val url = dto?.url?.takeIf { it.isNotBlank() }
+    val width = dto?.width?.takeIf { it > 0f }
+    val height = dto?.height?.takeIf { it > 0f }
+    val frame = dto?.frame?.takeIf { it.width > 0f && it.height > 0f }
+    val whole = if (url != null && width != null && height != null) Triple(url, width, height) else null
+    return whole?.let { (at, w, h) -> frame?.let { ProfileCover(at, w, h, ProfileCoverPart(it.x, it.y, it.width, it.height)) } }
 }
 
 /** One month, opened; null when it has no lines. */

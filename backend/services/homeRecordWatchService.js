@@ -136,7 +136,9 @@ async function getWatch({ homeId, userId }) {
     .eq('home_id', homeId)
     .eq('user_id', userId)
     .maybeSingle();
-  if (error || !data) return null;
+  // A failed read isn't "no watch": the page says it couldn't load.
+  if (error) throw new Error(error.message);
+  if (!data) return null;
   const pmms = await getPmmsHistory();
   return serializeWatch(data, pmms);
 }

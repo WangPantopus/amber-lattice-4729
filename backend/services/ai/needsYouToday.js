@@ -35,6 +35,7 @@ const orderHelp = require('../businessCommerce/orderHelp');
 const newTime = require('../scheduling/newTime');
 const planTell = require('../plans/planTell');
 const tables = require('../tables');
+const away = require('../away');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -63,6 +64,7 @@ const LINKS = [
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
+  ['away', /^pantopus:\/\/away$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
 
@@ -466,7 +468,7 @@ const BINS_BACK = {
 /** "Sam can't take the bins", or didn't answer: for a day, and only until the pickup itself is tomorrow's item. */
 async function binsBackItems(read) {
   const asks = await homeAsks.mine(read.userId, read.now.toJSDate());
-  return asks.flatMap((ask) => {
+  const found = await Promise.all(asks.map(async (ask) => {
     const silent = ask.state === 'closed';
     const ended = silent ? ask.answer_by : ask.answered_at;
     if (!['declined', 'returned', 'closed'].includes(ask.state) || !ended) return [];
@@ -474,12 +476,16 @@ async function binsBackItems(read) {
     const until = DateTime.min(inZone(ended, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
     if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
     const day = dayWords(evening, read.now);
+    // They aren't for somebody who won't be there: then nobody has them. Only on their own screen, in an app that has that page.
+    const gone = Boolean(read.names?.has('away')) && await away.awayAt(read.userId, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
     return [{
       id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: silent ? `${ask.name} didn't answer about the bins` : `${ask.name} can't take the bins`,
-      subtitle: `They're yours ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
+      subtitle: `${gone ? 'Nobody has them' : "They're yours"} ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
       subject: { type: 'home', id: ask.home_id }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
+      ...(gone ? { private: true } : {}),
     }];
-  });
+  }));
+  return found.flat();
 }
 
 /** "Your week is ready" (services/week): one quiet item, after everything else that waits. */
@@ -493,6 +499,25 @@ async function weekItems(read, homeId, deviceZone, names) {
     id: `your_week:${found.id}`, type: 'your_week', step: STEP.optional, title: found.title, subtitle: found.subtitle, line: null, deadline: null,
     hideAfter: found.closes, link, subject: null, actions: [open('Take a look', link), { kind: 'week_not_now', label: 'Not now', style: 'plain', week_id: found.id }],
   }];
+}
+
+/**
+ * Home while you're away (services/away): a line about home, and two quiet items after everything else. `private`: they never leave the
+ * app's own screens. An app that doesn't say it opens the page is told nothing, not even that something waits elsewhere.
+ */
+async function awayParts(read) {
+  const found = await away.today({ user: read.user, opens: read.names, now: read.now.toJSDate() });
+  return {
+    away: found.away,
+    items: found.items.map(({ hide_after: until, link, ...item }) => ({
+      ...item, step: STEP.optional, line: null, deadline: null, hideAfter: inZone(until, read.timeZone), link, subject: null, actions: [open('Take a look', link)], private: true,
+    })),
+  };
+}
+
+/** The clock at home, for somebody whose phone tells another time. */
+async function homeClock(read, deviceZone) {
+  return away.homeClock({ homeId: read.homeId || (await read.homes()).defaultHomeId, deviceZone, zone: read.timeZone, now: read.now });
 }
 
 // ─── The order and the words ───────────────────────────────────────────────
@@ -543,8 +568,9 @@ function pageLine(soon, count, words, late) {
   return count > soon && !late ? `${first} The rest can wait.` : first;
 }
 
-const view = ({ id, type, group, title, subtitle, line, deadline, hideAfter, link, subject, actions }) => ({
+const view = ({ id, type, group, title, subtitle, line, deadline, hideAfter, link, subject, actions, private: hidden }) => ({
   id, type, group, title, subtitle, line, deadline: deadline ? iso(deadline.toMillis()) : null, hide_after: hideAfter ? iso(hideAfter.toMillis()) : null, link, subject, actions,
+  ...(hidden ? { private: true } : {}),
 });
 
 /** The same line for an app that keeps another item first: all but that one. Without its id it is taken to be one that still waits. */
@@ -578,8 +604,8 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     logger.warn('needs_you.source_failed', { userId: user.id, view: 'today', source, error: error?.message });
   };
   const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
-  const [zone, plans, dispatch, ideas, weekly] = await Promise.all([
-    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
+  const [zone, plans, dispatch, ideas, weekly, trips] = await Promise.all([
+    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer), away.isOn(viewer).catch(() => false),
   ]);
   let homes = null;
   let listed_ = null;
@@ -616,7 +642,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   ].filter(([, run]) => run);
   // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
   // the list partial.
-  const [results, taking, idea, weekFound] = await Promise.all([
+  const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
     withinTime(takingCare.summary(user.id, at)).catch((err) => {
       logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
@@ -627,12 +653,19 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
       logger.warn('needs_you.week_failed', { userId: user.id, error: err.message });
       return [];
     }) : [],
+    // Also after its switch went off: what was paused from there can still be turned on again.
+    names?.has('away') ? withinTime(awayParts(read)).catch((err) => {
+      // Not whose: it is slowest for somebody with travel dates.
+      logger.warn('needs_you.away_failed', { error: err.message });
+      return { away: null, items: [] };
+    }) : { away: null, items: [] },
+    trips ? withinTime(homeClock(read, deviceZone)).catch(() => null) : null,
   ]);
   const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
 
   // After everything else that waits, suggestions too.
-  found.push(...weekFound);
+  found.push(...weekFound, ...home.items);
 
   const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);
   const items = all.filter((item) => canOpen(item, names)).map((item) => placed(item, read.now)).sort(inOrder);
@@ -663,6 +696,8 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     // One timely idea, only on a day when nothing needs the person and they haven't paused what Pantopus does
     // (11-finding-things-contract.md, section 7). The field exists only for people with that switch.
     ...(ideas ? { idea: state === 'quiet' && taking && !taking.paused ? idea : null } : {}),
+    // Home while you're away (16-home-while-away-contract.md, section 7): both fields exist only for people with that switch.
+    ...(trips ? { away: home.away, home_clock: clockAtHome } : {}),
   };
 }
 

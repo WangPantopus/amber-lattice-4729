@@ -94,6 +94,18 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileLinksEnabledBody(linksEnabled: on))
     }
 
+    /// `PUT /api/profile-page/me/cover` — another part of the picture at the top of your page (a new picture goes with
+    /// `MultipartUploader.uploadProfileCover`). 404 `COVER_NOT_FOUND` when there is none. Route
+    /// backend/routes/profilePage.js; the rules are in backend/services/profilePage/cover.js.
+    public static func moveCover(_ frame: ProfileCoverFrameDTO) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/cover", body: ProfileCoverMoveBody(frame: frame))
+    }
+
+    /// `DELETE /api/profile-page/me/cover` — no picture at the top: the sky again.
+    public static func removeCover() -> Endpoint {
+        Endpoint(method: .delete, path: "/api/profile-page/me/cover")
+    }
+
     /// `POST /api/profile-page/me/links` — a link for one purpose (409 `PROFILE_LINKS_LIMIT` past ten live ones).
     public static func createLink(_ body: ProfileShareLinkBody) -> Endpoint {
         Endpoint(method: .post, path: "/api/profile-page/me/links", body: body)

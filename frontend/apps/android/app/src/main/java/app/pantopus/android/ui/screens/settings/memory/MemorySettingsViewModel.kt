@@ -8,6 +8,7 @@ import app.pantopus.android.data.ai.AIMemoryRepository
 import app.pantopus.android.data.api.models.ai.AIMemoryItemDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListBanner
@@ -38,6 +39,7 @@ class MemorySettingsViewModel
     @Inject
     constructor(
         private val memory: AIMemoryRepository,
+        private val takenCare: TakenCareFeature? = null,
     ) : ViewModel() {
         val title: String = "What Pantopus remembers"
 
@@ -285,7 +287,7 @@ class MemorySettingsViewModel
             GroupedListRow(
                 id = item.id,
                 label = item.fact,
-                subtext = caption(item),
+                subtext = caption(item, saysPrivate = takenCare?.on?.value != true),
                 control =
                     RowControl.Menu(
                         listOfNotNull(
@@ -336,6 +338,8 @@ class MemorySettingsViewModel
                 item: AIMemoryItemDto,
                 zone: ZoneId = ZoneId.systemDefault(),
                 now: Instant = Instant.now(),
+                /** The simpler Today's page says it once, at its top: every item is only theirs. */
+                saysPrivate: Boolean = true,
             ): String {
                 val about =
                     if (item.inUse == false) {
@@ -346,7 +350,7 @@ class MemorySettingsViewModel
                             item.home?.label?.trim()?.ifEmpty { null },
                         )
                     }
-                val onlyWhenAsked = "Private".takeIf { item.sensitive == true }
+                val onlyWhenAsked = "Private".takeIf { saysPrivate && item.sensitive == true }
                 val fromChat = item.from?.at?.let { day(it, zone, now) }?.let { "From a chat on $it" }
                 val saved = fromChat ?: item.createdAt?.let { day(it, zone, now) }?.let { "Saved $it" }
                 return (about + listOfNotNull(onlyWhenAsked, saved)).joinToString(" · ")

@@ -6,6 +6,7 @@ import { useCancelVacationHold, useCreateVacationHold, useVacationHold } from '@
 import { mailLoadMessage } from '@/components/mailbox/mailLoadMessage';
 import ErrorState from '@/components/ui/ErrorState';
 import { toast } from '@/components/ui/toast-store';
+import AwayDoor from '@/components/homeAway/AwayDoor';
 // The user's Home; the page sent a hard-coded 'home_1'.
 import useHomeProfile from '../_components/useMailboxHome';
 
@@ -174,6 +175,7 @@ export default function HoldMailPage() {
               </p>
             ) : null}
             <HoldInEffect hold={inEffect} />
+            <AwayDoor />
           </>
         ) : (
           <form onSubmit={(event) => { event.preventDefault(); submit(); }} noValidate className="space-y-4">

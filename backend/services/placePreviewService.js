@@ -117,16 +117,13 @@ async function composePreviewSections({ lat, lng, city = null, state = null, res
   // radon / rent / water adapters never re-geocode the point.
   // null = no shared resolution offered (adapters may geocode themselves);
   // '' = shared resolution ran and failed (adapters must NOT retry it).
-  let countyFips = null;
-  if (typeof resolveTract === 'function') {
-    countyFips = '';
-    try {
-      const tract = await resolveTract();
-      if (tract && tract.stateCode && tract.countyCode) countyFips = `${tract.stateCode}${tract.countyCode}`;
-    } catch {
-      countyFips = '';
-    }
-  }
+  // Passed on still loading: a slow geocoder holds only the sections that
+  // need the county, each within its own budget.
+  const countyFips = typeof resolveTract === 'function'
+    ? Promise.resolve().then(resolveTract)
+      .then((tract) => (tract && tract.stateCode && tract.countyCode ? `${tract.stateCode}${tract.countyCode}` : ''))
+      .catch(() => '')
+    : null;
   // The adapters take a "home"; this one is a point with a geohash for
   // an id (their warn-logs print it) and no exact-record fields.
   const home = {
@@ -404,7 +401,7 @@ const AHA_BUILDERS = {
     } else if (viol > 0 && top) {
       score = 52; grade = plural(viol, 'violation', 'violations');
       headline = `${plural(viol, 'site', 'sites')} within a mile had EPA violations in the last 3 years`;
-      detail = `Nearest on record: ${top.name}. Regulated activity, not necessarily exposure.`;
+      detail = `One of them: ${top.name}. Regulated activity, not necessarily exposure.`;
     } else if (tri > 0) {
       score = 40; grade = `${tri} TRI`;
       headline = `${plural(tri, 'facility reports', 'facilities report')} toxic releases within a mile`;

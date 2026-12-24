@@ -273,7 +273,14 @@ async function hasOpenClaim(homeId, userId) {
 async function readAccess(homeId, userId) {
   const access = await checkHomePermission(homeId, userId, 'home.view');
   if (access.hasAccess) return { access, privateSetup: null, claimant: false };
-  const state = await homeListService.readAccessState(homeId, userId);
+  let state;
+  try {
+    state = await homeListService.readAccessState(homeId, userId);
+  } catch (err) {
+    // A deleted Home is nobody's: refused like any other, not a "please retry" that can never work.
+    if (await homeListService.homeDeleted(err, homeId)) return null;
+    throw err;
+  }
   if (state.mode === 'private_setup') return { access, privateSetup: state, claimant: false };
   if (!state.blocked && await hasOpenClaim(homeId, userId)) return { access, privateSetup: null, claimant: true };
   return null;
@@ -974,6 +981,8 @@ async function composeFlood(home, budgetMs = null) {
   }
   return [serializePlaceSection('flood', {
     access: 'available',
+    // FEMA couldn't be asked again: the zone it gave before, marked as older.
+    status: zone.stale ? 'stale' : 'ready',
     asOf: zone.fetched_at || null,
     data: {
       zone: zone.flood_zone,
@@ -1017,21 +1026,18 @@ async function floodPremiums(home, ll, zoneLookup) {
   return null;
 }
 
-// Homes here: the Census tract's medians, from the tract-keyed neighborhood
-// profile.
+// Homes here: the Census tract's medians. Only the tract and its figures are
+// asked for: the whole neighborhood profile also waits for FEMA and gives the
+// street address to Walk Score, and this card shows nothing from either.
 async function composeCensusContext(home) {
   const ll = homeLatLng(home);
   let profile = null;
   if (ll) {
     try {
-      const result = await neighborhoodProfileService.getProfile({
-        latitude: ll.lat,
-        longitude: ll.lng,
-        address: home.address || '',
-      });
-      profile = result && result.profile;
+      profile = await neighborhoodProfileService.getTractMedians(ll.lat, ll.lng);
     } catch (err) {
-      logger.warn('placeIntelligence: neighborhoodProfile failed', { homeId: home.id, error: err.message });
+      logger.warn('placeIntelligence: census medians failed', { homeId: home.id, error: err.message });
+      return [serializePlaceSection('census_context', { access: 'available', status: 'error' })];
     }
   }
 
@@ -1368,21 +1374,20 @@ async function composeHomeSystems(home, tier, viewerAccess = null) {
   }
 
   try {
-    const ledger = await getSystemsLedger(home);
-    if (!ledger) {
-      return [serializePlaceSection('home_systems', { access, status: 'unavailable' })];
-    }
     // Service dates only for someone who may read the maintenance log; for anyone else the field is left out.
     const seesLog = Boolean(viewerAccess && viewerAccess.hasAccess
       && (viewerAccess.permissions || []).includes('maintenance.view'));
-    if (seesLog) {
-      try {
-        const service = await lastServiceBySystem(home.id);
-        ledger.systems = ledger.systems.map((system) => ({ ...system, last_service: service[system.key] || null }));
-      } catch (err) {
+    const [ledger, service] = await Promise.all([
+      getSystemsLedger(home),
+      seesLog ? lastServiceBySystem(home.id).catch((err) => {
         logger.warn('placeIntelligence: maintenance log read failed', { homeId: home.id, error: err.message });
-      }
+        return null;
+      }) : null,
+    ]);
+    if (!ledger) {
+      return [serializePlaceSection('home_systems', { access, status: 'unavailable' })];
     }
+    if (service) ledger.systems = ledger.systems.map((system) => ({ ...system, last_service: service[system.key] || null }));
     return [serializePlaceSection('home_systems', { access, data: ledger })];
   } catch (err) {
     logger.warn('placeIntelligence: home_systems failed', { homeId: home.id, error: err.message });
@@ -1640,7 +1645,9 @@ function buildPlaceRef(home, privacy) {
  * @param {boolean} [params.claimant]  The viewer only has an open claim on this Home
  *                                     (`readAccess`): the public view, about the address
  *                                     and not the household's own entries.
+ * @param {Promise<boolean>} [params.ownershipPendingRead]  hasPendingOwnership, started beside the access check.
  * @returns {Promise<object|null>} The PlaceIntelligence response, or null if the home is missing.
+ * @throws When the Home couldn't be read: the apps drop their copy of a Home that is missing.
  */
 // The Home row this response is composed from. The route starts it alongside
 // its access check (one round trip fewer) and uses it only once access holds.
@@ -1657,16 +1664,15 @@ function readHome(homeId, { sectionIds } = {}) {
     .catch((error) => ({ data: null, error }));
 }
 
-async function composeHomeIntelligence({ homeId, userId, access, sectionIds, ballot = false, wantsRecordVocabulary = false, homeRead = null, claimant = false }) {
+async function composeHomeIntelligence({ homeId, userId, access, sectionIds, ballot = false, wantsRecordVocabulary = false, homeRead = null, claimant = false, ownershipPendingRead = null }) {
   // Owner-only sections depend on whether the viewer's ownership is still
-  // pending; read it alongside the Home.
-  const ownershipPending = access && access.isOwner ? Promise.resolve(false) : hasPendingOwnership(homeId, userId);
+  // pending; read it alongside the Home. A confirmed owner's isn't, and a guest's changes nothing.
+  const ownershipPending = access && (access.isOwner || nonResidentViewer(access))
+    ? Promise.resolve(false) : ownershipPendingRead || hasPendingOwnership(homeId, userId);
   const { data: row, error, record } = await (homeRead || readHome(homeId));
 
-  if (error || !row) {
-    if (error) logger.warn('placeIntelligence: home fetch failed', { homeId, error: error.message });
-    return null;
-  }
+  if (error) throw new Error(`Home read failed: ${error.message}`);
+  if (!row) return null;
   // The record's sections read its columns from `recordRow`: this row when it
   // came with them, else one read for all of them. The composers get the row
   // without them.
@@ -1764,7 +1770,12 @@ async function composeHomeIntelligence({ homeId, userId, access, sectionIds, bal
   // Beside the composers, so the locked card's line costs the response no time of its own.
   const teaserRead = viewer.role === 'owner' && setupLocked.includes('your_home') && !claimant ? similarHomesTeaser(recordRow) : Promise.resolve(null);
   // The money page's cards ride with its sections, and only to the owner whose ownership is confirmed.
-  const moneyCardsRead = viewer.ownership === 'confirmed' && requested.has('exemption_check') ? ownerMoneyCards(recordRow, { home, userId }) : Promise.resolve([]);
+  // On the sections' budget too: the page never waits longer for a card than for the sections themselves.
+  const moneyCardsRead = viewer.ownership === 'confirmed' && requested.has('exemption_check')
+    ? withinBudget(ownerMoneyCards(recordRow, { home, userId }), budgetMs).catch((err) => {
+      logger.warn('placeIntelligence: money cards left out', { homeId, error: err.message });
+      return [];
+    }) : Promise.resolve([]);
   const late = [];
   // When the budget fallbacks ran (near budgetMs unless the process itself was
   // held up) and when every section had answered, for the over-budget log.
@@ -1869,9 +1880,11 @@ async function composeSavedPlaceToday(place) {
   // Weather, air, alerts and daylight only. A saved place has no household, so
   // it shows no address calendar: no city pickup days and no tax or council
   // dates (pilot brief WP2 and section 13).
+  // Each source has the same time budget as on a Home's Place.
+  const budgetMs = sectionBudgetMs();
   const sections = await Promise.all([
-    composeTodayForPoint(anchor.latitude, anchor.longitude),
-    placeSectionAdapters.composeSunriseSunset(address),
+    composeTodayForPoint(anchor.latitude, anchor.longitude, { budgetMs }),
+    withBudget(() => placeSectionAdapters.composeSunriseSunset(address), budgetMs, failedSections(['sunrise_sunset'])),
   ]);
   return serializePlaceIntelligence({
     place: { label: place.label, line1: place.label, city: place.city, state: place.state },

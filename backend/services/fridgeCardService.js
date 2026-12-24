@@ -299,7 +299,9 @@ async function getCardByCode(code) {
     .select('id, home_id, created_by, label, content, status, issued_at, revoked_at, view_count')
     .eq('card_code', normalized)
     .maybeSingle();
-  if (error || !data) return { valid: false };
+  // A failed read says nothing about the document: the route answers "try again", never "not genuine".
+  if (error) throw new Error(error.message);
+  if (!data) return { valid: false };
 
   if (data.status !== 'active') {
     return { valid: true, status: data.status, revoked_at: data.revoked_at };

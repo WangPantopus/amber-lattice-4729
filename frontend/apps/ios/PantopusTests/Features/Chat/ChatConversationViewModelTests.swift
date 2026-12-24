@@ -20,6 +20,8 @@ final class ChatConversationViewModelTests: XCTestCase {
     override func setUp() {
         super.setUp()
         URLProtocolStub.reset()
+        // Every test names its rooms "r1": what one learned about it isn't the next one's to know.
+        ChatDirectRooms.shared.clear()
         // The pre-bid limit copy: every first-launch cut switched on.
         LaunchFeatures.overrideForTesting = Set(LaunchFeature.allCases)
     }

@@ -1,0 +1,266 @@
+'use strict';
+
+/**
+ * "Home while you're away" (docs/product/autopilot-v2/16-home-while-away-contract.md), behind the switch `home_while_away`: what falls
+ * at home in the days somebody gave in Mail, who has it, and what nobody has yet.
+ *
+ * **That a home is empty is told to nobody but the person themself.** The page goes to them alone, into no log, no notification and no
+ * language model. Whoever is asked gets the words, the time and the data of any other request (services/homeAsks.js). Nothing is sent
+ * before a tap. When a part can't be read the page says so, and never that everything has someone.
+ */
+
+const { DateTime } = require('luxon');
+const logger = require('../../utils/logger');
+const { isFeatureEnabled } = require('../featureFlagService');
+const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const planService = require('../plans/planService');
+const { loadViewer } = require('../plans/planViewer');
+const homeAsks = require('../homeAsks');
+const rules = require('../ai/rules');
+const takingCare = require('../ai/takingCare');
+const { clip, zoneOr } = require('../ai/assistantKit');
+const { validTimezone } = require('../../utils/timezone');
+const { iso, monthDay, dayWords } = require('../ai/plainTimes');
+const { within } = require('../ideas/words');
+const { tripOf, awayOn, homeWithZone } = require('./trip');
+const { rowsFor, pickupsIn, keyOf, listed, ROW_ID, NO_NAME } = require('./rows');
+const { goesOn, turnOn, ruleToPause, tidy } = require('./goesOn');
+const store = require('./store');
+
+const SWITCH = 'home_while_away';
+const LINK = 'pantopus://away';
+const DATES_LINK = 'pantopus://mailbox/vacation';
+// The page answers within 1.5 seconds: a part that takes longer is said to be missing.
+const PART_MS = 1300;
+const READY_DAYS = 2;
+
+class AwayError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+const gone = () => new AwayError(404, 'AWAY_GONE', 'Those travel dates are over or were changed.');
+const changed = () => new AwayError(409, 'CANT_ASK_NOW', "This can't be asked any more. The page has been brought up to date.");
+const words = (title, line) => ({ title, line });
+const open = (label, link) => ({ kind: 'open', label, style: 'plain', link });
+const things = (n, what) => `${n} ${n === 1 ? 'thing' : 'things'} ${what} ${n === 1 ? 'has' : 'have'} nobody yet`;
+
+/** Is it on for this person (or their id)? Only with the simpler Today, and where Mail, which has the dates, is on. */
+async function isOn(user) {
+  if (!isLaunchFeatureEnabled('mailbox')) return false;
+  const person = typeof user === 'string' ? user : { id: user.id, role: user.role || null };
+  const [on, today] = await Promise.all([isFeatureEnabled(SWITCH, person), isFeatureEnabled('taken_care_of', person)]);
+  return on && today;
+}
+
+/** Whether this person is away from this home on this local day, by a page they have. */
+const awayAt = async (userId, homeId, isoDate) => (await isOn(String(userId))) && awayOn(userId, homeId, isoDate);
+
+/**
+ * Whether the bins may be asked for from here: only for somebody who could ask the same from Your week. Without that, every such request
+ * would come from this page, and so tell whoever gets it where the asker is.
+ */
+const canAsk = (user) => isFeatureEnabled('your_week', { id: user.id, role: user.role || null });
+
+/** Only apps with the simpler Today open this page, and they draw every kind of plan (needsYouToday.js says the same). */
+const readerOf = (user) => ({ id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true });
+
+// ─── The page ──────────────────────────────────────────────────────────────
+
+/** "March 9 to 12", "March 30 to April 2", "March 9". The day they are back is in it, as they gave it. */
+function spanWords({ first, back }) {
+  if (+first === +back) return first.toFormat('LLLL d');
+  return `${first.toFormat('LLLL d')} to ${back.hasSame(first, 'month') ? back.toFormat('d') : back.toFormat('LLLL d')}`;
+}
+
+/** Their own plans that start in those days, also when they are away already. */
+async function plansIn(user, trip) {
+  if (!(await isFeatureEnabled('plans', user))) return [];
+  const { hosting, going } = await planService.listMine(await loadViewer(user));
+  const from = Math.max(trip.first.toMillis(), trip.now.toMillis());
+  const rows = (cards, say) => cards.filter((card) => ['upcoming', 'live'].includes(card.state) && !card.dates && card.starts_at
+    && Date.parse(card.starts_at) >= from && Date.parse(card.starts_at) < trip.back.toMillis())
+    .map((card) => {
+      const at = DateTime.fromISO(card.starts_at, { zone: 'utc' }).setZone(trip.zone);
+      return { at: at.toMillis(), title: clip(card.title, 80), line: say(monthDay(at, trip.now)), link: `pantopus://plans/${card.id}` };
+    });
+  return [
+    ...rows(hosting, (day) => `You host it on ${day}. Change or cancel it?`),
+    ...rows(going, (day) => `You said you'd come, on ${day}. Tell them if you can't?`),
+  ].sort((a, b) => a.at - b.at).map(({ at: _at, ...plan }) => plan);
+}
+
+const blank = (now, zone) => ({
+  state: 'none', id: null, title: 'Going away?', line: 'Give the days, and see what falls in them at home.', as_of: iso(now.getTime()), time_zone: zone, home: null, rows: [], asked_line: null,
+  mail_line: null, plans: [], goes_on: [], turn_on: null, nothing_line: null, alone: null, problem: null, actions: [open('Give the dates', DATES_LINK)],
+});
+
+/** `turn_on` as the apps read it. */
+const turnOnView = (found) => found && { id: found.id, title: found.title, rows: found.rows };
+
+/** The rows of Taken care of, read once for the whole answer, and by the home's clock when there is a trip. */
+function careOf(user, trip, at) {
+  let read = null;
+  return () => (read ||= takingCare.rowsNow(user, trip ? trip.now : DateTime.fromJSDate(at, { zone: zoneOr(null) }), { weather: false }));
+}
+
+/** GET /api/ai/away: the whole page. It changes nothing. */
+async function page(person, { now: at = new Date() } = {}) {
+  const user = readerOf(person);
+  const [on, trip, records] = await Promise.all([isOn(user), tripOf(user.id, at), store.listFor(user.id)]);
+  const care = careOf(user, trip, at);
+  const late = [];
+  const part = (name, run, otherwise) => within(PART_MS, run()).catch((err) => {
+    // Not whose: most parts are read only for somebody with travel dates.
+    logger.warn('away.part_unread', { part: name, error: err.message });
+    late.push(name);
+    return otherwise;
+  });
+  if (!on) {
+    // Only what was paused from here is left of it: it can still be turned on again.
+    const back = await turnOn({ records, care });
+    if (!back) throw new AwayError(404, 'AWAY_OFF', 'Not found');
+    return { ...blank(at, null), title: 'What you paused', line: 'You paused these for the days you were away.', turn_on: turnOnView(back), actions: [] };
+  }
+  const back = part('turn_on', () => turnOn({ records, care }), null);
+  if (!trip) return { ...blank(at, null), turn_on: turnOnView(await back), problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null };
+  const record = records.find((one) => one.id === trip.id) || null;
+  const [found, plans, going, again] = await Promise.all([
+    part('rows', async () => rowsFor({ userId: user.id, trip, record, canAsk: await canAsk(user) }), null), part('plans', () => plansIn(user, trip), []),
+    part('goes_on', async () => goesOn({ userId: user.id, trip, record, care: await care() }), []), back,
+  ]);
+  return {
+    ...blank(at, trip.zone), state: trip.state, id: trip.id, title: `Away ${spanWords(trip)}`, line: 'Only you can see this page.', home: { id: trip.home.id, name: trip.home.name },
+    rows: found?.rows || [],
+    asked_line: !found ? null : found.asked.length ? `You asked ${listed(found.asked)} about the bins. We didn't say why.` : "You haven't asked anyone.",
+    mail_line: `Your letters wait until the morning of ${trip.mail_until.toFormat('LLLL d')}.`,
+    plans, goes_on: going, turn_on: turnOnView(again),
+    nothing_line: !found ? null : found.unseen ? "You can't see the household's tasks, so only the bins would be here." : found.rows.length ? null : "Nothing is on the household's list for those days.",
+    alone: found?.alone ? { line: 'Nobody else is in your household on Pantopus. You can ask someone you know in a chat.', label: 'Open Messages', link: 'pantopus://chat' } : null,
+    problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null,
+    actions: [open('Change the dates', DATES_LINK), open('Add something', `pantopus://homes/${trip.home.id}/tasks`)],
+  };
+}
+
+// ─── The taps ──────────────────────────────────────────────────────────────
+
+/** The trip a tap is about, still the one on the screen. */
+async function tripFor(user, id, at) {
+  if (!(await isOn(user))) throw new AwayError(404, 'AWAY_OFF', 'Not found');
+  const trip = await tripOf(user.id, at);
+  if (!trip || trip.id !== id) throw gone();
+  return trip;
+}
+
+/** "Ask Sam": the same request as from Your week, if what was on the screen is still true. */
+async function ask(user, { id, row_id: rowId, user_id: to }, { io, now: at = new Date() }) {
+  const trip = await tripFor(user, id, at);
+  const [kind, date] = rowId.split(':');
+  const me = String(user.id);
+  const there = kind === 'bins' && (await pickupsIn(trip, me)).some((pickup) => pickup.date === date);
+  if (!there || !(await canAsk(user))) throw changed();
+  const [before, people] = await Promise.all([homeAsks.asksFor(trip.home.id, date), homeAsks.peopleAtHome(trip.home.id, me)]);
+  // The same tap again finds its request sent.
+  if (before.some((one) => one.user_id === me && one.asked === to && ['asked', 'accepted', 'done'].includes(one.state))) return page(user, { now: at });
+  const question = await homeAsks.questionFor({ userId: me, now: trip.now, date, before, people: people.filter((one) => one.may_ask).map(homeAsks.faceOf) });
+  // Its words change from day to day, and the row's id with them: only what was on the screen is ever sent.
+  if (question?.id !== rowId || !question.people.some((one) => one.user_id === to)) throw changed();
+  await homeAsks.send({ userId: me, homeId: trip.home.id, question, to, io }).catch((err) => { throw err.code === 'CANT_ASK_NOW' ? changed() : err; });
+  return page(user, { now: at });
+}
+
+/** "It can wait" and its undo. The task stays as it is. */
+async function hide(user, { id, row_id: rowId }, { now: at = new Date(), back = false }) {
+  const trip = await tripFor(user, id, at);
+  const mark = store.fingerprint(id, keyOf(rowId));
+  await store.change(user.id, trip.hold_id, (outcome) => {
+    const others = outcome.hidden.filter((one) => one !== mark);
+    if (back) return others.length === outcome.hidden.length ? null : { ...outcome, hidden: others };
+    return others.length < outcome.hidden.length || others.length >= store.MOST_HIDDEN ? null : { ...outcome, hidden: [...others, mark] };
+  });
+  return page(user, { now: at });
+}
+
+/** "Pause": what the button on Taken care of does, and remembered, so that it is asked about when they are back. */
+async function pause(user, { id, rule_id: ruleId }, { now: at = new Date() }) {
+  const trip = await tripFor(user, id, at);
+  const none = () => new AwayError(409, 'RULE_GONE', "That isn't there any more. The page has been brought up to date.");
+  const rule = await ruleToPause(user.id, ruleId);
+  if (rule.gone) throw none();
+  if (!rule.off) {
+    // Remembered first: one that is remembered and still on isn't asked about, and one that is off would never be.
+    await store.change(user.id, trip.hold_id, (outcome) => ({ ...outcome, done: false, paused: [...outcome.paused.filter((one) => one !== ruleId), ruleId].slice(-20) }));
+    await store.forget(user.id, ruleId, { exceptHold: trip.hold_id });
+    await rules.changeRule(user, ruleId, { enabled: false }).catch((err) => { throw err.code === 'RULE_NOT_FOUND' ? none() : err; });
+  }
+  return page(user, { now: at });
+}
+
+/** "Leave them off", also after the switch went off. */
+async function done(user, { id }, { now: at = new Date() }) {
+  const record = await store.byId(user.id, id);
+  if (!record) throw gone();
+  await store.change(user.id, record.subject.id, (outcome) => (outcome.done ? null : { ...outcome, done: true }));
+  return page(user, { now: at }).catch((err) => {
+    // With the switch off nothing is left of the page.
+    if (err.code === 'AWAY_OFF') return { ...blank(at, null), title: 'What you paused', line: 'It stays off.', actions: [] };
+    throw err;
+  });
+}
+
+// ─── On Today ──────────────────────────────────────────────────────────────
+
+/** One line about home for someone who is away (contract, section 7). Never rests on half of what there is. */
+function todayLine({ rows: all, left: rows, unseen }, trip) {
+  const count = (state) => rows.filter((row) => row.state === state).length;
+  if (count('open')) return things(count('open'), 'on the list');
+  const waiting = rows.find((row) => row.state === 'waiting');
+  if (waiting) return `${waiting.who === NO_NAME ? waiting.who : `${waiting.who}'s answer`} about the bins`;
+  // Of tasks they may not see nothing is said, nor while one of a day that went by is still nobody's.
+  if (unseen || all.some((row) => row.state === 'open')) return null;
+  if (rows.length) return count('hidden') ? 'Everything has someone, or can wait' : 'Everything on the list has someone';
+  return `Nothing is on the list until ${dayWords(trip.back, trip.now)}`;
+}
+
+/**
+ * For GET /api/ai/needs-you?view=today: { on, away, items, home_clock }. `items` are for the person's own screen alone (`private`).
+ * Only for an app that says it opens this page: another one is told nothing at all.
+ * @param {Set<string>|null} o.opens  What the app says it opens.
+ */
+async function today({ user, opens, now: at = new Date() }) {
+  if (!opens?.has('away')) return { away: null, items: [] };
+  const [on, records] = await Promise.all([isOn(user), store.listFor(user.id)]);
+  const trip = on ? await tripOf(user.id, at) : null;
+  const care = careOf(user, trip, at);
+  const items = [];
+  const item = (id, type, title, subtitle, hideAfter) => items.push({ id: `${type}:${id}`, type, title, subtitle, hide_after: hideAfter, link: LINK });
+  const near = trip && (trip.state === 'away' || trip.first.diff(trip.now.startOf('day'), 'days').days <= READY_DAYS);
+  const [found, back] = await Promise.all([
+    near ? canAsk(user).then((may) => rowsFor({ userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null, canAsk: may })) : null,
+    turnOn({ records, care }),
+  ]);
+  if (back && back.until > at.getTime()) {
+    const [first, ...more] = back.rows;
+    item(back.id, 'away_back', 'Turn these back on?', more.length ? `${first.title}, and ${more.length} more` : first.title, back.until);
+  }
+  const loose = found ? found.left.filter((row) => row.state === 'open').length : 0;
+  if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', things(loose, 'on the list at home'), trip.first.toMillis());
+  // On the morning they are back there is no day left to say anything about.
+  const line = trip?.state === 'away' && trip.now < trip.back ? todayLine(found, trip) : null;
+  return { away: line ? { title: 'At home', line, link: LINK, private: true } : null, items };
+}
+
+/** "7:02 AM at home", when the phone tells another time than home's: { time_zone, label, times_line }, else null. */
+async function homeClock({ homeId, deviceZone, zone, now }) {
+  const device = validTimezone(typeof deviceZone === 'string' ? deviceZone : null);
+  if (!device || !homeId) return null;
+  const home = await homeWithZone(homeId);
+  const offset = (name) => now.setZone(name).offset;
+  if (!home || offset(device) === offset(home.zone)) return null;
+  // The times beside it are written for the zone of this answer: only then are they home's.
+  return { time_zone: home.zone, label: 'at home', times_line: offset(zone) === offset(home.zone) ? 'Times here are the time at home.' : null };
+}
+
+module.exports = { AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };
