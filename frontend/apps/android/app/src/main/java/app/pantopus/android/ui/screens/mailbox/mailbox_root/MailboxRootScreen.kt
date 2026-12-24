@@ -825,8 +825,8 @@ private fun LazyListScope.vaultSearchItems(
             }
         else -> {
             item(key = "vaultMatches") {
-                val more = if (search.canLoadMore) "+" else ""
-                MailSectionHeader(if (search.results.size == 1) "1 filed piece matches" else "${search.results.size}$more filed pieces match")
+                val count = "${search.results.size}" + if (search.canLoadMore) "+" else ""
+                MailSectionHeader(if (search.results.size == 1) "1 filed piece matches" else "$count filed pieces match")
             }
             // While typing in the search box, the first tap on a match only puts the keyboard away.
             items(search.results, key = { "match-${it.id}" }, contentType = { "filed" }) { row ->
