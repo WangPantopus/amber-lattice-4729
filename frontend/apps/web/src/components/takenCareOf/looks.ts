@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarSync, Check, Flag, PauseCircle, Sparkles, Trash2 } from 'lucide-react';
+import { Backpack, CalendarClock, CalendarSync, Check, Coffee, Flag, PauseCircle, Sparkles, Trash2, Users } from 'lucide-react';
 import type { Look } from './parts';
 
 const VIOLET = 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300';
@@ -12,6 +12,9 @@ const LOOKS: Record<string, Look> = {
   check_back: { icon: CalendarClock, tile: BLUE },
   plan_alert: { icon: Flag, tile: 'bg-app-home-bg text-app-home' },
   card: { icon: Check, tile: VIOLET },
+  coffee: { icon: Coffee, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  people: { icon: Users, tile: BLUE },
+  bag: { icon: Backpack, tile: BLUE },
 };
 const MUTED = 'bg-app-surface-sunken text-app-text-muted';
 

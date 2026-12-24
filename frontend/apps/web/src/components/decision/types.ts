@@ -1,0 +1,58 @@
+import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { Look } from '@/components/takenCareOf/parts';
+
+/** A fact that matters before saying yes: the time, the price, who sees it, what can't be undone. */
+export interface Fact { icon: LucideIcon; title: string; line?: string }
+
+export interface DecisionButton {
+  label: string;
+  onPress?: () => void;
+  href?: string;
+  disabled?: boolean;
+  /** What it is doing, in place of its label ("Sending to Pier Kitchen…"). */
+  working?: string;
+}
+
+export interface Option { id: string; label: string; price?: string }
+
+/**
+ * Everything a decision says, always in this order: what it is; the exact words or picture when something is sent; two or
+ * three facts; the yes, which names the act and the amount; one quiet second choice; what happens if they do nothing.
+ */
+export interface DecisionView {
+  look?: Look;
+  title: string;
+  line?: string;
+  /** The exact words that go out. */
+  words?: string;
+  /** While the person changes them. */
+  onWords?: (words: string) => void;
+  /** A card's picture and words. */
+  card?: { picture: ReactNode; words: string };
+  facts?: Fact[];
+  /** Pick one. */
+  options?: { list: Option[]; picked: string; onPick: (id: string) => void };
+  /** Each one is its own next step. */
+  steps?: { title: string; list: { label: string; onPress: () => void }[] };
+  /** Why the yes can't be used now. */
+  warning?: string;
+  /** Nothing left for them to do. */
+  good?: string;
+  yes?: DecisionButton & { plain?: boolean };
+  /** The quiet second choices; usually one. */
+  others?: DecisionButton[];
+  /** What happens if they do nothing. */
+  nothing?: string;
+  /** Beside the yes instead of under it. */
+  sideBySide?: DecisionButton;
+  /** A business decides in violet. */
+  business?: boolean;
+}
+
+/** Just sent, and an offer that follows from it ("Every weekday?"). */
+export interface SentView {
+  title: string;
+  line: string;
+  offer?: { title: string; line: string; yes: DecisionButton; no: DecisionButton };
+}

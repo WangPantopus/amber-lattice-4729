@@ -3,10 +3,10 @@
 // Taken care of: everything Pantopus is doing for the person, in one list, with the page about each thing beside it on a
 // wide window. What is here, its order and its words are the server's (contract, sections 4 and 5).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Pause, Sparkles } from 'lucide-react';
+import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
 import { ai } from '@pantopus/api';
 import Link from 'next/link';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -95,7 +95,7 @@ function useControls(onGone: () => void) {
   };
   return { busy, pauseAll, run };
 }
-type Controls = ReturnType<typeof useControls>;
+export type Controls = ReturnType<typeof useControls>;
 
 const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert']);
 
@@ -118,14 +118,18 @@ function ResumeButton({ controls, className = '' }: { controls: Controls; classN
 
 // ─── The list ─────────────────────────────────────────────────
 
-function Receipts({ items }: { items: ai.TakenCareReceipt[] }) {
-  return <RowList>{items.map((item) => <Row key={item.id} look={kindLook(item.kind)} title={item.title} line={item.line} href={webPathForAppLink(item.link)} testId="takenCareOf.receipt" />)}</RowList>;
+function Receipts({ items, onOpen }: { items: ai.TakenCareReceipt[]; onOpen?: (id: string) => void }) {
+  return <RowList>{items.map((item) => <Row key={item.id} look={kindLook(item.kind)} title={item.title} line={item.line} href={webPathForAppLink(item.link)} onOpen={onOpen ? () => onOpen(item.id) : undefined} testId="takenCareOf.receipt" />)}</RowList>;
 }
 
 const quick = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind !== 'open');
 const leads = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind === 'open');
 
-function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: string | null; controls: Controls }) {
+/** The page's list. `repeats`: how often a row happens ("Weekdays"), by its id. `alsoLast`: another quiet row at the end. */
+export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf, alsoLast, onReceipt }: {
+  page: ai.TakenCareOf; openId: string | null; controls: Controls;
+  repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
+}) {
   if (page.empty) {
     return (
       <>
@@ -150,7 +154,8 @@ function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: str
       {page.coming_up.length ? (
         <Section title="Coming up" testId="takenCareOf.comingUp">
           <RowList>
-            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} href={pathOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`} />)}
+            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} href={hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+              tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
           </RowList>
         </Section>
       ) : null}
@@ -158,14 +163,14 @@ function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: str
         <Section title="Done today" testId="takenCareOf.done"
           action={page.has_earlier ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
           {page.done_problem ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">{page.done_problem}</p>
-            : page.done_today.length ? <Receipts items={page.done_today} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
+            : page.done_today.length ? <Receipts items={page.done_today} onOpen={onReceipt} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
         </Section>
       ) : null}
       {page.off.length ? (
         <Section title="Off" testId="takenCareOf.off">
           <RowList>
             {page.off.map((row) => (
-              <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={pathOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+              <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
                 // A button that opens a page has a long name: under the words, where a phone has room for it.
                 trailing={quick(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)}
                 under={leads(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
@@ -173,7 +178,7 @@ function TheList({ page, openId, controls }: { page: ai.TakenCareOf; openId: str
           </RowList>
         </Section>
       ) : null}
-      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" /></RowList>
+      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}</RowList>
     </>
   );
 }
