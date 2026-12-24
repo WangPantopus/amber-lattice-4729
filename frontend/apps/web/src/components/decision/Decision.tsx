@@ -73,6 +73,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
         </div>
       ) : null}
       {view.facts?.length ? <Facts facts={view.facts} /> : null}
+      {view.extra}
       {options ? (
         <fieldset className="min-w-0 space-y-2.5">
           <legend className="sr-only">{view.title}</legend>

@@ -23,6 +23,7 @@ import { toast } from '@/components/ui/toast-store';
 import { ages, labelFor } from '@/components/plans/PlanKindFields';
 import PlanDatePoll, { type ParticipationProps } from '@/components/plans/PlanDatePoll';
 import PlanInvitations, { InviteFriend } from '@/components/plans/PlanInvitations';
+import PlanTable from '@/components/tableRequests/PlanTable';
 import { BringList, ChipInCard, GiftCard, downloadCalendar } from '@/app/(site)/plans/[id]/GuestAnswer';
 import PlanPhotoAlbum from '@/components/plans/PlanPhotoAlbum';
 import { PlanAfterActions, isPlanToday } from '@/components/plans/PlanFollowUp';
@@ -253,6 +254,7 @@ export default function PlanPage() {
             {plan.place.note && <p className="whitespace-pre-wrap break-words text-sm">{plan.place.note}</p>}
           </section>
         )}
+      {isHost && plan.table && <PlanTable table={plan.table} />}
       {isIn && active && !plan.dates && plan.starts_at && (
         <div className="flex flex-wrap gap-2">
           <button

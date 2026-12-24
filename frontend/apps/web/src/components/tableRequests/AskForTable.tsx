@@ -1,0 +1,155 @@
+'use client';
+
+// "Ask for a table" on a café's page (contract 15, section 6.2): when, and for how many; then exactly what the café will
+// see and until when it can answer. Nothing goes to the café before the last tap.
+
+import { useId, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
+import { Clock, Eye, Minus, Plus } from 'lucide-react';
+import { getAuthToken, plans, tableRequests } from '@pantopus/api';
+import DecisionSheet from '@/components/decision/DecisionSheet';
+import type { Opened } from '@/components/decision/WithDecision';
+import { LOOKS } from '@/components/dayHelp/looks';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { dateFromToday, wallTime, zonedIso } from '@/components/quotes/zonedTime';
+import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
+import { TABLES_PATH } from '@/lib/takenCareOf';
+import { DID_NOT_SEND, statusOf, whyNot } from './moves';
+
+export interface TablePlace { id: string; name: string; time_zone: string }
+
+const FEWEST = 2;
+const MOST = 20;
+const DAYS_AHEAD = 30;
+const FIELD = `min-h-[52px] w-full rounded-xl border border-app-border-strong bg-app-surface px-4 text-[17px] text-app-text ${FOCUS}`;
+const LABEL = 'mb-1.5 block text-[15px] font-semibold text-app-text';
+
+interface Wanted { planId: string | null; date: string; time: string; people: number; placeId: string }
+
+export default function AskForTable({ businessId, name, places, className = '' }: { businessId: string; name: string; places: TablePlace[]; className?: string }) {
+  const router = useRouter();
+  const { isOnline } = useOnlineStatus();
+  const [open, setOpen] = useState(false);
+  // Their own plans that could still get a table: offered first, so nothing has to be typed twice.
+  const mine = useQuery({ queryKey: ['plans', 'mine', 'for-a-table'], queryFn: plans.mine, enabled: open && !!getAuthToken(), staleTime: 60_000, retry: 1 });
+  const hosted = (mine.data?.hosting ?? []).filter((plan) => {
+    const at = Date.parse(plan.starts_at ?? '');
+    return !plan.business && plan.state === 'upcoming' && plan.place_kind === 'public' && at > Date.now() && at < Date.now() + DAYS_AHEAD * 86_400_000;
+  }).slice(0, 3);
+
+  const [typed, setTyped] = useState<Partial<Wanted>>({});
+  const place = places.find((one) => one.id === typed.placeId) ?? places[0];
+  const plan = typed.planId === null ? null : hosted.find((one) => one.id === typed.planId) ?? hosted[0] ?? null;
+  const wanted = {
+    date: typed.date ?? '', time: typed.time ?? '',
+    people: typed.people ?? (plan ? Math.min(MOST, Math.max(FEWEST, plan.going_count + 1)) : FEWEST),
+  };
+  const [step, setStep] = useState<{ ask: tableRequests.TableAsk; requestId: string; page: tableRequests.TablePreview } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const look = async () => {
+    if (busy) return;
+    const at = plan ? plan.starts_at : zonedIso(wanted.date, wanted.time, place.time_zone);
+    if (!at) { setProblem('Choose a day and a time.'); return; }
+    const ask: tableRequests.TableAsk = { business_id: businessId, ...(places.length > 1 ? { location_id: place.id } : {}), at, people: wanted.people, ...(plan ? { plan_id: plan.id } : {}) };
+    setBusy(true);
+    setProblem(null);
+    try {
+      setStep({ ask, requestId: crypto.randomUUID(), page: await tableRequests.previewTable(ask) });
+    } catch (error) {
+      setProblem(statusOf(error) && (statusOf(error) as number) < 500 ? whyNot(error) : 'We couldn’t check that just now. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async () => {
+    if (busy || !step) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const request = await tableRequests.askForTable(step.ask, step.requestId);
+      router.push(`${TABLES_PATH}/${request.id}`);
+      setOpen(false);
+      setStep(null);
+      setTyped({});
+    } catch (error) {
+      const words = whyNot(error);
+      setProblem(words);
+      // It can't be asked like this any more: back to the day and the time. One that may have arrived is only tried again.
+      if (words !== DID_NOT_SEND) setStep(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const opened: Opened = !open ? null : step ? { kind: 'decision', view: {
+    look: LOOKS.shop, title: step.page.title, line: step.page.line,
+    facts: [{ icon: Eye, title: step.page.sees_line }, { icon: Clock, title: step.page.answer_line, line: step.page.then_line }],
+    warning: !isOnline ? 'You’re offline. No one is asked.' : problem ?? undefined,
+    yes: { label: `Ask ${name}`, disabled: !isOnline, working: busy ? 'Asking…' : undefined, onPress: () => { void send(); } },
+    others: [{ label: 'Change the time', disabled: busy || problem === DID_NOT_SEND, onPress: () => { setProblem(null); setStep(null); } }],
+    nothing: step.page.nothing_line,
+  } } : { kind: 'other', name: 'when', body: (heading) => (
+    <When heading={heading} name={name} places={places} place={place} hosted={hosted} plan={plan} wanted={wanted} busy={busy} offline={!isOnline} problem={problem}
+      onChange={(change) => { setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
+  ) };
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={className} data-testid="business-ask-table">Ask for a table</button>
+      <DecisionSheet opened={opened} onClose={() => { setOpen(false); setProblem(null); if (problem !== DID_NOT_SEND) setStep(null); }} />
+    </>
+  );
+}
+
+function When({ heading, name, places, place, hosted, plan, wanted, busy, offline, problem, onChange, onNext }: {
+  heading: string; name: string; places: TablePlace[]; place: TablePlace; hosted: plans.Card[]; plan: plans.Card | null; wanted: { date: string; time: string; people: number };
+  busy: boolean; offline: boolean; problem: string | null; onChange: (change: Partial<Wanted>) => void; onNext: () => void;
+}) {
+  const id = useId();
+  const words = (at: string, zone: string) => new Date(at).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone });
+  const now = new Date();
+  const elsewhere = wallTime(now, place.time_zone).time !== wallTime(now).time;
+  return (
+    <form noValidate onSubmit={(event: FormEvent) => { event.preventDefault(); if (!offline) onNext(); }} className="space-y-5" data-testid="askTable.when">
+      <h2 id={heading} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none max-[260px]:pr-0">Ask {name} for a table</h2>
+      {hosted.length ? (
+        <fieldset className="min-w-0 space-y-2.5">
+          <legend className={LABEL}>What is it for?</legend>
+          {[...hosted, null].map((one) => (
+            <label key={one?.id ?? 'other'} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-2.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary-500 ${one?.id === plan?.id ? 'border-primary-600 bg-primary-50' : 'border-app-border-strong bg-app-surface hover:bg-app-hover'}`}>
+              <input type="radio" name={`${id}-plan`} checked={one?.id === plan?.id} onChange={() => onChange({ planId: one?.id ?? null, people: undefined })} className="h-5 w-5 shrink-0 accent-sky-700 dark:accent-sky-400" />
+              <span className="min-w-0"><span className="block break-words text-[16px] font-semibold text-app-text">{one?.title ?? 'Another day or time'}</span>
+                {one?.starts_at ? <span className="block text-[14px] text-app-text-secondary">{words(one.starts_at, one.timezone)}</span> : null}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+      {places.length > 1 ? (
+        <div><label htmlFor={`${id}-place`} className={LABEL}>Which one?</label>
+          <select id={`${id}-place`} value={place.id} onChange={(event) => onChange({ placeId: event.target.value })} className={FIELD}>{places.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></div>
+      ) : null}
+      {plan ? null : (
+        <div className="grid grid-cols-2 gap-3 max-[260px]:grid-cols-1">
+          <div className="min-w-0"><label htmlFor={`${id}-day`} className={LABEL}>Day</label>
+            <input id={`${id}-day`} type="date" required value={wanted.date} min={dateFromToday(0, place.time_zone)} max={dateFromToday(DAYS_AHEAD, place.time_zone)} onChange={(event) => onChange({ date: event.target.value })} className={FIELD} /></div>
+          <div className="min-w-0"><label htmlFor={`${id}-time`} className={LABEL}>Time</label>
+            <input id={`${id}-time`} type="time" required step={900} value={wanted.time} onChange={(event) => onChange({ time: event.target.value })} className={FIELD} /></div>
+          {elsewhere ? <p className="col-span-full text-[14px] text-app-text-secondary">The time at {place.name}.</p> : null}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span id={`${id}-people`} className="text-[15px] font-semibold text-app-text">How many people, with you?</span>
+        <span role="group" aria-labelledby={`${id}-people`} className="flex items-center gap-1 rounded-xl border border-app-border-strong p-1">
+          <button type="button" aria-label="One fewer" disabled={wanted.people <= FEWEST} onClick={() => onChange({ people: wanted.people - 1 })} className={`grid h-11 w-11 place-items-center rounded-lg bg-app-surface-sunken text-app-text disabled:opacity-40 dark:bg-app-surface-raised ${FOCUS}`}><Minus aria-hidden className="h-4 w-4" /></button>
+          <span aria-live="polite" className="w-10 text-center text-[17px] font-semibold tabular-nums text-app-text">{wanted.people}</span>
+          <button type="button" aria-label="One more" disabled={wanted.people >= MOST} onClick={() => onChange({ people: wanted.people + 1 })} className={`grid h-11 w-11 place-items-center rounded-lg bg-app-surface-sunken text-app-text disabled:opacity-40 dark:bg-app-surface-raised ${FOCUS}`}><Plus aria-hidden className="h-4 w-4" /></button>
+        </span>
+      </div>
+      {offline || problem ? <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text">{offline ? 'You’re offline. No one is asked.' : problem}</p> : null}
+      <button type="submit" disabled={offline} aria-busy={busy || undefined} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`}>{busy ? 'Checking…' : 'Next'}</button>
+      <p className="text-center text-[14px] text-app-text-secondary">No one is asked yet.</p>
+    </form>
+  );
+}

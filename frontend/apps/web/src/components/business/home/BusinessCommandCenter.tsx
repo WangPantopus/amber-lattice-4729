@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import { useKeptHeight } from '@/hooks/useKeptHeight';
 import type { InvoiceStart } from '@/components/business/money/InvoiceForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
+import { cafeTablesPath } from '@/lib/takenCareOf';
 import { useCanShareMoment } from '@/components/business/insights/useCanShareMoment';
 import { useBusinessInsights } from '@/components/business/insights/useBusinessInsights';
 
@@ -20,7 +21,7 @@ const RecipientPicker = dynamic(() => import('@/components/business/money/Recipi
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
 /** What waits for an answer, counted. Bookings and quotes come after the page has drawn: [reading] until they are in, [failed] when one couldn't be read. */
-export interface BusinessWaiting { orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
+export interface BusinessWaiting { /** Tables asked for (contract 15), with the server's own line. */ tables?: { count: number; line: string; request_id: string | null } | null; orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
 
 /** What a tile opens over Home. */
 type Sheet = 'counter' | 'which' | 'quote' | 'moment' | null;
@@ -71,6 +72,7 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
 
   const lines = [
     waiting.orders > 0 && opens('orders') && { key: 'orders', urgent: true, text: counted(waiting.orders, 'new order waiting', 'new orders waiting'), open: () => go('orders') },
+    waiting.tables && waiting.tables.count > 0 && { key: 'tables', urgent: false, text: waiting.tables.line, open: () => router.push(`${cafeTablesPath(businessId)}${waiting.tables?.request_id ? `/${waiting.tables.request_id}` : ''}`) },
     waiting.bookings > 0 && opens('bookings') && { key: 'bookings', urgent: false, text: counted(waiting.bookings, 'booking request', 'booking requests'), open: () => go('bookings', '&view=pending') },
     waiting.quotes > 0 && opens('quotes') && { key: 'quotes', urgent: false, text: counted(waiting.quotes, 'quote asked', 'quotes asked'), open: () => go('quotes') },
   ].filter(Boolean) as { key: string; urgent: boolean; text: string; open: () => void }[];

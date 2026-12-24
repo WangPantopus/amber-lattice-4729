@@ -1,6 +1,6 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, takenCareOfOn } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -91,6 +91,11 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // A business's private quote request, or the job it became (Track A).
   m = path.match(one(`business/(${UUID})/dispatch/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
+  // A table at a café (contract 15), as whoever asked sees it and as the café does.
+  m = path.match(one(`tables/(${UUID})`));
+  if (m) return `${TABLES_PATH}/${m[1]}`;
+  m = path.match(one(`business/(${UUID})/tables(?:/(${UUID}))?`));
+  if (m) return `${cafeTablesPath(m[1])}${m[2] ? `/${m[2]}` : ''}`;
   // A business's public page, by its username.
   m = path.match(one('business/([a-z0-9_.-]{1,60})'));
   if (m) return `/b/${m[1]}`;

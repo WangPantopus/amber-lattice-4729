@@ -13,6 +13,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 // leaves the same ones out of the web's lists and counts; this catches live ones.
 const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge']);
 const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule']);
+// A table at a café (contract 15): the same address opens it on the phones and here.
+const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
 
 /** True when the web leaves a notification out: one only the apps open, or one of a feature hidden for the launch. */
 export function isHiddenOnWeb(notification: NotificationTarget & { link?: string | null; context?: string | null }): boolean {
@@ -65,7 +67,7 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (legacySupport && uuid.test(legacySupport[1])) return `/app/support-trains/${legacySupport[1]}`;
 
   // A rule's or the memory review's notice carries an address from the assistant's own catalog.
-  if (notification?.type && TAKEN_CARE_OF_TYPES.has(notification.type)) return webPathForAppLink(trimmed);
+  if (notification?.type && (TAKEN_CARE_OF_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type))) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;

@@ -398,6 +398,11 @@ export interface NeedAction {
   week_id?: string;
   /** With "plan_tell_open": what the group is told about ("weather" or "table"). */
   about?: string;
+  /** With "table_take" and "table_let_go". */
+  request_id?: string;
+  /** With "plan_change": the time to fill in, or the list of places to open at. */
+  starts_at?: string | null;
+  place?: boolean;
 }
 
 /** One thing that needs the person. Its words and its place in the order are the server's. */

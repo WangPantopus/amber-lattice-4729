@@ -17,6 +17,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import AskForTable, { type TablePlace } from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
@@ -101,6 +102,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   // the switch; for anyone, an answer that carries trust_lines means the server has it on for them.
   const [trustKeysSent, setTrustKeysSent] = useState<boolean>(() => seeded && Array.isArray(initialData.trust_lines));
   // A business that does work for people: the server says where "Ask for a quote" goes (an older one says nothing).
+  // A café this reader may ask for a table (contract 15), by place. Read with the reader's own answer, never from the shared page.
+  const [tablePlaces, setTablePlaces] = useState<TablePlace[]>([]);
   const [canAskQuote, setCanAskQuote] = useState<boolean>(() => seeded && Boolean(initialData.can_ask_quote ?? initialData.business?.can_ask_quote));
   // The page the server drew was read signed out: its answer becomes this viewer's own only once a read made here, with
   // their sign-in, has landed.
@@ -211,6 +214,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setTrustKeysSent(Array.isArray(official));
       setVerifiedBadge(res.trust?.verification_badge || null);
       setCanAskQuote(Boolean(res.can_ask_quote ?? res.business?.can_ask_quote));
+      setTablePlaces(res.can_ask_table ? res.table_locations ?? [] : []);
       askAnswered.current = true;
       if (initialSlug) {
         const hasSlug = Array.isArray(res.pages) && res.pages.some((p: { slug?: string }) => p.slug === initialSlug);
@@ -532,6 +536,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               ) : canAskQuote && (
                 <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
                   className={`w-full px-4 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-60 ${ordering ? SECOND_BUTTON : 'bg-violet-600 text-white hover:bg-violet-700'}`} />
+              )}
+              {tablePlaces.length > 0 && !isTeam && currentUser && (
+                <AskForTable businessId={String(business.id)} name={business.name} places={tablePlaces} className={`w-full px-4 py-2 rounded-lg text-sm font-semibold transition text-center ${SECOND_BUTTON}`} />
               )}
               {canPayHere && (
                 <Link href={`/pay/b/${encodeURIComponent(username)}`} data-testid="business-pay"

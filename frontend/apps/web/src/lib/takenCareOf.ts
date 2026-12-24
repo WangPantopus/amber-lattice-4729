@@ -14,6 +14,10 @@ export const TAKEN_CARE_OF_PATH = '/app/taken-care-of';
 export const NEEDS_YOU_PATH = '/app/today/needs-you';
 export const MEMORY_PATH = '/app/settings/memory';
 export const WEEK_PATH = '/app/today/week';
+/** A table asked for at a café, by its request. */
+export const TABLES_PATH = '/app/tables';
+/** The café's side of them. */
+export const cafeTablesPath = (businessId: string) => `/app/businesses/${businessId}/tables`;
 
 /** The account the switch was last on for, on this device: its Today starts on the new screen instead of changing to it. */
 export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';

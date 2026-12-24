@@ -280,6 +280,8 @@ export interface BusinessDashboardResponse {
   commerce_settings?: CommerceSettings | null;
   /** New orders waiting for an answer (orders.manage). */
   pending_orders_count?: number;
+  /** Tables asked for and not answered yet; absent when there are none, or this person may not answer them. */
+  table_requests?: { count: number; line: string; request_id: string | null } | null;
   pos_connections_summary?: PosConnectionSummary[];
 }
 
@@ -1418,6 +1420,9 @@ export async function getMyEndorsements(businessId: string): Promise<{
  * Get the full public business profile (SEO-friendly route).
  */
 export async function getPublicBusinessPage(username: string, options?: PublicReadOptions): Promise<{
+  /** This viewer may ask it for a table (`table_requests`), and at which of its places. */
+  can_ask_table?: boolean;
+  table_locations?: { id: string; name: string; time_zone: string }[];
   business: BusinessUser & { bio?: string; tagline?: string };
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];

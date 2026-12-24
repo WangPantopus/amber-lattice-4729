@@ -13,6 +13,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { MEMORY_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import { NEEDS_YOU_KEY, TAKEN_CARE_OF_KEY } from './keys';
@@ -68,6 +69,16 @@ function useControls(onGone: () => void, forecasts = false) {
   const run = async (control: ai.TakenCareControl) => {
     const { id, kind, confirm } = control;
     if (busy || !id) return;
+    if (isTableMove(kind)) {
+      if (!(await mayMove(kind))) return;
+      setBusy(`${kind}:${id}`);
+      const { request, problem } = await moveTable(client, kind, id);
+      if (problem) toast.error(problem); else toast.success(request?.title ?? 'Saved');
+      if (!problem) onGone();
+      await readAgain();
+      setBusy(null);
+      return;
+    }
     if (confirm && !(await confirmStore.open({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
     setBusy(`${kind}:${id}`);
     let waits = false;
@@ -106,7 +117,7 @@ function useControls(onGone: () => void, forecasts = false) {
 type Held = ReturnType<typeof useControls>;
 export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
 
-const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask']);
+const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask', 'table_withdraw', 'table_let_go', 'table_take']);
 
 /** `row`: on a row of the list, where the row's own name says what the button is about. */
 function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {
