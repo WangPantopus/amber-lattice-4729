@@ -41,17 +41,24 @@ struct DesignedCareView: View {
     private var rows: [Row] {
         [
             Row(
-                id: "coffee", look: DesignedDecisions.coffee, title: "Oat cortado",
-                line: waitsForRefund ? "Waits for your refund" : "Tomorrow, pickup 7:42", badge: "Weekdays"
+                id: "coffee",
+                look: DesignedDecisions.coffee,
+                title: "Oat cortado",
+                line: waitsForRefund ? "Waits for your refund" : "Tomorrow, pickup 7:42",
+                badge: "Weekdays"
             ),
             Row(id: "walk", look: DesignedDecisions.people, title: "Saturday walk", line: "Checking the rain again Friday at 8"),
             Row(
-                id: "golf", look: NeedsYouLook(.flag, Theme.Color.home, Theme.Color.homeBg),
-                title: "Friday golf", line: "Under $60. We\u{2019}ll ask first."
+                id: "golf",
+                look: NeedsYouLook(.flag, Theme.Color.home, Theme.Color.homeBg),
+                title: "Friday golf",
+                line: "Under $60. We\u{2019}ll ask first."
             ),
             Row(
-                id: "bins", look: NeedsYouLook(.trash, Theme.Color.home, Theme.Color.homeBg),
-                title: "Bins on Wednesday", line: "Sam said yes"
+                id: "bins",
+                look: NeedsYouLook(.trash, Theme.Color.home, Theme.Color.homeBg),
+                title: "Bins on Wednesday",
+                line: "Sam said yes"
             )
         ]
     }
@@ -60,7 +67,8 @@ struct DesignedCareView: View {
         ListBesideDetail(opened: $opened) { beside in
             VStack(spacing: 0) {
                 TakenCareTopBar(
-                    title: TakenCareSentences.title, onBack: { dismiss() },
+                    title: TakenCareSentences.title,
+                    onBack: { dismiss() },
                     button: TakenCareTopBar.Button(title: TakenCareSentences.pauseAll, icon: .pause) {}
                 )
                 ScrollView {
@@ -70,8 +78,12 @@ struct DesignedCareView: View {
                             ForEach(rows) { row in
                                 if row.id != rows.first?.id { TakenCareDivider() }
                                 TakenCareRow(
-                                    look: row.look, title: row.title, line: row.line, badge: row.badge,
-                                    isOpen: beside && opened == row.id, identifier: "designed.care"
+                                    look: row.look,
+                                    title: row.title,
+                                    line: row.line,
+                                    badge: row.badge,
+                                    isOpen: beside && opened == row.id,
+                                    identifier: "designed.care"
                                 ) {
                                     if beside { opened = row.id } else { over = true }
                                 }
@@ -83,13 +95,17 @@ struct DesignedCareView: View {
                         )
                         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                             TakenCareRow(
-                                look: DesignedDecisions.coffee, title: "Oat cortado", line: "Picked up at 7:42 \u{00B7} $6.25",
+                                look: DesignedDecisions.coffee,
+                                title: "Oat cortado",
+                                line: "Picked up at 7:42 \u{00B7} $6.25",
                                 identifier: "designed.receipt"
                             ) { shown = DesignedDecisions.receipt }
                             TakenCareDivider()
                             TakenCareRow(
-                                look: NeedsYouLook(.listChecks, Theme.Color.home, Theme.Color.homeBg),
-                                title: "Sam\u{2019}s sports bag", line: "Out by the door at 7:31", identifier: "designed.receipt"
+                                look: NeedsYouLook.of("task"),
+                                title: "Sam\u{2019}s sports bag",
+                                line: "Out by the door at 7:31",
+                                identifier: "designed.receipt"
                             ) {}
                         }
                     }

@@ -13,19 +13,27 @@ struct DesignedRemembered: View {
     let onBack: () -> Void
     @State private var things = [
         RememberedThing(
-            id: "shellfish", title: "No shellfish", since: "You told us February 12",
+            id: "shellfish",
+            title: "No shellfish",
+            since: "You told us February 12",
             helps: "Lunch and dinner ideas leave out places that can\u{2019}t avoid it."
         ),
         RememberedThing(
-            id: "evenings", title: "Keep weeknights free after 6", since: "You told us February 20",
+            id: "evenings",
+            title: "Keep weeknights free after 6",
+            since: "You told us February 20",
             helps: "Nothing is suggested for those evenings."
         ),
         RememberedThing(
-            id: "lunch", title: "Lunch under $15", since: "You told us February 24",
+            id: "lunch",
+            title: "Lunch under $15",
+            since: "You told us February 24",
             helps: "Lunch ideas stay under this price, tax included."
         ),
         RememberedThing(
-            id: "cortado", title: "Oat cortado is your usual", since: "You said yes on March 1",
+            id: "cortado",
+            title: "Oat cortado is your usual",
+            since: "You said yes on March 1",
             helps: "It is picked for you when you order coffee."
         )
     ]

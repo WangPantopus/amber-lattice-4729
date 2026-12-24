@@ -169,9 +169,14 @@ struct DesignedTodayView: View {
                 NeedsYouUnreadCard(words: words, isTrying: false) { toast = ToastMessage(text: "Trying again\u{2026}") }
             case .idea:
                 let idea = DesignedDays.ideas[ideas % DesignedDays.ideas.count]
-                RightNowCard(idea: idea, isOpenBeside: decision?.id == "lunch" && WideLayout.isBigScreen, onYes: {
+                RightNowCard(
+                    idea: idea,
+                    isOpenBeside: decision?.id == "lunch" && WideLayout.isBigScreen,
+                    onYes: {
                     decision = DesignedDecisions.lunch
-                }, onNo: { ideas += 1 })
+                },
+                    onNo: { ideas += 1 }
+                )
             case .loading:
                 NeedsYouSkeleton().padding(.top, Spacing.s5)
             case .couldNotLoad:
@@ -231,10 +236,13 @@ struct DesignedTodayView: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 NeedsYouLead(
                     thing: NeedsYouThing(
-                        id: "free", kind: "plan_alert", title: "You\u{2019}re free until 9:45",
+                        id: "free",
+                        kind: "plan_alert",
+                        title: "You\u{2019}re free until 9:45",
                         subtitle: "Then it\u{2019}s a 12-minute walk to your 10:00."
                     ),
-                    onOpen: {}, onAct: { _ in }
+                    onOpen: {},
+                    onAct: { _ in }
                 )
             }
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
@@ -268,9 +276,14 @@ struct DesignedTodayView: View {
 
     private var around: some View {
         VStack(alignment: .leading, spacing: 0) {
-            RightNowCard(idea: DesignedDays.walks[ideas % DesignedDays.walks.count], topSpace: Spacing.s2, onYes: {
+            RightNowCard(
+                idea: DesignedDays.walks[ideas % DesignedDays.walks.count],
+                topSpace: Spacing.s2,
+                onYes: {
                 toast = ToastMessage(text: "Directions open here.")
-            }, onNo: { ideas += 1 })
+            },
+                onNo: { ideas += 1 }
+            )
             PlaceSectionHeading(title: "Around Camas")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(DesignedDays.news, id: \.title) { item in

@@ -45,7 +45,9 @@ struct RememberedView: View {
             },
             placeholder: {
                 BesideListNote(
-                    icon: .bookmark, title: "What Pantopus remembers", line: "Tap one to change it or forget it.",
+                    icon: .bookmark,
+                    title: "What Pantopus remembers",
+                    line: "Tap one to change it or forget it.",
                     identifier: "remembered.besidePlaceholder"
                 )
             }
@@ -68,7 +70,8 @@ struct RememberedView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if things.isEmpty {
                         EmptyState(
-                            icon: .bookmark, headline: "Nothing yet",
+                            icon: .bookmark,
+                            headline: "Nothing yet",
                             subcopy: "Ask Pantopus to remember something, like your furnace filter size."
                         )
                         .padding(.top, Spacing.s16)

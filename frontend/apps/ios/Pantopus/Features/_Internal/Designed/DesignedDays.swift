@@ -25,16 +25,28 @@ enum DesignedWeather {
         _ now: Double, _ code: WeatherConditionCode, _ label: String, _ high: Double, _ low: Double
     ) -> PlaceWeatherData {
         PlaceWeatherData(
-            currentTempF: now, conditionCode: code, conditionLabel: label, feelsLikeF: nil, highF: high, lowF: low,
-            windMph: nil, windDirection: nil, hourly: [], daily: []
+            currentTempF: now,
+            conditionCode: code,
+            conditionLabel: label,
+            feelsLikeF: nil,
+            highF: high,
+            lowF: low,
+            windMph: nil,
+            windDirection: nil,
+            hourly: [],
+            daily: []
         )
     }
 }
 
 enum DesignedDays {
     static let coffeeThing = NeedsYouThing(
-        id: "coffee", kind: "designed_coffee", title: "Oat cortado, pickup 7:42", subtitle: "Mill Caf\u{E9} \u{00B7} $6.25",
-        line: "We\u{2019}ll order it unless you skip by 7:25", group: "Before 8:00",
+        id: "coffee",
+        kind: "designed_coffee",
+        title: "Oat cortado, pickup 7:42",
+        subtitle: "Mill Caf\u{E9} \u{00B7} $6.25",
+        line: "We\u{2019}ll order it unless you skip by 7:25",
+        group: "Before 8:00",
         acts: [act("Skip today"), act("Change")]
     )
 
@@ -83,12 +95,20 @@ enum DesignedDays {
 
     static let ideas = [
         RightNowIdea(
-            id: "lunch", look: DesignedDecisions.food, title: "45 minutes free. Lunch?",
-            lines: ["Ginger bowl at Pier Kitchen, $12.40", "6-minute walk from work"], yes: "See lunch", no: "Not today"
+            id: "lunch",
+            look: DesignedDecisions.food,
+            title: "45 minutes free. Lunch?",
+            lines: ["Ginger bowl at Pier Kitchen, $12.40", "6-minute walk from work"],
+            yes: "See lunch",
+            no: "Not today"
         ),
         RightNowIdea(
-            id: "soup", look: DesignedDecisions.food, title: "45 minutes free. Soup?",
-            lines: ["Tomato soup at Harbor Deli, $9.50", "8-minute walk from work"], yes: "See lunch", no: "Not today"
+            id: "soup",
+            look: DesignedDecisions.food,
+            title: "45 minutes free. Soup?",
+            lines: ["Tomato soup at Harbor Deli, $9.50", "8-minute walk from work"],
+            yes: "See lunch",
+            no: "Not today"
         )
     ]
 
@@ -96,12 +116,20 @@ enum DesignedDays {
 
     static let walks = [
         RightNowIdea(
-            id: "loop", look: walk, title: "Riverfront loop", lines: ["18-minute walk \u{00B7} Free", "Starts 4 minutes from work"],
-            yes: "Take me there", no: "Another idea"
+            id: "loop",
+            look: walk,
+            title: "Riverfront loop",
+            lines: ["18-minute walk \u{00B7} Free", "Starts 4 minutes from work"],
+            yes: "Take me there",
+            no: "Another idea"
         ),
         RightNowIdea(
-            id: "garden", look: walk, title: "Mill Road garden", lines: ["12-minute walk \u{00B7} Free", "Starts 6 minutes from work"],
-            yes: "Take me there", no: "Another idea"
+            id: "garden",
+            look: walk,
+            title: "Mill Road garden",
+            lines: ["12-minute walk \u{00B7} Free", "Starts 6 minutes from work"],
+            yes: "Take me there",
+            no: "Another idea"
         )
     ]
 
@@ -119,14 +147,17 @@ enum DesignedDays {
     ]
 
     static let answer = OneAnswer(
-        heading: "Something to do", near: "Near Waterfront Way, Vancouver", title: "Riverfront loop",
+        heading: "Something to do",
+        near: "Near Waterfront Way, Vancouver",
+        title: "Riverfront loop",
         line: "An 18-minute walk. Free. It starts 4 minutes away.",
         path: [
             OneAnswer.Point(latitude: 45.6215, longitude: -122.6790), OneAnswer.Point(latitude: 45.6219, longitude: -122.6745),
             OneAnswer.Point(latitude: 45.6200, longitude: -122.6738), OneAnswer.Point(latitude: 45.6196, longitude: -122.6772),
             OneAnswer.Point(latitude: 45.6215, longitude: -122.6790)
         ],
-        yes: "Take me there", another: "Another idea"
+        yes: "Take me there",
+        another: "Another idea"
     )
 
     static let coffee = RegularThing(
@@ -151,7 +182,8 @@ enum DesignedDays {
     )
 
     static let trip = TripHome(
-        title: "Denver", dates: "March 9 to 12",
+        title: "Denver",
+        dates: "March 9 to 12",
         moments: [
             TripHome.Moment(id: "fly", day: "TUE", number: 9, title: "Fly at 2:10 PM", line: "PDX to Denver \u{00B7} $284"),
             TripHome.Moment(id: "meet", day: "WED", number: 10, title: "Meeting at 10:00", line: "12-minute walk from your hotel"),
@@ -162,12 +194,16 @@ enum DesignedDays {
         ],
         care: [
             TripHome.Care(
-                id: "dog", look: NeedsYouLook(.dog, Theme.Color.warning, Theme.Color.warningBg),
-                title: "Biscuit", line: "Sam is feeding and walking"
+                id: "dog",
+                look: NeedsYouLook(.dog, Theme.Color.warning, Theme.Color.warningBg),
+                title: "Biscuit",
+                line: "Sam is feeding and walking"
             ),
             TripHome.Care(
-                id: "packages", look: NeedsYouLook(.package, Theme.Color.primaryInk, Theme.Color.primary100),
-                title: "Packages", line: "Priya next door is picking up"
+                id: "packages",
+                look: NeedsYouLook(.package, Theme.Color.primaryInk, Theme.Color.primary100),
+                title: "Packages",
+                line: "Priya next door is picking up"
             ),
             TripHome.Care(id: "coffee", look: DesignedDecisions.coffee, title: "Weekday coffee", line: "Off until Monday the 15th")
         ],
@@ -207,17 +243,23 @@ enum DesignedDays {
                         YourWeek.Ask.Face(initial: "L", tint: Theme.Color.primaryInk, background: Theme.Color.primary50),
                         YourWeek.Ask.Face(initial: "M", tint: Theme.Color.warningStrong, background: Theme.Color.warningBg)
                     ],
-                    shortTitle: "2 friends want to join Saturday", shortLine: "Lee and Marcus",
-                    title: "Lee and Marcus want to join Saturday", line: "That makes 7 of you.", yes: "Say yes", no: "Not this time"
+                    shortTitle: "2 friends want to join Saturday",
+                    shortLine: "Lee and Marcus",
+                    title: "Lee and Marcus want to join Saturday",
+                    line: "That makes 7 of you.",
+                    yes: "Say yes",
+                    no: "Not this time"
                 ),
                 YourWeek.Ask(
                     id: "bins",
                     faces: [YourWeek.Ask.Face(initial: "S", tint: Theme.Color.error, background: Theme.Color.errorBg)],
-                    shortTitle: "Ask Sam to take the bins?", shortLine: "You\u{2019}re back late on Wednesday",
+                    shortTitle: "Ask Sam to take the bins?",
+                    shortLine: "You\u{2019}re back late on Wednesday",
                     title: "Ask Sam to take the bins?",
                     line: "Sam gets: \u{201C}Can you put the bins out on Wednesday? By 8:00, just this once. "
                         + "Please answer by 6:00. After that, Maya will do it.\u{201D}",
-                    yes: "Ask Sam", no: "I\u{2019}ll do it"
+                    yes: "Ask Sam",
+                    no: "I\u{2019}ll do it"
                 )
             ],
             whoSees: "Sam will see these too.",

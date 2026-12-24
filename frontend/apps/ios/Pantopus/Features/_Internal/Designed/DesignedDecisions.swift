@@ -73,7 +73,8 @@ enum DesignedDecisions {
             Decision.Fact(icon: .creditCard, title: "If they accepted, you paid $12.40"),
             Decision.Fact(icon: .hand, title: "Please don\u{2019}t order again yet", line: "You could pay twice"),
             Decision.Fact(
-                icon: .bell, title: "We\u{2019}ll check again at 12:10",
+                icon: .bell,
+                title: "We\u{2019}ll check again at 12:10",
                 line: "And tell you what we find, even if we still don\u{2019}t know"
             )
         ],
@@ -181,7 +182,8 @@ enum DesignedDecisions {
         subtitle: "Saturday at 9:00 AM",
         facts: [
             Decision.Fact(
-                icon: .eye, title: "Alder Cup sees your first name and group size (7)",
+                icon: .eye,
+                title: "Alder Cup sees your first name and group size (7)",
                 line: "Nothing else about you or your friends"
             ),
             Decision.Fact(icon: .clock, title: "They have until Wednesday at 5:00 to answer", line: "Then you decide. Asking is free.")

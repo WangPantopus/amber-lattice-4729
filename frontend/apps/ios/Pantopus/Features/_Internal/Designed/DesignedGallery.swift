@@ -177,8 +177,12 @@ struct DesignedScreen: View {
         case 6: DesignedDay(sky: .partly, middle: .needs(DesignedDays.quiet), comingUp: true)
         case 7: DesignedDay(sky: .sunny, middle: .none, around: true)
         case 26: DesignedDay(
-                sky: .snow, middle: .away, place: "Union Station, Denver", date: "Wed, Mar 10",
-                age: "You\u{2019}re offline. This is from 8:02 AM.", takingCare: "Pantopus is taking care of 2 things"
+                sky: .snow,
+                middle: .away,
+                place: "Union Station, Denver",
+                date: "Wed, Mar 10",
+                age: "You\u{2019}re offline. This is from 8:02 AM.",
+                takingCare: "Pantopus is taking care of 2 things"
             )
         case 74: DesignedDay(sky: .none, middle: .loading, takingCare: nil)
         case 75: DesignedDay(middle: .needs(DesignedDays.busy), age: "Updating. This is from 6:58 AM.", isUpdating: true, takingCare: nil)
@@ -249,8 +253,12 @@ private struct DesignedEmptyCare: View {
                     TakenCareSkeleton().padding(.horizontal, Spacing.s4)
                 } else {
                     EmptyState(
-                        icon: .sparkles, headline: TakenCareSentences.emptyTitle, subcopy: TakenCareSentences.emptyLine,
-                        cta: EmptyState.CTA(title: TakenCareSentences.ask) {}, tint: Theme.Color.magicBg, accent: Theme.Color.magic
+                        icon: .sparkles,
+                        headline: TakenCareSentences.emptyTitle,
+                        subcopy: TakenCareSentences.emptyLine,
+                        cta: EmptyState.CTA(title: TakenCareSentences.ask) {},
+                        tint: Theme.Color.magicBg,
+                        accent: Theme.Color.magic
                     )
                     .padding(.top, Spacing.s16)
                 }
