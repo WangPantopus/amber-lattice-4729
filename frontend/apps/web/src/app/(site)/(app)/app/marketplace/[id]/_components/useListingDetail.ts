@@ -7,6 +7,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { buildListingShareUrl } from '@pantopus/utils';
 import { toast } from '@/components/ui/toast-store';
+import { shareStore } from '@/components/chat/send/share-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { changeListingStatus } from '@/lib/listingStatus';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
@@ -249,18 +250,10 @@ export function useListingDetail() {
     sendMessageMutation.mutate(text);
   };
 
-  const handleShare = async () => {
-    const url = buildListingShareUrl(listingId);
-    const title = listing?.title || 'Listing';
+  const handleShare = () => {
     const price = listing?.is_free ? 'Free' : listing?.price != null ? `$${Number(listing.price).toFixed(0)}` : '';
-    const text = `${title}${price ? ` — ${price}` : ''} on Pantopus`;
-
-    if (navigator.share) {
-      try { await navigator.share({ title, text, url }); } catch {}
-    } else {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied to clipboard!');
-    }
+    const title = listing?.title || 'Listing';
+    shareStore.open({ kind: 'listing', id: listingId, title, text: `${title}${price ? ` — ${price}` : ''} on Pantopus`, url: buildListingShareUrl(listingId) });
   };
 
   const handleStatusChange = async (status: string) => {

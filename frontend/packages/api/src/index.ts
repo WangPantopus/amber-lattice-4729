@@ -152,6 +152,7 @@ export * as featureFlags from './endpoints/featureFlags';          // P0.8 — F
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow
+export * as chatItems from './endpoints/chatItems';                // Anything Pantopus in a chat
 export * as linkPreview from './endpoints/linkPreview';            // Link preview (OG metadata)
 export * as supportTrains from './endpoints/supportTrains';        // Support Train (activities)
 export * as scheduling from './endpoints/scheduling';              // Calendarly scheduling (host)

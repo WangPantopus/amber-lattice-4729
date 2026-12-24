@@ -1116,6 +1116,10 @@ export interface ChatMessage {
   file_ids?: string[];
   attachments?: unknown[];
   metadata?: Record<string, any>;
+  /** The card for the thing this message is about, worked out for the reader (api.chatItems.ChatItemCard). */
+  item?: Record<string, any> | null;
+  /** It has a card this copy doesn't carry: ask for it (api.chatItems.getCards). */
+  has_item?: boolean;
   reply_to_id?: string;
   is_edited: boolean;
   edited?: boolean;
