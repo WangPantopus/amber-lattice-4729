@@ -205,6 +205,16 @@ private fun StorefrontRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            item.onlyAt?.let {
+                Text(
+                    it,
+                    color = palette.textSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("storefront.onlyAt.${item.id}"),
+                )
+            }
             val line =
                 listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })
             Text(line.joinToString(" · "), color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)

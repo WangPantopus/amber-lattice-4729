@@ -53,6 +53,11 @@ class BusinessCatalogItemRequestJsonAdapter {
                 writer.name("image_url").value(value.imageUrl)
                 writer.name("image_file_id").value(value.imageFileId)
             }
+            value.soldAt?.let { places ->
+                writer.name("available_at_location_ids").beginArray()
+                places.forEach { writer.value(it) }
+                writer.endArray()
+            }
             if (value.sendsMaking) {
                 writer.name("prep_minutes").value(value.prepMinutes)
                 writer.name("modifiers")

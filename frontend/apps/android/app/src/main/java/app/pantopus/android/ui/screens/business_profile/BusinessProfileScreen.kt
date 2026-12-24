@@ -96,7 +96,6 @@ import app.pantopus.android.ui.screens.business_profile.components.OtherLocation
 import app.pantopus.android.ui.screens.business_profile.components.ProfileActionPills
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
-import app.pantopus.android.ui.screens.business_profile.storefront.PickupPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontActions
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagBar
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagViewModel
@@ -474,7 +473,7 @@ fun BusinessProfileScreen(
                 businessId = loaded.businessId,
                 businessName = loaded.header.displayName,
                 commerce = storefront.commerce,
-                place = PickupPlace(address = loaded.serviceArea?.takeIf { it.offersDirections }?.title),
+                places = storefront.places.copy(address = loaded.serviceArea?.takeIf { it.offersDirections }?.title),
                 onClose = {
                     showsBag = false
                     askedPickupAt = null

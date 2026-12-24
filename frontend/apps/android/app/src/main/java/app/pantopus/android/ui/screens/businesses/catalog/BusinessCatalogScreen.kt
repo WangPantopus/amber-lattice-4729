@@ -115,6 +115,7 @@ fun BusinessCatalogScreen(
     val posUi by pos.ui.collectAsStateWithLifecycle()
     val commerce by viewModel.commerce.collectAsStateWithLifecycle()
     val stockWorking by viewModel.stockWorking.collectAsStateWithLifecycle()
+    val places by viewModel.places.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -217,6 +218,7 @@ fun BusinessCatalogScreen(
                     isCopy = target is CatalogEditorTarget.Copy,
                     isUploadingPhoto = isUploadingPhoto,
                     onPickPhoto = viewModel::uploadPhoto,
+                    places = places,
                     isEditing = target is CatalogEditorTarget.Edit,
                     categories = state.categoryRows,
                     isSaving = isMutating,
@@ -289,6 +291,7 @@ fun BusinessCatalogScreen(
                                     editorTarget = CatalogEditorTarget.Copy(row)
                                 }.takeIf { canEditItems },
                             onStatus = if (canEditItems) viewModel::setStatus else null,
+                            places = places,
                         ),
                     accessNotice = { accessNotice(null) },
                 )
@@ -553,6 +556,7 @@ private fun CatalogList(
                         onStatus = more.onStatus?.let { set -> { status -> set(row, status) } },
                         onDelete = onRequestDelete?.let { archive -> { archive(row) } },
                         storefront = storefront,
+                        places = more.places,
                     )
                 }
         }

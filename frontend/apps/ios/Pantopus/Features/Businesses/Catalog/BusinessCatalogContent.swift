@@ -115,6 +115,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let externalProvider: String?
     public let imageUrl: String?
     public let imageFileId: String?
+    /// The locations it is sold at; empty is every one.
+    public let soldAt: [String]
 
     public init(
         id: String,
@@ -138,8 +140,10 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         modifiers: [StorefrontModifierGroupDTO] = [],
         externalProvider: String? = nil,
         imageUrl: String? = nil,
-        imageFileId: String? = nil
+        imageFileId: String? = nil,
+        soldAt: [String] = []
     ) {
+        self.soldAt = soldAt
         self.imageUrl = imageUrl
         self.imageFileId = imageFileId
         self.prepMinutes = prepMinutes
@@ -229,6 +233,9 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     public var imageFileId: String?
     /// The photo the item came with: only a change is sent.
     private var seededImageUrl: String?
+    /// The locations it is sold at; nil is every one.
+    public var soldAt: [String]?
+    private var seededSoldAt: [String]?
 
     public init(
         name: String = "",
@@ -278,6 +285,8 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         imageUrl = row.imageUrl
         imageFileId = row.imageFileId
         seededImageUrl = row.imageUrl
+        soldAt = row.soldAt.isEmpty ? nil : row.soldAt
+        seededSoldAt = soldAt
     }
 
     /// A new item that starts as `row`: everything but its place, its count and being featured.
@@ -291,6 +300,13 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         seededPrep = ""
         seededOptions = []
         seededImageUrl = nil
+        seededSoldAt = nil
+    }
+
+    /// Without the locations that were removed since: they are no longer where it is sold.
+    mutating func keepSoldAt(among places: [Storefront.Place]) {
+        guard !places.isEmpty, let at = soldAt else { return }
+        soldAt = at.filter { id in places.contains { $0.id == id } }
     }
 
     private var photo: BusinessCatalogItemRequest.Photo? {
@@ -350,7 +366,11 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         if trimmedName.count > 200 { return "Keep the name to 200 characters or fewer." }
         if description.count > 5000 { return "Keep the description to 5,000 characters or fewer." }
         if priceUnit.count > 30 { return "Keep the price unit to 30 characters or fewer." }
-        return priceError ?? priceMaxError ?? durationError ?? orderingError
+        return priceError ?? priceMaxError ?? durationError ?? orderingError ?? soldAtError
+    }
+
+    public var soldAtError: String? {
+        soldAt?.isEmpty == true ? "Choose the locations that have it, or every location." : nil
     }
 
     public var priceError: String? {
@@ -396,7 +416,8 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             isFeatured: isFeatured,
             categoryId: categoryId,
             ordering: ordering,
-            photo: photo
+            photo: photo,
+            soldAt: soldAt == seededSoldAt ? nil : soldAt ?? []
         )
     }
 }

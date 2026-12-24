@@ -23,6 +23,8 @@ struct BusinessCatalogItemEditorView: View {
     /// The item as the list beside this has it now. Nil for a new one, while the list is read, and in a sheet.
     var listed: BusinessCatalogItemRow?
     let categories: [BusinessCatalogCategoryRow]
+    /// Where the business sells; with more than one, the item says which have it.
+    let places: [Storefront.Place]
     let isSaving: Bool
     let errorMessage: String?
     /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
@@ -44,6 +46,7 @@ struct BusinessCatalogItemEditorView: View {
         target: BusinessCatalogEditorTarget,
         listed: BusinessCatalogItemRow? = nil,
         categories: [BusinessCatalogCategoryRow],
+        places: [Storefront.Place] = [],
         isSaving: Bool,
         errorMessage: String? = nil,
         businessId: String? = nil,
@@ -56,6 +59,7 @@ struct BusinessCatalogItemEditorView: View {
         self.target = target
         self.listed = listed
         self.categories = categories
+        self.places = places
         self.isSaving = isSaving
         self.errorMessage = errorMessage
         self.businessId = businessId
@@ -69,8 +73,9 @@ struct BusinessCatalogItemEditorView: View {
         case let .edit(row): BusinessCatalogItemDraft(row: row)
         }
         seed.offersOrdering = offersOrdering
-        _draft = State(initialValue: seed)
-        _original = State(initialValue: seed)
+        let opened = Self.opened(seed, among: places)
+        _draft = State(initialValue: opened.draft)
+        _original = State(initialValue: opened.original)
     }
 
     /// A copy can be saved as it is.
@@ -106,6 +111,9 @@ struct BusinessCatalogItemEditorView: View {
             itemGroup
             if draft.kind != .donation { pricingGroup }
             if draft.canBeOrdered { orderingGroup }
+            if !places.isEmpty, places.count > 1 || draft.soldAt != nil {
+                CatalogItemPlacesField(places: places, isBought: [.product, .menuItem].contains(draft.kind), soldAt: $draft.soldAt)
+            }
             placementGroup
             if bookableId != nil { bookingGroup }
         }
@@ -135,8 +143,17 @@ struct BusinessCatalogItemEditorView: View {
         guard draft == original || draft == sent else { return }
         var now = BusinessCatalogItemDraft(row: row)
         now.offersOrdering = draft.offersOrdering
-        original = now
-        draft = now
+        (draft, original) = Self.opened(now, among: places)
+    }
+
+    /// An item as it opens: without the locations that were removed since. When that leaves none, it is a change to make.
+    private static func opened(
+        _ item: BusinessCatalogItemDraft,
+        among places: [Storefront.Place]
+    ) -> (draft: BusinessCatalogItemDraft, original: BusinessCatalogItemDraft) {
+        var draft = item
+        draft.keepSoldAt(among: places)
+        return (draft, draft.soldAt?.isEmpty == true ? item : draft)
     }
 
     // MARK: - Online booking
@@ -320,17 +337,19 @@ struct BusinessCatalogItemEditorView: View {
             )
         }
     }
+}
 
-    // MARK: - Pieces
+// MARK: - Pieces
 
-    private func fieldLabel(_ text: String) -> some View {
+private extension BusinessCatalogItemEditorView {
+    func fieldLabel(_ text: String) -> some View {
         Text(text)
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func toggleRow(
+    func toggleRow(
         title: String,
         subtitle: String,
         isOn: Binding<Bool>,
@@ -355,5 +374,5 @@ struct BusinessCatalogItemEditorView: View {
     }
 
     /// Sentinel id for the "None" category chip — `nil` can't be a chip id.
-    private static let noCategoryId = "__none__"
+    static let noCategoryId = "__none__"
 }

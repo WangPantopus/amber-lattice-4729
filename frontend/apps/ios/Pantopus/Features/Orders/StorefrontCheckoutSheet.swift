@@ -14,6 +14,8 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     let businessId: String
     let businessName: String
     var places: [Storefront.Place] = []
+    /// The locations of each item that isn't sold at all of them.
+    var soldAt: [String: [String]] = [:]
     var takesCards = true
     var takesSchedule = false
     /// The pickup time a link asked for.
@@ -32,6 +34,7 @@ extension StorefrontCheckoutTarget {
             businessId: page.businessId,
             businessName: page.header.displayName,
             places: storefront.places,
+            soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
             takesCards: storefront.commerce.prepaidAvailable,
             takesSchedule: storefront.takesSchedule,
             pickupAt: pickupAt
@@ -63,6 +66,7 @@ struct StorefrontCheckoutSheet: View {
             businessId: target.businessId,
             businessName: target.businessName,
             places: target.places,
+            soldAt: target.soldAt,
             startsWith: target.takesCards ? .prepaid : .payAtPickup,
             takesSchedule: target.takesSchedule,
             pickupAt: target.pickupAt
@@ -114,7 +118,7 @@ struct StorefrontCheckoutSheet: View {
                         // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
                         WideColumns {
                             VStack(alignment: .leading, spacing: Spacing.s4) {
-                                pickup(bag)
+                                pickup()
                                 if model.takesSchedule { pickupTime(bag) }
                                 lines(bag)
                                 reward(bag)
@@ -205,7 +209,7 @@ extension StorefrontCheckoutSheet {
             .accessibilityAddTraits(.isHeader)
     }
 
-    func pickup(_ bag: StorefrontBag) -> some View {
+    func pickup() -> some View {
         card {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 Icon(.store, size: 18, color: Theme.Color.business)
@@ -215,7 +219,14 @@ extension StorefrontCheckoutSheet {
                         .scaledFont(15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let address = place(bag)?.address {
+                    if model.places.count > 1, let place = model.pickupPlace {
+                        Text(place.name)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.placeName")
+                    }
+                    if let address = model.pickupPlace?.address {
                         Text(address)
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -237,8 +248,8 @@ extension StorefrontCheckoutSheet {
             }
             if model.places.count > 1 {
                 Menu {
-                    ForEach(model.places) { place in
-                        Button(place.name) { model.setPlace(place.id) }
+                    Picker("Pick up at", selection: Binding(get: { model.pickupPlace?.id }, set: { model.setPlace($0) })) {
+                        ForEach(model.places) { Text($0.name).tag(Optional($0.id)) }
                     }
                 } label: {
                     HStack(spacing: Spacing.s1) {
@@ -293,7 +304,7 @@ extension StorefrontCheckoutSheet {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.when.lost")
                 } else if model.preview?.storeOpenNow == false {
-                    Text("\(model.businessName) is closed right now. They see your order and answer when they open.")
+                    Text("\(model.pickupPlaceName) is closed right now. They see your order and answer when they open.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -301,10 +312,6 @@ extension StorefrontCheckoutSheet {
             }
         }
         .disabled(model.isPlacing)
-    }
-
-    func place(_ bag: StorefrontBag) -> Storefront.Place? {
-        model.places.first { $0.id == bag.locationId } ?? model.places.first
     }
 
     func lines(_ bag: StorefrontBag) -> some View {
@@ -340,7 +347,13 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let left {
+                if let notHere = model.notHereWords(line) {
+                    Text(notHere)
+                        .scaledFont(12.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.line.notHere")
+                } else if let left {
                     Text(left > 0 ? "Only \(left) left" : "Sold out")
                         .scaledFont(12.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)

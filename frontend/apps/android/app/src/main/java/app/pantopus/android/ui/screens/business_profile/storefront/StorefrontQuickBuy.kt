@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,6 +43,7 @@ data class QuickBuyUi(
     val request: QuickBuyRequest,
     val item: StorefrontItem,
     val commerce: StorefrontCommerceDto?,
+    val places: StorefrontPlaces = StorefrontPlaces(),
 )
 
 /** Reads the item as its business's page has it now: its price, its choices, and whether there is any. */
@@ -77,7 +79,14 @@ class StorefrontQuickBuyViewModel
                         return@launch
                     }
                     val price = item.priceCents?.let(MoneyText::money).orEmpty()
-                    _ui.value = QuickBuyUi(request, StorefrontItem.from(item, price, booking = null, quotable = false), page.commerce)
+                    val onlyAt = onlyAtWords(item.soldAt, page.locations.map { it.asPlace() })
+                    _ui.value =
+                        QuickBuyUi(
+                            request = request,
+                            item = StorefrontItem.from(item, price, booking = null, quotable = false, onlyAt = onlyAt),
+                            commerce = page.commerce,
+                            places = StorefrontPlaces.of(page.locations, page.catalog.soldAtSome()),
+                        )
                 }
         }
 
@@ -105,6 +114,7 @@ fun StorefrontQuickBuyHost(
     // The business whose bag is being paid for; its name goes along, since the item's sheet is gone by then.
     var paying by rememberSaveable { mutableStateOf<String?>(null) }
     var payingName by rememberSaveable { mutableStateOf("") }
+    var payingAt by remember { mutableStateOf(StorefrontPlaces()) }
     val busy by rememberUpdatedState(onBusy)
     val openItem by rememberUpdatedState(onOpenItem)
     LaunchedEffect(ui != null, paying != null) { busy(ui != null || paying != null) }
@@ -122,6 +132,7 @@ fun StorefrontQuickBuyHost(
             onBuyNow = { line ->
                 bag.add(line, shown.request.wayIn)
                 payingName = shown.request.businessName
+                payingAt = shown.places
                 paying = shown.request.businessId
                 viewModel.close()
             },
@@ -134,7 +145,7 @@ fun StorefrontQuickBuyHost(
             businessId = businessId,
             businessName = payingName,
             commerce = null,
-            place = PickupPlace(address = null),
+            places = payingAt,
             onClose = { paying = null },
             onPlaced = onOpenOrder,
             onVerify = {

@@ -26,6 +26,8 @@ final class StorefrontCheckoutModel {
     let businessId: String
     let businessName: String
     let places: [Storefront.Place]
+    /// The locations of each item that isn't sold at all of them.
+    let soldAt: [String: [String]]
     /// It can be picked up at a time the buyer chooses (Phase C1).
     let takesSchedule: Bool
     let times: PickupTimes
@@ -67,6 +69,8 @@ final class StorefrontCheckoutModel {
     private var chosenMode = false
     /// They said as soon as possible themselves: a closed shop then says so, and doesn't switch it back.
     @ObservationIgnored var choseNow = false
+    /// "Schedule" came from a closed location, not from them: another location starts at as soon as possible again.
+    @ObservationIgnored var closedChoseSchedule = false
     /// The time a link asked for, until the times are read.
     @ObservationIgnored var wantedPickup: Date?
 
@@ -74,6 +78,7 @@ final class StorefrontCheckoutModel {
         businessId: String,
         businessName: String,
         places: [Storefront.Place] = [],
+        soldAt: [String: [String]] = [:],
         startsWith mode: StorefrontPaymentMode = .prepaid,
         takesSchedule: Bool = false,
         pickupAt: Date? = nil,
@@ -84,6 +89,7 @@ final class StorefrontCheckoutModel {
         self.businessId = businessId
         self.businessName = businessName
         self.places = places
+        self.soldAt = soldAt
         self.mode = mode
         self.takesSchedule = takesSchedule
         wantedPickup = pickupAt
@@ -98,7 +104,7 @@ final class StorefrontCheckoutModel {
     }
 
     var canPlace: Bool {
-        guard let preview, bag != nil, !needsTime else { return false }
+        guard let preview, bag != nil, !needsTime, linesNotHere.isEmpty else { return false }
         return preview.valid && problem == nil && !isPricing && !isPlacing
     }
 
@@ -178,6 +184,10 @@ final class StorefrontCheckoutModel {
 
     func setPlace(_ id: String?) {
         bags.setLocation(id, businessId: businessId)
+        if closedChoseSchedule {
+            closedChoseSchedule = false
+            isScheduling = false
+        }
         changed()
     }
 
@@ -247,9 +257,9 @@ final class StorefrontCheckoutModel {
     func body(tipCents: Int) -> StorefrontOrderBody? {
         guard let bag else { return nil }
         return StorefrontOrderBody(
-            locationId: bag.locationId,
+            locationId: pickupPlaceId,
             paymentMode: mode,
-            items: bag.lines.map {
+            items: bag.lines.filter { isSold($0.itemId, at: pickupPlace) }.map {
                 StorefrontOrderLineBody(
                     catalogItemId: $0.itemId,
                     quantity: $0.quantity,
@@ -280,6 +290,12 @@ final class StorefrontCheckoutModel {
 
     func price(saying note: String? = nil) async {
         guard let request = body(tipCents: tipCents(on: preview)) else { return }
+        guard !request.items.isEmpty else {
+            // Nothing in the bag is sold at this location: its lines say so, and there is nothing to price.
+            preview = nil
+            isPricing = false
+            return
+        }
         isPricing = true
         defer { if !Task.isCancelled { isPricing = false } }
         do {

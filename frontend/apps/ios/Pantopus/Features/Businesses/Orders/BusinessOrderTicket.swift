@@ -92,6 +92,19 @@ struct BusinessOrderTicket: View {
                 StatusChip("Pickup \(pickup)", variant: .business, icon: .calendarClock)
                     .accessibilityIdentifier("businessOrders.pickupTime")
             }
+            if let place = order.pickupPlace {
+                HStack(alignment: .top, spacing: Spacing.s1) {
+                    Icon(.mapPin, size: 15, color: Theme.Color.business)
+                        .accessibilityHidden(true)
+                    Text(place)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Pickup at \(place)")
+                .accessibilityIdentifier("businessOrders.pickupPlace")
+            }
             Text(customer)
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -149,35 +162,6 @@ struct BusinessOrderTicket: View {
     /// Nil (the phone's) for an order as soon as possible.
     private var shopZone: TimeZone? {
         order.pickupTimezone.flatMap(TimeZone.init(identifier:))
-    }
-
-    /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
-    private static func acceptWords(_ left: TimeInterval, until deadline: Date, zone: TimeZone?) -> String {
-        if left <= 60 { return "Accept now" }
-        if left <= 2 * 60 * 60 { return "Accept within \(Int((left / 60).rounded(.up))) min" }
-        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
-        if let zone { style.timeZone = zone }
-        return "Accept by \(deadline.formatted(style))"
-    }
-
-    /// "at 8:45 AM" today, "tomorrow at 8:45 AM", "Sun, Dec 27 at 8:45 AM": a weekday alone could be this week's.
-    private static func startWords(_ start: Date, zone: TimeZone?) -> String {
-        var calendar = Calendar.current
-        if let zone { calendar.timeZone = zone }
-        if calendar.isDateInToday(start) || calendar.isDateInTomorrow(start) { return StorefrontTime.backWords(start, in: zone) }
-        var day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
-        if let zone { day.timeZone = zone }
-        return "\(start.formatted(day)) at \(StorefrontTime.clock(start, in: zone))"
-    }
-
-    private static func ended(_ status: StorefrontOrderStatus) -> String {
-        switch status {
-        case .completed: "Picked up"
-        case .declined: "Declined"
-        case .expired: "Not accepted in time"
-        case .noShow: "Not picked up"
-        default: "Cancelled"
-        }
     }
 
     // MARK: - What
@@ -339,6 +323,39 @@ struct BusinessOrderTicket: View {
                 .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Words
+
+private extension BusinessOrderTicket {
+    /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
+    static func acceptWords(_ left: TimeInterval, until deadline: Date, zone: TimeZone?) -> String {
+        if left <= 60 { return "Accept now" }
+        if left <= 2 * 60 * 60 { return "Accept within \(Int((left / 60).rounded(.up))) min" }
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
+        if let zone { style.timeZone = zone }
+        return "Accept by \(deadline.formatted(style))"
+    }
+
+    /// "at 8:45 AM" today, "tomorrow at 8:45 AM", "Sun, Dec 27 at 8:45 AM": a weekday alone could be this week's.
+    static func startWords(_ start: Date, zone: TimeZone?) -> String {
+        var calendar = Calendar.current
+        if let zone { calendar.timeZone = zone }
+        if calendar.isDateInToday(start) || calendar.isDateInTomorrow(start) { return StorefrontTime.backWords(start, in: zone) }
+        var day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        if let zone { day.timeZone = zone }
+        return "\(start.formatted(day)) at \(StorefrontTime.clock(start, in: zone))"
+    }
+
+    static func ended(_ status: StorefrontOrderStatus) -> String {
+        switch status {
+        case .completed: "Picked up"
+        case .declined: "Declined"
+        case .expired: "Not accepted in time"
+        case .noShow: "Not picked up"
+        default: "Cancelled"
+        }
     }
 }
 
