@@ -290,7 +290,9 @@ class ResourceEditorViewModel
                                     name = f.name.trim(),
                                     resourceType = f.kind.wire,
                                     whoCanBook = f.whoCanBook.wire,
-                                    maxDurationMin = (f.maxDurationHours * MINUTES_PER_HOUR).takeIf { f.maxDurationHours != shown?.maxDurationHours },
+                                    maxDurationMin =
+                                        (f.maxDurationHours * MINUTES_PER_HOUR)
+                                            .takeIf { f.maxDurationHours != shown?.maxDurationHours },
                                     bufferMin = f.bufferMin,
                                     requiresApproval = f.requiresApproval,
                                     availableHours = availableHours().toJson().takeIf { shown?.let(::hoursOf) != hoursOf(f) },
