@@ -6,7 +6,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronRight, Sparkles } from 'lucide-react';
-import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
+import { FILLED_BUTTON, FOCUS, Row, RowList, SOFT_BUTTON, TEXT_BUTTON, Tile, type Look } from './parts';
 
 export interface NeedButton {
   key: string;
@@ -50,6 +50,11 @@ export function NeedButtons({ buttons, title, className = '' }: { buttons: NeedB
         : <button key={button.key} type="button" onClick={button.onPress} disabled={button.busy} className={buttonLook(button.filled)} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>))}
     </div>
   );
+}
+
+/** One quick button at the end of a row: the filled ones are for the thing that leads. */
+export function RowButton({ button, title }: { button: NeedButton; title: string }) {
+  return <button type="button" onClick={button.onPress} disabled={button.busy} className={SOFT_BUTTON} data-testid={`needsYou.action.${button.key}`}>{button.busy ? 'Saving…' : button.label}<span className="sr-only">: {title}</span></button>;
 }
 
 /** The task just marked done, while it can be undone. The keyboard moves here, because its own button has gone. */
@@ -118,14 +123,17 @@ export function AllSetCard({ title, body }: { title: string; body: string | null
 }
 
 /** A source failed, or the whole read did: never "You're all set". */
-export function CouldNotCheckCard({ title, body, trying, onRetry }: { title: string; body: ReactNode; trying: boolean; onRetry: () => void }) {
+export function CouldNotCheckCard({ title, body, trying, onRetry, heading = false }: { title: string; body: ReactNode; trying: boolean; onRetry: () => void; heading?: boolean }) {
   return (
-    <section className={`flex flex-wrap items-center gap-x-4 gap-y-3 p-4 ${CARD}`} data-testid="needsYou.partial">
-      <div className="min-w-0 flex-1 basis-52" role="status">
-        <h2 className="text-[17px] font-bold leading-6 text-app-text">{title}</h2>
-        <p className="mt-0.5 text-[15px] leading-5 text-app-text-secondary">{body}</p>
+    <section data-testid="needsYou.partial">
+      {heading ? <h2 className="mb-2 px-1 text-[17px] font-bold text-app-text">Needs you</h2> : null}
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-3 p-4 ${CARD}`}>
+        <div className="min-w-0 flex-1 basis-52" role="status">
+          <h3 className="text-[17px] font-bold leading-6 text-app-text">{title}</h3>
+          <p className="mt-0.5 text-[15px] leading-5 text-app-text-secondary">{body}</p>
+        </div>
+        <button type="button" onClick={onRetry} disabled={trying} className={SOFT_BUTTON} data-testid="needsYou.retry">{trying ? 'Trying…' : 'Try again'}</button>
       </div>
-      <button type="button" onClick={onRetry} disabled={trying} className={QUIET_BUTTON} data-testid="needsYou.retry">{trying ? 'Trying…' : 'Try again'}</button>
     </section>
   );
 }

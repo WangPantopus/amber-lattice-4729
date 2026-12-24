@@ -5,7 +5,7 @@
 import { usePrimaryHome } from '@/lib/primaryHome';
 import { NEEDS_YOU_PATH } from '@/lib/takenCareOf';
 import AgeLine from './AgeLine';
-import { AllSetCard, CouldNotCheckCard, NeedButtons, UndoLine } from './NeedsYouCard';
+import { AllSetCard, CouldNotCheckCard, NeedButtons, RowButton, UndoLine } from './NeedsYouCard';
 import { PageFrame, Row, RowList, RowsWaiting, Section, TEXT_BUTTON, useSwitchedPage } from './parts';
 import { useNeedsYou } from './useNeedsYou';
 
@@ -29,7 +29,8 @@ export default function NeedsYouPage() {
                       const acts = need.buttons.filter((button) => button.moves && button.onPress !== need.onOpen);
                       return (
                         <Row key={need.id} look={need.look} title={need.title} line={need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`}
-                          under={acts.length ? <NeedButtons buttons={acts} title={need.title} /> : null} />
+                          trailing={acts.length === 1 ? <RowButton button={acts[0]} title={need.title} /> : null}
+                          under={acts.length > 1 ? <NeedButtons buttons={acts.map((act) => ({ ...act, filled: false }))} title={need.title} /> : null} />
                       );
                     })}
                   </RowList>

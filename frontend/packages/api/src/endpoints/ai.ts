@@ -427,9 +427,18 @@ export interface NeedsYouToday {
   taking_care: { count: number; paused: boolean; line: string | null } | null;
 }
 
+/** This device's time zone: used only for a person whose home or place Pantopus doesn't know. */
+function deviceZone(): { device_time_zone?: string } {
+  try {
+    return { device_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  } catch {
+    return {};
+  }
+}
+
 /** `opens`: the kinds of links this client can open; the server leaves the rest out. */
 export async function getNeedsYouToday(homeId: string | null, opens: string[]): Promise<NeedsYouToday> {
-  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(',') }, QUIET);
+  return get<NeedsYouToday>('/api/ai/needs-you', { view: 'today', ...(homeId ? { home_id: homeId } : {}), opens: opens.join(','), ...deviceZone() }, QUIET);
 }
 
 export interface TakenCareControl {
@@ -481,17 +490,17 @@ export interface TakenCareOf {
 }
 
 export async function getTakenCareOf(): Promise<TakenCareOf> {
-  return get<TakenCareOf>('/api/ai/taken-care-of', undefined, QUIET);
+  return get<TakenCareOf>('/api/ai/taken-care-of', deviceZone(), QUIET);
 }
 
 /** What was done before today, newest first; pass `next_before` back until it is null. */
 export async function getTakenCareOfEarlier(before?: string | null): Promise<{ items: TakenCareReceipt[]; next_before: string | null }> {
-  return get('/api/ai/taken-care-of/earlier', before ? { before } : undefined, QUIET);
+  return get('/api/ai/taken-care-of/earlier', { ...(before ? { before } : {}), ...deviceZone() }, QUIET);
 }
 
 /** Pause all, or resume: both answer with the whole page, already changed. */
 export async function pauseTakenCareOf(paused: boolean): Promise<TakenCareOf> {
-  return post<TakenCareOf>(`/api/ai/taken-care-of/${paused ? 'pause' : 'resume'}`, {}, QUIET);
+  return post<TakenCareOf>(`/api/ai/taken-care-of/${paused ? 'pause' : 'resume'}`, {}, { ...QUIET, params: deviceZone() });
 }
 
 /** Pause or turn on a rule, or keep a weekly plan going. `paused`: it is on, and waits until everything is resumed. */

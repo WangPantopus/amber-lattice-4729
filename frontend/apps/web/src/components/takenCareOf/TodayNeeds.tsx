@@ -37,7 +37,7 @@ export default function TodayNeeds({ needs, wide }: { needs: NeedsYou; wide: boo
       {undoing ? <UndoLine title={undoing.title} onUndo={needs.undo} /> : null}
       {needs.waiting ? <NeedsYouWaiting />
         : lead ? <NeedsYouCard lead={lead} others={needs.others} rows={wide ? 2 : 0} moreHref={NEEDS_YOU_PATH} moreLine={needs.moreLine} incomplete={needs.incomplete} trying={needs.trying} onRetry={needs.retry} />
-          : problem ? <CouldNotCheckCard title={problem.title} body={problem.line} trying={needs.trying} onRetry={needs.retry} />
+          : problem ? <CouldNotCheckCard heading title={problem.title} body={problem.line} trying={needs.trying} onRetry={needs.retry} />
             : quiet && !undoing ? <AllSetCard title={quiet.title} body={quiet.line} />
               : elsewhere ? <section className="rounded-2xl border border-app-border bg-app-surface p-4 text-[15px] text-app-text" data-testid="needsYou.elsewhere">{elsewhere}</section>
                 : null}
