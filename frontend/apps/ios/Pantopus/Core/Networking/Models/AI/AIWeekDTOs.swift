@@ -87,7 +87,8 @@ public struct WeekDTO: Decodable, Sendable, Hashable {
     }
 
     public struct Added: Decodable, Sendable, Hashable {
-        public let id: String
+        /// Nil when none could be added.
+        public let id: String?
         /// "3 added for the house". Nil when none worked.
         public let line: String?
         public let seenLine: String?

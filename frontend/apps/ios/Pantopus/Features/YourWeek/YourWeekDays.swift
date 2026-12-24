@@ -62,14 +62,7 @@ struct YourWeekDayColumn: View {
                     .foregroundStyle(Theme.Color.appText)
             }
             Spacer(minLength: 0)
-            if let icon = YourWeekWeather.icon(day.condition), let high = day.high {
-                VStack(spacing: 2) {
-                    Icon(icon, size: 18, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
-                    Text("\(high)\u{00B0}")
-                        .scaledFont(13, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-            }
+            VStack(spacing: 2) { YourWeekWeather(condition: day.condition, high: day.high) }
         }
         .padding(.horizontal, Spacing.s1)
         .accessibilityElement(children: .ignore)

@@ -111,8 +111,11 @@ struct ChatItemMessageView: View {
             asking = nil
         } catch {
             problem = (error as? APIError)?.errorDescription ?? "That didn\u{2019}t work. Please try again."
-            // What it says now, "This request has closed.", in place of buttons that can't work.
-            await store.readAgain(item)
+            // A no from the server: what the card says now, "This request has closed.", in place of buttons that can't work.
+            switch error {
+            case APIError.clientError, APIError.forbidden, APIError.notFound: await store.readAgain(item)
+            default: break
+            }
         }
     }
 }

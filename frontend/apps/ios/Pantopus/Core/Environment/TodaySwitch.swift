@@ -78,10 +78,10 @@ final class TodaySwitch {
 
     /// Both switches, by the server's own answers of this session: what an earlier session remembered is enough to show
     /// the choices, but not to ask for anything. Offline the remembered answer stands; nothing is sent then anyway.
-    func isSureOn() async -> Bool {
+    func isSureOn(for person: String? = nil) async -> Bool {
         await TakenCareOfFlags.shared.askedOnce()
         guard TakenCareOfFlags.shared.isOn else { return false }
-        if lastChecked == nil, let account { await refresh(account: account) }
+        if lastChecked == nil, let person = person ?? account { await refresh(account: person) }
         return isOn
     }
 

@@ -77,12 +77,7 @@ private struct YourWeekJobRow: View {
                     Text(row.label)
                         .scaledFont(13, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
-                    if let icon = YourWeekWeather.icon(day?.condition), let high = row.high {
-                        Icon(icon, size: 18, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
-                        Text("\(high)\u{00B0}")
-                            .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
+                    YourWeekWeather(condition: day?.condition, high: row.high)
                 }
                 .frame(width: 47)
             }
@@ -236,8 +231,21 @@ struct YourWeekTick: View {
     }
 }
 
-/// The forecast's words, "Slight Rain", as a picture.
-enum YourWeekWeather {
+/// A day's weather: its picture and its high, or a dash while there is no forecast.
+struct YourWeekWeather: View {
+    let condition: String?
+    let high: Int?
+
+    var body: some View {
+        if let icon = Self.icon(condition) {
+            Icon(icon, size: 18, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
+        }
+        Text(high.map { "\($0)\u{00B0}" } ?? "\u{2013}")
+            .scaledFont(13, weight: .semibold)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+    }
+
+    /// The forecast's words, "Slight Rain", as a picture.
     static func icon(_ condition: String?) -> PantopusIcon? {
         guard let said = condition?.lowercased(), !said.isEmpty else { return nil }
         let pictures: [(words: [String], icon: PantopusIcon)] = [

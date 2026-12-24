@@ -151,7 +151,7 @@ struct TodayNowUpdates: ViewModifier {
 
     /// Read again when Today shows, for another account or home, and when the switch goes on.
     private var showing: String {
-        "\(tabs.selected == .today)|\(isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
+        "\(tabs.selected == .today)|\(isOn)|\(YourWeekFlags.shared.isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
     }
 
     private var opensWeek: Bool {
@@ -184,10 +184,12 @@ struct TodayNowUpdates: ViewModifier {
                 Task { await model.load(.shown) }
             }
             // A link to "Your week", also one that came before Today knew its home or the switch.
-            .onChange(of: opensWeek, initial: true) { _, opens in
-                guard opens else { return }
+            .task(id: opensWeek) {
+                guard opensWeek else { return }
+                let isSure = await YourWeekFlags.shared.isSureOn(for: account)
+                guard !Task.isCancelled else { return }
+                if isSure { page = .week }
                 tabs.todayOpensWeek = false
-                if YourWeekFlags.shared.isOn { page = .week }
             }
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }

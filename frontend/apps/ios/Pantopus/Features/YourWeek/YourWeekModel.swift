@@ -135,8 +135,9 @@ extension YourWeekModel {
     /// The page's words where nothing is left to do.
     var end: WeekDTO.Words? {
         if let end = week?.end { return end }
-        let isDone = question == nil && openRows.isEmpty && !(rows.isEmpty && added == nil)
-        return isDone || (question == nil && added != nil) ? YourWeekSentences.set : nil
+        // Not while a job can still be added: "Nothing else needs you" wouldn't be true.
+        let hadSomething = added != nil || !rows.isEmpty
+        return question == nil && openRows.isEmpty && hadSomething ? YourWeekSentences.set : nil
     }
 
     /// Said to a question that is gone: above what is there now, with what it was about.
@@ -163,6 +164,11 @@ extension YourWeekModel {
         Date() < settledAt
     }
 
+    /// For what leads away from the page: a second tap meant for what stood there before opens nothing.
+    func unlessJustMoved(_ act: () -> Void) {
+        if !hasJustMoved { act() }
+    }
+
     // MARK: Whom to ask
 
     func person(for question: WeekDTO.Question) -> WeekDTO.Question.Person? {
@@ -171,7 +177,7 @@ extension YourWeekModel {
     }
 
     func choose(_ person: WeekDTO.Question.Person, for question: WeekDTO.Question) {
-        guard busy == nil else { return }
+        guard busy == nil, !hasJustMoved else { return }
         chosen[question.id] = person.userId
     }
 
@@ -194,13 +200,15 @@ extension YourWeekModel {
         await read()
     }
 
-    /// Back from "Taken care of", where the request stands: the line that led there has done its work.
+    /// Back from "Taken care of", where the request stands and everything is resumed: what led there has done its work.
     func cameBack() async {
         asked = nil
+        refusal = nil
         await load()
     }
 
-    private func read() async {
+    @discardableResult
+    private func read() async -> Bool {
         clock = Date()
         readNumber += 1
         let mine = readNumber
@@ -208,21 +216,21 @@ extension YourWeekModel {
         defer { if mine == readNumber { isReading = false } }
         guard await YourWeekFlags.shared.isSureOn() else {
             if mine == readNumber { isOff = true }
-            return
+            return false
         }
         do {
             let fresh: WeekDTO = try await api.request(WeekEndpoints.week(homeId: homeId))
-            guard mine == readNumber else { return }
+            guard mine == readNumber else { return false }
             // Asked again: the request was taken back, here or on another device.
             if fresh.questions.contains(where: \.asksHome) { asked = nil }
             take(fresh)
+            return true
         } catch APIError.notFound {
-            guard mine == readNumber else { return }
-            goOff()
+            if mine == readNumber { goOff() }
         } catch {
-            guard mine == readNumber, !Task.isCancelled else { return }
-            couldNotRead = week == nil
+            if mine == readNumber, !Task.isCancelled { couldNotRead = week == nil }
         }
+        return false
     }
 
     private func take(_ fresh: WeekDTO) {
@@ -237,8 +245,17 @@ extension YourWeekModel {
     }
 
     /// What stands where on the page: a tap meant for what was there before is let go once this changes.
-    private var place: String {
-        "\(week?.state ?? "")|\(added?.id ?? "")|\(question?.id ?? "")|\(openRows.count)|\(asked ?? "")"
+    /// The whole question, not its name alone: a friend more in it, or a person fewer to ask, changes what a tap says yes to.
+    private var place: Place {
+        Place(state: week?.state, added: added?.id, question: question, jobs: openRows.map(\.id), asked: asked)
+    }
+
+    private struct Place: Equatable {
+        let state: String?
+        let added: String?
+        let question: WeekDTO.Question?
+        let jobs: [String]
+        let asked: String?
     }
 
     private func settle() {
@@ -289,8 +306,8 @@ extension YourWeekModel {
     }
 
     func undo() {
-        guard let id = week?.id, let added else { return }
-        send("undo", at: .added) { [api] in try await api.request(WeekEndpoints.undo(weekId: id, addedId: added.id)) }
+        guard let id = week?.id, let addedId = added?.id else { return }
+        send("undo", at: .added) { [api] in try await api.request(WeekEndpoints.undo(weekId: id, addedId: addedId)) }
     }
 
     func isBusy(_ action: WeekDTO.Question.Action, in question: WeekDTO.Question) -> Bool {
@@ -374,6 +391,8 @@ extension YourWeekModel {
                     partly = page.house?.added?.problem
                     take(page)
                 } else {
+                    // Answered: it goes also when the page can't be read again now.
+                    week?.questions.removeAll { $0.id == about?.id }
                     await read()
                 }
                 say(asks)
@@ -381,13 +400,30 @@ extension YourWeekModel {
                 goOff()
             } catch {
                 refusal = Refusal(spot: spot, words: Self.words(for: error), about: about)
-                UIAccessibility.post(notification: .announcement, argument: refusal?.words)
                 // It changed since, or part of it went through: the page as it is now.
-                if spot == .question || Self.isRefusal(error) { await read() }
+                if spot == .question || Self.isRefusal(error), await read(), let about, !Self.isRefusal(error) {
+                    await lookWhetherItArrived(about, asks: asks)
+                }
+                if let words = refusal?.words { UIAccessibility.post(notification: .announcement, argument: words) }
             }
             busy = nil
             settle()
         }
+    }
+
+    /// The answer to a tap was lost on its way, and the question is gone: it went through, so nothing failed. That someone
+    /// was asked is said only when "Taken care of" has it.
+    private func lookWhetherItArrived(_ question: WeekDTO.Question, asks name: String?) async {
+        guard !questions.contains(where: { $0.id == question.id }) else { return }
+        guard let name else {
+            refusal = nil
+            return
+        }
+        let care: AITakenCareOfResponse? = try? await api.request(AIEndpoints.takenCareOf())
+        guard care?.comingUp.contains(where: { $0.kind == "home_ask" }) == true else { return }
+        refusal = nil
+        asked = name
+        say(name)
     }
 
     /// What the tap did, for someone who doesn't see the page move.

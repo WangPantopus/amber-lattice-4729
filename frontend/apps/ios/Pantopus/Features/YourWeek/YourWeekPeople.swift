@@ -10,6 +10,8 @@ import SwiftUI
 
 struct YourWeekPeople: View {
     let model: YourWeekModel
+    /// Under seven days across there is room for the question itself, as beside the house.
+    var isUnderDays = false
     let onTakenCareOf: () -> Void
     let onOpen: (String) -> Void
     @Environment(\.wideColumnsSplit) private var isBeside
@@ -34,7 +36,7 @@ struct YourWeekPeople: View {
                 .padding(.top, Spacing.s4)
             }
             if let question = model.question {
-                let lists = model.listsQuestions && !isBeside
+                let lists = model.listsQuestions && !isBeside && !isUnderDays
                 TakenCareHeading(title: model.openRows.isEmpty || model.added != nil ? YourWeekSentences.now : YourWeekSentences.then)
                 if lists {
                     YourWeekQuestionList(questions: model.questions) { model.open($0) }

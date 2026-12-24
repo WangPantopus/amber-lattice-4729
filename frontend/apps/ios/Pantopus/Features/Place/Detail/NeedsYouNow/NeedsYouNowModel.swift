@@ -437,7 +437,7 @@ extension NeedsYouNowModel {
 
     /// "Not now" to "Your week is ready".
     func leaveWeek(_ thing: NeedsYouThing, _ act: NeedsYouAct, weekId: String) async {
-        await tell(thing, act, WeekEndpoints.notNow(weekId: weekId))
+        await tell(thing, act, WeekEndpoints.notNow(weekId: weekId), behind: YourWeekFlags.shared)
     }
 
     /// Something changed at home on a page over Today: "Coming up at home" reads its list again.
@@ -446,7 +446,13 @@ extension NeedsYouNowModel {
     }
 
     /// Sends a button's answer; the thing goes once it is saved.
-    private func tell(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ endpoint: Endpoint, saved: () -> Void = {}) async {
+    private func tell(
+        _ thing: NeedsYouThing,
+        _ act: NeedsYouAct,
+        _ endpoint: Endpoint,
+        behind part: TodaySwitch? = nil,
+        saved: () -> Void = {}
+    ) async {
         guard busy == nil else { return }
         busy = "\(thing.id)|\(act.id)"
         defer { busy = nil }
@@ -456,6 +462,10 @@ extension NeedsYouNowModel {
             noteMove(byPerson: true)
             saved()
             await load(.changed)
+        } catch APIError.notFound where part != nil {
+            // Its switch went off for this person: the list without it.
+            part?.wentOff()
+            await load(.shown)
         } catch {
             toast = ToastMessage(text: NeedsYouSentences.notSaved, kind: .error)
         }

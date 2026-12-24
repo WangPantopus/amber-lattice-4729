@@ -134,7 +134,7 @@ struct YourWeekView: View {
                     .placeColumn(.leading, order: 4)
             }
             if showsDays, let week = model.week {
-                YourWeekDayList(days: week.days, onOpen: onOpen)
+                YourWeekDayList(days: week.days, onOpen: open)
                     .placeColumn(.trailing, order: 5)
             }
         }
@@ -154,8 +154,16 @@ struct YourWeekView: View {
     }
 
     private var people: some View {
-        YourWeekPeople(model: model, onTakenCareOf: onTakenCareOf, onOpen: onOpen)
+        YourWeekPeople(model: model, isUnderDays: isSevenAcross, onTakenCareOf: seeCare, onOpen: open)
             .id(Self.peopleMark)
+    }
+
+    private func open(_ link: String) {
+        model.unlessJustMoved { onOpen(link) }
+    }
+
+    private func seeCare() {
+        model.unlessJustMoved { onTakenCareOf() }
     }
 
     /// The question that was opened, or came after another.
@@ -168,7 +176,7 @@ struct YourWeekView: View {
             state: model.week?.state ?? "",
             words: words,
             pageTitle: model.week?.title,
-            onTakenCareOf: onTakenCareOf
+            onTakenCareOf: seeCare
         )
     }
 
@@ -190,7 +198,7 @@ struct YourWeekView: View {
             if !model.openRows.isEmpty { YourWeekLine(words: YourWeekSentences.boxes) }
             HStack(alignment: .top, spacing: 12) {
                 ForEach(week.days) { day in
-                    YourWeekDayColumn(day: day, model: model, onOpen: onOpen)
+                    YourWeekDayColumn(day: day, model: model, onOpen: open)
                 }
             }
             .padding(.top, Spacing.s5)

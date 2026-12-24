@@ -196,6 +196,8 @@ final class TakenCareOfViewModel {
             var words = TakenCareSentences.notSaved
             if case let APIError.clientError(_, body) = error, let refusal = APIError.friendlyClientMessage(body) { words = refusal }
             toast = ToastMessage(text: words, kind: .error)
+            // Answered or closed meanwhile: the row says what is so now, or its button would fail each time.
+            if kind == .takeBackAsk { await load() }
             return
         }
         await load()
