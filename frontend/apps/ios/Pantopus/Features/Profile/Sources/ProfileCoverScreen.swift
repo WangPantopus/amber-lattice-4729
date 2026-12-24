@@ -100,7 +100,7 @@ struct ProfileCoverScreen: View {
     @ViewBuilder private var picture: some View {
         if let image {
             CardPhotoZoom(image: image, onPull: { pull = $0 }, onPulledAway: close)
-                .opacity(1 - min(0.5, pull / 280))
+                .opacity(faded(over: 280, atLeast: 0.5))
                 .accessibilityElement()
                 .accessibilityLabel(canChange ? "Your picture at the top" : "\(header.firstName)'s picture at the top")
                 .accessibilityAddTraits(.isImage)
@@ -119,6 +119,11 @@ struct ProfileCoverScreen: View {
         } else {
             ProgressView().tint(SkyPalette.white.color).accessibilityLabel("Opening the picture").centeredClearOfFold()
         }
+    }
+
+    /// Fades with the pull, down to `least` once it has gone this far.
+    private func faded(over distance: CGFloat, atLeast least: Double) -> Double {
+        max(least, 1 - Double(pull / distance))
     }
 
     // MARK: - Your own picture
@@ -164,7 +169,7 @@ struct ProfileCoverScreen: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s3)
         .besideFold()
-        .opacity(1 - min(1, pull / 60))
+        .opacity(faded(over: 60, atLeast: 0))
     }
 
     private func face(_ icon: PantopusIcon, _ title: String) -> some View {
