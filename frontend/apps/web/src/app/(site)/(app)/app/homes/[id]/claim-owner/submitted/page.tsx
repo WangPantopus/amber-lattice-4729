@@ -51,7 +51,7 @@ export default function ClaimSubmittedPage() {
             <div className="w-full max-w-md flex gap-3 p-4 mb-8 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 text-left">
               <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-300 flex-shrink-0 mt-0.5" />
               <p className="text-sm text-amber-900 dark:text-amber-100">
-                If your claim challenges the current household verification, sensitive ownership actions stay restricted while that review is pending. Check your saved claim for its current status.
+                Someone already owns this home on Pantopus, so Pantopus reviews your claim. The current owner knows a claim was made, but can’t see your documents.
               </p>
             </div>
           ) : null}

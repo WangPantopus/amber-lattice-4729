@@ -162,7 +162,7 @@ export default function ClaimEvidencePage() {
       }
 
       if (routingClassification === 'challenge_claim') {
-        throw new Error('This claim needs the dedicated household challenge review. Private evidence upload is unavailable for that flow yet.');
+        toast.info('Someone already owns this home on Pantopus. Pantopus reviews your claim, and the current owner can’t see your documents.', 6000);
       }
 
       savedClaim.current = claimId;
@@ -177,6 +177,7 @@ export default function ClaimEvidencePage() {
 
       const submittedParams = new URLSearchParams();
       if (routingClassification === 'parallel_claim') submittedParams.set('parallel', '1');
+      if (routingClassification === 'challenge_claim') submittedParams.set('challenge', '1');
       const submittedPath = submittedParams.toString()
         ? `/app/homes/${homeId}/claim-owner/submitted?${submittedParams.toString()}`
         : `/app/homes/${homeId}/claim-owner/submitted`;

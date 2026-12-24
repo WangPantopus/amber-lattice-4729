@@ -7,7 +7,7 @@ const MESSAGES = {
   CLAIM_REVIEW_DENIED: 'You do not have permission to resolve this claimant relationship.',
   CLAIM_SELF_REVIEW_FORBIDDEN: 'You cannot resolve your own claim relationship.',
   CLAIM_NOT_ELIGIBLE: 'This claim can no longer be changed through this action.',
-  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'This claim needs the dedicated dispute review flow.',
+  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'Only Pantopus can review this claim, because this home already has an owner or the claim is disputed.',
   CLAIM_REVIEW_CHANGED: 'The claim or its evidence changed. Reopen it before deciding.',
   CLAIM_RELATIONSHIP_REQUEST_CHANGED: 'The saved decision has different details. Recover the original request.',
 };

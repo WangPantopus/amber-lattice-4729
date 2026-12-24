@@ -65,12 +65,12 @@ test('a late upload success after session replacement cannot report submission o
   await act(async () => { resolve({ evidence: {} } as never); });
   expect(push).not.toHaveBeenCalled(); expect(toast.error).toHaveBeenCalledWith('Session changed');
 });
-test('unsupported household challenges do not upload bytes or promise automatic challenge activation', async () => {
+test('a claim on a home that already has an owner still uploads, and says who reviews it', async () => {
   submit.mockResolvedValue({ message: 'Review needed', claim: { id: 'claim-a', status: 'under_review', routing_classification: 'challenge_claim' } });
   const view = show(<EvidencePage />); choose(view.container);
   fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('dedicated household challenge review')));
-  expect(upload).not.toHaveBeenCalled(); expect(push).not.toHaveBeenCalled();
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/app/homes/home-a/claim-owner/submitted?challenge=1'));
+  expect(upload).toHaveBeenCalledTimes(1); expect(toast.error).not.toHaveBeenCalled();
 });
 test('residency manual upload offers only supported residency documents, with one exact private upload', async () => {
   const view = show(<ResidencyPage />); choose(view.container, /Lease agreement/);
