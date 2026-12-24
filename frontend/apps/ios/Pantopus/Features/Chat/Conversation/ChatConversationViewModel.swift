@@ -3857,6 +3857,14 @@ public final class ChatConversationViewModel {
                 problem: quotes.problem(for: card.id)
             ))
         }
+        if let line = ChatCallLine(message) {
+            return .voiceCall(ChatCallRow(
+                id: message.id,
+                side: message.userId == sendingIdentityId ? .outgoing : .incoming,
+                line: line,
+                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true)
+            ))
+        }
         guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {
             return .systemLine(ChatDayDivider(id: message.id, label: message.messageText ?? ""))
         }

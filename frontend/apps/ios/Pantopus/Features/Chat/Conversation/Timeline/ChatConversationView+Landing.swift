@@ -74,6 +74,7 @@ extension ChatConversationView {
         case let .broadcastReference(reference): reference.id
         case let .systemLine(line): line.id
         case let .moneyCard(card): card.id
+        case let .voiceCall(call): call.id
         case let .quoteCard(card): card.id
         case .dayDivider, .topicDivider: nil
         }

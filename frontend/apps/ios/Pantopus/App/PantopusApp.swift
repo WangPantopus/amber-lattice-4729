@@ -86,7 +86,10 @@ struct PantopusApp: App {
                 // The network is back: reconnect now rather than at the end of
                 // a long backoff, so open threads catch up at once.
                 .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
-                    if online { SocketClient.shared.reconnectNowIfWaiting() }
+                    if online {
+                        SocketClient.shared.reconnectNowIfWaiting()
+                        CallCenter.shared.networkChanged()
+                    }
                 }
                 // A link from outside (a URL, a universal link, a push) goes to a window that is already open; it
                 // never makes a new one.

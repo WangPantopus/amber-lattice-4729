@@ -26,6 +26,8 @@ extension ChatConversationView {
                 .onAppear { viewModel.noteRowAppeared(bubble.id) }
         case let .systemLine(line):
             ChatSystemLineRow(text: line.label)
+        case let .voiceCall(call):
+            ChatCallLineView(line: call.line, isMine: call.side == .outgoing, time: call.stamp)
         case let .moneyCard(card):
             ChatMoneyCardView(
                 row: card,
