@@ -111,6 +111,8 @@ struct ProfileShelfBlock: View {
     var onEdit: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// How wide the row of captions is, once it's laid out.
+    @State private var captionsWidth: CGFloat = 0
 
     var body: some View {
         if objects.isEmpty {
@@ -216,7 +218,27 @@ struct ProfileShelfBlock: View {
                     .accessibilityHidden(true)
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { captionsWidth = $0 }
         }
+    }
+
+    /// One size for the whole shelf: small enough that its longest word stays in one piece, from 12 down to 10.
+    /// At the largest text sizes each object has a row of its own, with room for any word.
+    private var captionSize: CGFloat {
+        guard captionsWidth > 0, !typeSize.isAccessibilitySize else { return 12 }
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+        let plain = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 12, compatibleWith: traits))
+        let italic = plain.fontDescriptor.withDesign(.serif)?.withSymbolicTraits(.traitItalic)
+        let serif = UIFont(descriptor: italic ?? plain.fontDescriptor, size: plain.pointSize)
+        var longest: CGFloat = 0
+        for (object, ink) in zip(objects, inks) {
+            for word in object.caption.split(separator: " ") {
+                let font = ink == .said ? serif : plain
+                longest = max(longest, (String(word) as NSString).size(withAttributes: [.font: font]).width)
+            }
+        }
+        let place = (captionsWidth - 4 * CGFloat(objects.count - 1)) / CGFloat(objects.count) - 1
+        return longest > place ? max(10, 12 * place / longest) : 12
     }
 
     /// Each object's ink, and the one ink when they all share it (then it is written once, under the shelf).
@@ -233,12 +255,12 @@ struct ProfileShelfBlock: View {
     private func caption(_ object: ProfileShelfObjectDTO, ink: ProfileInk) -> some View {
         if ink == .said {
             Text(object.caption)
-                .profileSaidFont(12)
+                .profileSaidFont(captionSize)
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(object.caption)
-                .scaledFont(12)
+                .scaledFont(captionSize)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
         }

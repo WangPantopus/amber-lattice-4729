@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -750,25 +753,43 @@ private fun ShelfCard(
         ) {
             Box(Modifier.fillMaxWidth().height(3.dp).background(PantopusColors.profileShelfEdge))
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp).clearAndSetSemantics { },
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val oneInk = block.objects.map { it.ink }.distinct().size == 1
-            block.objects.forEach { obj ->
-                // The person's caption in their ink's type; the ink's word is written once below when every caption
-                // has the same ink, else under each caption (never told by style alone, rules 4.1, 16).
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = obj.caption, style = shelfCaption(obj.ink), textAlign = TextAlign.Center)
-                    if (!oneInk) Text(obj.ink.word, style = SourcesType.caption.copy(fontSize = 11.sp, lineHeight = 16.sp))
-                }
-            }
-        }
+        ShelfCaptions(block.objects)
         ShelfInk(block.objects)
     }
 }
 
-/** A shelf caption: 12 sp, in the person's serif when it is Said. A word too long for its fifth of the plank is hyphenated. */
+/** The captions under the plank, each in its object's place. */
+@Composable
+private fun ShelfCaptions(objects: List<ShelfObject>) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp).clearAndSetSemantics { }) {
+        val place = (maxWidth - 4.dp * (objects.size - 1)) / objects.size
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        // One size for the whole shelf: small enough that its longest word stays in one piece.
+        val size =
+            remember(objects, place, density) {
+                val longest =
+                    objects.maxOf { obj ->
+                        obj.caption.split(' ').maxOf { measurer.measure(it, shelfCaption(obj.ink), softWrap = false).size.width }
+                    }
+                val room = with(density) { place.toPx() } - 1f
+                (12f * room / longest.coerceAtLeast(1)).coerceIn(10f, 12f).sp
+            }
+        val oneInk = objects.map { it.ink }.distinct().size == 1
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            objects.forEach { obj ->
+                // The person's caption in their ink's type; the ink's word is written once below when every caption
+                // has the same ink, else under each caption (never told by style alone, rules 4.1, 16).
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = obj.caption, style = shelfCaption(obj.ink).copy(fontSize = size), textAlign = TextAlign.Center)
+                    if (!oneInk) Text(obj.ink.word, style = SourcesType.caption.copy(fontSize = 11.sp, lineHeight = 16.sp))
+                }
+            }
+        }
+    }
+}
+
+/** A shelf caption: 12 sp, in the person's serif when it is Said. */
 private fun shelfCaption(ink: ProfileInk) =
     (if (ink == ProfileInk.Said) SourcesType.said else SourcesType.body).copy(
         fontSize = 12.sp,
