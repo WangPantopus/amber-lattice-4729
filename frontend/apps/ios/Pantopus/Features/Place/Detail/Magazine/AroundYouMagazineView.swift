@@ -134,11 +134,12 @@ struct AroundYouMagazineView: View {
 
     /// Under All: the magazine's front, then Earlier.
     @ViewBuilder private var front: some View {
-        if let pick, pick.place == .over { AroundPickCard(pick: pick) }
         if let alert = model.magazine?.alert {
             MagazineAlertStrip(alert: alert) { open(alert) }
                 .padding(.horizontal, Spacing.s4)
         }
+        // Over the news, under an alert.
+        if let pick, pick.place == .over { AroundPickCard(pick: pick) }
         if model.isEmpty, model.magazine?.upcoming.isEmpty != false {
             MagazineEmptyCard(
                 title: model.mutedCount > 0 ? "No stories in this filter" : "Nothing new around \(town) yet",

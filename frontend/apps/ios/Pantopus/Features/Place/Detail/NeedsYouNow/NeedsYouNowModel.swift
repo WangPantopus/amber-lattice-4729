@@ -142,6 +142,11 @@ extension NeedsYouNowModel {
         return idea
     }
 
+    /// There is more to show than that nothing needs them.
+    var hasSomething: Bool {
+        lead != nil || problem != nil || elsewhere != nil || answer?.takingCare != nil
+    }
+
     /// What couldn't be checked, with nothing to show instead.
     var problem: NeedsYouAnswer.Words? {
         guard lead == nil else { return nil }

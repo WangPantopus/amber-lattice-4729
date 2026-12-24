@@ -60,7 +60,8 @@ struct FindsThings: ViewModifier {
                 // Closed from outside (another tab, another account): the page goes too.
                 if model.want == nil { showsPage = false }
             }
-            .navigationDestination(isPresented: Binding(get: { showsPage }, set: { if !$0 { leave() } })) {
+            // A stored value, as for every page here, never a binding made in this `body`.
+            .navigationDestination(isPresented: $showsPage) {
                 OneIdeaView(model: model, title: title, onBack: leave, onRun: run)
                     .panelBesideOrSheet(
                         isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.closeQuestion() } }),
@@ -71,7 +72,8 @@ struct FindsThings: ViewModifier {
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
             }
-            // Another tab, or the switch went off: the answer closes and the place goes with it.
+            // Back, or anything else that took the page away: the answer closes and the place goes with it.
+            .onChange(of: showsPage) { _, shows in if !shows { model.close() } }
             .onChange(of: FindingThingsFlags.shared.isOn) { _, on in if !on { leave() } }
     }
 

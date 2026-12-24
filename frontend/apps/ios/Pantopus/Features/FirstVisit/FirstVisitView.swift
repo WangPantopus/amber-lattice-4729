@@ -17,7 +17,7 @@ struct FirstVisitChoice: Identifiable, Equatable {
     let title: String
 }
 
-struct FirstVisitView<Before: View, After: View>: View {
+struct FirstVisitView<Before: View, After: View, Start: View>: View {
     let choices: [FirstVisitChoice]
     let onChoose: (FirstVisitChoice) -> Void
     let onAsk: () -> Void
@@ -25,6 +25,8 @@ struct FirstVisitView<Before: View, After: View>: View {
     @ViewBuilder let before: () -> Before
     /// What else there is, after the choices.
     @ViewBuilder let after: () -> After
+    /// What Today can start from; at the end, or under the question where there are two columns.
+    @ViewBuilder let start: () -> Start
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -55,6 +57,8 @@ struct FirstVisitView<Before: View, After: View>: View {
                     .placeColumn(.trailing, order: 3)
                 after()
                     .placeColumn(.trailing, order: 4)
+                start()
+                    .placeColumn(.leading, order: 5)
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s10)
@@ -66,9 +70,16 @@ struct FirstVisitView<Before: View, After: View>: View {
     }
 }
 
-extension FirstVisitView where Before == EmptyView, After == EmptyView {
+extension FirstVisitView where Before == EmptyView, After == EmptyView, Start == EmptyView {
     init(choices: [FirstVisitChoice], onChoose: @escaping (FirstVisitChoice) -> Void, onAsk: @escaping () -> Void) {
-        self.init(choices: choices, onChoose: onChoose, onAsk: onAsk, before: { EmptyView() }, after: { EmptyView() })
+        self.init(
+            choices: choices,
+            onChoose: onChoose,
+            onAsk: onAsk,
+            before: { EmptyView() },
+            after: { EmptyView() },
+            start: { EmptyView() }
+        )
     }
 }
 

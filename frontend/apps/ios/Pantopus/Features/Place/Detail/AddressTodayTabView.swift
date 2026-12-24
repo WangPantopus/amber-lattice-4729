@@ -169,76 +169,6 @@ struct AddressTodayTabView: View {
         return true
     }
 
-    /// The side menu first, then the title, date and address, then 🔍 and + (Navigation & UX Simplification,
-    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title) and the chat
-    /// button at the end (founder decisions 2026-10-20 and 2026-11-08). Over
-    /// Around you's two pages it is the list's page wide, so the open post
-    /// beside it has the screen's height.
-    private func header(_ pages: TodayAroundYouColumns?) -> some View {
-        headerRows
-            .frame(width: pages?.leadingWidth)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var headerRows: some View {
-        VStack(spacing: Spacing.s2) {
-            HStack(alignment: .top, spacing: Spacing.s1) {
-                NavigationMenuButton(accessibilityIdentifier: "today.menu")
-                    .padding(.top, -Spacing.s2)
-                if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
-                TopActionButtons(screen: "today")
-                    .padding(.top, -Spacing.s2)
-                MessagesButton(accessibilityIdentifier: "today.chat")
-                    .padding(.top, -Spacing.s2)
-            }
-            .padding(.leading, Spacing.s1)
-            .padding(.trailing, Spacing.s2)
-            if hasLargestTitle { TodayLargestTitle(timeZone: placeTimeZone) }
-            // At home | Around you, only where there is something around to show.
-            if aroundYou.available, detail != nil {
-                TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
-                    .padding(.horizontal, Spacing.s4)
-            }
-        }
-        .padding(.vertical, 10)
-    }
-
-    /// The simpler Today at the accessibility text sizes: the title grows too, on a line of its own under the buttons.
-    private var hasLargestTitle: Bool {
-        TakenCareOfFlags.shared.isOn && dynamicTypeSize.isAccessibilitySize
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Today")
-                    .font(.system(size: 22, weight: .bold))
-                    .kerning(-0.4)
-                    .foregroundStyle(Theme.Color.appText)
-                // The date beside the title (the f1-today-tab design); it turns over at midnight.
-                TimelineView(.everyClockMinute) { minute in
-                    Text(minute.date.formatted(
-                        Date.FormatStyle(timeZone: placeTimeZone)
-                            .weekday(.abbreviated)
-                            .month(.abbreviated)
-                            .day()
-                    ))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                }
-            }
-            if detail == nil, finds, resolved, !loadFailed {
-                Text("No address yet")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
-            if let detail, case let .loaded(intel) = detail.state {
-                TodayAddressLine(place: intel.place, isArea: detail.area != nil)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var placeTimeZone: TimeZone {
         if let detail, case let .loaded(intel) = detail.state,
            let name = intel.timeZone, let zone = TimeZone(identifier: name) { return zone }
@@ -462,6 +392,76 @@ private struct TodayAddressLine: View {
 }
 
 extension AddressTodayTabView {
+    /// The side menu first, then the title, date and address, then 🔍 and + (Navigation & UX Simplification,
+    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title) and the chat
+    /// button at the end (founder decisions 2026-10-20 and 2026-11-08). Over
+    /// Around you's two pages it is the list's page wide, so the open post
+    /// beside it has the screen's height.
+    private func header(_ pages: TodayAroundYouColumns?) -> some View {
+        headerRows
+            .frame(width: pages?.leadingWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var headerRows: some View {
+        VStack(spacing: Spacing.s2) {
+            HStack(alignment: .top, spacing: Spacing.s1) {
+                NavigationMenuButton(accessibilityIdentifier: "today.menu")
+                    .padding(.top, -Spacing.s2)
+                if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
+                TopActionButtons(screen: "today")
+                    .padding(.top, -Spacing.s2)
+                MessagesButton(accessibilityIdentifier: "today.chat")
+                    .padding(.top, -Spacing.s2)
+            }
+            .padding(.leading, Spacing.s1)
+            .padding(.trailing, Spacing.s2)
+            if hasLargestTitle { TodayLargestTitle(timeZone: placeTimeZone) }
+            // At home | Around you, only where there is something around to show.
+            if aroundYou.available, detail != nil {
+                TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
+                    .padding(.horizontal, Spacing.s4)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    /// The simpler Today at the accessibility text sizes: the title grows too, on a line of its own under the buttons.
+    private var hasLargestTitle: Bool {
+        TakenCareOfFlags.shared.isOn && dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Today")
+                    .font(.system(size: 22, weight: .bold))
+                    .kerning(-0.4)
+                    .foregroundStyle(Theme.Color.appText)
+                // The date beside the title (the f1-today-tab design); it turns over at midnight.
+                TimelineView(.everyClockMinute) { minute in
+                    Text(minute.date.formatted(
+                        Date.FormatStyle(timeZone: placeTimeZone)
+                            .weekday(.abbreviated)
+                            .month(.abbreviated)
+                            .day()
+                    ))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                }
+            }
+            if detail == nil, finds, resolved, !loadFailed {
+                Text("No address yet")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+            }
+            if let detail, case let .loaded(intel) = detail.state {
+                TodayAddressLine(place: intel.place, isArea: detail.area != nil)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// Someone's first visit, with no address and no city kept: one question, four choices, or their own words. What needs
     /// them comes first only when it can't wait; what the start card offered stays as two rows at the end.
     private var firstVisit: some View {
@@ -473,13 +473,15 @@ extension AddressTodayTabView {
             after: {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     // "You're all set" would answer a question nobody asked yet.
-                    if now.lead?.isSoon != true, now.lead != nil || now.problem != nil || now.elsewhere != nil || now.answer?.takingCare != nil {
+                    if now.lead?.isSoon != true, now.hasSomething {
                         firstVisitNeeds
                     }
                     if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
-                    FirstVisitStartRows(onLocated: showArea) { rootTabs.openAddressFirst() }
-                        .padding(.top, Spacing.s4)
                 }
+            },
+            start: {
+                FirstVisitStartRows(onLocated: showArea) { rootTabs.openAddressFirst() }
+                    .padding(.top, Spacing.s4)
             }
         )
     }

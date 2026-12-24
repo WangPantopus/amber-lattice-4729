@@ -4,8 +4,8 @@
 //
 //  The answer to one of the four choices (`docs/product/autopilot-v2/11-finding-things-contract.md`), on a page over
 //  Today: one idea with where its facts come from, or, in the server's own words, why there is none. "Another idea" gives
-//  the next; "Use another place" asks where, over the page. Two columns where they fit: the place on a map on the left, the
-//  words and buttons on the right, nothing across the Duo's fold.
+//  the next; "Use another place" asks where, over the page. A place is in two columns where they fit: its map on the left,
+//  the words and buttons on the right, nothing across the Duo's fold.
 //
 
 import MapKit
@@ -21,23 +21,36 @@ struct OneIdeaView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             TakenCareTopBar(title: model.heading ?? title, subtitle: model.answer?.near?.label, onBack: onBack)
-            ScrollView {
-                WideColumns {
-                    if let age {
-                        TodayAgeLine(words: age, isUpdating: false)
-                            .placeColumn(.leading, order: 0)
-                    }
-                    if let idea = model.idea, let point = idea.point {
+            if let idea = model.idea, let point = idea.point {
+                ScrollView {
+                    WideColumns {
+                        if let age {
+                            TodayAgeLine(words: age, isUpdating: false)
+                                .placeColumn(.leading, order: 0)
+                        }
                         IdeaMap(point: point, name: idea.title, isAlone: true)
                             .placeColumn(.leading, order: 1)
+                        main
+                            .placeColumn(.trailing, order: 2)
                     }
-                    main
-                        .placeColumn(.trailing, order: 2)
+                    .wideColumnsMargins(Spacing.s4)
+                    .padding(.bottom, Spacing.s10)
                 }
-                .wideColumnsMargins(Spacing.s4)
-                .padding(.bottom, Spacing.s10)
+                .wideColumnsScreen()
+            } else {
+                // Nothing for a second column: one, off the Duo's fold. Two with an empty one, under this page's side
+                // panel, laid an iPad's screen out again without end (2026-12-24).
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        if let age { TodayAgeLine(words: age, isUpdating: false) }
+                        main
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.bottom, Spacing.s10)
+                }
+                .readableColumnBesideFoldWhereAlone()
             }
-            .wideColumnsScreen()
         }
         .background(Theme.Color.appBg)
         .animation(.easeInOut(duration: 0.2), value: model.isSlow)
