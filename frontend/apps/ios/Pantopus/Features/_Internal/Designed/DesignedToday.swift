@@ -42,7 +42,8 @@ struct DesignedDay: Equatable {
 
 struct DesignedTodayView: View {
     let day: DesignedDay
-    /// The decision that is open from the start.
+    /// The decision that opens by itself, once the page knows its room: beside it or over it, as after a tap.
+    private let opens: Decision?
     @State private var decision: Decision?
     @State private var ideas = 0
     @State private var toast: ToastMessage?
@@ -52,7 +53,7 @@ struct DesignedTodayView: View {
 
     init(day: DesignedDay, decision: Decision? = nil) {
         self.day = day
-        _decision = State(initialValue: decision)
+        opens = decision
     }
 
     var body: some View {
@@ -65,6 +66,7 @@ struct DesignedTodayView: View {
         }
         .background(Theme.Color.appBg)
         .decision($decision) { shown, tap in decision = DesignedFlow.next(shown, tap) }
+        .opensDesigned(opens, in: $decision)
         .navigationDestination(isPresented: $showsAll) { DesignedNeedsList() }
         .navigationDestination(isPresented: $showsCare) { DesignedCareView() }
         .overlay(alignment: .bottom) {
@@ -253,33 +255,45 @@ struct DesignedTodayView: View {
 
     // MARK: Around you
 
+    /// The pick, then the news; side by side where there is room for both.
     private var around: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        WideColumns {
             RightNowCard(
                 idea: DesignedDays.walks[ideas % DesignedDays.walks.count],
                 topSpace: Spacing.s2,
-                onYes: {
-                toast = ToastMessage(text: "Directions open here.")
-            },
+                onYes: { toast = ToastMessage(text: "Directions open here.") },
                 onNo: { ideas += 1 }
             )
-            PlaceSectionHeading(title: "Around Camas")
-            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                ForEach(DesignedDays.news, id: \.title) { item in
-                    if item.title != DesignedDays.news.first?.title { PlaceRowDivider() }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).scaledFont(16, weight: .semibold).foregroundStyle(Theme.Color.appText)
-                        Text(item.line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceSectionHeading(title: "Around Camas")
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                    ForEach(DesignedDays.news, id: \.title) { item in
+                        if item.title != DesignedDays.news.first?.title { PlaceRowDivider() }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title).scaledFont(16, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                            Text(item.line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 14)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 14)
                 }
             }
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s10)
-        .readableWidth()
-        .frame(maxWidth: .infinity)
+    }
+}
+
+extension View {
+    /// Opens `decision` a moment after the page is there: a panel beside the page is laid out from the page's own width.
+    func opensDesigned(_ decision: Decision?, in shown: Binding<Decision?>) -> some View {
+        task {
+            guard let decision, shown.wrappedValue == nil else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            shown.wrappedValue = decision
+        }
     }
 }
 
@@ -308,18 +322,13 @@ struct DesignedHeader: View {
     let place: String
     var date = "Tue, Mar 2"
     var half: TodayHalf?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
             HStack(alignment: .top) {
                 Icon(.menu, size: 22, color: Theme.Color.appText).frame(width: 40, height: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                        Text("Today").scaledFont(22, weight: .bold).foregroundStyle(Theme.Color.appText)
-                        Text(date).scaledFont(14, weight: .semibold).foregroundStyle(Theme.Color.appTextMuted)
-                    }
-                    Text(place).scaledFont(13, weight: .medium).foregroundStyle(Theme.Color.appTextMuted)
-                }
+                if !typeSize.isAccessibilitySize { words }
                 Spacer(minLength: 0)
                 Icon(.search, size: 21, color: Theme.Color.appText).frame(width: 40, height: 40)
                 Icon(.plus, size: 19, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
@@ -329,6 +338,13 @@ struct DesignedHeader: View {
                 Icon(.messageCircle, size: 21, color: Theme.Color.appText).frame(width: 40, height: 40)
             }
             .padding(.horizontal, Spacing.s2)
+            // As the real page does it: a line of its own at the largest sizes, which stops growing before it takes the page.
+            if typeSize.isAccessibilitySize {
+                words
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.s4)
+            }
             if let half {
                 TodayHalfSwitch(half: .constant(half))
                     .padding(.horizontal, Spacing.s4)
@@ -336,6 +352,16 @@ struct DesignedHeader: View {
         }
         .padding(.vertical, Spacing.s2)
         .accessibilityHidden(true)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Text("Today").scaledFont(22, weight: .bold).foregroundStyle(Theme.Color.appText)
+                Text(date).scaledFont(14, weight: .semibold).foregroundStyle(Theme.Color.appTextMuted)
+            }
+            Text(place).scaledFont(13, weight: .medium).foregroundStyle(Theme.Color.appTextMuted)
+        }
     }
 }
 

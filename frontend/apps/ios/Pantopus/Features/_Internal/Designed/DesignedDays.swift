@@ -265,7 +265,7 @@ enum DesignedDays {
                     id: "join",
                     faces: [
                         YourWeek.Ask.Face(initial: "L", tint: Theme.Color.primaryInk, background: Theme.Color.primary100),
-                        YourWeek.Ask.Face(initial: "M", tint: Theme.Color.warningStrong, background: Theme.Color.warmAmberBg)
+                        YourWeek.Ask.Face(initial: "M", tint: Theme.Color.warning, background: Theme.Color.warmAmberBg)
                     ],
                     look: DesignedDecisions.people,
                     shortTitle: "2 friends want to join Saturday",

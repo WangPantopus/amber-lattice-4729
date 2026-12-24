@@ -91,6 +91,8 @@ struct QuietSky: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        // A picture of a day: it keeps its colors in the dark.
+        .environment(\.colorScheme, .light)
         .accessibilityHidden(true)
     }
 

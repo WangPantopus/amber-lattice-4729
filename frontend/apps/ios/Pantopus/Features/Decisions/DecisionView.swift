@@ -263,14 +263,15 @@ struct DecisionView: View {
                     VStack(spacing: Spacing.s1) { ForEach(quiet) { button($0) } }
                 }
             } else {
-                VStack(spacing: isLargest ? 10 : Spacing.s1) { ForEach(quiet) { button($0) } }
+                VStack(spacing: isLargest || part == .acting ? 10 : Spacing.s1) { ForEach(quiet) { button($0) } }
             }
         }
     }
 
     private func button(_ act: Decision.Act) -> some View {
-        // At the largest sizes the second choice has an edge too, so it reads as a button among large words.
-        DecisionButton(act: isLargest && act.style == .quiet ? act.outlined : act, side: decision.side) {
+        // At the largest sizes the second choice has an edge too, so it reads as a button among large words; and below the
+        // Duo's fold, where the buttons stand alone.
+        DecisionButton(act: (isLargest || part == .acting) && act.style == .quiet ? act.outlined : act, side: decision.side) {
             // Its colors say that it rests, so it isn't dimmed as a disabled button is.
             guard !decision.isBusy, act.isEnabled else { return }
             onTap(.act(act.id, choice: choice))
@@ -409,7 +410,7 @@ struct DecisionNote: View {
             }
             Text(note.words)
                 .scaledFont(15, weight: .semibold)
-                .foregroundStyle(warns ? Theme.Color.warningStrong : Theme.Color.appText)
+                .foregroundStyle(warns ? Theme.Color.warning : Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

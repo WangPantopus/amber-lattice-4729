@@ -129,7 +129,7 @@ struct DesignedCareView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .decision($shown) { decision, tap in shown = DesignedFlow.next(decision, tap) }
-        .onAppear { if let decision { shown = decision } }
+        .opensDesigned(decision, in: $shown)
     }
 
     private func coffee(onBack: @escaping () -> Void) -> some View {
@@ -252,7 +252,8 @@ struct DesignedAskView: View {
 
 /// A business's own Home: the same card, in its violet.
 struct DesignedCafeHome: View {
-    @State var decision: Decision?
+    var opens: Decision?
+    @State private var decision: Decision?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -290,6 +291,7 @@ struct DesignedCafeHome: View {
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .decision($decision) { _, _ in decision = nil }
+        .opensDesigned(opens, in: $decision)
     }
 
     private var needs: some View {

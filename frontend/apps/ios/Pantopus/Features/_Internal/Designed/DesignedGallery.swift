@@ -161,7 +161,7 @@ struct DesignedScreen: View {
         case 77: DesignedAskView(answer: .looking)
         case 81: DesignedAskView(answer: .nothingFits)
         case 53: DesignedCafeHome()
-        case 54: DesignedCafeHome(decision: DesignedDecisions.tableForCafe)
+        case 54: DesignedCafeHome(opens: DesignedDecisions.tableForCafe)
         case 55: notice(DesignedNotices.first)
         case 56: notice(DesignedNotices.ready)
         case 93: notice(DesignedNotices.refused)
@@ -240,7 +240,7 @@ private struct DesignedFirstVisit: View {
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
         }
-        .onAppear { if asksWhere { decision = DesignedDecisions.whereAreYou } }
+        .opensDesigned(asksWhere ? DesignedDecisions.whereAreYou : nil, in: $decision)
     }
 }
 
