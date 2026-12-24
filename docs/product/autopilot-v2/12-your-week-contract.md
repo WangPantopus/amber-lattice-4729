@@ -32,6 +32,8 @@ Anything that changes after this page is agreed is listed here with its date and
   - **The closed card** says "This request has closed. It's back with Maya."
   - **When nobody answered,** Needs you says so for a day, and somebody else can be asked until the evening itself. The notice "The bins are yours tonight" still comes on that evening, and not when somebody else has them by then.
   - **The question's `id` changes every day,** as its words do: `bins:2027-03-04:2027-02-28`. Send back the `id` that is on the screen, as before.
+  - **Somebody who lives there no more:** if whoever said yes leaves the home, the bins are the asker's again, and the asker is told, as when the task is deleted.
+  - **Somebody who is away on that evening, with [home while you're away](./16-home-while-away-contract.md) switched on,** reads "Nobody has them on Wednesday" instead of "They're yours on Wednesday", in an app that has that page, and doesn't get "The bins are yours tonight".
 - **December 24, after a fresh check of the website. No field changed:** a question about somebody who wants to join names the plan, and says before "Say yes" that they get a message.
 - **December 24, from the website's session. No field changed; these did:**
   - **Two people who add at the same moment make one task.** Before, each job was made twice (5.2).
