@@ -123,7 +123,9 @@ export interface OrderLineInput {
 
 /** What opened the storefront. */
 export type OrderWayIn =
-  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct';
+  | 'business_page' | 'business_map' | 'search' | 'global_search' | 'business_moment' | 'pulse_reply' | 'mail_coupon' | 'mcp_agent' | 'reorder' | 'direct'
+  /** Pantopus's own suggestion (docs/product/autopilot-v2/14-ordering-contract.md, section 5). */
+  | 'assistant';
 
 export interface OrderInput {
   location_id?: string | null;
@@ -144,6 +146,8 @@ export interface OrderInput {
   /** A slot of `getPickupSlots`, unchanged: its `start_at` and `end_at`. Left out for an order for now. */
   scheduled_for_at?: string | null;
   pickup_window_end_at?: string | null;
+  /** Preview only: the total Pantopus showed for this very bag when it suggested it. */
+  seen_total_cents?: number;
 }
 
 export type PayAtPickupReason =
@@ -284,6 +288,10 @@ export interface OrderPreview {
   scheduled_for_at?: string | null;
   pickup_window_end_at?: string | null;
   scheduled_pickup_text?: string | null;
+  /** With `seen_total_cents`: the price moved since ("Your ginger bowl is $13.90 now"). */
+  changed?: { title: string; line: string | null } | null;
+  /** For Pantopus's own suggestion, at a business that accepts by itself: "… you can't cancel after you pay." */
+  cancel_line?: string | null;
 }
 
 // ---- An order ----

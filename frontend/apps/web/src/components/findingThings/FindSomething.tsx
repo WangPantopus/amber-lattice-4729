@@ -19,6 +19,7 @@ import { PageFrame, Row, RowList } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { choiceIn, choiceInAddress, eatLabel, WORDS } from '@/lib/findingThings';
 import { Looking, MessageCard, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton } from './parts';
+import OrderAnswer from './OrderAnswer';
 import PlaceQuestion from './PlaceQuestion';
 import { useIdeas } from './useIdeas';
 
@@ -118,7 +119,16 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
   useKeyboardKept(box, question ? 'find-question' : ANSWER);
   useNameInSight(ANSWER, answer?.idea?.id ?? null);
 
-  const buttonsOf = useIdeaButtons({ onChange: onLeave, onAgain: ideas.again, onLocate: ideas.locate, onType: ideas.askWhere, busy });
+  // An order looked at over "Lunch nearby", from the same place. Closing it leaves that answer as it was.
+  const [ordering, setOrdering] = useState(false);
+  const closeOrder = useCallback(() => setOrdering(false), []);
+  const orders = useIdeas({ onOff: closeOrder });
+  const { ask: askOrder, close: forgetOrder } = orders;
+  useEffect(() => { if (!ordering) forgetOrder(); }, [ordering, forgetOrder]);
+  useEffect(() => { setOrdering(false); }, [want]);
+  const onOrder = () => { setOrdering(true); askOrder('order', ideas.placeNow()); };
+
+  const buttonsOf = useIdeaButtons({ onOrder, onChange: onLeave, onAgain: ideas.again, onLocate: ideas.locate, onType: ideas.askWhere, busy });
   const another = useAnother(ideas);
   const label = choicesNow().find((choice) => choice.id === want)?.label ?? '';
   const looking = busy && slow && !question ? <Looking onStop={ideas.stop} /> : null;
@@ -143,11 +153,12 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
     );
   };
 
-  const opened = question ? { kind: 'other' as const, name: question.state, body: (heading: string) => <div id="find-question" tabIndex={-1} className="outline-none"><PlaceQuestion ideas={ideas} typed={typed} onType={setTyped} headingId={heading} /></div> }
+  const opened = ordering && !question ? { kind: 'other' as const, name: 'order', body: (heading: string) => <OrderAnswer ideas={orders} headingId={heading} onChange={closeOrder} /> }
+    : question ? { kind: 'other' as const, name: question.state, body: (heading: string) => <div id="find-question" tabIndex={-1} className="outline-none"><PlaceQuestion ideas={ideas} typed={typed} onType={setTyped} headingId={heading} /></div> }
     : busy && slow && !shown ? { kind: 'other' as const, name: 'looking', body: (heading: string) => <div className="space-y-4"><h2 id={heading} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{label}</h2><Looking onStop={onLeave} /></div> } : null;
   return (
     <div ref={box}>
-      <WithDecision opened={opened} onClose={shown ? ideas.closeQuestion : onLeave}>
+      <WithDecision opened={opened} onClose={ordering && !question ? closeOrder : shown ? ideas.closeQuestion : onLeave}>
         {shown ? answerPage() : children(want && busy && !question ? want : null)}
       </WithDecision>
     </div>
