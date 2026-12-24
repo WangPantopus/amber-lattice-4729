@@ -28,7 +28,9 @@ extension ChatBubbleRow {
                 AIEstimateCard(estimate: estimate)
             }
             ForEach(drafts) { draft in
-                if let action = draft.action {
+                if let idea = draft.idea {
+                    IdeaChatCard(answer: idea)
+                } else if let action = draft.action {
                     AIActionCardView(cardId: draft.id, card: action)
                 } else {
                     AIDraftCard(draft: draft, onUse: onUseAIDraft)

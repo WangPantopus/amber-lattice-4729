@@ -72,6 +72,7 @@ final class TakenCareOfFlags {
         lastChecked = nil
         apply(false)
         TakenCareOfCount.shared.reset()
+        FindingThingsFlags.shared.signedOut()
     }
 
     /// A route of the page answered 404 (the switch went off for this account): read it again now.

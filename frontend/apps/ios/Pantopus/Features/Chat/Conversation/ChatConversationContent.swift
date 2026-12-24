@@ -284,6 +284,8 @@ public struct ChatAIDraftCard: Identifiable, Sendable, Hashable {
     public var opens: AIComposerDraft?
     /// Lines under the summary: how long and for whom, the kind of letter, when the card arrives.
     public var details: [String] = []
+    /// One idea nearby, or the question of where the person is (`finding_things`).
+    public var idea: IdeaAnswerDTO?
 }
 
 /// The household's pickup days as the assistant read them. Save writes them

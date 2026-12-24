@@ -27,6 +27,8 @@ struct NeedsYouThing: Identifiable, Equatable {
     /// What a tap on it opens.
     var link: String?
     var task: TaskRef?
+    /// It can't wait: closes, or is due, within three hours.
+    var isSoon = false
     /// A picture of its own, where its kind doesn't say enough.
     var look: NeedsYouLook?
 
@@ -103,6 +105,8 @@ struct NeedsYouAnswer: Equatable {
     /// "3 before 8:00. The rest can wait."
     var pageLine: String?
     var quiet: Words?
+    /// "Right now": one plan or event soon, only while nothing needs the person.
+    var idea: IdeaDTO?
     var problem: Words?
     /// Something waits that only another app opens.
     var elsewhere: String?
@@ -126,6 +130,7 @@ extension NeedsYouThing {
         group = item.group.flatMap { groups[$0] }
         acts = (item.actions ?? []).prefix(2).compactMap(NeedsYouAct.init)
         link = item.link
+        isSoon = item.group == "soon"
         if item.subject?.type == "task", let taskId = item.subject?.id, let homeId = item.subject?.homeId {
             task = TaskRef(homeId: homeId, taskId: taskId)
         }
@@ -171,6 +176,7 @@ extension NeedsYouAnswer {
         moreLine = response.moreLine
         pageLine = response.pageLine
         quiet = response.quiet.map { Words(title: $0.title, line: $0.line) }
+        idea = response.state == "quiet" ? response.idea : nil
         problem = response.problem.map { Words(title: $0.title, line: $0.line) }
         elsewhere = response.elsewhere?.line
         takingCare = response.takingCare?.line
