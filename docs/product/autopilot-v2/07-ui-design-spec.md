@@ -113,7 +113,7 @@ Something small and reversible, such as ticking off a chore, has no sheet. It ha
 
 ## 6. Making it regular
 
-Pantopus asks "Every weekday?" only after the person has said yes several times, right after a yes. The question carries all its terms: "We'd order it at 7:30 unless you skip by 7:25. Up to $7 a day, until March 31." There is always an amount and an end date.
+Pantopus asks "Every weekday?" only after the person has said yes several times, right after a yes. The question carries all its terms: "We'd order it at 7:30 unless you skip by 7:25. Your Visa is charged each time, up to $7 a day, until March 31." There is always an amount and an end date. Check that notifications can reach the person before accepting the yes, because nothing is ordered without telling them first.
 
 A regular thing is one sentence the person can edit, not a form:
 
@@ -134,7 +134,7 @@ One page, no tabs:
 - Two quiet rows at the end: **What Pantopus remembers** and **What Pantopus can use**.
 - **Pause all** at the top. It says what stops ("Nothing new will be ordered or booked") and leaves other people's promises alone.
 
-**What Pantopus remembers** lists plain facts such as "No shellfish" or "Keep weeknights free after 6", with when the person said so. Each can be changed or forgotten.
+**What Pantopus remembers** lists plain facts such as "No shellfish" or "Keep weeknights free after 6", with when the person said so. Each can be changed or forgotten. "Forget everything" asks first and says what goes on: "Forget all 4? Weekday coffee keeps going until you stop it."
 
 ### When something goes wrong
 
@@ -207,9 +207,57 @@ No new tabs, on the phone or in Business Mode. The side menu gains one row, "Tak
 ## 14. For every screen
 
 - Buttons at least 44 pt (48 dp on Android). Text at least 4.5:1 against its background.
-- Text grows to the largest sizes without being cut. Color is never the only sign of a deadline.
-- While something loads, keep what was there. While offline, say how old it is.
+- Color is never the only sign of a deadline.
 - After an act, a short confirmation, then the next thing or nothing.
+
+### Dark mode
+
+Use the app's own dark colors, one for one; the screens show the result. The sky keeps its real colors. On the open Duo, a decision's page is the lighter card color, so the two pages stay apart.
+
+iPhone, iPad and the web follow the device today. The Android app has only its light look, and this work doesn't change that.
+
+### Bigger text
+
+- **Up to the largest ordinary size,** the layout stays. Text wraps, buttons grow in height, and "Pause all" moves to its own line.
+- **At the accessibility sizes,** the page is rebuilt. What needs the person comes first, before the weather. Icons and pictures give way to words, and buttons go one under the other.
+- **A decision becomes a full page.** Its facts, the price, "can't be canceled" and "if you do nothing" all come before the button, so nobody can reach the button without passing them.
+- Nothing disappears at a large size, neither a receipt nor a row at the bottom.
+- The bottom bar keeps its size, as it does now.
+
+### While it loads
+
+- The first time, show the page's shape. The Ask bar works at once.
+- After that, keep what was there. If a refresh takes more than a moment, say how old the page is: "Updating. This is from 6:58 AM." Never show an item whose time has passed.
+- "You're all set" appears only when everything has answered.
+- A button that is working says what it is doing: "Sending to Pier Kitchen…". Say "You can close this" only once Pantopus has the order.
+
+### When something doesn't work
+
+Every message answers three questions: did it happen, was I charged, and what can I do now?
+
+| What happened | What it says |
+|---|---|
+| Today can't load | "Couldn't load your day. It may be your connection, or it may be us. Things you've set up, like weekday coffee, may still go ahead." |
+| One part can't load | "We couldn't check what needs you." Never "You're all set". |
+| The order was refused | "Lunch wasn't ordered. You weren't charged." |
+| No answer yet | "We don't know yet if lunch was ordered. If they accepted, you paid $12.40. Please don't order again yet." Then when we'll look again. Never promise an answer by then. |
+| The price changed | The new price, as a new decision |
+| The card was declined | "Lunch wasn't ordered and you weren't charged." Choosing another card goes back to the decision. It doesn't order. |
+| Offline | The details stay, the button is gray, and nothing waits to be sent later |
+| A message missed someone | "Sent to 5 of 6 people. It didn't go to Jordan." Trying again sends only to Jordan. |
+| A link opened after its deadline | "This request has closed. It's back with Maya." Someone who already said yes sees their yes. |
+
+**A regular order that can't be skipped, or can't happen**
+
+| When | What it says |
+|---|---|
+| The skip didn't reach us | "Not skipped yet." Say "Skipped" only when the server confirms it. |
+| 7:25 to 7:30 | "Skipping closed at 7:25. Your coffee will be ordered at 7:30." |
+| Sent, not accepted | "Mill Café hasn't accepted it yet, so you can still cancel." |
+| Accepted | "It's too late to cancel. Mill Café accepted your coffee and charged your Visa $6.25." |
+| We couldn't tell them first | "No coffee ordered today. You weren't charged." Send an allowed email too, since a notification can't reach them. Name notifications as the cause only when that is known. |
+| The café says no, is closed, or costs too much | An alert before the person sets out: "No coffee this morning. You weren't charged." |
+| A held table falls through | "Your 6 friends think you're meeting there." Offer to tell them, with the words shown first. |
 
 ## 15. The screens
 
@@ -217,10 +265,11 @@ No new tabs, on the phone or in Business Mode. The side menu gains one row, "Tak
 
 - **Try it:** a phone to tap through, from 7:05 AM to Sunday evening.
 - **iPhone:** the first visit, Today on a busy and a quiet day, each kind of decision, Taken care of, a refund from start to end, the week, a trip, asking, a permission and the menu.
-- **Duo, iPad, Android and web.**
+- **Duo, iPad, Android and web,** with the Duo half folded and an iPad beside another app.
 - **Other people:** the neighbor's, friend's and café's links, the café's own Home, and the lock screen.
+- **Dark mode, bigger text, and loading and errors.**
 
-**Not drawn yet:** dark mode, the largest text sizes, loading and error states, an iPad in Split View and a half-folded Duo. They are part of building each screen, not optional.
+**Not drawn:** every screen in every condition. Follow the rules above for the rest, and look at each new screen in dark mode and at the largest text size.
 
 ## 16. Before building a screen
 
