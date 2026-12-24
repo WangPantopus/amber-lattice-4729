@@ -131,6 +131,7 @@ class TakenCareViewModel
             }
         }
 
+        @Suppress("CyclomaticComplexMethod") // one branch for each button
         fun run(
             row: AICareRowDto,
             control: AICareControlDto,
