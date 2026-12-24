@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.RefreshOnStoreChange
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.shareText
@@ -142,6 +143,7 @@ fun NewMessageScreen(
                         isSearching = isSearching,
                         queryLength = searchText.trim().trimStart('@').length,
                         inviteName = searchText.takeIf { invitesBusinesses },
+                        onRetrySearch = (viewModel::retrySearch).takeIf { s.searchFailed },
                     )
                 NewMessageUiState.SearchFailed ->
                     ErrorFrame(
@@ -510,6 +512,8 @@ private fun LoadedFrame(
     queryLength: Int,
     inviteName: String?,
     onTap: (NewMessageContactRow) -> Unit,
+    /** The people search failed: said under the rows this phone found, with a way to try again. */
+    onRetrySearch: (() -> Unit)? = null,
 ) {
     if (sections.isEmpty()) {
         SearchEmptyState(isSearching, queryLength, inviteName)
@@ -525,6 +529,9 @@ private fun LoadedFrame(
     ) {
         items(items = sections, key = { it.id.key }) { section ->
             SectionCard(section = section, onTap = onTap)
+        }
+        if (onRetrySearch != null) {
+            item(key = "searchFailed") { SearchFailedLine(onRetry = onRetrySearch, modifier = Modifier.testTag("newMessageSearchFailed")) }
         }
     }
 }

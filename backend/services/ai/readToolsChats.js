@@ -23,6 +23,7 @@
  */
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { namesHold } = require('../../utils/typedWords');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
@@ -128,7 +129,6 @@ async function inboxIdentities(userIds) {
  */
 async function matchingInboxPeople(userId, query) {
   const matching = [];
-  const needle = query.toLowerCase();
   let after = null;
   for (;;) {
     const { data: candidates, error } = await supabaseAdmin.rpc('get_chat_inbox_search_candidates', {
@@ -138,8 +138,7 @@ async function matchingInboxPeople(userId, query) {
     if (!candidates.length) break;
     const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id));
     for (const [id, identity] of identities) {
-      if ([identity.displayName, identity.handle, identity.handle && `@${identity.handle}`]
-        .some((value) => value && value.toLowerCase().includes(needle))) matching.push(id);
+      if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }
     if (candidates.length < 200) break;
     after = candidates.at(-1).user_id;

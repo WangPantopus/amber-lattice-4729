@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.api.models.geo.GeoResolveRequest
 import app.pantopus.android.data.api.models.geo.GeoSuggestion
 import app.pantopus.android.data.api.models.geo.NormalizedAddress
@@ -55,6 +56,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -80,7 +82,7 @@ import kotlin.math.roundToLong
  * Address suggestions under a street field. Typing asks `GET /api/geo/autocomplete` (debounced); picking one
  * resolves it with `POST /api/geo/resolve` so the form can fill its street, city, state and ZIP. The field itself
  * stays the screen's own, so every form keeps its look; [AddressSuggestionList] adds the list under it. A failed
- * lookup just shows no list: the field still takes a typed address.
+ * lookup says so there with Try again ([problem]); the field still takes a typed address.
  * Parity: iOS `AddressSuggestions` (Features/Shared/AddressSuggestions).
  *
  * Screens get one from [rememberAddressSuggestions], so no view-model has to change.
@@ -95,6 +97,11 @@ class AddressSuggestions(
     private val _resolving = MutableStateFlow(false)
     val resolving: StateFlow<Boolean> = _resolving.asStateFlow()
 
+    private val _problem = MutableStateFlow<AddressProblem?>(null)
+
+    /** What the last lookup failed at; null while there is nothing to say. */
+    val problem: StateFlow<AddressProblem?> = _problem.asStateFlow()
+
     /** Favor suggestions near this point (latitude to longitude), e.g. the person's own home. */
     var near: Pair<Double, Double>? = null
 
@@ -103,9 +110,14 @@ class AddressSuggestions(
     /** The address a pick wrote into the field: an answer, not a new question. */
     private var pickedText: String? = null
 
+    /** Counts the changes of the field's text: a picked address that comes after a newer one is left out. */
+    private var changes = 0
+
     /** Call on every change of the street field's text. */
     fun onTextChanged(text: String) {
+        changes++
         searchJob?.cancel()
+        _problem.value = null
         val query = text.trim()
         if (query.length < MIN_QUERY || text == pickedText) {
             _suggestions.value = emptyList()
@@ -127,43 +139,61 @@ class AddressSuggestions(
                     }
                 if (!isActive) return@launch
                 _suggestions.value = (result as? NetworkResult.Success)?.data?.suggestions.orEmpty()
+                if (result is NetworkResult.Failure) {
+                    _problem.value = AddressProblem(result.error.searchFailure(SEARCH_FAILED)) { onTextChanged(text) }
+                }
             }
     }
 
-    /** Resolves a picked suggestion into its parts; null when it can't be resolved, and the typed text stays. */
-    suspend fun choose(suggestion: GeoSuggestion): NormalizedAddress? {
-        if (_resolving.value || _suggestions.value.none { it.suggestionId == suggestion.suggestionId }) return null
-        searchJob?.cancel()
-        _resolving.value = true
-        try {
-            val result = safeApiCall { geoApi.resolve(GeoResolveRequest(suggestion.suggestionId)) }
-            val normalized = (result as? NetworkResult.Success)?.data?.normalized ?: return null
-            _suggestions.value = emptyList()
-            pickedText = normalized.address
-            return normalized
-        } finally {
-            _resolving.value = false
-        }
-    }
-
-    /** Resolves [suggestion] on the screen's scope and hands the address to [onPicked]. */
+    /**
+     * Resolves [suggestion] into its parts on the screen's scope and hands the address to [onPicked]. One that can't be
+     * loaded says so ([problem]) and the typed text stays; one typed over meanwhile is left out.
+     */
     fun pick(
         suggestion: GeoSuggestion,
         onPicked: (NormalizedAddress) -> Unit,
     ) {
-        scope.launch { choose(suggestion)?.let(onPicked) }
+        if (_resolving.value) return
+        searchJob?.cancel()
+        _problem.value = null
+        _resolving.value = true
+        val asked = changes
+        scope.launch {
+            try {
+                val result = safeApiCall { geoApi.resolve(GeoResolveRequest(suggestion.suggestionId)) }
+                if (asked != changes) return@launch
+                val address = (result as? NetworkResult.Success)?.data?.normalized
+                if (address == null) {
+                    _problem.value = AddressProblem(PICK_FAILED) { pick(suggestion, onPicked) }
+                    return@launch
+                }
+                _suggestions.value = emptyList()
+                pickedText = address.address
+                onPicked(address)
+            } finally {
+                _resolving.value = false
+            }
+        }
     }
 
+    /** The box was cleared or left: no list, no line, and nothing late. */
     fun dismiss() {
+        changes++
         searchJob?.cancel()
+        _problem.value = null
         _suggestions.value = emptyList()
     }
 
     private companion object {
         const val MIN_QUERY = 3
         const val DEBOUNCE_MS = 250L
+        const val SEARCH_FAILED = "Couldn't look up addresses."
+        const val PICK_FAILED = "Couldn't load that address."
     }
 }
+
+/** A lookup that failed: [message] is said under the field, and [retry] asks for the same again. */
+class AddressProblem(val message: String, val retry: () -> Unit)
 
 /** About a kilometer: a bias needs no more, and the exact point stays on the phone. */
 private fun Double.roughly(): Double = (this * 100).roundToLong() / 100.0
@@ -174,12 +204,15 @@ internal interface AddressSuggestionsEntryPoint {
     fun geoApi(): GeoApi
 
     fun homesRepository(): HomesRepository
+
+    fun locationProvider(): LocationProvider
 }
 
 /**
  * Suggestions for one street field, living as long as the screen. With [nearHomeId], suggestions near that home come
  * first (the stored My Homes has its point); without it, near the person's default Home, or their first Home with a
- * point (FASTVERIFY section 11: every address field passes a search area). [near] (latitude to longitude) goes before
+ * point (FASTVERIFY section 11: every address field passes a search area), or with no Home where the phone was seen
+ * last, when it already shares that. [near] (latitude to longitude) goes before
  * both, for a screen about a place on the map. Null in previews and snapshot tests, which have no app graph: the field
  * then works as a plain text field.
  */
@@ -204,7 +237,10 @@ fun rememberAddressSuggestions(
     return suggestions
 }
 
-/** The point of [nearHomeId] or, without one, of the person's default Home (or their first Home with a point). */
+/**
+ * The point of [nearHomeId] or, without one, of the person's default Home (or their first Home with a point). Someone
+ * with no Home yet gets the phone's last place, which is never asked for just for this.
+ */
 private suspend fun AddressSuggestionsEntryPoint.homePoint(nearHomeId: String?): Pair<Double, Double>? {
     val homes = runCatching { homesRepository().myHomesStored().data?.homes }.getOrNull().orEmpty()
     val home =
@@ -213,13 +249,16 @@ private suspend fun AddressSuggestionsEntryPoint.homePoint(nearHomeId: String?):
         } else {
             homes.firstOrNull { it.isDefault == true && it.location != null } ?: homes.firstOrNull { it.location != null }
         }
-    return home?.location?.let { it.latitude to it.longitude }
+    val point = home?.location?.let { it.latitude to it.longitude }
+    if (point != null || nearHomeId != null) return point
+    return locationProvider().cachedCoordinate()?.let { it.latitude to it.longitude }
 }
 
 /**
  * The search area for a screen that runs its own address search (the task composers, a home task's "Find location"):
  * the person's default Home, or their first Home with a point, to about a kilometer, as latitude to longitude
- * (FASTVERIFY section 11). Null with no Home, before the stored Homes are read, and in previews and snapshot tests.
+ * (FASTVERIFY section 11), or with no Home the phone's last place. Null when neither is known, before the stored Homes
+ * are read, and in previews and snapshot tests.
  */
 @Composable
 fun rememberAddressSearchArea(): Pair<Double, Double>? {
@@ -251,6 +290,10 @@ fun AddressSuggestionList(
     if (suggestions == null) return
     val items by suggestions.suggestions.collectAsStateWithLifecycle()
     val resolving by suggestions.resolving.collectAsStateWithLifecycle()
+    val problem by suggestions.problem.collectAsStateWithLifecycle()
+    problem?.let {
+        SearchFailedLine(onRetry = it.retry, modifier = modifier, message = it.message, retryTestTag = "$testTagPrefix.retry")
+    }
     if (items.isEmpty()) return
     if (keepAboveKeyboard) {
         ListKeptAboveKeyboard(items) { SuggestionRows(suggestions, items, resolving, testTagPrefix, modifier, onPicked) }

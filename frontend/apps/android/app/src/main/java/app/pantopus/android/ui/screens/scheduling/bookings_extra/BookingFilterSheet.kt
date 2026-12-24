@@ -148,7 +148,7 @@ private fun ColumnScope.FilterSheetContent(
         ExtrasInputField(
             value = search,
             onValueChange = onSearch,
-            placeholder = "Search invitee or intake text",
+            placeholder = "Search by name or email",
             leadingIcon = PantopusIcon.Search,
         )
 

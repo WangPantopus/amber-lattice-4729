@@ -112,13 +112,17 @@ class FindHomeViewModel
         }
 
         fun updateQuery(value: String) {
+            val sameWords = value.trim() == trimmedQuery
             _query.value = value
+            // A space at the end asks nothing new.
+            if (sameWords) return
             searchJob?.cancel()
             if (trimmedQuery.length < MIN_QUERY_LENGTH) {
                 _state.value = FindHomeUiState.Idle(thresholdHint())
                 return
             }
-            _state.value = FindHomeUiState.Loading
+            // The homes for the letters before stay until the new ones come, so the list doesn't blink.
+            if (_state.value !is FindHomeUiState.Loaded) _state.value = FindHomeUiState.Loading
             searchJob =
                 viewModelScope.launch {
                     // 250 ms debounce so every keystroke doesn't hit the API.

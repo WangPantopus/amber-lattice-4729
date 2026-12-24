@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,6 +65,7 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.businessmap.ItemRow
+import app.pantopus.android.ui.screens.gigs.GigRow
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSearchAnswerRow
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSheetViewModel
@@ -122,6 +124,7 @@ fun UniversalSearchScreen(
         onBack = onBack,
         offersItems = offersItems,
         onMoreItems = viewModel::moreItems,
+        onMoreTasks = viewModel::moreTasks,
         hasCard = card != null,
         cardRow = {
             if (card != null && onOpenCard != null) {
@@ -152,6 +155,7 @@ internal fun UniversalSearchContent(
     /** The last search found things to buy or book: their tab is drawn. */
     offersItems: Boolean = false,
     onMoreItems: () -> Unit = {},
+    onMoreTasks: () -> Unit = {},
     /** The words ask for a card to send: [cardRow], over whatever else they find. */
     hasCard: Boolean = false,
     cardRow: @Composable () -> Unit = {},
@@ -168,6 +172,7 @@ internal fun UniversalSearchContent(
             onQueryChange = onQueryChange,
             onClear = onClear,
             onBack = onBack,
+            isSearching = (state as? UniversalSearchUiState.Loaded)?.searching == true,
         )
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
         TabStrip(activeTab = activeTab, offersItems = offersItems, onSelectTab = onSelectTab)
@@ -211,18 +216,19 @@ internal fun UniversalSearchContent(
                         onRetry = onRetry,
                     )
                 is UniversalSearchUiState.Loaded ->
-                    if (activeTab == UniversalSearchTab.Items) {
-                        ItemsList(state.items, onOpen = onOpen, onMore = onMoreItems)
-                    } else {
-                        ResultsSection(
-                            state = state,
-                            showSectionHeaders = activeTab == UniversalSearchTab.All,
-                            showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
-                            onRetry = onRetry,
-                            onOpen = onOpen,
-                            onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
-                            onSeeAllItems = { onSelectTab(UniversalSearchTab.Items) },
-                        )
+                    when (activeTab) {
+                        UniversalSearchTab.Items -> ItemsList(state.items, onOpen = onOpen, onMore = onMoreItems)
+                        UniversalSearchTab.Tasks -> TasksList(state.tasks, onOpen = onOpen, onMore = onMoreTasks)
+                        else ->
+                            ResultsSection(
+                                state = state,
+                                showSectionHeaders = activeTab == UniversalSearchTab.All,
+                                showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
+                                onRetry = onRetry,
+                                onOpen = onOpen,
+                                onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                                onSeeAllItems = { onSelectTab(UniversalSearchTab.Items) },
+                            )
                     }
             }
         }
@@ -237,6 +243,8 @@ private fun Header(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     onBack: () -> Unit,
+    /** Rows are showing and more, or their replacement, is on its way. */
+    isSearching: Boolean,
 ) {
     val focusRequester = remember { FocusRequester() }
     // Saved, so coming back from a result doesn't bring the keyboard back by itself.
@@ -283,6 +291,7 @@ private fun Header(
                 onQueryChange = onQueryChange,
                 onClear = onClear,
                 focusRequester = focusRequester,
+                isSearching = isSearching,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -306,6 +315,7 @@ private fun SearchField(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     focusRequester: FocusRequester,
+    isSearching: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // The whole rounded box counts as the text box: its clear button keeps the keyboard up.
@@ -353,6 +363,13 @@ private fun SearchField(
                     }
                     inner()
                 },
+            )
+        }
+        if (isSearching) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp).semantics { contentDescription = "Searching" },
+                color = PantopusColors.primary600,
+                strokeWidth = 2.dp,
             )
         }
         if (query.isNotEmpty()) {
@@ -537,35 +554,62 @@ private fun ItemsList(
             HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp, modifier = Modifier.padding(start = 80.dp))
         }
         if (items.hasMore) {
+            item("more") { NextPage(items.page, items.missed, items.loadingMore, words = "Couldn't load more items.", onMore = onMore) }
+        }
+    }
+}
+
+/** The Tasks tab: the Tasks feed's own cards, the next page read as the end comes near. */
+@Composable
+private fun TasksList(
+    tasks: UniversalSearchTasks,
+    onOpen: (UniversalSearchDestination) -> Unit,
+    onMore: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("universalSearchTasksList"),
+        contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = Spacing.s10),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        items(tasks.rows, key = { it.id }) { gig -> GigRow(content = gig, onTap = { onOpen(UniversalSearchDestination.Task(gig.id)) }) }
+        if (tasks.hasMore) {
             item("more") {
-                if (items.missed > MAX_MORE_RETRIES && !items.loadingMore) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Couldn't load more items.",
-                            color = PantopusColors.appTextSecondary,
-                            fontSize = 13.sp,
-                        )
-                        TextButton(onClick = onMore, modifier = Modifier.testTag("universalSearchItemsMoreRetry")) {
-                            Text("Try again", color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                } else {
-                    if (items.missed <= MAX_MORE_RETRIES) {
-                        // A page that couldn't be read is retried briefly, then hands off to a tap so offline scrolling doesn't spin.
-                        LaunchedEffect(items.page, items.missed) {
-                            if (items.missed > 0) delay(MORE_RETRY_MS)
-                            onMore()
-                        }
-                    }
-                    Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
-                }
+                NextPage(tasks.nextOffset, tasks.missed, tasks.loadingMore, words = "Couldn't load more tasks.", onMore = onMore)
             }
         }
     }
+}
+
+/** The end of a list that goes on: the next page is read as this comes into view. */
+@Composable
+private fun NextPage(
+    page: Int,
+    missed: Int,
+    loadingMore: Boolean,
+    words: String,
+    onMore: () -> Unit,
+) {
+    if (missed > MAX_MORE_RETRIES && !loadingMore) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = words, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+            TextButton(onClick = onMore, modifier = Modifier.testTag("universalSearchItemsMoreRetry")) {
+                Text("Try again", color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        return
+    }
+    if (missed <= MAX_MORE_RETRIES) {
+        // A page that couldn't be read is retried briefly, then hands off to a tap so offline scrolling doesn't spin.
+        LaunchedEffect(page, missed) {
+            if (missed > 0) delay(MORE_RETRY_MS)
+            onMore()
+        }
+    }
+    Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
 }
 
 @Composable

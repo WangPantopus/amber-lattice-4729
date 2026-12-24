@@ -4,6 +4,7 @@ import app.pantopus.android.data.api.models.relationships.ConnectionRequestBody
 import app.pantopus.android.data.api.models.relationships.ConnectionRequestResponse
 import app.pantopus.android.data.api.models.relationships.PendingRequestsResponse
 import app.pantopus.android.data.api.models.relationships.RelationshipActionEcho
+import app.pantopus.android.data.api.models.relationships.RelationshipDto
 import app.pantopus.android.data.api.models.relationships.RelationshipsListResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.conditionalApiCall
@@ -49,6 +50,28 @@ class RelationshipsRepository
         ): Stored<RelationshipsListResponse> = store.peek(StoreKeys.relationships(status, limit))
 
         /**
+         * Every accepted connection, however many pages they take: a list or a picker of connections searches all of
+         * them, not only the newest. A page that can't be read fails the whole read, so nobody is silently left out.
+         */
+        suspend fun accepted(force: Boolean = false): NetworkResult<RelationshipsListResponse> {
+            // By id: someone connected while the pages are read moves the rest along, and one row would come twice.
+            val all = linkedMapOf<String, RelationshipDto>()
+            var offset = 0
+            while (true) {
+                val page = list(status = ACCEPTED, limit = ACCEPTED_PAGE, offset = offset, force = force)
+                if (page !is NetworkResult.Success) return page
+                page.data.relationships.forEach { all[it.id] = it }
+                if (page.data.relationships.size < ACCEPTED_PAGE) {
+                    return NetworkResult.Success(RelationshipsListResponse(all.values.toList()))
+                }
+                offset += ACCEPTED_PAGE
+            }
+        }
+
+        /** The first page of [accepted] as it is stored now, for a first frame. */
+        fun acceptedCopy(): Stored<RelationshipsListResponse> = listCopy(ACCEPTED, ACCEPTED_PAGE)
+
+        /**
          * `GET /api/relationships/requests/pending` — list pending
          * connection requests received by me. Route
          * `backend/routes/relationships.js:669`.
@@ -91,4 +114,9 @@ class RelationshipsRepository
             also {
                 if (it is NetworkResult.Success) store.markEdited(StoreTopics.PROFILE_ME)
             }
+
+        private companion object {
+            const val ACCEPTED = "accepted"
+            const val ACCEPTED_PAGE = 200
+        }
     }

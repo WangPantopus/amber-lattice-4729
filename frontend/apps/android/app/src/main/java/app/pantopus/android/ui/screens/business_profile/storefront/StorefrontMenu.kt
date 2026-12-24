@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
@@ -93,11 +95,10 @@ internal fun StorefrontMenu(
     var query by rememberSaveable { mutableStateOf("") }
     var shown by rememberSaveable(category, query) { mutableIntStateOf(ROWS_AT_ONCE) }
     val categories = storefront.categories
-    val words = query.trim()
     val rows =
-        storefront.items.filter { item ->
-            (category == null || item.category == category) &&
-                (words.isEmpty() || listOfNotNull(item.name, item.description).any { it.contains(words, ignoreCase = true) })
+        remember(storefront.items, category, query) {
+            val typed = TypedWords(query)
+            storefront.items.filter { (category == null || it.category == category) && typed.foundIn(it.name, it.description) }
         }
     Column(
         modifier =

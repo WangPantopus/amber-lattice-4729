@@ -28,11 +28,6 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -51,6 +46,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceMapper
@@ -77,7 +73,7 @@ sealed interface MailVaultShelf {
     data object Archived : MailVaultShelf
 }
 
-/** "Search everything you have filed", searched on the server when the keyboard's search key is pressed. */
+/** "Search everything you have filed", searched on the server as it is typed. */
 @Composable
 fun MailVaultSearchField(
     query: String,
@@ -122,11 +118,8 @@ fun MailVaultSearchField(
                     Modifier
                         .fillMaxWidth()
                         // A hardware keyboard's Enter searches too, and goes no further (it would reach the screen's buttons).
-                        .onPreviewKeyEvent { event ->
-                            val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
-                            if (enter && event.type == KeyEventType.KeyUp) submit()
-                            enter
-                        }.semantics { contentDescription = "Search everything you have filed" }
+                        .onHardwareEnter(submit)
+                        .semantics { contentDescription = "Search everything you have filed" }
                         .testTag("mailVaultSearch"),
             )
         }
