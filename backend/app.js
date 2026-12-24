@@ -541,6 +541,7 @@ app.use('/api/sports', require('./routes/sports'));  // Sports topic lane (activ
 app.use('/api/files', fileRoutes);
 app.use('/api/chat/items', require('./routes/chatItems'));
 app.use('/api/chat', chatRoutes);
+app.use('/api/calls', require('./routes/calls')); // Voice calls between two people
 app.use('/api/payments', payRoutes);
 if (process.env.NODE_ENV !== 'production') {
   app.use('/api/debug', debugRoutes);

@@ -18,7 +18,7 @@ import { quoteCardKey, quoteProblem, setQuoteCard, useBusinessQuoteDetail, useKn
 type Card = businessQuotes.BusinessQuoteCard;
 
 /** What opens over a conversation from a quote's card: the whole quote, declining it, paying its deposit. */
-export default function QuoteDialogs({ dialog, onClose, onPaid }: { dialog: Exclude<QuoteDialog, { kind: 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void; onPaid?: () => void }) {
+export default function QuoteDialogs({ dialog, onClose, onPaid }: { dialog: Exclude<QuoteDialog, { kind: 'new' | 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void; onPaid?: () => void }) {
   if (dialog.kind === 'detail') return <QuoteDetail quoteId={dialog.quoteId} onClose={onClose} />;
   if (dialog.kind === 'decline') return <DeclineQuote card={dialog.card} onClose={onClose} />;
   return <PayDeposit dialog={dialog} onClose={onClose} onPaid={onPaid} />;

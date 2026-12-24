@@ -40,6 +40,8 @@ import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { GigWithDetails, UserProfile } from '@pantopus/types';
 import { chosenUsername } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
+import ShareButton from '@/components/chat/send/ShareButton';
+import { buildGigShareUrl } from '@pantopus/utils';
 
 // ─── Lazy Leaflet mini map (SSR-disabled) ───────────────────────────
 // Same pattern as gigs-v2/[id]/page.tsx — dynamically imports react-leaflet only on the client.
@@ -517,6 +519,7 @@ export default function GigDetailsPage() {
             <div>
               <div className="flex items-start justify-between gap-4">
                 <h1 className="text-3xl font-bold text-app-text mb-2">{gig.title}</h1>
+                <ShareButton kind="task" id={String(gig.id)} title={gig.title} url={buildGigShareUrl(String(gig.id))} className="mb-2" />
                 <GigHeader
                   gigId={gigId}
                   isOwner={isMyGig}

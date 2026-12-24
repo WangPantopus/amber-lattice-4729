@@ -373,12 +373,13 @@ const person = {
       })];
     }));
   },
-  /** Themselves, then the people they are connected to. */
-  async mine(viewer, like) {
+  /** Themselves, then the people they are connected to; not the one they are talking to. */
+  async mine(viewer, like, otherId) {
     const { data, error } = await supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted')
       .or(`requester_id.eq.${viewer.id},addressee_id.eq.${viewer.id}`).limit(500);
     if (error) throw error;
-    const ids = [viewer.id, ...(data || []).map((row) => (String(row.requester_id) === viewer.id ? row.addressee_id : row.requester_id))].map(String);
+    const ids = [viewer.id, ...(data || []).map((row) => (String(row.requester_id) === viewer.id ? row.addressee_id : row.requester_id))].map(String)
+      .filter((id) => id !== String(otherId || ''));
     if (!like) return ids.slice(0, LIMIT);
     const people = await loadChatPeople(ids);
     const wanted = like.replace(/%/g, '').toLowerCase();

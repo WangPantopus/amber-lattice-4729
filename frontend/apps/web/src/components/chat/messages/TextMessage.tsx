@@ -1,9 +1,10 @@
-import { useState } from 'react';
 import type { ChatMessage } from '@pantopus/types';
 import { MomentQuote } from '@/components/moments/MomentLinks';
 import { PostLinkContent } from '../../feed/LinkPreviewCard';
-import ImageLightbox from '../ImageLightbox';
-import MessageAttachments, { type AttachmentPreview } from './media/MessageAttachments';
+import MessageAttachments from './media/MessageAttachments';
+import ItemMessage from '../items/ItemMessage';
+import { useItemCard } from '../items/itemCards';
+import LinkPreview, { outsideLink } from './LinkPreview';
 import ReplyQuote from './ReplyQuote';
 import type { ChatMessageView } from './types';
 
@@ -21,12 +22,15 @@ function momentOf(msg: ChatMessage) {
   return msg.moment ?? (typeof quotedId === 'string' && /^[a-f0-9-]{36}$/i.test(quotedId) ? { id: quotedId } : null);
 }
 
-/** Words, photos, videos and files. Emoji alone are large, with no bubble. */
+/** Words, photos, videos and files, and what a link opens. Emoji alone are large, with no bubble. */
 export default function TextMessage({ view }: { view: ChatMessageView }) {
-  const [preview, setPreview] = useState<AttachmentPreview | null>(null);
-  const { msg, isMine, text, showText, attachments, currentUserId, reply } = view;
+  const { msg, isMine, text, showText, attachments, reply } = view;
   const moment = momentOf(msg);
   const pendingClass = `${msg._optimistic ? 'opacity-60' : ''} ${msg._failed ? 'opacity-70 ring-1 ring-red-400' : ''}`;
+  // A Pantopus link is the thing itself: alone it is just the card, with words around it the card sits under them.
+  const card = useItemCard(msg);
+  const linkAlone = Boolean(card) && /^https?:\/\/\S+$/.test(text.trim());
+  const outside = showText && !msg._optimistic ? outsideLink(text) : null;
   const emojiOnly = showText && isEmojiOnly(text) && attachments.length === 0;
 
   return (
@@ -37,7 +41,7 @@ export default function TextMessage({ view }: { view: ChatMessageView }) {
           <ReplyQuote reply={reply} />
           <div className={`text-4xl leading-snug ${pendingClass}`}>{text}</div>
         </>
-      ) : (
+      ) : linkAlone ? <><ReplyQuote reply={reply} /><ItemMessage view={view} /></> : (
         <div
           className={`px-3.5 py-2 rounded-2xl text-sm whitespace-pre-wrap ${
             isMine
@@ -47,11 +51,11 @@ export default function TextMessage({ view }: { view: ChatMessageView }) {
         >
           <ReplyQuote reply={reply} onPrimary={isMine} />
           {showText && <span className="[&_a]:text-inherit"><PostLinkContent content={text} /></span>}
-          {attachments.length > 0 && <MessageAttachments view={view} onPreview={setPreview} />}
+          {attachments.length > 0 && <MessageAttachments view={view} />}
         </div>
       )}
-      <ImageLightbox messageId={msg.id} currentUserId={currentUserId} roomId={msg.room_id} imageUrl={preview?.url ?? null} title={preview?.title} mimeType={preview?.mimeType}
-        liveUrl={preview?.liveUrl} onClose={() => setPreview(null)} />
+      {card && !linkAlone && <div className={`mt-1 flex ${isMine ? 'justify-end' : ''}`}><ItemMessage view={view} /></div>}
+      {!card && outside && <LinkPreview url={outside} isMine={isMine} />}
     </>
   );
 }

@@ -29,6 +29,8 @@ import { PlanAfterActions, isPlanToday } from '@/components/plans/PlanFollowUp';
 import PayToJoin from '@/app/(site)/plans/[id]/PayToJoin';
 import { PlanChecks, TipLater } from '@/components/plans/PlanChecks';
 import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
+import { buildPlanShareUrl } from '@pantopus/utils';
+import ShareButton from '@/components/chat/send/ShareButton';
 
 const reasons: Record<string, string> = {
   too_far: 'You can ask to join when you’re closer to this plan.',
@@ -133,7 +135,11 @@ export default function PlanPage() {
           <KindGlyph className="h-4 w-4" kind={plan.kind} />
           {plan.label_text || plans.kindNames[plan.kind]}
         </span>
-        <h2 className="break-words text-2xl font-bold">{plan.title}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="min-w-0 flex-1 break-words text-2xl font-bold">{plan.title}</h2>
+          {/* A private plan goes by its invitations, never by a link. */}
+          <ShareButton kind="plan" id={plan.id} title={plan.title} url={plan.audience === 'invited' ? undefined : buildPlanShareUrl(plan.id)} />
+        </div>
         <p className="font-medium">{planTime(plan, true)}</p>
         <p className="text-sm text-app-secondary">
           {plan.place_kind === 'online' ? 'Online' : plan.area.label} · Hosted by{' '}

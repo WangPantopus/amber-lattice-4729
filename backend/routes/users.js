@@ -3560,7 +3560,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
 /**
  * PUT /api/users/skills
  * Bulk-update the authenticated user's skills (sync from edit-profile form).
- * Accepts { skills: string[] } — replaces the full list in UserSkill.
+ * Accepts { skills: string[] }: the full list, in order. Skills left out are taken off; the ones that stay keep their row.
  */
 router.put('/skills', verifyToken, async (req, res) => {
   try {
@@ -3582,34 +3582,27 @@ router.put('/skills', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Maximum 50 skills allowed' });
     }
 
-    // Delete existing skills for this user
-    const { error: delError } = await supabaseAdmin
-      .from('UserSkill')
-      .delete()
-      .eq('user_id', userId);
-
-    if (delError) {
-      logger.error('Failed to delete existing skills', { error: delError.message, userId });
-      return res.status(500).json({ error: 'Failed to update skills' });
-    }
-
-    // Insert new skills (if any)
+    // A skill that stays keeps its row: when it was added, and whether it was verified, count on the profile's record.
+    // The list is written before anything is taken off, so a save that stops halfway loses none.
     if (cleaned.length > 0) {
-      const rows = cleaned.map((name, idx) => ({
-        user_id: userId,
-        skill_name: name,
-        display_order: idx,
-        show_on_profile: true,
-      }));
-
-      const { error: insertError } = await supabaseAdmin
+      const { error: saveError } = await supabaseAdmin
         .from('UserSkill')
-        .insert(rows);
-
-      if (insertError) {
-        logger.error('Failed to insert skills', { error: insertError.message, userId });
+        .upsert(cleaned.map((name, idx) => ({ user_id: userId, skill_name: name, display_order: idx, show_on_profile: true })),
+          { onConflict: 'user_id,skill_name' });
+      if (saveError) {
+        logger.error('Failed to save skills', { error: saveError.message, userId });
         return res.status(500).json({ error: 'Failed to update skills' });
       }
+    }
+    const { data: stored, error: readError } = await supabaseAdmin.from('UserSkill').select('id, skill_name').eq('user_id', userId);
+    const kept = new Set(cleaned);
+    const gone = (stored || []).filter((row) => !kept.has(row.skill_name)).map((row) => row.id);
+    const { error: goneError } = gone.length
+      ? await supabaseAdmin.from('UserSkill').delete().eq('user_id', userId).in('id', gone)
+      : { error: null };
+    if (readError || goneError) {
+      logger.error('Failed to take skills off', { error: (readError || goneError).message, userId });
+      return res.status(500).json({ error: 'Failed to update skills' });
     }
 
     logger.info('Skills updated', { userId, count: cleaned.length });

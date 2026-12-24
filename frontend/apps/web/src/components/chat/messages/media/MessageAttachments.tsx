@@ -1,61 +1,33 @@
+import { Download, FileText } from 'lucide-react';
 import type { ChatMessageView } from '../types';
-import ChatPhoto from './ChatPhoto';
-import ChatVideo from './ChatVideo';
+import MediaGrid from './MediaGrid';
+import { fileKind, sizeText, splitAttachments } from './mediaItems';
+import { useOpenMedia } from './MediaViewerContext';
 
-/** What a message carries, opened full screen: a photo (with its clip when it is a live photo) or a PDF. */
-export interface AttachmentPreview { url: string; title?: string; mimeType?: string; liveUrl?: string }
-
-/** The photos, videos and files of a message, under its words. */
-export default function MessageAttachments({ view, onPreview }: { view: ChatMessageView; onPreview: (preview: AttachmentPreview) => void }) {
-  const { msg, isMine, showText, text: msgText, attachments, allAttachments, currentUserId, onImageClick } = view;
+/** The photos and videos of a message in one group, then its files. */
+export default function MessageAttachments({ view }: { view: ChatMessageView }) {
+  const { msg, isMine, showText, text, attachments, allAttachments, currentUserId } = view;
+  const open = useOpenMedia();
+  const { media, files } = splitAttachments(attachments, allAttachments, showText ? text : null);
+  const source = { accountId: currentUserId, roomId: msg.room_id, messageId: msg.id };
   return (
-    <div className={`${showText ? 'mt-2' : ''} space-y-2`}>
-      {attachments.map((a: Record<string, any>, i: number) => {
-        const mime = String(a?.mime_type || '');
-        const isImage = mime.startsWith('image/');
-        const url = a?.file_url as string | undefined;
-        const live = a.id && a.live_video_file_id
-          ? allAttachments.find(clip => clip.id === a.live_video_file_id && clip.live_photo_file_id === a.id)
-          : undefined;
-        if (mime === 'application/pdf' && url) {
-          return <button key={`${msg.id}-att-${i}`} type="button" className="block rounded-lg border p-3 text-left"
-            onClick={() => onPreview({ url, title: a.original_filename, mimeType: mime })}>
-            PDF · {a.original_filename || 'Tap to read'}
-          </button>;
-        }
-        if (isImage && url) {
-          return (
-            <button
-              key={`${msg.id}-att-${i}`}
-              type="button"
-              onClick={() => live || !onImageClick ? onPreview({ url, title: a.original_filename, liveUrl: live?.file_url }) : onImageClick(url, a.original_filename, msg.room_id, msg.id)}
-              className={`block max-w-[min(100%,240px)] overflow-hidden rounded-lg text-left ${
-                isMine ? 'bg-primary-700/40' : 'bg-black/[0.06]'
-              }`}
-            >
-              {live && <span className="block px-2 py-1 text-xs">● LIVE</span>}
-              <ChatPhoto url={url} accountId={currentUserId} roomId={msg.room_id} messageId={msg.id} alt={showText ? `Photo: ${msgText}` : 'Photo'} />
-            </button>
-          );
-        }
-        if (mime.startsWith('video/') && url) {
-          return <ChatVideo key={`${msg.id}-att-${i}`} url={url} label={a.original_filename ? `Video: ${a.original_filename}` : 'Video'} />;
-        }
-        return (
-          <a
-            key={`${msg.id}-att-${i}`}
-            href={url || '#'}
-            download={a.original_filename as string || 'attachment'}
-            rel="noopener noreferrer"
-            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs ${
-              isMine ? 'bg-primary-600 text-blue-100 hover:bg-primary-700' : 'bg-surface-muted text-app-text-strong hover-bg-app'
-            } transition-colors`}
-          >
-            <span>📄</span>
-            <span className="truncate flex-1">{a.original_filename as string || `Attachment ${i + 1}`}</span>
-            <span>↓</span>
-          </a>
+    <div className="space-y-2">
+      {media.length > 0 && <MediaGrid items={media} {...source} onOpen={(at) => open({ media, at, source })} />}
+      {files.map((file, index) => {
+        const name = String(file.original_filename || `Attachment ${index + 1}`);
+        const url = file.file_url as string | undefined;
+        const detail = [fileKind(file), sizeText(file.file_size)].filter(Boolean).join(' · ');
+        const row = `flex w-72 max-w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ${isMine ? 'bg-white/15 hover:bg-white/25' : 'bg-app-surface-sunken hover:bg-app-hover'}`;
+        const body = (
+          <>
+            <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${isMine ? 'bg-white/20' : 'bg-primary-50 text-primary-700'}`}><FileText className="h-5 w-5" aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{name}</span>
+              <span className={`block truncate text-xs ${isMine ? 'text-white/80' : 'text-app-text-secondary'}`}>{detail}</span></span>
+          </>
         );
+        return file.mime_type === 'application/pdf' && url
+          ? <button key={file.id || index} type="button" className={row} onClick={() => open({ pdf: { url, title: name }, source })}>{body}</button>
+          : <a key={file.id || index} href={url || '#'} download={name} rel="noopener noreferrer" className={row}>{body}<Download className="h-4 w-4 shrink-0" aria-label="Download" /></a>;
       })}
     </div>
   );
