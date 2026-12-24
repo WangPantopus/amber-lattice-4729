@@ -16,6 +16,7 @@ import PlanScheduleFields, { readRepeat, readTimes } from './PlanScheduleFields'
 import PlanBusinessFields, { readBusinessFields } from './PlanBusinessFields';
 import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/components/reinvented/plan/WantToCome';
 import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
+import { askedStart } from '@/components/planMessages/planChange';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
 const onlineKinds: plans.Kind[] = [
@@ -157,7 +158,14 @@ function PlanEditor({
   const defaults = initial ?? again;
   const [preview, setPreview] = useState<Draft>();
   const [dealEdit, setDealEdit] = useState<{ changes: Changes; quote: DealQuote }>();
-  const gameId = useSearchParams().get('game');
+  const query = useSearchParams();
+  const gameId = query.get('game');
+  // "Change the plan" from what Pantopus suggested (contract 15, 4.1): the better time, already filled in, and as long as
+  // the plan was. Nothing changes until it is saved.
+  const [askedTime] = useState(() => {
+    const start = initial?.starts_at && initial.ends_at && !initial.dates ? askedStart(query) : null;
+    return start === null ? null : { starts_at: start, ends_at: new Date(Date.parse(start) + Date.parse(initial!.ends_at!) - Date.parse(initial!.starts_at!)).toISOString() };
+  });
   const isBusiness = !!business || !!initial?.business;
   const router = useRouter();
   const client = useQueryClient();
@@ -201,7 +209,7 @@ function PlanEditor({
       ends_at: new Date(end.getTime() + weeks * week).toISOString(),
     };
   });
-  const dirty = useRef(new Set<string>());
+  const dirty = useRef(new Set<string>(askedTime ? ['times'] : []));
   const [error, setError] = useState('');
   const myHomes = useQuery({
     queryKey: ['plans', 'host-homes'],
@@ -470,6 +478,7 @@ function PlanEditor({
         )}
         <PlanScheduleFields
           initial={initial}
+          asked={askedTime}
           suggested={
             nextTime ??
             (preset?.fills.starts_at &&
