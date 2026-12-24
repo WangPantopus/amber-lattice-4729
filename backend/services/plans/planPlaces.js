@@ -655,6 +655,6 @@ function parkNameOf(name) {
 }
 
 module.exports = {
-  placesNear, warmAround, toPlaces, parkNameOf, PlacesUnavailableError, ATTRIBUTION, PREFERRED, askServers,
+  placesNear, warmAround, toPlaces, factsFor, parkNameOf, PlacesUnavailableError, ATTRIBUTION, PREFERRED, askServers,
   pickedPlaceRef,
 };

@@ -239,17 +239,18 @@ const ERROR_RESULT = {
  *
  * @param {number} latitude
  * @param {number} longitude
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy, an old one included
  * @returns {Promise<import('../providerInterfaces').WeatherResult & {source: string}>}
  */
-async function fetchWeather(latitude, longitude) {
+async function fetchWeather(latitude, longitude, { keep = true } = {}) {
   const geohash = ngeohash.encode(latitude, longitude, GEOHASH_PRECISION);
 
   // ── Check cache ──
-  const [cachedCurrent, cachedHourly, cachedDaily] = await Promise.all([
+  const [cachedCurrent, cachedHourly, cachedDaily] = keep ? await Promise.all([
     getContextCache(PROVIDER, 'weather_current', geohash),
     getContextCache(PROVIDER, 'weather_hourly', geohash),
     getContextCache(PROVIDER, 'weather_daily', geohash),
-  ]);
+  ]) : [];
 
   if (cachedCurrent && cachedHourly && cachedDaily) {
     logger.debug('Open-Meteo: all cache hit', { geohash });
@@ -275,8 +276,8 @@ async function fetchWeather(latitude, longitude) {
     });
 
     if (!res.ok) {
-      logger.warn('Open-Meteo API error', { status: res.status, geohash });
-      const stale = await readStale(geohash);
+      logger.warn('Open-Meteo API error', { status: res.status });
+      const stale = keep ? await readStale(geohash) : null;
       if (stale) return stale;
       return { ...ERROR_RESULT, fetchedAt: new Date().toISOString(), source: 'error' };
     }
@@ -292,7 +293,7 @@ async function fetchWeather(latitude, longitude) {
     // ── Cache each data set ──
     // Written in the background (setContextCache never rejects): a slow database write must not hold
     // the forecast the caller is waiting for, nor a Place section's time budget.
-    void Promise.all([
+    if (keep) void Promise.all([
       current && setContextCache(PROVIDER, 'weather_current', geohash, current, TTL_CURRENT),
       hourly.length > 0 && setContextCache(PROVIDER, 'weather_hourly', geohash, hourly, TTL_HOURLY),
       daily.length > 0 && setContextCache(PROVIDER, 'weather_daily', geohash, daily, TTL_DAILY),
@@ -301,11 +302,11 @@ async function fetchWeather(latitude, longitude) {
     return { current, hourly, daily, provider: PROVIDER, fetchedAt, source: 'live' };
   } catch (err) {
     if (err.name === 'AbortError') {
-      logger.warn('Open-Meteo fetch timeout', { provider: PROVIDER, geohash, lat: latitude, lng: longitude, timeout_ms: FETCH_TIMEOUT_MS });
+      logger.warn('Open-Meteo fetch timeout', { provider: PROVIDER, timeout_ms: FETCH_TIMEOUT_MS });
     } else {
-      logger.error('Open-Meteo fetch error', { provider: PROVIDER, geohash, lat: latitude, lng: longitude, error: err.message });
+      logger.error('Open-Meteo fetch error', { provider: PROVIDER, error: err.message });
     }
-    const stale = await readStale(geohash);
+    const stale = keep ? await readStale(geohash) : null;
     if (stale) return stale;
     return { ...ERROR_RESULT, fetchedAt: new Date().toISOString(), source: 'error' };
   } finally {
