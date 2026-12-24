@@ -412,7 +412,8 @@ async function answerItems(read) {
     out.push({
       id: `booking_new_time:${item.id}`, type: 'booking_new_time', step: STEP.waiting, closes: true,
       title: `New time for ${clip(item.title, 60) || 'your booking'}`, subtitle: joined(clip(item.detail_text, 80), clip(item.business?.name, 50)),
-      line: null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id }, actions: [...(answers.get(item.id) || []), open('See the new time', link)],
+      line: answers.get(item.id)?.line || null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id },
+      actions: [...(answers.get(item.id)?.actions || []), open('See the new time', link)],
     });
   }
   return out;

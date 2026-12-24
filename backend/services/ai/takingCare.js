@@ -288,7 +288,7 @@ function refundRow({ order, request, m, name }, { now }) {
   return row({
     id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: `${amount}. Waiting for ${name} until ${until}.`,
     sentence: `You asked ${name} for your ${amount} back.`, next: `${name} can answer until ${until}`,
-    note: 'Nothing has been refunded yet. You get a message when they answer.',
+    note: `Nothing has been refunded yet. You get a message when they answer. ${orderHelp.ifTakenBack(m, request, now.toMillis())}.`,
     controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), control('take_back_refund', 'Take it back', { id: order.id })],
   });
 }

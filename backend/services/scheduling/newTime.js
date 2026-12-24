@@ -70,12 +70,12 @@ async function forBookings(user, bookings, now = new Date()) {
   }));
 }
 
-/** The two answers for some of this person's bookings (Needs you): booking id → actions. None with the switch off. */
+/** The two answers for some of this person's bookings, and what happens without one (Needs you): booking id → { actions, line }. None with the switch off. */
 async function actionsFor(user, bookingIds) {
   if (!bookingIds.length || !(await isOn(user))) return new Map();
   const { data, error } = await supabaseAdmin.from('Booking').select('*').in('id', bookingIds).eq('invitee_user_id', user.id);
   if (error) throw new Error(`Suggested times read failed: ${error.message}`);
-  return new Map([...await forBookings(user, data || [])].map(([id, words]) => [id, words.actions]));
+  return new Map([...await forBookings(user, data || [])].map(([id, words]) => [id, { actions: words.actions, line: words.nothing_line }]));
 }
 
 /** Takes this very suggestion off the booking. Answers the booking as it was, or null when it isn't the one any more. */
