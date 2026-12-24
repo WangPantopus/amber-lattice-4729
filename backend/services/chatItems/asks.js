@@ -17,7 +17,7 @@
  *  - `actions(ask)`: the buttons the person asked gets: { id, label, style, needs? }. `needs` names the one thing the app
  *    asks for before it sends the answer: home | location | business | time;
  *  - `outcome(who, state, { mine, other })`: how it ended, `who` being "You" or a first name;
- *  - `later(ask)`: the buttons left for the one who said yes, once it is accepted;
+ *  - `later({ ask, messageId })`: the buttons left for the one who said yes, once it is accepted (async);
  *  - `answers`: action id → async ({ ask, input, answerer, asker, messageId }) => { state, reply?, ask?, undo? }. `state` ends
  *    it (accepted or declined) or leaves it `open`; `reply` is the answerer's message (`alone`: it says it all, with no need to
  *    quote the question); `ask` is what changes on the question itself; `undo()` takes back what the answer did when it couldn't be
@@ -212,7 +212,7 @@ ASKS.push({
   title: ({ what }) => what,
   detail: ({ terms }) => terms,
   actions: () => [{ id: 'accept', label: "I'll do it", style: 'primary' }, { ...DECLINE, label: 'Not this time' }],
-  later: (ask) => (Date.parse(ask.due_at) > Date.now() ? [{ id: 'hand_back', label: "I can't after all", style: 'plain' }] : []),
+  later: async ({ ask, messageId }) => (await homeAsks().mayHandBack({ ask, messageId }) ? [{ id: 'hand_back', label: "I can't after all", style: 'plain' }] : []),
   outcome: (who, state, { mine, other }) => {
     if (state === 'accepted') return who === 'You' ? "You'll do it" : `${who} will do it`;
     if (state === 'closed') return mine ? "No answer, so it's yours" : `This request has closed. ${other} will do it.`;

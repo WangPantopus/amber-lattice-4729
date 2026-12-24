@@ -211,7 +211,7 @@ To make that sentence true:
 | **Not saved** | No table, no account field, no "recent places". The area's weather is kept in the server's memory only, for at most 30 minutes, by a square of about 3 miles and with nobody's name. A read of our own database gets a box on a grid of about 7 miles, never the point. |
 | **Not logged** | The request log has the route's name and never the body. The weather code no longer writes any place into the log when it fails, for anyone. The log line for this route leaves out the caller's network address, as it does for Unlisted. |
 | **Not counted** | No analytics event. Only a tally of answers by `want` and `state`, without a person or a place. |
-| **Not passed on** | No map or address service gets it. The weather service gets the middle of the square. The place list is read in pieces of about 12 by 17 miles, by our server. |
+| **Not passed on** | No map or address service gets it. The weather service gets the middle of the square. The place list is read in pieces of about 12 by 17 miles, by our server, which keeps the last pieces it read in memory, with nobody's name. |
 | **Not kept by the apps** | Held in memory until the screen closes. Not in crash reports, not in the web's offline storage. |
 
 **Ask Pantopus is different.** What someone types there is kept in their conversation until they delete it. So **never show that sentence under a question typed to Ask Pantopus**, and don't put a given place into the box for them (section 8).
