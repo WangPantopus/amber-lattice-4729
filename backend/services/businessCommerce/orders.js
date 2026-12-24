@@ -1315,6 +1315,13 @@ async function dashboardKeys(businessUserId, perms = {}) {
   const read = await settingsOf.read(businessUserId);
   const out = { commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }) };
   if (perms.orders) out.pending_orders_count = await events.pendingCount(businessUserId);
+  // "1 refund asked for", for staff who may refund (orderHelp.js); nothing while none is.
+  if (perms.orders && perms.settings?.money) {
+    const help = require('./orderHelp');
+    const asked = await help.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
+      .catch((err) => { logger.warn('order_help.count_unread', { businessUserId, error: err.message }); return []; });
+    if (asked.length) out.refund_asks = { count: asked.length, line: help.countWords(asked.length), order_id: asked[0].order.id };
+  }
   return out;
 }
 

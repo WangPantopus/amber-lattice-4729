@@ -15,6 +15,13 @@ Anything that changes after this page is agreed is listed here with its date and
   - **`cancel_line` stays** for the whole checkout, also when the bag is changed (section 5).
   - **Only places the checkout itself offers** are suggested (4.3).
   - **A dish that was taken off the menu** has no name any more: "That isn't available any more" (section 5).
+- **December 24, while building sections 6 to 9.** Fields that say what the page only described:
+  - **Every button is in `actions`, with its kind** (7.3, section 8): `ask_refund`, `tell_shop`, `take_back_refund`, `write_to_pantopus` for the customer, `refund` and `decline_refund` for the shop, and the two of a booking's new time. "Write to Pantopus" carries `about`, the words for the form: "Order P-1042".
+  - **`refund_ask` is missing** when nobody asked anything about an order, and for someone who may not refund. It is `null` after a request was taken back.
+  - **`refund_note`** on `refund_ask`: "A full refund cancels this order.", or `null`.
+  - **Business Home** reads `refund_asks` from the dashboard: `{ "count", "line", "order_id" }`. It is missing while nobody waits.
+  - **Two weeks after a refund** the title says "Your $6.25 was refunded" instead of "is coming back".
+  - **Each answer to a new time** carries `booking`, as My bookings shows it, also when it refuses. If the time was taken, the business is told too, and the suggestion is gone.
 
 ---
 
@@ -212,7 +219,7 @@ A button on the order's page, once the shop has accepted the order. `help` on th
 |---|---|
 | `state` | See 7.2 |
 | `title`, `line`, `facts` | The words for that state |
-| `reasons` | The choices: `{ "key", "label", "words" }[]` |
+| `reasons` | The choices: `{ "key", "label", "words" }[]`. Empty when there is nothing left to send. `words` is `null` for the person's own. |
 | `ask` | With `can_ask`: `{ "title": "Ask for your $6.25 back?", "line": "Mill Café decides", "seen_by": "Only Mill Café sees this", "after": "We'll tell you when they answer" }`. Before pickup the `line` is "Mill Café decides. If they agree, your order is canceled." |
 | `told_line` | "Mill Café has your note" once one was sent, or `null` |
 | `answer_by` | time or `null` |
@@ -255,10 +262,19 @@ The answer is the whole order. "Take it back" is `DELETE /api/orders/{id}/help`,
 - **The time to answer is a real limit.** A shop can refund a card only until it is paid out. So a request ends an hour before that, and the screen says when. If the shop refunds in that last hour after all, the money is read first and the state is `agreed`.
 - **Paid wholly with a gift card:** there is no payout and nothing for Stripe to confirm. The shop has seven days to answer, and its yes is `on_gift_card` at once. Paid partly with one: the two amounts are named apart.
 - **A refund that fails at Stripe at once** goes back to `asked`, or to `no_answer` when the time is over. The shop is told, and can try again.
-- **A refund that is confirmed and then sent back by the bank** is not noticed today: the money code keeps the first final word. **That has to be repaired first, on its own,** or "is coming back" can stay untrue for good.
+- **A refund that is confirmed and then sent back by the bank** is noticed since December 24, by a repair of its own. The team repays it by hand, and then the state goes on to `coming_back`.
 - **"Write to Pantopus"** opens the app's own feedback form with the order's number in it. Nothing is sent before the person sends it. That form is an email to the team.
 
-### 7.3 When it can't be done
+### 7.3 The buttons
+
+| `kind` | Label | What the app does |
+|---|---|---|
+| `ask_refund` | "Ask for a refund" | Sends the choice with `"ask": true` |
+| `tell_shop` | "Just let them know" | Sends it with `"ask": false`. Gone once a note was sent. |
+| `take_back_refund` | "Take it back" | `DELETE …/help`. `id` is the order. |
+| `write_to_pantopus` | "Write to Pantopus" | Opens the feedback form with `about` in it: "Order P-1042" |
+
+### 7.4 When it can't be done
 
 Every answer that refuses carries the order as it stands, so the app shows that.
 
@@ -278,17 +294,25 @@ Every answer that refuses carries the order as it stands, so the app shows that.
 
 In Business Mode, on the order and in its list. Only for people on the team who may refund.
 
-**The order gets** `refund_ask`: `{ "state", "title": "Maya asks for $6.25 back", "words", "line": "Answer by Saturday at 6:45 AM", "note_only": false }`, or `null`.
+**The order gets** `refund_ask`: `{ "state", "title": "Maya asks for $6.25 back", "words", "line": "Answer by Saturday at 6:45 AM", "note_only": false, "refund_note", "actions" }`. It is missing or `null` when there is nothing to show.
+
+| `state` | What it says |
+|---|---|
+| `asked` | As above, with both buttons |
+| `agreed` | "The refund is going through." No buttons. |
+| `said_no` | "You said no to a refund" · "You wrote: …" |
+| `no_answer` | "Maya asked for $6.25 back" · "It wasn't answered in time." |
+| `told` | "A note from Maya", with `note_only: true` |
 
 | Button | What it sends |
 |---|---|
-| **"Refund $6.25"** | The refund the shop has today, `POST …/orders/{id}/refund`, in its own sheet. Any part may be given instead. Before pickup the sheet says: "A full refund cancels this order." |
-| **"We can't refund this"** | `POST /api/businesses/{business}/orders/{id}/refund-ask/decline`, with an optional `note` of up to 200 letters. The customer sees it. |
+| **"Refund $6.25"** (`refund`, with `amount_cents`) | The refund the shop has today, `POST …/orders/{id}/refund`, in its own sheet. Any part may be given instead. Before pickup the sheet says: "A full refund cancels this order." |
+| **"We can't refund this"** (`decline_refund`) | `POST /api/businesses/{business}/orders/{id}/refund-ask/decline`, with an optional `note` of up to 200 letters. The customer sees it. |
 
 - **Two of the team at once:** a refund wins over a no. A no after a refund was made, or after the request ended, answers `409 ALREADY_ANSWERED` with the order. Each step is one write that holds only if nothing changed since.
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
-- **Business Home** gets one more line: "1 refund asked for".
+- **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard, with `order_id` of the one that ends first).
 - The team is told once when it comes, and once more a day before it ends.
 
 ---
@@ -306,12 +330,14 @@ A business can already suggest another time for a booking, on the server. Needs 
 | `facts` | "Clearwater Gutters suggested it" · "It was Thursday, March 4 at 9:00 AM" · "$145, the same price" |
 | `nothing_line` | "If you do nothing, it stays on Thursday." |
 | `start_at` | the suggested time |
+| `actions` | "Take Monday" (`booking_new_time_yes`) and "Keep Thursday" (`booking_new_time_no`), each with `booking_id` and `start_at`. On one day they name the hours; a week or more apart on the same weekday, the dates. |
 
-The buttons are "Take Monday" and "Keep Thursday": `POST /api/scheduling/my-bookings/{id}/new-time` with `{ "start_at", "accept": true }` or `false`.
+Both send `POST /api/scheduling/my-bookings/{id}/new-time` with `{ "start_at", "accept": true }` or `false`. The answer is `{ "booking" }`, as the list shows it, and a refusal carries it too. A second tap on the same yes is answered like the first.
 
 - **`409 NEW_TIME_CHANGED`:** the business has changed or withdrawn it since. The answer goes through only for the time that was on the screen. Read again.
 - **`409 TIME_TAKEN`:** someone else has it now. "That time was just taken. Your booking stays on Thursday."
-- **"Keep Thursday" tells the business.** Today a no reaches nobody.
+- **"Keep Thursday" tells the business.** Today a no reaches nobody. It is told too when a yes came too late.
+- **Only for a business's bookings**, and only until either time has passed.
 - **Not said:** the weather, unless the business wrote it. "See other days" is left out, because a business suggests one time.
 
 Crew days have their own page for a new day, with the price and until when to answer. They stay as they are.

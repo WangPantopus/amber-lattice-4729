@@ -30,6 +30,8 @@ const takingCare = require('./takingCare');
 const { todaysIdea, ideasOn } = require('../ideas');
 const week = require('../week');
 const homeAsks = require('../homeAsks');
+const orderHelp = require('../businessCommerce/orderHelp');
+const newTime = require('../scheduling/newTime');
 const { zoneFor, inZone, iso, daysFrom, clock, dayWords, dayAndTime, capital, fullClock } = require('./plainTimes');
 
 // The five steps of 07-ui-design-spec.md section 4.
@@ -54,7 +56,7 @@ const LINKS = [
   ['task', /^pantopus:\/\/homes\/[^/]+\/tasks\//], ['home_members', /^pantopus:\/\/homes\/[^/]+\/members/],
   ['notifications', /^pantopus:\/\/notifications/], ['connections', /^pantopus:\/\/connections/],
   ['assistant', /^pantopus:\/\/assistant/], ['post', /^pantopus:\/\/posts\//], ['dispatch', /^pantopus:\/\/dispatch\//],
-  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/businesses\/[^/]+\/orders$/],
+  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/]+\/orders|\/[^/]+\/orders\/[^/]+)$/],
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
   ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
 ];
@@ -216,6 +218,44 @@ async function businessOrderItems(read) {
   });
 }
 
+/** Refunds a customer asked for, for each business where the person may give one and runs the orders. */
+async function refundAskItems(read) {
+  const seats = await businessSeats(read);
+  if (!seats.length) return [];
+  const waiting = await orderHelp.waitingAt(seats.map((seat) => seat.id), read.now.toMillis());
+  const mine = seats.filter((seat) => waiting.has(seat.id));
+  const allowed = await Promise.all(mine.map(async (seat) => {
+    const acting = await Promise.all(['finance.manage', 'orders.manage'].map((permission) => actingForBusiness({ businessUserId: seat.id, actorUserId: read.userId, permission })));
+    if (acting.some((one) => !one.ok && ![403, 404].includes(one.status))) throw new Error('Refund access check failed');
+    return acting.every((one) => one.ok);
+  }));
+  return mine.filter((_, i) => allowed[i]).map((seat) => {
+    const asked = waiting.get(seat.id);
+    const until = inZone(asked[0].request.due_at, read.timeZone);
+    const link = asked.length === 1 ? `pantopus://business/${seat.id}/orders/${asked[0].order.id}` : `pantopus://businesses/${seat.id}/orders`;
+    return {
+      id: `refund_asked:${seat.id}`, type: 'refund_asked', step: STEP.waiting, closes: true, title: `${orderHelp.countWords(asked.length)} at ${seat.name}`,
+      subtitle: null, line: `Answer by ${byWords(until, read.now)}`, deadline: until, hideAfter: inZone(asked[asked.length - 1].request.due_at, read.timeZone),
+      link, subject: { type: 'business', id: seat.id }, actions: [open(asked.length === 1 ? 'See the order' : 'See the orders', link)],
+    };
+  });
+}
+
+const REFUND_ANSWERS = {
+  said_no: (name) => `${name} said no to a refund`, no_answer: (name) => `${name} didn't answer about a refund`, sent_back: () => "Your bank didn't take a refund",
+};
+
+/** What became of a refund the person asked for, for a day: a no, no answer, or money the bank sent back. */
+async function refundAnswerItems(read) {
+  return (await orderHelp.answersFor(read.userId, read.now.toMillis())).map(({ order, name, state, cents, at }) => {
+    const link = `pantopus://order/${order.id}`;
+    return {
+      id: `order_help:${order.id}`, type: 'order_help', step: STEP.waiting, title: REFUND_ANSWERS[state](name), subtitle: money(cents), line: null,
+      deadline: null, hideAfter: inZone(at, read.timeZone).plus({ days: 1 }), link, subject: { type: 'order', id: order.id }, actions: [open('See the order', link)],
+    };
+  });
+}
+
 /** The person's own orders ready to pick up: up to two on their own, more as one. */
 async function readyOrderItems(read) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, order_number, ready_at, business:business_user_id(name, username)')
@@ -281,13 +321,15 @@ async function answerItems(read) {
       actions: [open(quotes.length === 1 ? 'See the quote' : 'See the quotes', link)],
     });
   }
-  for (const item of items.filter((one) => one.kind === 'booking' && one.action?.key === 'answer_new_time')) {
+  const suggested = items.filter((one) => one.kind === 'booking' && one.action?.key === 'answer_new_time');
+  const answers = await newTime.actionsFor(read.account, suggested.map((item) => item.id));
+  for (const item of suggested) {
     const link = 'pantopus://activity?tab=bookings';
     const start = item.starts_at ? inZone(item.starts_at, read.timeZone) : null;
     out.push({
       id: `booking_new_time:${item.id}`, type: 'booking_new_time', step: STEP.waiting, closes: true,
       title: `New time for ${clip(item.title, 60) || 'your booking'}`, subtitle: joined(clip(item.detail_text, 80), clip(item.business?.name, 50)),
-      line: null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id }, actions: [open('See the new time', link)],
+      line: null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id }, actions: [...(answers.get(item.id) || []), open('See the new time', link)],
     });
   }
   return out;
@@ -462,6 +504,8 @@ async function needsYouToday({ user, homeId = null, opens = null, deviceZone = n
   const sources = [
     ['business_orders', businessOrderItems],
     ['orders', readyOrderItems],
+    ['refunds_asked', refundAskItems],
+    ['refund_answers', refundAnswerItems],
     ['plans', plans ? carried(old.planItems) : null],
     ['tasks', taskItems],
     ['bills', billItems],

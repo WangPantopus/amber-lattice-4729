@@ -452,6 +452,34 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
 }
 
 /**
+ * What became of a new time the business suggested, to its people: the customer keeps the old one, or said yes and the time
+ * was gone (`taken`). A yes that moved the booking is told as any move is. `booking`: as it was before the answer.
+ */
+async function notifyNewTimeAnswer({ booking: given, taken }) {
+  try {
+    const { booking } = await withCurrentTeam(given, { orOwners: true });
+    const { data: eventType } = await supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle();
+    const eventName = serviceNameOf(booking, eventType) || 'Appointment';
+    const who = booking.invitee_name || 'The customer';
+    const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || 'UTC');
+    const people = [...new Set([...await appRecipients(booking.host_user_id), ...await appRecipients(booking.owner_user_id)])];
+    for (const userId of people) {
+      if (!(await notifyPrefs.hostWants(userId, 'rescheduled'))) continue;
+      await notifyAppUser(userId, {
+        type: 'booking_rescheduled',
+        title: taken ? `The new time was taken: ${eventName}` : `New time declined: ${eventName}`,
+        body: taken ? `${who} said yes, but it isn't free any more. It stays ${when}.` : `${who} keeps ${when}.`,
+        link: hostBookingLink(booking),
+        metadata: { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reschedule_answered' },
+        idempotencyKey: `booking-new-time:${booking.id}:${Date.parse(booking.proposed_start_at)}:${taken ? 'taken' : 'no'}:${userId}`,
+      });
+    }
+  } catch (err) {
+    logger.error('[bookingNotifyService] notifyNewTimeAnswer failed', { error: err.message, bookingId: given && given.id });
+  }
+}
+
+/**
  * Reminder fan-out (called by the bookingReminders cron). Sends to host (app) and invitee
  * (app or email), respecting the email suppression list for non-user invitees.
  */
@@ -627,4 +655,4 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   }
 }
 
-module.exports = { notifyBookingEvent, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
