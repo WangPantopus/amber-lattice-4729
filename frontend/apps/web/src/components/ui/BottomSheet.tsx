@@ -17,6 +17,8 @@ interface BottomSheetProps {
   overTable?: boolean;
   /** Fills a window with little height (200% zoom, a phone on its side), where a sheet would leave no room for its words. */
   fill?: boolean;
+  /** More of the window than usual, for a sheet whose button comes after what has to be read first. */
+  tall?: boolean;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -49,6 +51,7 @@ export default function BottomSheet({
   labelledBy,
   overTable = false,
   fill = false,
+  tall = false,
 }: BottomSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -168,7 +171,7 @@ export default function BottomSheet({
           </div>
         )}
 
-        <div className={`p-4 overflow-y-auto ${fill ? 'h-full' : 'max-h-[70vh]'}`}>{children}</div>
+        <div className={`p-4 overflow-y-auto ${fill ? 'h-full' : tall ? 'max-h-[84dvh]' : 'max-h-[70vh]'}`}>{children}</div>
 
         {footer && (
           <div className="px-5 py-3 border-t border-app">{footer}</div>

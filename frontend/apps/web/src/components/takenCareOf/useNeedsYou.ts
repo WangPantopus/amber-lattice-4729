@@ -67,6 +67,8 @@ export interface NeedsYou {
   /** The group being told, on the sheet over the page (contract 15, section 4). */
   telling: Tell | null;
   closeTelling: () => void;
+  /** The group has been told: what needs them next may lead now. */
+  told: () => void;
   /** The task that can still be undone. */
   undoing: { title: string } | null;
   undo: () => void;
@@ -186,6 +188,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   // ── Buttons ──
   const [telling, setTelling] = useState<Tell | null>(null);
   const closeTelling = useCallback(() => setTelling(null), []);
+  const told = useCallback(() => { act(); void refetch(); }, [act, refetch]);
   const [busy, setBusy] = useState<string | null>(null);
   const showPickupDays = useCallback(() => {
     if (onPickupDays) { onPickupDays(); return; }
@@ -269,6 +272,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     takingCare: latest?.taking_care ?? null,
     telling,
     closeTelling,
+    told,
     undoing: undoing ? { title: undoing.title } : null,
     undo,
     settling,

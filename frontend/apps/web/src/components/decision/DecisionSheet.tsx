@@ -41,7 +41,7 @@ export default function DecisionSheet({ opened, onClose }: { opened: Opened; onC
     onKeyDownCapture: (event: KeyboardEvent) => settling.onKeyDownCapture(event),
   };
   return (
-    <BottomSheet open={!!opened} onClose={close} labelledBy={id} fill={short}>
+    <BottomSheet open={!!opened} onClose={close} labelledBy={id} fill={short} tall>
       <div {...guard}>
         <div className={short ? 'flex' : 'pointer-events-none relative z-10 -mb-9 max-[260px]:mb-0 -mr-1 -mt-3 flex [&>*]:pointer-events-auto'}>
           <button type="button" aria-label="Close" onClick={onClose} className={`ml-auto flex h-11 w-11 items-center justify-center rounded-full text-app-text-secondary hover:bg-app-hover ${FOCUS}`}><X aria-hidden className="h-5 w-5" /></button>

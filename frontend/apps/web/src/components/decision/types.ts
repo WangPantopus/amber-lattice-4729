@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Look } from '@/components/takenCareOf/parts';
 
 /** A fact that matters before saying yes: the time, the price, who sees it, what can't be undone. */
-export interface Fact { icon: LucideIcon; title: string; line?: string }
+export interface Fact { icon: LucideIcon; title: string; line?: string; /** Said, without the weight of the others. */ quiet?: boolean }
 
 export interface DecisionButton {
   label: string;

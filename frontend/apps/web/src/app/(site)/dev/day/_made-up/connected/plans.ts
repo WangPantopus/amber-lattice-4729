@@ -22,10 +22,13 @@ const tell = (about: string): planMessages.PlanTell => ({
 /** How the made-up server behaves, by the screen's name. */
 export function tellServer(mode: string): Pretend {
   let tries = 0;
+  let reads = 0;
   return ({ method, path, query }): Answer => {
     if (method === 'GET' && path.endsWith(`/api/plans/${PLAN}/tell`)) {
       if (mode === 'tell-closed') return { status: 409, json: { error: 'This plan is over.', message: 'This plan is over.', code: 'CHAT_CLOSED' } };
       if (mode === 'tell-no-page') return { status: 503, json: { error: 'Unavailable' } };
+      reads += 1;
+      if (mode === 'tell-then-over' && reads > 1) return { status: 409, json: { error: 'This plan is over.', message: 'This plan is over.', code: 'CHAT_CLOSED' } };
       const page = tell(query.get('about') ?? 'weather');
       return { json: mode === 'tell-nobody' ? { ...page, goes_to: { count: 0, line: 'Nobody is in yet, so there is no one to tell.', names: null }, not_reached: null, actions: page.actions.slice(1) } : page };
     }

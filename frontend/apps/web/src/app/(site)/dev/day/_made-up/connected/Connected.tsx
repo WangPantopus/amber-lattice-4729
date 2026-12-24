@@ -15,7 +15,7 @@ import { forecastRows, friendPlan, PLAN, tellServer } from './plans';
 export const CONNECTED: [string, string][] = [
   ['tell', 'Telling the group, from the forecast'], ['tell-table', 'Telling the group: the table fell through'], ['tell-nobody', 'Telling the group: nobody is in yet'],
   ['tell-lost', 'Telling the group: the first two tries are lost'], ['tell-refused', 'Telling the group: the chat has just closed'], ['tell-closed', 'Telling the group: the plan is over'], ['tell-no-page', 'Telling the group: it couldn’t be read'],
-  ['forecast', 'Taken care of, with forecast rows'], ['friend', 'A friend’s page after a change'],
+  ['tell-then-over', 'Telling the group: over when it is opened again'], ['forecast', 'Taken care of, with forecast rows'], ['friend', 'A friend’s page after a change'], ['friend-email', 'A friend’s page: an email is needed first'],
 ];
 
 /** Draws only once the made-up server answers, so nothing it should catch reaches a real one. */
@@ -51,14 +51,15 @@ function Forecast() {
   );
 }
 
-function Friend() {
+function Friend({ needsEmail }: { needsEmail: boolean }) {
   const [state, setState] = useState<'asked' | 'in' | 'cant'>('asked');
   const server = useMemo<Pretend>(() => ({ method, path, body }) => {
     if (method !== 'PATCH' || !path.endsWith(`/api/public/plans/${PLAN}/answers/mine`)) return undefined;
+    if (needsEmail && !body.email) return { status: 422, json: { error: 'validation', field: 'email', message: 'That email doesn’t look right.' } };
     // The real page is read again after this answer; here it changes by itself.
     setTimeout(() => setState(body.answer === 'cant' ? 'cant' : 'in'), 900);
     return { json: { state: body.answer, has_key: true } };
-  }, []);
+  }, [needsEmail]);
   return (
     <With server={server}>
       <main className="mx-auto max-w-[480px] px-4 py-8">
@@ -71,6 +72,6 @@ function Friend() {
 export default function Connected({ id }: { id: string }) {
   if (id.startsWith('tell')) return <TellScreen key={id} mode={id} />;
   if (id === 'forecast') return <Forecast />;
-  if (id === 'friend') return <Friend />;
+  if (id.startsWith('friend')) return <Friend needsEmail={id === 'friend-email'} />;
   return <main className="p-8"><ul className="space-y-2">{CONNECTED.map(([name, words]) => <li key={name}><Link href={`/dev/day/connected/${name}`} className="text-primary-600 hover:underline">{words}</Link></li>)}</ul></main>;
 }
