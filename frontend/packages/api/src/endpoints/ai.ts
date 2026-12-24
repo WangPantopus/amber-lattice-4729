@@ -448,6 +448,10 @@ export interface NeedsYouToday {
   taking_care: { count: number; paused: boolean; line: string | null } | null;
   /** With `finding_things` on, when nothing needs the person: one plan or event soon. */
   idea?: Idea | null;
+  /** With `home_while_away` on. While away: one line about home, which only this person may see. */
+  away?: { title: string; line: string; link: string; private: true } | null;
+  /** This device tells another time than home does. */
+  home_clock?: { time_zone: string; label: string; times_line: string } | null;
 }
 
 /** This device's time zone: used only for a person whose home or place Pantopus doesn't know. */

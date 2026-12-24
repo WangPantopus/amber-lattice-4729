@@ -79,6 +79,7 @@ export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameChec
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
 export * as tableRequests from './endpoints/tableRequests'; // Asking a café for a table, and its answers (contract 15; off unless the server says)
+export * as homeAway from './endpoints/homeAway'; // Home while you're away (contract 16; off unless the server says)
 export * as planMessages from './endpoints/planMessages'; // Telling a plan's group about the forecast (contract 15; off unless the server says)
 export * as support from './endpoints/support'; // Writing to the team
 export * as businesses from './endpoints/businesses';       // Business profiles
@@ -464,7 +465,7 @@ export type {
   ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileLinkPiece, ProfileShareLink, ProfileMark,
   ProfileLinkCard, ProfileLinkSignIn, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
-  ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
+  ProfileCircleRead, ProfileCircleGroup, ProfileCover, ProfileCoverFrame, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
   ProfileMet, ProfileHandshakeThem, ProfileDistance, ProfileAskBox, ProfileAskAnswer,
 } from './endpoints/profilePage';
 export type { RecordWatch, RecordWatchEvaluation } from './endpoints/recordWatch';
