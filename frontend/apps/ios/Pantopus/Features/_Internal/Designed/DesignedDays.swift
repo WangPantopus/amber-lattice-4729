@@ -172,9 +172,13 @@ enum DesignedDays {
         title: "Riverfront loop",
         line: "An 18-minute walk. Free. It starts 4 minutes away.",
         path: [
-            OneAnswer.Point(latitude: 45.6215, longitude: -122.6790), OneAnswer.Point(latitude: 45.6219, longitude: -122.6745),
-            OneAnswer.Point(latitude: 45.6200, longitude: -122.6738), OneAnswer.Point(latitude: 45.6196, longitude: -122.6772),
-            OneAnswer.Point(latitude: 45.6215, longitude: -122.6790)
+            OneAnswer.Point(latitude: 45.6226, longitude: -122.6800),
+            OneAnswer.Point(latitude: 45.6236, longitude: -122.6785),
+            OneAnswer.Point(latitude: 45.6238, longitude: -122.6755),
+            OneAnswer.Point(latitude: 45.6231, longitude: -122.6737),
+            OneAnswer.Point(latitude: 45.6223, longitude: -122.6750),
+            OneAnswer.Point(latitude: 45.6224, longitude: -122.6776),
+            OneAnswer.Point(latitude: 45.6226, longitude: -122.6800)
         ],
         yes: "Take me there",
         another: "Another idea"
