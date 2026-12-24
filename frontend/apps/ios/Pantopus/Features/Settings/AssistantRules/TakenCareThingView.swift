@@ -81,7 +81,7 @@ struct TakenCareThingView: View {
     }
 
     private func lately(_ times: [AITakenCareRowDTO.Time]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             Text(TakenCareSentences.lately)
                 .scaledFont(18, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
@@ -283,7 +283,7 @@ struct TakenCareEarlierView: View {
         VStack(spacing: Spacing.s0) {
             TakenCareTopBar(title: TakenCareSentences.earlier, onBack: onBack)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: Spacing.s0) {
                     ForEach(days) { day in
                         TakenCareHeading(title: day.title)
                         PlaceGroupSurface(horizontalPadding: Spacing.s4) {

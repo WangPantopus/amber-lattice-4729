@@ -73,28 +73,24 @@ struct TakenCareRow: View {
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s0))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s2))
         layout {
-            Button(action: onOpen) {
-                HStack(alignment: .center, spacing: Spacing.s3) {
-                    if !typeSize.isAccessibilitySize { picture }
-                    words
-                    if opens, button == nil {
-                        Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
-                            .accessibilityHidden(true)
-                    }
+            if opens {
+                Button(action: onOpen) {
+                    content
+                        .contentShape(Rectangle())
+                        .pointerTextRowHover()
                 }
-                .padding(.vertical, Spacing.s3)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-                .pointerTextRowHover()
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+                .accessibilityIdentifier(identifier)
+            } else {
+                content
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(identifier)
             }
-            .buttonStyle(.plain)
-            .disabled(!opens)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isOpen ? .isSelected : [])
-            .accessibilityIdentifier(identifier)
             if let button {
                 Button(action: button.action) {
                     Text(button.title)
@@ -114,6 +110,19 @@ struct TakenCareRow: View {
                 .accessibilityIdentifier("\(identifier).button")
             }
         }
+    }
+
+    private var content: some View {
+        HStack(alignment: .center, spacing: Spacing.s3) {
+            if !typeSize.isAccessibilitySize { picture }
+            words
+            if opens, button == nil {
+                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, Spacing.s3)
+        .frame(minHeight: 48)
     }
 
     private var picture: some View {
@@ -155,7 +164,7 @@ struct TakenCareDivider: View {
 /// The page's shape before its first answer.
 struct TakenCareSkeleton: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             group(title: TakenCareSentences.comingUp, rows: [130, 150, 110, 170])
             group(title: TakenCareSentences.doneToday, rows: [120, 140])
         }
@@ -165,7 +174,7 @@ struct TakenCareSkeleton: View {
     }
 
     private func group(title: String, rows: [CGFloat]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             TakenCareHeading(title: title)
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(rows, id: \.self) { width in
@@ -176,7 +185,7 @@ struct TakenCareSkeleton: View {
                             Shimmer(width: width, height: 15, cornerRadius: Radii.sm)
                             Shimmer(width: width + 40, height: 12, cornerRadius: Radii.sm)
                         }
-                        Spacer(minLength: 0)
+                        Spacer(minLength: Spacing.s0)
                     }
                     .padding(.vertical, Spacing.s3)
                 }

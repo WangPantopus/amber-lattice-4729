@@ -179,7 +179,13 @@ extension NeedsYouNowModel {
         readNumber += 1
     }
 
-    /// The saved list at once, then the server's.
+    /// Being read now, or read a moment ago.
+    var isRecent: Bool {
+        isReading || readAt.map { Date().timeIntervalSince($0) < 3 } ?? false
+    }
+
+    /// The list from earlier in this session at once, then the server's. It names people and bills, so like the
+    /// notification list it is never kept on the phone: after a cold start it is read before it shows.
     func load(_ reason: Reason) async {
         guard account != nil else { return }
         let store = ScreenStore.store(for: api)
@@ -227,7 +233,6 @@ extension NeedsYouNowModel {
 
     /// An answer that comes by itself with another thing first waits: only the line under the one shown follows it.
     private func take(_ fresh: NeedsYouAnswer, reason: Reason) {
-        done.formIntersection(fresh.things.map(\.id))
         let first = fresh.things.first { !isGone($0) }
         if reason == .changed, let shown = lead, first?.id != shown.id {
             waiting = fresh
@@ -243,6 +248,8 @@ extension NeedsYouNowModel {
 
     private func put(_ next: NeedsYouAnswer) {
         waiting = nil
+        // Forgotten only with the list that still had them, or a thing done here would come back for a moment.
+        done.formIntersection(next.things.map(\.id))
         answer = next
         hideInTime()
     }

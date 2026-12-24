@@ -30,10 +30,10 @@ extension PlaceTodayDetailContent {
                     .placeColumn(.leading, order: 2)
                 underPicture(proxy: proxy)
                     .placeColumn(.leading, order: 3)
-                picture(proxy: proxy)
+                weatherInWords(proxy: proxy)
                     .placeColumn(.leading, order: 4)
             } else {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
                     advisories
                     picture(proxy: proxy)
                     underPicture(proxy: proxy)
@@ -53,7 +53,7 @@ extension PlaceTodayDetailContent {
     private func theDay(proxy: ScrollViewProxy) -> some View {
         hours(proxy: proxy)
             .placeColumn(.leading, order: 5)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             sunCard
             skyShare
             if let localBriefs = tab?.localBriefs {
@@ -61,7 +61,7 @@ extension PlaceTodayDetailContent {
             }
         }
         .placeColumn(.trailing, order: 6)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             if DispatchFlags.shared.isOn {
                 DispatchNeedEntry(homeId: vm.calendarHomeId)
                     .padding(.top, houseOn ? 0 : Spacing.s3)
@@ -83,12 +83,12 @@ extension PlaceTodayDetailContent {
     /// Then the air, the ballot, setup, the full conditions and Ask.
     @ViewBuilder
     private func theHouse(proxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             airTile(proxy: proxy)
             goodDay
         }
         .placeColumn(.leading, order: 10)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             ballotWeek
             setup(proxy: proxy)
         }
@@ -121,6 +121,35 @@ extension PlaceTodayDetailContent {
         }
     }
 
+    /// At the largest text sizes the picture gives way to a sentence that grows with the rest: "45°, light rain. High 47°."
+    @ViewBuilder
+    private func weatherInWords(proxy: ScrollViewProxy) -> some View {
+        if let data = readyWeather {
+            Button { openConditions("todayFullForecast", proxy: proxy) } label: {
+                Text(Self.sentence(data))
+                    .scaledFont(17, weight: .medium)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 2)
+            .padding(.top, Spacing.s5)
+            .accessibilityHint("Shows the full forecast.")
+            .accessibilityIdentifier("today.weatherInWords")
+        } else {
+            picture(proxy: proxy)
+        }
+    }
+
+    private static func sentence(_ data: PlaceWeatherData) -> String {
+        let now = "\(Int(data.currentTempF.rounded()))\u{00B0}, \(data.conditionLabel.lowercased())."
+        guard let high = data.highF else { return now }
+        return "\(now) High \(Int(high.rounded()))\u{00B0}."
+    }
+
     /// The Ask bar, then the house's question while it applies.
     @ViewBuilder
     private func underPicture(proxy: ScrollViewProxy) -> some View {
@@ -138,7 +167,7 @@ extension PlaceTodayDetailContent {
     @ViewBuilder
     private func hours(proxy: ScrollViewProxy) -> some View {
         if let weather = vm.section(.weather, in: intel), let data = readyWeather {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
                 hoursAhead(data)
                 skyFooter(weather, proxy: proxy)
             }

@@ -21,7 +21,7 @@ struct TodayAskBar: View {
         Button(action: onAsk) {
             HStack(spacing: Spacing.s3) {
                 if !typeSize.isAccessibilitySize {
-                    AskPantopusGlyph(size: 20)
+                    Icon(.sparkles, size: 20, color: Theme.Color.magicInk)
                         .accessibilityHidden(true)
                 }
                 Text(words)
@@ -35,7 +35,7 @@ struct TodayAskBar: View {
             .padding(.vertical, Spacing.s3)
             .frame(minHeight: 50)
             .background(Theme.Color.appSurface, in: shape)
-            .overlay(shape.stroke(Theme.Color.magic.opacity(0.28), lineWidth: 1))
+            .overlay(shape.stroke(Theme.Color.magicInk.opacity(0.28), lineWidth: 1))
             .contentShape(shape)
             .pointerCardHover(cornerRadius: Radii.pill)
         }

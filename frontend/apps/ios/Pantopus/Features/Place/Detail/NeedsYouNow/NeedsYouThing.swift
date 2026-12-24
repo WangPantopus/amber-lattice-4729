@@ -107,6 +107,7 @@ struct NeedsYouAnswer: Equatable {
 
 // MARK: - From the server
 
+@MainActor
 extension NeedsYouThing {
     init(_ item: AINeedsYouTodayItemDTO, groups: [String: String]) {
         id = item.id
@@ -147,6 +148,7 @@ extension NeedsYouAct {
     }
 }
 
+@MainActor
 extension NeedsYouAnswer {
     /// Nil when the switch is off for this person: the server then gives the old answer.
     init?(_ response: AINeedsYouTodayResponse) {
@@ -222,9 +224,9 @@ struct NeedsYouLook: Equatable {
         case "dispatch_changed": amber(.alertCircle)
         case "dispatch_invite": business(.wrench)
         case _ where kind.hasPrefix("dispatch_"): business(.calendarCheck)
-        default: NeedsYouLook(.sparkles, Theme.Color.magic, Theme.Color.magicBg)
+        default: NeedsYouLook(.sparkles, Theme.Color.magicInk, Theme.Color.magicBg)
         }
     }
 
-    static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appSurfaceSunken)
+    static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
 }

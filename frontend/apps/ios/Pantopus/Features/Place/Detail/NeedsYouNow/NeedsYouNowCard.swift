@@ -24,7 +24,7 @@ struct NeedsYouNowCard: View {
     private static let besideRows = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             if let lead = model.lead {
                 heading
                 waiting(lead)
@@ -206,7 +206,7 @@ struct NeedsYouUnreadCard: View {
                         .padding(.horizontal, Spacing.s4)
                         .padding(.vertical, 10)
                         .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44)
-                        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .background(Theme.Color.appHover, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
@@ -261,7 +261,7 @@ struct TakingCareLine: View {
         Button(action: onOpen) {
             HStack(spacing: Spacing.s3) {
                 if !typeSize.isAccessibilitySize {
-                    Icon(isPaused ? .pause : .sparkles, size: 18, color: isPaused ? Theme.Color.appTextSecondary : Theme.Color.magic)
+                    Icon(isPaused ? .pause : .sparkles, size: 18, color: isPaused ? Theme.Color.appTextSecondary : Theme.Color.magicInk)
                         .accessibilityHidden(true)
                 }
                 Text(words)

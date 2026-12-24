@@ -69,7 +69,7 @@ struct NeedsYouPage: View {
 
     private func list(beside: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
                 if model.things.isEmpty { nothing }
                 ForEach(groups) { group in
                     if let title = group.title {

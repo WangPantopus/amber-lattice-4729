@@ -74,7 +74,7 @@ struct TodayNowSection: View {
     @State private var care = TakenCareOfViewModel()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
             NeedsYouNowCard(model: now.model, onOpen: now.open, onAct: now.act) { now.page = .needsYou }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
@@ -139,7 +139,9 @@ struct TodayNowUpdates: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .background: model.settle()
-                case .active where isOn && isKnown && tabs.selected == .today: Task { await model.load(.shown) }
+                // Coming back; not the app's first moment, when the list is being read already.
+                case .active where isOn && isKnown && tabs.selected == .today && !model.isRecent:
+                    Task { await model.load(.shown) }
                 default: break
                 }
             }

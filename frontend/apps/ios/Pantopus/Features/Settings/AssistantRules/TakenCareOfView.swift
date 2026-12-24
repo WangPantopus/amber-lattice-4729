@@ -150,7 +150,7 @@ struct TakenCareOfView: View {
 
     private func content(isBeside: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
                 if let page = viewModel.page {
                     if page.empty { empty } else { sections(page, isBeside: isBeside) }
                 } else if viewModel.couldNotRead {
@@ -193,7 +193,7 @@ struct TakenCareOfView: View {
             subcopy: TakenCareSentences.emptyLine,
             cta: EmptyState.CTA(title: TakenCareSentences.ask) { askTopic = .today(homeId: nil) },
             tint: Theme.Color.magicBg,
-            accent: Theme.Color.magic
+            accent: Theme.Color.magicInk
         )
         .padding(.top, Spacing.s16)
         .frame(maxWidth: .infinity)

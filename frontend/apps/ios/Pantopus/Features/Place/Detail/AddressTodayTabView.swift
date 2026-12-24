@@ -139,7 +139,8 @@ struct AddressTodayTabView: View {
 
     /// The home "Needs you" is told Today shows: its tasks due later are on "Coming up at home" already.
     private var shownHomeId: String? {
-        detail?.calendarHomeId
+        // Known before the day itself has loaded, so the list is asked for once, for the right home.
+        if case let .home(id)? = briefPlace { id } else { nil }
     }
 
     private var currentUserID: String? {

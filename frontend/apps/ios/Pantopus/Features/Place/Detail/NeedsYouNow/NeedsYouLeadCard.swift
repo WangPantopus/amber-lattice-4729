@@ -111,7 +111,7 @@ struct NeedsYouActs: View {
                 .padding(.vertical, Spacing.s3)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(
-                    act.isMain ? fill : Theme.Color.appSurfaceSunken,
+                    act.isMain ? fill : Theme.Color.appHover,
                     in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 )
                 .pointerLift(cornerRadius: Radii.lg)
@@ -171,7 +171,7 @@ struct NeedsYouWords: View {
             if large, let line = thing.line, !line.isEmpty {
                 Text(line)
                     .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.warningStrong)
+                    .foregroundStyle(Theme.Color.warning)
             }
         }
         .multilineTextAlignment(.leading)
