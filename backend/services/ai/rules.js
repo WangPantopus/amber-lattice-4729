@@ -142,6 +142,8 @@ const untilLabel = (config, endsMs) => `${lastBy(config, endsMs).toFormat('ccc, 
  * A weekly plan's `ends_at`: the start of its last game by `endsMs`, the date the card's Until shows, so the
  * rules list (which shows `ends_at`) says the same day. The run posts a game that starts at or before it.
  */
+/** The last date (ms) of a weekly plan that is kept going from now, or null for one without a valid slot. */
+const extendedTo = (config, now = Date.now()) => (validSlot(config) ? lastBy(config, now + WEEKS * WEEK_MS).toMillis() : null);
 const endsAtFor = (config, endsMs) => (validSlot(config) ? lastBy(config, endsMs).toUTC().toISO() : new Date(endsMs).toISOString());
 
 /**
@@ -1048,6 +1050,7 @@ module.exports = {
   eveningOf,
   memberPrefs,
   lastBy,
+  extendedTo,
   validSlot,
   KINDS,
   NOTICE_AHEAD_MS,

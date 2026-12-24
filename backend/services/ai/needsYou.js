@@ -58,9 +58,11 @@ async function namesOf(ids) {
 
 const RECONFIRM_WORDS = { time: 'new time', place: 'new place', both: 'new time and place' };
 
+const myPlans = async (user) => planService.listMine(await loadViewer(user));
+
 async function planItems(ctx) {
-  const viewer = await loadViewer(ctx.user);
-  const mine = await planService.listMine(viewer);
+  // Read once for a list that has more than one use for them (needsYouToday.js).
+  const mine = await (ctx.plans ? ctx.plans() : myPlans(ctx.user));
   const items = [];
   for (const card of mine.going || []) {
     if (!card.my_request?.reconfirm_needed) continue;
@@ -335,5 +337,5 @@ async function runNeedsYou(ctx) {
 module.exports = {
   needsYou, needsYouDefinition, runNeedsYou, ORDER,
   // For the simpler Today's own view (needsYouToday.js), which reads the same sources.
-  sources: { planItems, openTasks, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
+  sources: { myPlans, planItems, openTasks, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
 };
