@@ -131,9 +131,7 @@ struct ChatPlayMark: View {
 
     var body: some View {
         ZStack {
-            Image(systemName: "play.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(Color.white)
+            Icon(.play, size: 20, color: Color.white)
                 .frame(width: 46, height: 46)
                 .background(Color.black.opacity(0.5), in: Circle())
             if let length {
