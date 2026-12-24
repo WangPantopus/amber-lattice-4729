@@ -22,7 +22,7 @@ export const CONNECTED: [string, string][] = [
   ['tell-then-over', 'Telling the group: over when it is opened again'], ['forecast', 'Taken care of, with forecast rows'], ['friend', 'A friend’s page after a change'], ['friend-email', 'A friend’s page: an email is needed first'],
   ['ask-table', 'Asking a café for a table, for a plan'], ['ask-table-no-plan', 'Asking a café for a table, without a plan'], ['ask-table-cant', 'Asking a café: it’s too soon'], ['ask-table-lost', 'Asking a café: the first try is lost'],
   ...['asked', 'held', 'other_time', 'taken', 'said_no', 'no_answer', 'let_go', 'withdrawn', 'fell_through', 'gone'].map((state): [string, string] => [`table-${state}`, `Your table: ${state}`]),
-  ['table-moved', 'Your table: the café was faster'], ['table-lost-held', 'Your table: the first try is lost'],
+  ['table-moved', 'Your table: the café was faster'], ['table-lost-held', 'Your table: the first try is lost'], ['table-arrived-held', 'Your table: only the answer is lost'], ['table-soon-held', 'Your table: the hold ends while they look'], ['ask-table-limit', 'Asking a café: too many today'], ['cafe-one-arrived-asked', 'The café: only the answer is lost'],
   ['cafe-list', 'The café: its list'], ['cafe-empty', 'The café: nothing asked'], ['cafe-refused', 'The café: a role that may not'],
   ...['asked', 'held', 'other_time', 'taken', 'let_go', 'fell_through'].map((state): [string, string] => [`cafe-one-${state}`, `The café: ${state}`]), ['cafe-one-moved', 'The café: a colleague was faster'],
 ];

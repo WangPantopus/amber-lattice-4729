@@ -15,7 +15,9 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { dateFromToday, wallTime, zonedIso } from '@/components/quotes/zonedTime';
 import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
 import { TABLES_PATH } from '@/lib/takenCareOf';
-import { DID_NOT_SEND, statusOf, whyNot } from './moves';
+import { isRefusal, whyNot } from './moves';
+
+const MAYBE_ASKED = 'We don’t know yet if they were asked. Try again: they can’t be asked twice.';
 
 export interface TablePlace { id: string; name: string; time_zone: string }
 
@@ -40,7 +42,8 @@ export default function AskForTable({ businessId, name, places, className = '' }
 
   const [typed, setTyped] = useState<Partial<Wanted>>({});
   const place = places.find((one) => one.id === typed.placeId) ?? places[0];
-  const plan = typed.planId === null ? null : hosted.find((one) => one.id === typed.planId) ?? hosted[0] ?? null;
+  // What they typed stays: a plan that comes in later doesn't take its place.
+  const plan = typed.planId === null || (typed.planId === undefined && (typed.date || typed.time)) ? null : hosted.find((one) => one.id === typed.planId) ?? hosted[0] ?? null;
   const wanted = {
     date: typed.date ?? '', time: typed.time ?? '',
     people: typed.people ?? (plan ? Math.min(MOST, Math.max(FEWEST, plan.going_count + 1)) : FEWEST),
@@ -48,6 +51,8 @@ export default function AskForTable({ businessId, name, places, className = '' }
   const [step, setStep] = useState<{ ask: tableRequests.TableAsk; requestId: string; page: tableRequests.TablePreview } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** It may have arrived: until that is known, only the same request can go again, also after closing the sheet. */
+  const [maybe, setMaybe] = useState(false);
 
   const look = async () => {
     if (busy) return;
@@ -59,7 +64,7 @@ export default function AskForTable({ businessId, name, places, className = '' }
     try {
       setStep({ ask, requestId: crypto.randomUUID(), page: await tableRequests.previewTable(ask) });
     } catch (error) {
-      setProblem(statusOf(error) && (statusOf(error) as number) < 500 ? whyNot(error) : 'We couldn’t check that just now. Try again.');
+      setProblem(whyNot(error, 'We couldn’t check that just now. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -73,12 +78,13 @@ export default function AskForTable({ businessId, name, places, className = '' }
       router.push(`${TABLES_PATH}/${request.id}`);
       setOpen(false);
       setStep(null);
+      setMaybe(false);
       setTyped({});
     } catch (error) {
-      const words = whyNot(error);
-      setProblem(words);
-      // It can't be asked like this any more: back to the day and the time. One that may have arrived is only tried again.
-      if (words !== DID_NOT_SEND) setStep(null);
+      // A clear no: back to the day and the time.
+      const refused = isRefusal(error);
+      setMaybe(!refused);
+      if (refused) { setProblem(whyNot(error)); setStep(null); }
     } finally {
       setBusy(false);
     }
@@ -87,10 +93,10 @@ export default function AskForTable({ businessId, name, places, className = '' }
   const opened: Opened = !open ? null : step ? { kind: 'decision', view: {
     look: LOOKS.shop, title: step.page.title, line: step.page.line,
     facts: [{ icon: Eye, title: step.page.sees_line }, { icon: Clock, title: step.page.answer_line, line: step.page.then_line }],
-    warning: !isOnline ? 'You’re offline. No one is asked.' : problem ?? undefined,
+    warning: !isOnline ? 'You’re offline. No one is asked.' : maybe && !busy ? MAYBE_ASKED : undefined,
     yes: { label: `Ask ${name}`, disabled: !isOnline, working: busy ? 'Asking…' : undefined, onPress: () => { void send(); } },
-    others: [{ label: 'Change the time', disabled: busy || problem === DID_NOT_SEND, onPress: () => { setProblem(null); setStep(null); } }],
-    nothing: step.page.nothing_line,
+    others: [{ label: 'Change the time', disabled: busy || maybe, onPress: () => { setProblem(null); setStep(null); } }],
+    nothing: maybe || busy ? undefined : step.page.nothing_line,
   } } : { kind: 'other', name: 'when', body: (heading) => (
     <When heading={heading} name={name} places={places} place={place} hosted={hosted} plan={plan} wanted={wanted} busy={busy} offline={!isOnline} problem={problem}
       onChange={(change) => { setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
@@ -98,7 +104,7 @@ export default function AskForTable({ businessId, name, places, className = '' }
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className} data-testid="business-ask-table">Ask for a table</button>
-      <DecisionSheet opened={opened} onClose={() => { setOpen(false); setProblem(null); if (problem !== DID_NOT_SEND) setStep(null); }} />
+      <DecisionSheet opened={opened} onClose={() => { setOpen(false); setProblem(null); if (!maybe && !busy) setStep(null); }} />
     </>
   );
 }
@@ -109,8 +115,9 @@ function When({ heading, name, places, place, hosted, plan, wanted, busy, offlin
 }) {
   const id = useId();
   const words = (at: string, zone: string) => new Date(at).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone });
-  const now = new Date();
-  const elsewhere = wallTime(now, place.time_zone).time !== wallTime(now).time;
+  // On the chosen day: two places can change their clocks at different times.
+  const then = new Date(zonedIso(wanted.date, wanted.time || '12:00', place.time_zone) ?? Date.now());
+  const elsewhere = wallTime(then, place.time_zone).time !== wallTime(then).time;
   return (
     <form noValidate onSubmit={(event: FormEvent) => { event.preventDefault(); if (!offline) onNext(); }} className="space-y-5" data-testid="askTable.when">
       <h2 id={heading} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none max-[260px]:pr-0">Ask {name} for a table</h2>
@@ -142,9 +149,9 @@ function When({ heading, name, places, place, hosted, plan, wanted, busy, offlin
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span id={`${id}-people`} className="text-[15px] font-semibold text-app-text">How many people, with you?</span>
         <span role="group" aria-labelledby={`${id}-people`} className="flex items-center gap-1 rounded-xl border border-app-border-strong p-1">
-          <button type="button" aria-label="One fewer" disabled={wanted.people <= FEWEST} onClick={() => onChange({ people: wanted.people - 1 })} className={`grid h-11 w-11 place-items-center rounded-lg bg-app-surface-sunken text-app-text disabled:opacity-40 dark:bg-app-surface-raised ${FOCUS}`}><Minus aria-hidden className="h-4 w-4" /></button>
+          <button type="button" aria-label="One fewer" aria-disabled={wanted.people <= FEWEST} onClick={() => { if (wanted.people > FEWEST) onChange({ people: wanted.people - 1 }); }} className={`grid h-11 w-11 place-items-center rounded-lg bg-app-surface-sunken text-app-text aria-disabled:opacity-40 dark:bg-app-surface-raised ${FOCUS}`}><Minus aria-hidden className="h-4 w-4" /></button>
           <span aria-live="polite" className="w-10 text-center text-[17px] font-semibold tabular-nums text-app-text">{wanted.people}</span>
-          <button type="button" aria-label="One more" disabled={wanted.people >= MOST} onClick={() => onChange({ people: wanted.people + 1 })} className={`grid h-11 w-11 place-items-center rounded-lg bg-app-surface-sunken text-app-text disabled:opacity-40 dark:bg-app-surface-raised ${FOCUS}`}><Plus aria-hidden className="h-4 w-4" /></button>
+          <button type="button" aria-label="One more" aria-disabled={wanted.people >= MOST} onClick={() => { if (wanted.people < MOST) onChange({ people: wanted.people + 1 }); }} className={`grid h-11 w-11 place-items-center rounded-lg bg-app-surface-sunken text-app-text aria-disabled:opacity-40 dark:bg-app-surface-raised ${FOCUS}`}><Plus aria-hidden className="h-4 w-4" /></button>
         </span>
       </div>
       {offline || problem ? <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text">{offline ? 'You’re offline. No one is asked.' : problem}</p> : null}

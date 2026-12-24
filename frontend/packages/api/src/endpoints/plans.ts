@@ -194,7 +194,7 @@ export interface Detail extends Card {
   chat_open?: boolean;
   cancel_note?: string | null;
   /** For its host: the table asked for at a café, and what to ask once plan and table no longer match. */
-  table?: { request_id: string; line: string; ask: string | null } | null;
+  table?: { request_id: string; line: string; ask: string | null; /** "table_let_go", or "table_withdraw" while the café hasn't answered. */ kind?: string } | null;
 }
 
 export interface JoinRequest {

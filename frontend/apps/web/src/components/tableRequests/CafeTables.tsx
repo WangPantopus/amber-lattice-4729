@@ -22,11 +22,12 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { cafeTablesPath } from '@/lib/takenCareOf';
-import { cafeTablesKey, movedOn, statusOf, whyNot } from './moves';
-import { useEnd } from './TablePage';
+import { cafeTablesKey, DID_NOT_SEND, isRefusal, LOOK_AGAIN_MS, movedOn, statusOf, whyNot } from './moves';
 
 type Request = tableRequests.CafeTableRequest;
 const HOUR = 3_600_000;
+/** What each answer leads to; after "no" and "stop" it is gone from the list. */
+const LEADS_TO: Record<string, string | undefined> = { hold: 'held', other_time: 'other_time', take_back: 'fell_through' };
 const HEADING = 'cafe-table';
 const FIELD = `min-h-[52px] w-full rounded-xl border border-app-border-strong bg-app-surface px-4 text-[17px] text-app-text ${FOCUS}`;
 
@@ -41,7 +42,7 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   useEffect(() => { if (hydrated && !signedIn) router.replace(`/login?redirectTo=${encodeURIComponent(here)}`); }, [hydrated, signedIn, router, here]);
   const key = cafeTablesKey(businessId);
   const read = useQuery({
-    queryKey: key, queryFn: () => tableRequests.getCafeTables(businessId), enabled: signedIn, staleTime: 0, refetchOnWindowFocus: true,
+    queryKey: key, queryFn: () => tableRequests.getCafeTables(businessId), enabled: signedIn, staleTime: 0, refetchOnWindowFocus: true, refetchInterval: LOOK_AGAIN_MS,
     retry: (tries, error) => tries < 1 && ![403, 404].includes(statusOf(error) ?? 0),
   });
   const { refetch } = read;
@@ -60,6 +61,14 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
       take(await tableRequests.answerTable(businessId, request.id, what));
       return null;
     } catch (error) {
+      // Only the answer may have been lost: what is so now decides.
+      if (!isRefusal(error)) {
+        const list = await tableRequests.getCafeTables(businessId).catch(() => null);
+        if (!list) return DID_NOT_SEND;
+        client.setQueryData(key, list);
+        const found = list.requests.find((other) => other.id === request.id);
+        return (found?.state ?? undefined) === LEADS_TO[what.answer] ? null : DID_NOT_SEND;
+      }
       const now = movedOn<Request>(error);
       if (now) take(now);
       return whyNot(error);
@@ -73,7 +82,7 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   let body: ReactNode;
   if (refused) body = <p className="px-1 text-[15px] leading-6 text-app-text">Your role can’t open table requests. Ask the business owner for access.</p>;
   else if (!read.data) body = read.isError ? <CouldNotLoad title="Couldn’t load table requests" body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={again} testId="cafeTables.error" /> : <RowsWaiting rows={3} label="Loading table requests" />;
-  else if (requestId) body = one ? <OneRequest key={one.id} request={one} onAnswer={(what) => answer(one, what)} onEnd={again} /> : read.isFetching ? <RowsWaiting rows={2} label="Loading the request" /> : <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="cafeTables.gone">This request has ended.</p>;
+  else if (requestId) body = one ? <OneRequest key={one.id} request={one} onAnswer={(what) => answer(one, what)} /> : read.isFetching ? <RowsWaiting rows={2} label="Loading the request" /> : <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="cafeTables.gone">This request has ended.</p>;
   else body = <List requests={requests} hrefOf={(id) => `${list}/${id}`} />;
   return (
     <PageFrame title={requestId ? 'Table request' : 'Table requests'} back={requestId ? list : `/app/businesses/${businessId}/dashboard`} testId="cafeTables.screen">
@@ -88,7 +97,7 @@ export function List({ requests, hrefOf }: { requests: Request[]; hrefOf: (id: s
   const rest = requests.filter((one) => one.state !== 'asked');
   const rows = (some: Request[]) => <RowList>{some.map((one) => <Row key={one.id} look={LOOKS.shop} title={one.title} line={<>{one.line}<span className="block">{one.state === 'asked' ? one.answer_line ?? one.from : one.note ?? one.from}</span></>} href={hrefOf(one.id)} testId={`cafeTables.row.${one.state}`} />)}</RowList>;
   if (!requests.length) return <p className="px-1 text-[15px] leading-6 text-app-text-secondary" data-testid="cafeTables.empty">Nobody has asked for a table right now.</p>;
-  return <>{waiting.length ? <Section title="Waiting for you">{rows(waiting)}</Section> : null}{rest.length ? <Section title="Answered">{rows(rest)}</Section> : null}</>;
+  return <>{waiting.length ? <Section title="Waiting for you">{rows(waiting)}</Section> : null}{rest.length ? <Section title="Nothing to answer">{rows(rest)}</Section> : null}</>;
 }
 
 const local = (iso: string, zone: string) => { const { date, time } = wallTime(new Date(iso), zone); return `${date}T${time}`; };
@@ -96,7 +105,7 @@ const instant = (typed: string, zone: string) => zonedIso(typed.slice(0, 10), ty
 const clock = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
 
 /** One request, with its answers. */
-export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onAnswer: (what: tableRequests.CafeAnswer) => Promise<string | null>; onEnd: () => void }) {
+export function OneRequest({ request, onAnswer }: { request: Request; onAnswer: (what: tableRequests.CafeAnswer) => Promise<string | null> }) {
   const id = useId();
   const { isOnline } = useOnlineStatus();
   const zone = request.time_zone;
@@ -107,7 +116,6 @@ export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onA
   const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  useEnd(request.state === 'asked' ? request.at : null, onEnd);
 
   const acted = useRef(false);
   const said = `${step}|${request.state}|${request.title}|${request.note ?? ''}`;
@@ -139,11 +147,15 @@ export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onA
     const words = await onAnswer(what);
     setBusy(null);
     setProblem(words);
+    if (words) mine.current = false;
     if (!words) { setStep('answer'); setUntil(null); setChanging(false); }
   };
   const first = request.from.split(/[ ,]/)[0];
   const takeBack = async () => {
     if (await confirmStore.open({ title: `Tell ${first} you can’t hold it?`, description: 'You can’t hold it again after this.', confirmLabel: `Tell ${first}`, cancelLabel: 'Keep holding it', variant: 'destructive' })) await send('table_take_back', { answer: 'take_back' });
+  };
+  const sayNo = async () => {
+    if (await confirmStore.open({ title: `Tell ${first} you can’t?`, confirmLabel: `Tell ${first}`, cancelLabel: 'Not yet' })) await send('table_no', { answer: 'no' });
   };
   const stop = async () => {
     if (await confirmStore.open({ title: 'Stop getting requests like this?', description: 'Requests that wait are answered with “We can’t”. You can turn them on again in your ordering settings.', confirmLabel: 'Stop them', cancelLabel: 'Keep getting them', variant: 'destructive' })) await send('table_stop', { answer: 'stop' });
@@ -157,9 +169,10 @@ export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onA
   const hold = has('table_hold') || step === 'time' ? (
     <div className="flex items-start gap-3">
       <CalendarDays aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-text-secondary max-[260px]:hidden" />
-      {changing || !proposed ? (
+      {/* Also when the proposed end no longer fits: then it says why, and asks for another. */}
+      {changing || !proposed || !endFits ? (
         <div className="min-w-0 flex-1"><label htmlFor={`${id}-until`} className="mb-1.5 block text-[16px] font-semibold text-app-text">Hold it until</label>
-          <input id={`${id}-until`} type="datetime-local" step={900} value={until ?? (proposed ? local(proposed, zone) : '')} min={local(new Date(Date.now() + HOUR).toISOString(), zone)} max={local(table, zone)} onChange={(event) => { setUntil(event.target.value); setProblem(null); }} aria-invalid={!endFits} aria-describedby={endFits ? undefined : `${id}-wrong`} className={FIELD} />
+          <input id={`${id}-until`} autoFocus={changing} type="datetime-local" step={900} value={until ?? (proposed ? local(proposed, zone) : '')} min={local(new Date(Date.now() + HOUR).toISOString(), zone)} max={local(table, zone)} onChange={(event) => { setChanging(true); setUntil(event.target.value); setProblem(null); }} aria-invalid={!endFits} aria-describedby={endFits ? undefined : `${id}-wrong`} className={FIELD} />
           {endFits ? null : <p id={`${id}-wrong`} role="alert" className="mt-1.5 text-[14px] font-semibold text-app-text">At least an hour from now, and not after the table itself.</p>}</div>
       ) : (
         <p className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 text-[16px] font-semibold leading-6 text-app-text"><span className="min-w-0 break-words">Hold it until {holdLine ?? `${new Date(proposed).toLocaleDateString('en-US', { weekday: 'long', timeZone: zone })} at ${clock(proposed, zone)}`}</span>
@@ -181,7 +194,7 @@ export function OneRequest({ request, onAnswer, onEnd }: { request: Request; onA
     facts: [{ icon: Users, title: request.from }, ...(request.note ? [{ icon: Info, title: request.note }] : []), ...(request.state === 'asked' && request.answer_line ? [{ icon: Clock, title: request.answer_line }] : [])],
     extra: hold ?? undefined,
     yes: button('table_hold', () => { if (end) void send('table_hold', { answer: 'hold', until: end }); }, endFits ? {} : { disabled: true })[0] ?? button('table_take_back', () => { void takeBack(); }).map((one) => ({ ...one, plain: true }))[0],
-    others: [...button('table_other_time', () => goTo('time')), ...button('table_no', () => { void send('table_no', { answer: 'no' }); })],
+    others: [...button('table_other_time', () => goTo('time')), ...button('table_no', () => { void sayNo(); })],
     nothing: request.state === 'asked' ? request.nothing_line ?? undefined : undefined,
   };
   return (

@@ -52,6 +52,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   const laterKnown = settings.scheduled_pickup_enabled !== undefined;
   // Table requests (contract 15): the same.
   const tablesKnown = settings.table_requests_enabled !== undefined;
+  // Sent only when it was changed here: a colleague's "stop" is never undone by saving something else.
+  const [tablesBefore] = useState(settings.table_requests_enabled === true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
   const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblem(null); };
@@ -82,7 +84,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
       default_prep_minutes: prep, accept_timeout_minutes: timeout, pickup_instructions: draft.pickup.trim() || null,
       ...(money ? { prepaid_enabled: draft.prepaid_enabled, tax_rate_bps: Math.round(tax * 100), auto_accept_prepaid: draft.auto } : {}),
       ...(laterKnown ? { scheduled_pickup_enabled: draft.later } : {}),
-      ...(tablesKnown ? { table_requests_enabled: draft.tables } : {}),
+      ...(tablesKnown && draft.tables !== tablesBefore ? { table_requests_enabled: draft.tables } : {}),
       ...(laterKnown && draft.later ? { max_schedule_days: days, min_schedule_lead_minutes: lead, slot_interval_minutes: draft.slot, max_orders_per_slot: perSlot } : {}),
       ...(settings.sms_alert_available ? { sms_alert_enabled: draft.sms, sms_alert_phone_e164: phone } : {}),
     };
