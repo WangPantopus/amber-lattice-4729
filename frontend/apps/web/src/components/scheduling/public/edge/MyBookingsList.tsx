@@ -31,6 +31,7 @@ import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPay
 import { safeHttpUrl } from "@/lib/safeHttpUrl";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
+import NewTime from "@/components/scheduling/NewTime";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import {
@@ -398,6 +399,7 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
   }, [bookings]);
 
   const active = tab === "upcoming" ? upcoming : past;
+  const newTimes = (bookings ?? []).filter((b) => b.new_time);
 
   return (
     <div>
@@ -407,6 +409,25 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
           <div className="space-y-2.5">
             {bills.map((b) => (
               <Row key={b.id} booking={b} tz={tz} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* A business suggested another time: answered here, before anything else is looked at. */}
+      {!error && newTimes.length > 0 && (
+        <div className="mb-5">
+          <AttentionOverline>New time</AttentionOverline>
+          <div className="space-y-2.5">
+            {newTimes.map((b) => (
+              <NewTime
+                key={b.id}
+                booking={b}
+                onAnswered={() => {
+                  quietly.current = true;
+                  setReloadKey((k) => k + 1);
+                }}
+              />
             ))}
           </div>
         </div>

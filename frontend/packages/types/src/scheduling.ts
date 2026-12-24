@@ -376,6 +376,8 @@ export interface BookingAnswer {
 }
 
 export interface Booking extends Invitee {
+  /** Another time the business suggested, to take or not (contract 14, section 9). Every word is the server's. */
+  new_time?: { title: string; line: string; facts: string[]; nothing_line: string | null; start_at: string; yes?: string; no?: string } | null;
   id: string;
   owner_type: SchedulingOwnerType;
   owner_id: string;
