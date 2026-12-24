@@ -33,35 +33,40 @@ enum PlansListStow {
     static let animation = Animation.interpolatingSpring(stiffness: 300, damping: 32)
 
     /// Whether a swipe that ended here (and was heading for `predicted`) completes.
-    static func completes(translation: CGFloat, predicted: CGFloat) -> Bool {
+    static func completes(translation: CGFloat, predicted: CGFloat, flick: CGFloat = PlansListStow.flick) -> Bool {
         abs(translation) >= threshold || abs(predicted) >= threshold + flick
     }
 }
 
 extension View {
     /// A swipe to the left on this column puts the list away: `onChange` follows it (the distance moved left, 0 or
-    /// more), `onEnd` says whether it went far enough.
+    /// more), `onEnd` says whether it went far enough. Only where the list may stand beside the map (an iPad, an iPhone
+    /// Duo); `onPhones` and `flick` are for the side menu, which every iPhone swipes away too.
     func plansListSwipesAway(
         enabled: Bool,
+        onPhones: Bool = false,
+        flick: CGFloat = PlansListStow.flick,
         onChange: @escaping @MainActor (CGFloat) -> Void,
         onEnd: @escaping @MainActor (Bool) -> Void
     ) -> some View {
-        modifier(PlansListSwipeAway(enabled: enabled, onChange: onChange, onEnd: onEnd))
+        modifier(PlansListSwipeAway(enabled: enabled, onPhones: onPhones, flick: flick, onChange: onChange, onEnd: onEnd))
     }
 }
 
 private struct PlansListSwipeAway: ViewModifier {
     let enabled: Bool
+    let onPhones: Bool
+    let flick: CGFloat
     let onChange: @MainActor (CGFloat) -> Void
     let onEnd: @MainActor (Bool) -> Void
 
     /// Picked by the device, which never changes: a fold, a turn or putting the list away switches the swipe on and off
     /// and builds no screen again, so an open sheet and what is typed stay.
     func body(content: Content) -> some View {
-        if !WideLayout.mayBeBigScreen {
+        if !onPhones, !WideLayout.mayBeBigScreen {
             content
         } else if #available(iOS 18, *) {
-            content.gesture(PlansListLeftSwipe(isOn: enabled, onChange: onChange, onEnd: onEnd))
+            content.gesture(PlansListLeftSwipe(isOn: enabled, flick: flick, onChange: onChange, onEnd: onEnd))
         } else {
             content.simultaneousGesture(
                 DragGesture(minimumDistance: 20)
@@ -73,7 +78,8 @@ private struct PlansListSwipeAway: ViewModifier {
                         let horizontal = abs(value.translation.width) > abs(value.translation.height) * 1.5
                         onEnd(horizontal && value.translation.width < 0 && PlansListStow.completes(
                             translation: value.translation.width,
-                            predicted: value.predictedEndTranslation.width
+                            predicted: value.predictedEndTranslation.width,
+                            flick: flick
                         ))
                     },
                 including: enabled ? .all : .subviews
@@ -87,6 +93,7 @@ private struct PlansListSwipeAway: ViewModifier {
 @available(iOS 18, *)
 private struct PlansListLeftSwipe: UIGestureRecognizerRepresentable {
     let isOn: Bool
+    let flick: CGFloat
     let onChange: @MainActor (CGFloat) -> Void
     let onEnd: @MainActor (Bool) -> Void
 
@@ -115,7 +122,8 @@ private struct PlansListLeftSwipe: UIGestureRecognizerRepresentable {
         case .ended:
             let velocity = recognizer.velocity(in: recognizer.view).x
             // About where a flick would carry it: a quarter second at the speed it was let go.
-            onEnd(isOn && moved < 0 && PlansListStow.completes(translation: moved, predicted: moved + velocity * 0.25))
+            let predicted = moved + velocity * 0.25
+            onEnd(isOn && moved < 0 && PlansListStow.completes(translation: moved, predicted: predicted, flick: flick))
         case .cancelled, .failed:
             onEnd(false)
         default:

@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, MessageCircle, Users } from 'lucide-react';
 import { blocks, plans } from '@pantopus/api';
+import SavePlanButton from '@/components/saved/SavePlanButton';
 import { KindGlyph, kindColors } from '@/components/plans/planKind';
 import {
   buttonClass,
@@ -153,6 +154,7 @@ export default function PlanPage() {
           {plan.spots_left} {plan.spots_left === 1 ? 'spot' : 'spots'} left
           {plan.audience === 'invited' ? ' · Private plan' : ''}
         </p>
+        {!isHost && <SavePlanButton key={'save-' + id} planId={id} saved={plan.saved === true} />}
       </header>
       {plan.business && <PlanPaymentReturn key={'PlanPaymentReturn-' + id} id={id} onComplete={refresh} />}
       {plan.deal && (

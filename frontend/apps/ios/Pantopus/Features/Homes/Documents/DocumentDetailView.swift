@@ -285,11 +285,13 @@ final class DocumentDetailViewModel {
 
 public struct DocumentDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var viewModel: DocumentDetailViewModel
     @State private var showsDeleteConfirm = false
     @State private var showsReplacementPicker = false
     @State private var showsReplacementConfirm = false
     @State private var shareItem: ShareItem?
+    @State private var needsForegroundRead = false
     private let onBack: () -> Void
     private let onOpenExternally: (HomeDocumentDTO) -> Void
 
@@ -311,6 +313,18 @@ public struct DocumentDetailView: View {
     }
 
     public var body: some View {
+        // Beside its list the document is under the list's check, which covers both sides: one question for the page.
+        if isOpenedBesideList {
+            guardedBody
+        } else {
+            SensitiveScreenGuard(reason: DocumentsCopy.guardReason, onRejected: onBack) {
+                guardedBody
+                    .sensitiveScreen()
+            }
+        }
+    }
+
+    private var guardedBody: some View {
         Group {
             switch viewModel.state {
             case .loading:
@@ -336,7 +350,10 @@ public struct DocumentDetailView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("documentDetail")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .task { await viewModel.load() }
+        .task {
+            needsForegroundRead = false
+            await viewModel.load()
+        }
         .onChange(of: viewModel.shouldDismiss) { _, dismiss in
             if dismiss {
                 viewModel.acknowledgeDismiss()
@@ -344,8 +361,14 @@ public struct DocumentDetailView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { viewModel.clearContent() }
-            if phase == .active { Task { await viewModel.load() } }
+            if phase == .background {
+                needsForegroundRead = true
+                viewModel.clearContent()
+            } else if phase == .active, needsForegroundRead {
+                // Only back from the background: closing the Face ID prompt comes through here too.
+                needsForegroundRead = false
+                Task { await viewModel.load() }
+            }
         }
         .onDisappear { viewModel.clearContent()
             viewModel.clearExport()

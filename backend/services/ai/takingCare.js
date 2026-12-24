@@ -252,39 +252,56 @@ function aboutOf(title, { drop }) {
   return inside && inside[1] ? inside[1] : text.replace(drop, '');
 }
 
-const cursorOf = (item) => Buffer.from(JSON.stringify([item.at, item.id])).toString('base64url');
+// A place in the list is a time exactly as the database wrote it, then the table and the row's id: many things can be done
+// at one moment (resuming closes every missed check-back at once), and none may be skipped or shown twice.
+const cursorOf = (item) => Buffer.from(JSON.stringify([item.exact, item.table, item.id])).toString('base64url');
 class CursorError extends Error {}
+const EXACT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
 function cursorFrom(value) {
   if (value == null || value === '') return null;
   try {
-    const [at, id] = JSON.parse(Buffer.from(String(value), 'base64url').toString('utf8'));
-    if (Number.isFinite(Date.parse(at)) && typeof id === 'string') return { at: new Date(at).toISOString(), id };
+    const [exact, table, id] = JSON.parse(Buffer.from(String(value), 'base64url').toString('utf8'));
+    if (EXACT.test(exact) && Number.isFinite(Date.parse(exact)) && TABLES.includes(table) && isUuid(id)) return { exact, table, id: id.toLowerCase() };
   } catch { /* below */ }
   throw new CursorError('Start this list again.');
+}
+const exactOf = (value) => String(value).replace(' ', 'T').replace(/\+00(?::00)?$/, 'Z');
+// At one moment, what Pantopus did comes before the cards.
+const TABLES = ['request', 'card'];
+/** Newest first; at one moment by table, then by id from the end. The database orders each table the same way. */
+function newestFirst(a, b) {
+  if (a.exact !== b.exact) return a.exact < b.exact ? 1 : -1;
+  if (a.table !== b.table) return TABLES.indexOf(a.table) - TABLES.indexOf(b.table);
+  return a.id < b.id ? 1 : -1;
 }
 
 /** Newest first: what was done in [from, to), after the cursor, at most `limit`, and whether there is more. */
 async function receipts(userId, { from = null, to = null, after = null, limit, now }) {
-  const between = (query, column) => {
+  const between = (query, column, table) => {
     let q = query;
     if (from) q = q.gte(column, from);
-    if (after) q = q.lte(column, after.at);
     if (to) q = q.lt(column, to);
-    return q.order(column, { ascending: false }).order('id', { ascending: false }).limit(limit + 2);
+    if (after) {
+      const [mine, theirs] = [TABLES.indexOf(table), TABLES.indexOf(after.table)];
+      if (mine < theirs) q = q.lt(column, after.exact);
+      else if (mine > theirs) q = q.lte(column, after.exact);
+      else q = q.or(`${column}.lt."${after.exact}",and(${column}.eq."${after.exact}",id.lt.${after.id})`);
+    }
+    // One more than the page from each: together they say whether there is more.
+    return q.order(column, { ascending: false }).order('id', { ascending: false }).limit(limit + 1);
   };
   const [runs, cards] = await Promise.all([
     between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
-      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${DONE_RULES.join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE})`), 'closed_at'),
+      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${DONE_RULES.join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE})`), 'closed_at', 'request'),
     between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
-      .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at'),
+      .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
   if (runs.error || cards.error) throw new Error(`What was done couldn't be read: ${(runs.error || cards.error).message}`);
   const all = [
-    ...(runs.data || []).map((run) => ({ id: `request:${run.id}`, at: iso(run.closed_at), run })),
-    ...(cards.data || []).map((card) => ({ id: `card:${card.id}`, at: iso(card.done_at), card })),
-  ].filter((item) => !after || item.at < after.at || (item.at === after.at && item.id < after.id))
-    .sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1));
+    ...(runs.data || []).map((run) => ({ table: 'request', id: run.id, exact: exactOf(run.closed_at), at: iso(run.closed_at), run })),
+    ...(cards.data || []).map((card) => ({ table: 'card', id: card.id, exact: exactOf(card.done_at), at: iso(card.done_at), card })),
+  ].sort(newestFirst);
   const page = all.slice(0, limit);
   return { items: await worded(page, now), more: all.length > limit, last: page[page.length - 1] || null };
 }
@@ -304,7 +321,7 @@ async function worded(page, now) {
   return page.map((item) => {
     const at = inZone(item.at, now.zoneName);
     const time = fullClock(at);
-    const out = (kind, title, line, link = null) => ({ id: item.id, kind, title, line, at: item.at, day: pastDay(at, now), link });
+    const out = (kind, title, line, link = null) => ({ id: `${item.table}:${item.id}`, kind, title, line, at: item.at, day: pastDay(at, now), link });
     if (item.card) {
       const words = CARD_WORDS[item.card.name];
       const about = words.of ? aboutOf(item.card.title, words) : null;

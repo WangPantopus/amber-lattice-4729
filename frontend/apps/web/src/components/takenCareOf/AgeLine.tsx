@@ -1,0 +1,27 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Loader2, WifiOff } from 'lucide-react';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+
+const SLOW_MS = 2000;
+
+/** How old the page is, once it matters: a refresh that takes more than a moment, or no connection. */
+export default function AgeLine({ readAt, updating }: { readAt: number; updating: boolean }) {
+  const { isOnline } = useOnlineStatus();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!updating) { setSlow(false); return; }
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [updating]);
+  if (!readAt || (isOnline && !(slow && updating))) return null;
+  const time = new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const Icon = isOnline ? Loader2 : WifiOff;
+  return (
+    <p role="status" className="mb-3 flex items-center justify-center gap-2 text-[14px] text-app-text-secondary" data-testid="ageLine">
+      <Icon aria-hidden className={`h-4 w-4 shrink-0 ${isOnline ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+      {isOnline ? `Updating. This is from ${time}.` : `You’re offline. This is from ${time}.`}
+    </p>
+  );
+}

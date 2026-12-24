@@ -153,17 +153,32 @@ async function buildChatContext(userId, now = new Date()) {
 const zones = new Map();
 const ZONE_MEMO_MS = 30 * 60_000;
 
-/** The person's time zone, for the dates a draft writes: quick, remembered for half an hour, the default when unknown. */
-async function userTimeZone(userId) {
+function rememberZone(userId, timeZone) {
+  zones.set(userId, { timeZone, until: Date.now() + ZONE_MEMO_MS });
+  if (zones.size > 5000) zones.delete(zones.keys().next().value);
+}
+
+/**
+ * The person's time zone and whether it is really known: { timeZone, sure }. Quick, and remembered for half an hour. A read
+ * that came too late or rests on one that failed is not sure, and only what is sure is remembered (a late one, once it is in).
+ */
+async function readTimeZone(userId) {
   const known = zones.get(userId);
-  if (known && known.until > Date.now()) return known.timeZone;
-  const location = userId ? await byDeadline(resolveLocation(userId), Date.now() + 400) : null;
-  const timeZone = location?.timezone || DEFAULT_TIMEZONE;
-  if (userId) {
-    zones.set(userId, { timeZone, until: Date.now() + ZONE_MEMO_MS });
-    if (zones.size > 5000) zones.delete(zones.keys().next().value);
-  }
-  return timeZone;
+  if (known && known.until > Date.now()) return { timeZone: known.timeZone, sure: true };
+  if (!userId) return { timeZone: null, sure: false };
+  const report = {};
+  const read = resolveLocation(userId, report).then((location) => {
+    const sure = Boolean(location) && !report.degraded;
+    const timeZone = location?.timezone || (sure ? DEFAULT_TIMEZONE : null);
+    if (sure) rememberZone(userId, timeZone);
+    return { timeZone, sure };
+  });
+  return byDeadline(read, Date.now() + 400, { timeZone: null, sure: false });
+}
+
+/** The person's time zone, for the dates a draft writes; the default when unknown. */
+async function userTimeZone(userId) {
+  return (await readTimeZone(userId)).timeZone || DEFAULT_TIMEZONE;
 }
 
 /** Drop the remembered context, after something in it changed (the pickup day, say). */
@@ -182,4 +197,4 @@ function lastContextText(messages) {
   return null;
 }
 
-module.exports = { buildChatContext, forgetChatContext, lastContextText, userTimeZone, CONTEXT_HEADER };
+module.exports = { buildChatContext, forgetChatContext, lastContextText, readTimeZone, userTimeZone, CONTEXT_HEADER };

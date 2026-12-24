@@ -327,7 +327,9 @@ async function flush() {
     for (const socketId of _connectedUsers.get(userId) || []) _io.to(socketId).emit(EVENT, payload);
     // Reuse the already-resolved recipients to refresh badges on every API
     // instance. The badge service coalesces bursts and serializes each user.
-    if (topics.has('chats') || topics.has('notifications')) require('./badgeService').emitBadgeUpdate(userId);
+    if (topics.has('chats') || topics.has('notifications')) {
+      require('./badgeService').emitBadgeUpdate(userId, { chatOnly: !topics.has('notifications') });
+    }
   }
   if (byUser.size) logger.debug('sync:changed sent', { users: byUser.size });
 }

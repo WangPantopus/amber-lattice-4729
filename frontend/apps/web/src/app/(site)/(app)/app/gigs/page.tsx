@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
@@ -149,10 +149,19 @@ export default function GigsBrowsePage() {
   }, []);
 
   // ── Filter & Sort State (server-side) ──
-  const [filters, setFilters] = useState<FilterState>({});
+  // A saved search opens here as it was saved (services/saved/savedList.js builds the address).
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<FilterState>(() => {
+    const asked = (key: string) => (Number(searchParams.get(key)) > 0 ? Number(searchParams.get(key)) : undefined);
+    const kind = searchParams.get('category');
+    // The filter keeps meters; a saved search is in miles.
+    const within = asked('within');
+    const from: FilterState = { minPrice: asked('min_price'), maxPrice: asked('max_price'), max_distance: within && Math.round(within * METERS_PER_MILE), categories: kind ? [kind] : undefined };
+    return Object.fromEntries(Object.entries(from).filter(([, value]) => value !== undefined)) as FilterState;
+  });
   const [sortOption, setSortOption] = useState<string>('newest');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') ?? '');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
 
   // ── Force flat list mode (set when browse feed errors or user clicks "See all") ──
   const [forceFlatList, setForceFlatList] = useState(false);
@@ -516,7 +525,7 @@ export default function GigsBrowsePage() {
           </button>
           <span className="text-app-text-muted">·</span>
           <button
-            onClick={() => router.push('/app/gigs/saved')}
+            onClick={() => router.push('/app/saved?category=tasks')}
             className="font-semibold text-primary-600 transition hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200"
           >
             Saved tasks

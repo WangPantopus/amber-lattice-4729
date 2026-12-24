@@ -1,0 +1,219 @@
+'use client';
+
+// Reads Needs you (GET /api/ai/needs-you?view=today) and turns it into what the screens draw. The order, the words and
+// what is left out are the server's; this keeps the first item still while someone is looking at it, takes an item off
+// when its time has passed or its task was marked done, and runs the buttons.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ai, plans } from '@pantopus/api';
+import { DISPATCH_LOOK, NEED_LOOK, OTHER_LOOK } from '@/components/hub/TodayHouse';
+import { TODAY_COMING_UP_ID, requestPickupLight } from '@/components/place/detail/pickupSaved';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { toast } from '@/components/ui/toast-store';
+import { useSocketEvent } from '@/hooks/useSocket';
+import { webPathForAppLink } from '@/lib/appLinks';
+import { launchFeatures } from '@/lib/featureFlags';
+import type { Need, NeedButton } from './NeedsYouCard';
+import { useDoneTask } from './doneTask';
+import { NEEDS_YOU_KEY } from './keys';
+import type { Look } from './parts';
+
+/** Section 9's words, for when the server gives none. */
+export const DID_NOT_SAVE = 'That didn’t save. Try again.';
+const COULD_NOT_CHECK = {
+  title: 'We couldn’t check what needs you',
+  line: 'Something may be waiting. Things you’ve set up, like a weekly plan, may still go ahead.',
+};
+
+/** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
+const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
+  'business_orders', 'order', 'invoice', 'activity', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
+
+const SAME_LOOK: Record<string, string> = {
+  task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
+  booking_new_time: 'commerce_booking', quote: 'commerce_quote', pickup_tomorrow: 'pickup',
+};
+const lookOf = (item: ai.NeedItem): Look => {
+  if (item.type === 'task' && item.line?.startsWith('Was due')) return NEED_LOOK.task_overdue;
+  return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
+};
+
+interface Shown { answer: ai.NeedsYouToday; homeId: string | null; readAt: number }
+
+export interface NeedsYou {
+  /** Nothing to show yet: the first answer is on its way. */
+  waiting: boolean;
+  lead: Need | null;
+  others: Need[];
+  moreLine: string | null;
+  pageLine: string | null;
+  groups: { key: string; title: string; needs: Need[] }[];
+  quiet: { title: string; line: string | null } | null;
+  /** Nothing found, and not everything could be checked. */
+  problem: { title: string; line: string | null } | null;
+  /** Something was found, but not everything could be checked. */
+  incomplete: boolean;
+  elsewhere: string | null;
+  takingCare: { count: number; paused: boolean; line: string | null } | null;
+  /** The task that can still be undone. */
+  undoing: { title: string } | null;
+  undo: () => void;
+  retry: () => void;
+  trying: boolean;
+  /** When what is shown was read (ms), and whether it is being read again. */
+  readAt: number;
+  updating: boolean;
+  /** The kinds of things listed, so the rest of Today doesn't say them twice. */
+  types: ReadonlySet<string>;
+}
+
+/** `homeId`: the home Today shows. `onPickupDays`: shows the pickup days; without it, Today opens on them. */
+export function useNeedsYou({ enabled, homeId, onPickupDays }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void }): NeedsYou {
+  const router = useRouter();
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: [...NEEDS_YOU_KEY, homeId],
+    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS),
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+  const latest = query.data?.view ? query.data : undefined;
+  // An answer without `view`: the switch went off for this person. Read the switch again; the old screen comes back.
+  const switchedOff = enabled && !!query.data && !query.data.view;
+  useEffect(() => { if (switchedOff) void client.invalidateQueries({ queryKey: ['featureFlag', 'taken_care_of'] }); }, [switchedOff, client]);
+
+  const { dataUpdatedAt, refetch } = query;
+  const [openedAt] = useState(() => Date.now());
+  // From when a new answer may bring another first item: since the page appeared, or since a refresh or an act.
+  const takeFrom = useRef<number | null>(openedAt);
+  const takeNext = useCallback(() => { takeFrom.current = Date.now(); }, []);
+  const { undo: undoing, gone, done, undoIt } = useDoneTask(takeNext);
+  const [now, setNow] = useState(openedAt);
+  const stillThere = (from: Shown) => [...(from.answer.lead ? [from.answer.lead] : []), ...from.answer.more].filter((item) => {
+    const told = gone.get(item.id);
+    return !(told === null || (told !== undefined && from.readAt <= told)) && !(item.hide_after && Date.parse(item.hide_after) <= now);
+  });
+
+  // ── The first item stays still ──
+  // A new answer with another first item waits until Today next appears, a refresh, or the person acts.
+  const [shown, setShown] = useState<Shown | null>(null);
+  useEffect(() => {
+    if (!latest) return;
+    const leads = shown?.homeId === homeId ? stillThere(shown)[0]?.id : undefined;
+    if (!leads || takeFrom.current !== null || leads === latest.lead?.id) setShown({ answer: latest, homeId, readAt: dataUpdatedAt });
+    if (takeFrom.current !== null && dataUpdatedAt >= takeFrom.current) takeFrom.current = null;
+    // Only a new answer (or another home) is weighed, against what is on the screen then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latest, dataUpdatedAt, homeId]);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') takeNext(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [takeNext]);
+
+  // Any notice may be about an order, a bill, a booking, a letter or a task: read again, once for several at a time.
+  const soon = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (soon.current) clearTimeout(soon.current); }, []);
+  useSocketEvent('notification:new', useCallback(() => {
+    if (!enabled || soon.current) return;
+    soon.current = setTimeout(() => { soon.current = null; void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }); }, 800);
+  }, [enabled, client]));
+
+  const refresh = useCallback(() => { takeNext(); void refetch(); }, [takeNext, refetch]);
+
+  // ── What is still there ──
+  const from = shown?.homeId === homeId ? shown : null;
+  const answer = from?.answer;
+  const total = answer ? answer.more.length + (answer.lead ? 1 : 0) : 0;
+  const left = from ? stillThere(from) : [];
+  // Wakes up when the next one's time has passed, and reads the list again.
+  const nextHide = Math.min(...left.map((item) => (item.hide_after ? Date.parse(item.hide_after) : Infinity)));
+  const leadHide = left[0]?.hide_after ? Date.parse(left[0].hide_after) : Infinity;
+  useEffect(() => {
+    if (!Number.isFinite(nextHide)) return;
+    const timer = setTimeout(() => {
+      setNow(Date.now());
+      // The one that leads has gone: the next answer may bring another. One behind it leaves the first where it is.
+      if (leadHide <= nextHide) takeNext();
+      void refetch();
+    }, Math.min(Math.max(nextHide - Date.now(), 0) + 50, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [nextHide, leadHide, takeNext, refetch]);
+
+  // ── Buttons ──
+  const [busy, setBusy] = useState<string | null>(null);
+  const showPickupDays = useCallback(() => {
+    if (onPickupDays) { onPickupDays(); return; }
+    requestPickupLight();
+    router.push(`/app/today#${TODAY_COMING_UP_ID}`);
+  }, [onPickupDays, router]);
+  const answerPlan = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    if (busy) return;
+    if (!action.coming && !(await confirmStore.open({ title: 'Leave this plan and its chat?', confirmLabel: 'Leave plan', cancelLabel: 'Not now', variant: 'destructive' }))) return;
+    setBusy(`${item.id}:${i}`);
+    try {
+      await plans.stillComing(action.plan_id as string, action.coming === true);
+      void client.invalidateQueries({ queryKey: ['plans'] });
+      takeNext();
+      await refetch();
+    } catch {
+      toast.error(DID_NOT_SAVE);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const buttonOf = (item: ai.NeedItem, action: ai.NeedAction, i: number): NeedButton[] => {
+    const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
+    switch (action.kind) {
+      case 'open': {
+        const href = webPathForAppLink(action.link);
+        return href ? [{ ...button, href }] : [];
+      }
+      case 'task_done':
+        return action.home_id && action.task_id
+          ? [{ ...button, onPress: () => done({ itemId: item.id, homeId: action.home_id as string, taskId: action.task_id as string, title: item.title }) }] : [];
+      case 'still_coming': return action.plan_id ? [{ ...button, onPress: () => { void answerPlan(item, action, i); } }] : [];
+      case 'pickup_days': return [{ ...button, onPress: showPickupDays }];
+      default: return [];
+    }
+  };
+  const needOf = (item: ai.NeedItem): Need => {
+    const buttons = item.actions.flatMap((action, i) => buttonOf(item, action, i)).slice(0, 2);
+    const href = webPathForAppLink(item.link);
+    const only = href ? undefined : buttons.find((button) => button.onPress && !button.filled)?.onPress;
+    return { id: item.id, type: item.type, group: item.group, look: lookOf(item), title: item.title, subtitle: item.subtitle, line: item.line, buttons, href, onOpen: only };
+  };
+
+  const needs = left.map(needOf);
+  const [lead = null, ...others] = needs;
+  // The app took one off itself: only how many are left is still known, not what comes next.
+  const same = left.length === total ? latest : undefined;
+  const moreLine = others.length === 0 ? null : same ? same.more_line ?? answer?.more_line ?? null : `${others.length} more`;
+  const state = answer?.state;
+  const failed = !answer && (query.isError || (query.fetchStatus === 'paused' && !query.data));
+  const problem = failed ? COULD_NOT_CHECK : state === 'partial' && !lead ? answer?.problem ?? COULD_NOT_CHECK : null;
+  return {
+    waiting: enabled && !answer && !failed && !switchedOff,
+    lead,
+    others,
+    moreLine,
+    pageLine: same && same === answer ? answer.page_line : null,
+    groups: (answer?.groups ?? []).map((group) => ({ ...group, needs: needs.filter((need) => need.group === group.key) })).filter((group) => group.needs.length > 0),
+    quiet: state === 'quiet' ? answer?.quiet ?? null : null,
+    problem,
+    incomplete: state === 'partial' && !!lead,
+    elsewhere: state === 'items' && !lead ? answer?.elsewhere?.line ?? null : null,
+    takingCare: latest?.taking_care ?? null,
+    undoing: undoing ? { title: undoing.title } : null,
+    undo: undoIt,
+    retry: refresh,
+    trying: query.isFetching,
+    readAt: dataUpdatedAt,
+    updating: query.isFetching && !!answer,
+    types: new Set(left.map((item) => item.type)),
+  };
+}

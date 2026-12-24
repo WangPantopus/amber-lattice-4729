@@ -1344,13 +1344,16 @@ router.post('/earn/close/:offerId', verifyToken, validate(closeOfferSchema), asy
   }
 });
 
-// POST /api/mailbox/v2/earn/save/:offerId — Save an offer
+// POST /api/mailbox/v2/earn/save/:offerId — Save an offer: it shows in Saved, under Offers. It used to only write down
+// that the button was pressed, so "Offer saved" was never true.
 router.post('/earn/save/:offerId', verifyToken, async (req, res) => {
   try {
+    const answer = await require('../services/saved/offerSaves').saveOffer(req.params.offerId, req.user.id);
+    if (answer.status !== 200) return res.status(answer.status).json({ error: answer.error });
     await logMailEvent('offer_saved', null, req.user.id, { offer_id: req.params.offerId });
     return res.json({ message: 'Offer saved' });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error' });
+    return res.status(500).json({ error: "We couldn't save this offer. Please try again." });
   }
 });
 

@@ -54,6 +54,8 @@ PRs, screenshots and chat. Preserve unrelated local work.
     My places or More, never above Active now. To pay, My orders, Rewards,
     Orders & receipts and My bookings stay segments of Orders, bookings &
     rewards and of Pay & Wallet, not rows.
+  - **Saved:** everything a person saved is one list, by category and newest first, opened from the Record tab of their
+    own profile; only they see it. Anything new that can be saved joins it (`backend/services/saved/savedList.js`).
   - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab
     shows only to someone who may open it. A new business screen goes inside one
     of those or into setup. A personal link or notification leaves Business Mode
