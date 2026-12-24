@@ -1,0 +1,308 @@
+'use strict';
+
+/**
+ * Anything in Pantopus, in a chat. A message stores what it points to and nothing about it:
+ *  - `metadata.item = { kind, id }`: a thing someone sent (kinds.js);
+ *  - `metadata.ask = { type, asked, …fields, state }`: something one person asked another for (asks.js);
+ *  - or a Pantopus link in its words (links.js).
+ * Each viewer's card is worked out when they read it, from what they may see, and sits on the message as `item`:
+ *
+ *   { kind, id, available, label, icon, title, detail, note, tone, image_url, starts_at, href, action_label, actions }
+ *
+ * `available: false` is a thing that is gone or that this viewer may not open; it says nothing more about it. `actions`
+ * are the buttons this viewer has on the card itself; pressing one is `act`. An app that doesn't know the card shows
+ * the message's words, which name the kind and carry the link, never the title.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { loadChatPeople } = require('../chatPeople');
+const { UUID } = require('./shape');
+const { viewerFor, areConnected } = require('./viewer');
+const { kindOf, allKinds } = require('./kinds');
+const { firstLink, refFromLink, withIds, isRef } = require('./links');
+const { askOf, checkedFields, menuFor, homesOf, refuse } = require('./asks');
+
+const siteUrl = () => (process.env.APP_URL || 'https://www.pantopus.com').replace(/\/$/, '');
+const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
+const keyOf = ({ kind, id }) => `${kind}:${String(id).toLowerCase()}`;
+
+// ─── What a message points to ───────────────────────────────────────────────
+
+/** { kind, id } or { kind, name } for the thing a message is about; null for a message about nothing in Pantopus. */
+function refOf(message) {
+  if (!message || message.deleted || (message.type ?? message.message_type) === 'system') return null;
+  const stored = message.metadata?.item;
+  if (stored) return isRef(stored) && kindOf(stored.kind) ? { kind: stored.kind, id: String(stored.id).toLowerCase() } : null;
+  if (message.metadata?.ask) return null;
+  return refFromLink(firstLink(message.message ?? message.message_text));
+}
+
+const askIn = (message) => (message?.metadata?.ask && askOf(message.metadata.ask.type) ? message.metadata.ask : null);
+
+/** Whether a message has a card, for a copy sent to a whole room at once: the app then asks for its own (`cardsFor`). */
+const hasCard = (message) => Boolean(askIn(message) || refOf(message));
+
+// ─── Cards ──────────────────────────────────────────────────────────────────
+
+/** The part of a card its kind gives; `fields` null when this viewer can't open the thing. */
+function cardOf(ref, fields) {
+  const kind = kindOf(ref.kind);
+  const named = { kind: ref.kind, id: ref.id, label: kind.label, icon: kind.icon };
+  if (!fields) {
+    return { ...named, available: false, title: `This ${kind.label.toLowerCase()} isn't available`, detail: null, note: null,
+      tone: 'neutral', image_url: null, starts_at: null, href: null, action_label: null, actions: [] };
+  }
+  return { ...named, available: true, action_label: kind.action, actions: [], ...fields };
+}
+
+/** Cards by `kind:id` for one viewer. A kind that can't be read now is left out, so its message shows its words. */
+async function cardsForRefs(refs, viewer) {
+  const byKind = new Map();
+  for (const ref of refs) if (kindOf(ref.kind)) byKind.set(ref.kind, new Set([...(byKind.get(ref.kind) || []), ref.id]));
+  const cards = new Map();
+  await Promise.all([...byKind].map(async ([name, ids]) => {
+    try {
+      const open = await kindOf(name).read([...ids], viewer);
+      for (const id of ids) cards.set(keyOf({ kind: name, id }), cardOf({ kind: name, id }, open.get(id) || null));
+    } catch (error) {
+      logger.warn('chat_items.kind_unread', { kind: name, error: error.message });
+    }
+  }));
+  return cards;
+}
+
+/** A request's card: the question, how it stands for this reader, and the answers they may give. */
+async function askCard(message, ask, identityUserId, people) {
+  const kind = askOf(ask.type);
+  const mine = same(message.user_id, identityUserId);
+  const asked = same(ask.asked, identityUserId);
+  if (!mine && !asked) return null;
+  const settled = ask.state === 'open' && kind.settled ? await kind.settled({ message }).catch(() => false) : false;
+  const state = settled ? 'accepted' : ask.state;
+  const other = people.get(String(mine ? ask.asked : message.user_id))?.displayName?.split(/\s+/)[0] || 'them';
+  // A changed time goes back to the one who asked: whoever didn't write it last answers it.
+  const turn = same(ask.turn || ask.asked, identityUserId);
+  const NOTES = {
+    accepted: settled ? 'Quote sent' : same(ask.answered_by, identityUserId) ? 'You said yes' : `${other} said yes`,
+    declined: same(ask.answered_by, identityUserId) ? 'You said no' : `${other} said no`,
+    cancelled: 'Taken back',
+    open: turn ? null : `Waiting for ${other}`,
+  };
+  const open = state === 'open';
+  return {
+    kind: 'ask', id: message.id, available: true, label: kind.cardLabel, icon: kind.icon,
+    title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: null, note: NOTES[state] ?? null, tone: state === 'accepted' ? 'good' : 'neutral',
+    image_url: null, starts_at: ask.starts_at || null, href: null, action_label: null,
+    actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }] : [],
+  };
+}
+
+/** `chatCards.js` entry: message id → card for this viewer. Never throws. */
+async function cardsForMessages(messages, { identityUserId, actorUserId }) {
+  const out = new Map();
+  if (!identityUserId) return out;
+  const found = (messages || []).map((message) => ({ message, ref: refOf(message), ask: askIn(message) })).filter(({ ref, ask }) => ref || ask);
+  if (!found.length) return out;
+  try {
+    const refs = await withIds(found.filter(({ ref }) => ref).map(({ ref }) => ref));
+    let next = 0;
+    for (const one of found) if (one.ref) { one.ref = refs[next]; next += 1; }
+    const asks = found.filter(({ ask }) => ask);
+    const [cards, people] = await Promise.all([
+      cardsForRefs(refs.filter(Boolean), viewerFor(actorUserId || identityUserId)),
+      asks.length ? loadChatPeople(asks.flatMap(({ message, ask }) => [message.user_id, ask.asked])) : new Map(),
+    ]);
+    await Promise.all(found.map(async ({ message, ref, ask }) => {
+      const card = ask ? await askCard(message, ask, identityUserId, people) : ref && cards.get(keyOf(ref));
+      // A link to something that isn't there stays a link; only a thing that was sent says it isn't available.
+      if (card && (card.available || message.metadata?.item)) out.set(message.id, card);
+    }));
+  } catch (error) {
+    logger.warn('chat_items.read_failed', { error: error.message });
+  }
+  return out;
+}
+
+// ─── Sending ────────────────────────────────────────────────────────────────
+
+/** The others in a room, as people or as the business they are here as. */
+async function membersOf(roomId) {
+  const { data, error } = await supabaseAdmin.from('ChatParticipant').select('user_id, user:user_id(account_type)')
+    .eq('room_id', roomId).eq('is_active', true).limit(200);
+  if (error) throw error;
+  return (data || []).map((row) => ({ id: String(row.user_id), isBusiness: row.user?.account_type === 'business' }));
+}
+
+/**
+ * Whether these two may send each other things and ask for them: two people who are connected, or a person and a
+ * business in the conversation they already have. A group or a task's chat takes things from anyone in it.
+ */
+async function mayShare({ roomType, senderUserId, members }) {
+  if (roomType !== 'direct') return true;
+  const other = members.find((member) => !same(member.id, senderUserId));
+  if (!other) return false;
+  const sender = members.find((member) => same(member.id, senderUserId));
+  if (other.isBusiness || sender?.isBusiness) return true;
+  return areConnected(senderUserId, other.id);
+}
+
+const NOT_CONNECTED = "Connect with them first. Then you can send each other things from Pantopus.";
+
+/** The people here who can't open `ref`: { id, name }, by first name. */
+async function whoCantSee(ref, memberIds) {
+  const people = await loadChatPeople(memberIds);
+  const shut = await Promise.all(memberIds.map(async (id) => {
+    const card = (await cardsForRefs([ref], viewerFor(id))).get(keyOf(ref));
+    return card?.available ? null : { id: String(id), name: people.get(String(id))?.displayName?.split(/\s+/)[0] || 'Someone' };
+  }));
+  return shut.filter(Boolean);
+}
+
+/** What stands in the message for apps without the card, and in the chat list: the kind and a link, never the title. */
+function wordsFor(ref, card) {
+  const { noun, ownLink } = kindOf(ref.kind);
+  return card.href && !ownLink ? `Shared ${noun}: ${siteUrl()}${card.href}` : `Shared ${noun}`;
+}
+
+/**
+ * The send route's one step for these messages: null for any other. Checks who may send and see the thing, runs what a
+ * request needs, and answers the words and metadata to store. Nothing else the client sent about the thing is kept.
+ * Throws { status, code, message } with the sentence to show.
+ */
+async function admit({ metadata, room, senderUserId, actorUserId }) {
+  const sent = metadata?.item;
+  const asking = metadata?.ask;
+  if (!sent && !asking) return null;
+  const members = await membersOf(room.id);
+  if (!kindOf(sent?.kind)?.anyChat && !await mayShare({ roomType: room.type, senderUserId, members })) throw refuse(403, 'NOT_CONNECTED', NOT_CONNECTED);
+  const others = members.filter((member) => !same(member.id, senderUserId));
+
+  let ref = sent;
+  if (asking) {
+    const kind = askOf(asking.type);
+    const [other] = others;
+    if (!kind || room.type !== 'direct' || others.length !== 1 || (kind.with === 'business') !== other.isBusiness || members.some((member) => same(member.id, senderUserId) && member.isBusiness)) {
+      throw refuse(400, 'CANT_ASK', "You can't ask for that in this chat.");
+    }
+    const fields = checkedFields(kind, asking);
+    if (!kind.start) {
+      return { text: kind.question(fields), metadata: { ask: { type: kind.type, ...fields, asked: other.id, state: 'open' } } };
+    }
+    ({ item: ref } = await kind.start({ fields, asker: actorUserId, asked: other.id }));
+  }
+  if (!isRef(ref) || !kindOf(ref.kind)) throw refuse(400, 'UNKNOWN_THING', "This can't be sent in a chat.");
+  ref = { kind: ref.kind, id: String(ref.id).toLowerCase() };
+  const card = (await cardsForRefs([ref], viewerFor(actorUserId))).get(keyOf(ref));
+  if (!card?.available) throw refuse(404, 'NOT_AVAILABLE', "This isn't available any more.");
+  if (room.type === 'direct') {
+    const shut = await whoCantSee(ref, others.map((member) => member.id));
+    if (shut.length) throw refuse(403, 'THEY_CANT_SEE', `${shut[0].name} can't open this, so it wasn't sent.`);
+  }
+  return { text: wordsFor(ref, card), metadata: { item: ref } };
+}
+
+// ─── Answering ──────────────────────────────────────────────────────────────
+
+/**
+ * One button on a card, pressed by `identityUserId` (the person, or the business they answer for). Answers
+ * `{ reply }`, the message to send as them ({ text, type?, metadata? }) or null. Throws the sentence to show.
+ */
+async function act({ message, action, input = {}, identityUserId, actorUserId }) {
+  const ask = askIn(message);
+  if (!ask) {
+    const ref = refOf(message);
+    const kind = ref && kindOf(ref.kind);
+    if (!kind?.act || !ref.id) throw refuse(404, 'NO_ACTION', "This can't be answered here.");
+    const viewer = viewerFor(actorUserId);
+    const card = (await cardsForRefs([ref], viewer)).get(keyOf(ref));
+    if (!card?.actions.some((one) => one.id === action)) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
+    return { reply: await kind.act({ id: ref.id, action, input, viewer }) || null };
+  }
+  const people = await loadChatPeople([message.user_id, ask.asked]);
+  const card = await askCard(message, ask, identityUserId, people);
+  if (!card?.actions.some((one) => one.id === action)) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
+  if (action === 'cancel') {
+    await save(message, ask, { state: 'cancelled' });
+    return { reply: null };
+  }
+  const answer = askOf(ask.type).answers[action];
+  if (!answer) throw refuse(400, 'NO_ACTION', "This can't be answered here.");
+  const { state, reply = null, ask: changes = {} } = await answer({ ask, input, answerer: actorUserId, asker: message.user_id });
+  const answered = state === 'open'
+    ? { turn: same(identityUserId, message.user_id) ? ask.asked : String(message.user_id) }
+    : { answered_by: String(identityUserId), answered_at: new Date().toISOString() };
+  let written = reply;
+  if (reply?.item) {
+    const thing = (await cardsForRefs([reply.item], viewerFor(actorUserId))).get(keyOf(reply.item));
+    if (!thing?.available) throw refuse(404, 'NOT_AVAILABLE', "This isn't available any more.");
+    written = { text: wordsFor(reply.item, thing), metadata: { item: reply.item } };
+  }
+  await save(message, ask, { ...changes, ...answered, state });
+  return { reply: written };
+}
+
+/** Writes how a request stands, once: a second answer at the same moment finds it already changed. */
+async function save(message, before, changes) {
+  const { data, error } = await supabaseAdmin.from('ChatMessage')
+    // sync_version 0 lets the database give it its next revision, so both people's apps read the card again.
+    .update({ metadata: { ...message.metadata, ask: { ...before, ...changes } }, sync_version: 0 })
+    .eq('id', message.id).eq('metadata->ask->>state', before.state)
+    .filter('metadata->ask->>turn', before.turn ? 'eq' : 'is', before.turn || null).select('id');
+  if (error) throw error;
+  if (!data?.length) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
+}
+
+// ─── The + menu ─────────────────────────────────────────────────────────────
+
+/** What someone can send and ask for in a room: { can_share, reason, send: [{ kind, label, icon }], ask: [...] }. */
+async function menu({ room, senderUserId }) {
+  const members = await membersOf(room.id);
+  const others = members.filter((member) => !same(member.id, senderUserId));
+  const entries = (kinds) => kinds.filter((kind) => kind.mine).map(({ kind, label, icon }) => ({ kind, label, icon }));
+  if (!await mayShare({ roomType: room.type, senderUserId, members })) {
+    return { can_share: false, reason: NOT_CONNECTED, send: entries(allKinds().filter((kind) => kind.anyChat)), ask: [] };
+  }
+  const asBusiness = members.some((member) => same(member.id, senderUserId) && member.isBusiness);
+  return {
+    can_share: true,
+    reason: null,
+    send: entries(allKinds()),
+    ask: room.type === 'direct' && others.length === 1 && !asBusiness ? menuFor(others[0].isBusiness ? 'business' : 'person') : [],
+  };
+}
+
+/** The viewer's own things to pick from, each saying whether the others here could open it. */
+async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like }) {
+  const viewer = viewerFor(actorUserId);
+  const members = room ? await membersOf(room.id) : [];
+  const other = room?.type === 'direct' ? members.find((member) => !same(member.id, senderUserId)) : null;
+  const limited = room && !await mayShare({ roomType: room.type, senderUserId, members });
+  const chosen = allKinds().filter((kind) => kind.mine && (!limited || kind.anyChat) && (!kinds?.length || kinds.includes(kind.kind)));
+  const lists = await Promise.all(chosen.map(async (kind) => {
+    try {
+      return (await kind.mine(viewer, like, other?.id)).map((id) => ({ kind: kind.kind, id: String(id).toLowerCase() }));
+    } catch (error) {
+      logger.warn('chat_items.mine_unread', { kind: kind.kind, error: error.message });
+      return [];
+    }
+  }));
+  // One kind: all of it. Everything: a few of each, so no kind pushes the others out.
+  const refs = lists.flatMap((list) => (chosen.length === 1 ? list : list.slice(0, like ? 8 : 4)));
+  const cards = await cardsForRefs(refs, viewer);
+  const shown = refs.map((ref) => cards.get(keyOf(ref))).filter((card) => card?.available);
+  if (!other) return shown;
+  const theirs = await cardsForRefs(shown, viewerFor(other.id));
+  return shown.map((card) => ({ ...card, they_can_see: theirs.get(keyOf(card))?.available === true }));
+}
+
+/** One thing before it is sent from its own screen: its card, and who among `memberIds` couldn't open it. */
+async function check({ ref, actorUserId, memberIds }) {
+  if (!isRef(ref) || !kindOf(ref.kind)) throw refuse(400, 'UNKNOWN_THING', "This can't be sent in a chat.");
+  const wanted = { kind: ref.kind, id: String(ref.id).toLowerCase() };
+  const card = (await cardsForRefs([wanted], viewerFor(actorUserId))).get(keyOf(wanted));
+  if (!card?.available) throw refuse(404, 'NOT_AVAILABLE', "This isn't available any more.");
+  return { card, cannot_see: await whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))) };
+}
+
+module.exports = { hasCard, cardsForMessages, admit, act, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
