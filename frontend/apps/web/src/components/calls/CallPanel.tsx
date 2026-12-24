@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Headphones, Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
+import { Headphones, Mic, MicOff, Phone, X } from 'lucide-react';
 import { getInitials } from '@pantopus/ui-utils';
-import { answerCall, chooseOutput, current, hangUp, soundOutputs, subscribe, toggleMute, type CallView } from './callStore';
+import { answerCall, chooseOutput, current, dismiss, hangUp, soundOutputs, subscribe, toggleMute, type CallView } from './callStore';
 
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -33,6 +33,9 @@ function statusOf(view: CallView) {
 const ROUND = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 '
   + 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600';
 
+/** The handset put down, as on the phones. */
+const HungUp = ({ className }: { className: string }) => <Phone className={`${className} rotate-[135deg]`} aria-hidden />;
+
 function Outputs() {
   const [outputs, setOutputs] = useState<Awaited<ReturnType<typeof soundOutputs>>>([]);
   useEffect(() => {
@@ -58,7 +61,7 @@ function Outputs() {
   );
 }
 
-/** The call, over whatever page is open: who it is, how it stands, and what can be done about it. */
+/** The call, over whatever page is open and under its headers: who it is, how it stands, and what can be done about it. */
 export default function CallPanel() {
   const view = useSyncExternalStore(subscribe, current, () => null);
   if (!view) return null;
@@ -66,7 +69,7 @@ export default function CallPanel() {
   const live = phase === 'connecting' || phase === 'connected' || phase === 'reconnecting';
   return (
     <section aria-label={`Voice call with ${other.name}`} data-testid="call-panel" data-phase={phase}
-      className="fixed inset-x-3 top-3 z-[1000] rounded-2xl border border-app-border bg-app-surface p-4 text-app-text shadow-2xl sm:left-auto sm:right-6 sm:top-6 sm:w-[22rem]">
+      className="fixed inset-x-3 top-[7.75rem] z-[1000] rounded-2xl border border-app-border bg-app-surface p-4 text-app-text shadow-2xl sm:left-auto sm:right-6 sm:w-[22rem]">
       <div className="flex items-center gap-3">
         {other.photo_url
           // eslint-disable-next-line @next/next/no-img-element -- drawn outside the page's tree, where next/image has no config
@@ -78,11 +81,14 @@ export default function CallPanel() {
           )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{other.name}</p>
-          <p className="text-sm text-app-text-secondary" role={phase === 'connected' ? undefined : 'status'} data-testid="call-status">{statusOf(view)}</p>
+          <p className="text-sm text-app-text-secondary" role={phase === 'connected' ? undefined : 'status'} data-testid="call-status">
+            {phase === 'incoming' && <span className="sr-only">{other.name}: </span>}
+            {statusOf(view)}
+          </p>
         </div>
         {live && (
           <>
-            <button type="button" onClick={toggleMute} aria-pressed={view.muted} aria-label={view.muted ? 'Unmute' : 'Mute'} title={view.muted ? 'Unmute' : 'Mute'}
+            <button type="button" onClick={toggleMute} aria-label={view.muted ? 'Unmute' : 'Mute'} title={view.muted ? 'Unmute' : 'Mute'}
               data-testid="call-mute" className={`${ROUND} ${view.muted ? 'bg-app-text text-app-surface' : 'bg-app-surface-sunken text-app-text hover:bg-app-hover'}`}>
               {view.muted ? <MicOff className="h-5 w-5" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
             </button>
@@ -92,7 +98,13 @@ export default function CallPanel() {
         {(live || phase === 'calling') && (
           <button type="button" onClick={() => void hangUp()} aria-label={live ? 'Hang up' : 'Cancel call'} title={live ? 'Hang up' : 'Cancel call'}
             data-testid="call-end" className={`${ROUND} bg-red-600 text-white hover:bg-red-700`}>
-            <PhoneOff className="h-5 w-5" aria-hidden />
+            <HungUp className="h-5 w-5" />
+          </button>
+        )}
+        {phase === 'over' && view.stays && (
+          <button type="button" onClick={dismiss} aria-label="Close" title="Close" data-testid="call-close"
+            className={`${ROUND} text-app-text-secondary hover:bg-app-hover`}>
+            <X className="h-5 w-5" aria-hidden />
           </button>
         )}
       </div>
@@ -100,7 +112,7 @@ export default function CallPanel() {
         <div className="mt-4 flex gap-3">
           <button type="button" onClick={() => void hangUp()} data-testid="call-decline"
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-semibold text-white hover:bg-red-700">
-            <PhoneOff className="h-4 w-4" aria-hidden /> Decline
+            <HungUp className="h-4 w-4" /> Decline
           </button>
           <button type="button" onClick={() => void answerCall()} disabled={view.busy} data-testid="call-answer"
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
