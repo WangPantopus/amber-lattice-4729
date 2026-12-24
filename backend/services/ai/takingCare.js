@@ -163,6 +163,12 @@ function latelyOf(kind, runs, now) {
   });
 }
 
+/** "Keep it going until June 3": the last date it would have, turned on for 12 weeks more from now (rules.js, changeRule). */
+function keepsOn(rule, now) {
+  const last = rules.extendedTo(rule.config, now.toMillis());
+  return last ? `Keep it going until ${monthDay(inZone(last, now.zoneName), now)}` : 'Keep it going 12 more weeks';
+}
+
 function weeklyRow(rule, { plan, runs, now, state }) {
   const title = clip(plan?.post?.title, 80) || 'A weekly plan';
   const ends = rule.ends_at && rules.validSlot(rule.config) ? rules.lastBy(rule.config, Date.parse(rule.ends_at)) : null;
@@ -180,7 +186,7 @@ function weeklyRow(rule, { plan, runs, now, state }) {
     lately: latelyOf(rule.kind, runs, now),
     controls: [
       ...(state === 'off' ? [control('turn_on', 'Turn on', { id: rule.id, onRow: true })]
-        : [control('pause', 'Pause', { id: rule.id }), control('extend', 'Keep it going 12 more weeks', { id: rule.id })]),
+        : [control('pause', 'Pause', { id: rule.id }), control('extend', keepsOn(rule, now), { id: rule.id })]),
       remove('delete_rule', rule.id, 'Pantopus stops posting it and forgets what it did here. Plans already posted stay up.'),
     ],
   }, { state });

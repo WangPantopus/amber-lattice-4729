@@ -416,6 +416,7 @@ async function getHubToday(userId, options = {}) {
     addressCalendar: ownCalendar,
     timeOfDay: getTimeOfDay(location.timezone),
     isWeekend: isWeekend(location.timezone),
+    timeZone: location.timezone,
   });
 
   // 5. Build summary via template (fast path for Hub)
@@ -648,6 +649,7 @@ async function composeMorningBriefing(userId, location) {
     addressCalendar: await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar),
     timeOfDay: 'morning',
     isWeekend: weekend,
+    timeZone: location.timezone,
     recentBriefings: briefingHistory,
   };
 
