@@ -33,7 +33,7 @@ Every implementation PR ships complete backend + iOS + Android + Web UI + permis
 4. **January scenarios.** Run Participant Mode on Jan 1 (unsupported building, denied alerts, Sam accepting without email vs. verified email, 6 PM handback), Jan 3 weekly review, Jan 8 café/no-café rescue, Jan 26 service verification, and Jan 31 recap.
 5. **[Monthly calculator](./05-unit-economics-calculator.html).** Stress-test Everyday, Recovery, Pilot, and Careful (with and without business subscriptions and support time).
 
-Read the [experience specification](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md), and [measurement & rollout guide](./06-first-five-households.md) together.
+Read the [UI & multi-device design spec](./07-ui-design-spec.md), open the [all-device UI sketch studio](./08-ui-sketches-all-devices.html) (iPhone, iPhone Duo hinge, iPad, Android, Desktop Web), and review the [experience specification](./01-behavior-and-quietness-spec.md), [interaction and server contracts](./02-technical-contract.md), [economics](./03-unit-economics-and-pricing.md), and [measurement & rollout guide](./06-first-five-households.md) together.
 
 ## Database scope
 

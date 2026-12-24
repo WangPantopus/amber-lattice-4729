@@ -1,0 +1,1932 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantopus · All-Device Simplified UI Design Studio</title>
+<style>
+:root {
+  --studio-bg: #eef2f6;
+  --studio-surface: #ffffff;
+  --studio-ink: #102133;
+  --studio-sub: #4c6278;
+  --studio-line: #d6e0ea;
+  --paper: #ffffff;
+  --app-bg: #f6f9fc;
+  --ink: #162739;
+  --sub: #495e73;
+  --line: #e1e9f0;
+  --blue: #0369a1;
+  --onblue: #ffffff;
+  --sky: #e0f2fe;
+  --sky-soft: #f0f9ff;
+  --violet: #7c3aed;
+  --onviolet: #ffffff;
+  --lav: #f3e8ff;
+  --green: #15803d;
+  --mint: #dcfce7;
+  --amber: #9a4a08;
+  --warm: #fffbeb;
+  --warm-line: #fde68a;
+  --red: #a81a1a;
+  --err-bg: #fef2f2;
+  --soft: #f1f5f9;
+  --ridge: #8ab8cb;
+  --hill: #47849a;
+  --pine: #215669;
+  --dawn: #ffefc9;
+  --sun: #ffcc68;
+  --hinge: #cbd5e1;
+  --shadow: 0 12px 34px rgba(10, 28, 48, 0.10);
+  --ui-scale: 1;
+}
+[data-theme="dark"] {
+  --studio-bg: #0b111a;
+  --studio-surface: #131c28;
+  --studio-ink: #eef5ff;
+  --studio-sub: #9cb2c9;
+  --studio-line: #253447;
+  --paper: #161f2c;
+  --app-bg: #0f1722;
+  --ink: #eef5ff;
+  --sub: #a8bdd4;
+  --line: #2c3c50;
+  --blue: #7dd3fc;
+  --onblue: #06253b;
+  --sky: #133147;
+  --sky-soft: #102638;
+  --violet: #c4b5fd;
+  --onviolet: #1f103d;
+  --lav: #2d1f47;
+  --green: #86efac;
+  --mint: #123627;
+  --amber: #fdba74;
+  --warm: #3b2a16;
+  --warm-line: #6b491f;
+  --red: #fca5a5;
+  --err-bg: #3b181b;
+  --soft: #212e3f;
+  --ridge: #375d7b;
+  --hill: #285475;
+  --pine: #18344b;
+  --dawn: #574352;
+  --sun: #ffe49a;
+  --hinge: #29384a;
+  --shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--studio-bg);
+  color: var(--studio-ink);
+  font: 400 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, select, input {
+  font: inherit;
+  color: inherit;
+}
+/* Studio chrome */
+.studio-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--studio-surface);
+  border-bottom: 1px solid var(--studio-line);
+  padding: 12px 18px;
+}
+.studio-wrap {
+  max-width: 1380px;
+  margin: 0 auto;
+}
+.studio-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.brand-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #0369a1, #0ea5e9);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.brand-title h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.brand-title p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--studio-sub);
+}
+.ctrl-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.seg {
+  display: inline-flex;
+  background: var(--soft);
+  padding: 3px;
+  border-radius: 11px;
+  gap: 2px;
+  border: 1px solid var(--line);
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--blue);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+}
+.chip-toggle {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip-toggle[aria-pressed="true"] {
+  background: var(--warm);
+  border-color: var(--warm-line);
+  color: var(--amber);
+}
+/* Studio body grid */
+.studio-main {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 18px;
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 980px) {
+  .studio-main { grid-template-columns: 1fr; }
+}
+.nav-rail {
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-line);
+  border-radius: 18px;
+  padding: 14px;
+  position: sticky;
+  top: 74px;
+}
+@media (max-width: 980px) {
+  .nav-rail { position: static; }
+}
+.rail-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--studio-sub);
+  margin: 10px 6px 6px;
+}
+.rail-label:first-child { margin-top: 2px; }
+.rail-btn {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--studio-ink);
+  font-size: 13px;
+  font-weight: 560;
+}
+.rail-btn:hover { background: var(--soft); }
+.rail-btn[aria-current="page"] {
+  background: var(--sky);
+  color: var(--blue);
+  font-weight: 700;
+}
+.rail-btn small {
+  font-size: 11px;
+  color: var(--studio-sub);
+  font-weight: 500;
+}
+.rail-btn[aria-current="page"] small { color: var(--blue); }
+.rail-btn.stress[aria-current="page"] {
+  background: var(--warm);
+  color: var(--amber);
+}
+.stage-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.stage-banner {
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-line);
+  border-radius: 16px;
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.stage-banner h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.stage-banner p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--studio-sub);
+}
+.stage-canvas {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 10px 4px 28px;
+  overflow-x: auto;
+}
+
+/* Device frames */
+.device-frame {
+  font-size: calc(15px * var(--ui-scale));
+  line-height: 1.4;
+  letter-spacing: -0.014em;
+  background: var(--app-bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.device-frame.iphone {
+  width: 396px;
+  min-height: 760px;
+  border-radius: 36px;
+  border-width: 2px;
+}
+.device-frame.android {
+  width: 400px;
+  min-height: 760px;
+  border-radius: 28px;
+  border-width: 2px;
+}
+.device-frame.duo-open {
+  width: 786px;
+  min-height: 740px;
+  border-radius: 28px;
+  border-width: 2px;
+}
+.device-frame.ipad {
+  width: 920px;
+  min-height: 740px;
+  border-radius: 26px;
+  border-width: 2px;
+}
+.device-frame.web {
+  width: 1060px;
+  min-height: 740px;
+  border-radius: 16px;
+}
+.status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 18px 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--paper);
+}
+.status-bar.biz {
+  background: var(--lav);
+  color: var(--violet);
+}
+.web-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+.web-dots { display: flex; gap: 5px; }
+.web-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--hinge); display: block; }
+.web-url {
+  flex: 1;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--sub);
+}
+/* Multi-pane shells */
+.duo-grid {
+  display: grid;
+  grid-template-columns: 374px 34px 374px;
+  flex: 1;
+  min-height: 670px;
+}
+.duo-hinge {
+  background: linear-gradient(90deg, var(--line), var(--hinge), var(--line));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sub);
+  user-select: none;
+}
+.ipad-grid {
+  display: grid;
+  grid-template-columns: 372px minmax(0, 1fr);
+  flex: 1;
+  min-height: 670px;
+}
+.ipad-right {
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+}
+.web-grid {
+  display: grid;
+  grid-template-columns: 224px 410px minmax(0, 1fr);
+  flex: 1;
+  min-height: 690px;
+}
+.web-sidebar {
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.web-focus {
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  padding: 20px 22px;
+}
+.pane-col {
+  display: flex;
+  flex-direction: column;
+  background: var(--app-bg);
+  min-width: 0;
+}
+.pane-scroll {
+  padding: 12px 15px 18px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+/* Pantopus real Today chrome */
+.pt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px 10px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.pt-header.biz {
+  background: var(--lav);
+  border-bottom-color: var(--line);
+}
+.pt-h-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.pt-h-title {
+  font-weight: 750;
+  font-size: 1.08em;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pt-h-sub {
+  font-size: 0.76em;
+  color: var(--sub);
+  display: block;
+  margin-top: -2px;
+}
+.pt-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pt-icon-btn:hover { background: var(--soft); }
+.pt-half-switch {
+  display: inline-flex;
+  background: var(--soft);
+  padding: 3px;
+  border-radius: 12px;
+  gap: 2px;
+  margin: 0 14px;
+  align-self: flex-start;
+}
+.pt-half-switch button {
+  border: 0;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 0.84em;
+  font-weight: 650;
+  color: var(--sub);
+  cursor: pointer;
+}
+.pt-half-switch button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+.pt-sky {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(160deg, var(--sky), var(--dawn));
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.pt-sky-copy { padding: 12px 0 12px 14px; min-width: 0; }
+.pt-sky-copy strong { display: block; font-size: 1.02em; font-weight: 720; }
+.pt-sky-copy span { display: block; font-size: 0.84em; color: var(--sub); }
+.pt-sky svg { width: 44%; min-height: 76px; align-self: flex-end; flex-shrink: 0; }
+.quick-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.quick-strip::-webkit-scrollbar { display: none; }
+.q-pill {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 0.8em;
+  font-weight: 650;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.q-pill.magic {
+  background: var(--lav);
+  border-color: transparent;
+  color: var(--violet);
+}
+
+/* Core Pantopus Autopilot UI primitives */
+.card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px;
+}
+.card.tight { padding: 12px 14px; }
+.card.warm { background: var(--warm); border-color: var(--warm-line); }
+.card.mint { background: var(--mint); border-color: transparent; }
+.card.lav { background: var(--lav); border-color: transparent; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--blue);
+  margin-bottom: 5px;
+}
+.tag.amber { color: var(--amber); }
+.tag.green { color: var(--green); }
+.tag.violet { color: var(--violet); }
+.tag.red { color: var(--red); }
+.spot-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.spot-row strong {
+  display: block;
+  font-size: 1.03em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.spot-row small {
+  display: block;
+  font-size: 0.86em;
+  color: var(--sub);
+  margin-top: 2px;
+}
+.inline-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.inline-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--blue);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  color: var(--onblue);
+}
+.inline-check.done {
+  background: var(--green);
+  border-color: var(--green);
+}
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.s-pill {
+  border: 0;
+  background: var(--soft);
+  color: var(--blue);
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 36px;
+}
+.s-pill.lead { background: var(--sky); }
+.s-pill.amber { background: var(--warm); color: var(--amber); }
+.s-pill.green { background: var(--mint); color: var(--green); }
+.s-pill.violet { background: var(--lav); color: var(--violet); }
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 0.88em;
+  font-weight: 660;
+  cursor: pointer;
+  text-align: center;
+}
+.btn.primary {
+  background: var(--blue);
+  border-color: transparent;
+  color: var(--onblue);
+}
+.btn.violet {
+  background: var(--violet);
+  border-color: transparent;
+  color: var(--onviolet);
+}
+.btn.danger {
+  background: var(--err-bg);
+  border-color: transparent;
+  color: var(--red);
+}
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-link {
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font-size: 0.84em;
+  font-weight: 650;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+.chunk {
+  margin-top: 11px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: var(--soft);
+}
+.chunk.amber { background: var(--warm); border: 1px solid var(--warm-line); }
+.chunk.mint { background: var(--mint); }
+.chunk.err { background: var(--err-bg); }
+.chunk strong { display: block; font-size: 0.86em; margin-bottom: 2px; }
+.chunk p { margin: 0; font-size: 0.85em; color: var(--ink); }
+.muted { color: var(--sub); font-size: 0.85em; }
+.h3 { margin: 0; font-size: 1.08em; font-weight: 720; letter-spacing: -0.02em; }
+.h4 { margin: 0; font-size: 0.94em; font-weight: 700; }
+.list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.list-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.list-row:first-child { padding-top: 2px; }
+.details-box summary {
+  font-size: 0.85em;
+  font-weight: 650;
+  color: var(--sub);
+  cursor: pointer;
+  padding: 10px 0 4px;
+}
+.details-box p {
+  margin: 4px 0 0;
+  font-size: 0.84em;
+  color: var(--sub);
+}
+.undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.84em;
+  font-weight: 600;
+}
+.undo-bar button {
+  border: 0;
+  background: transparent;
+  color: var(--sun);
+  font-weight: 750;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.offline-strip {
+  background: var(--warm);
+  border-bottom: 1px solid var(--warm-line);
+  color: var(--amber);
+  padding: 7px 14px;
+  font-size: 0.8em;
+  font-weight: 650;
+}
+.tab-bar {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  padding: 7px 4px 10px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--sub);
+}
+.tab-bar.biz { grid-template-columns: repeat(5, 1fr); }
+.tab-item.active { color: var(--blue); }
+.tab-bar.biz .tab-item.active { color: var(--violet); }
+.tab-dot { font-size: 15px; display: block; margin-bottom: 1px; }
+/* Day strip for Your Week */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+.day-cell {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 6px 2px;
+  text-align: center;
+  font-size: 0.72em;
+}
+.day-cell.today { background: var(--sky); color: var(--blue); font-weight: 700; }
+.day-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); margin: 3px auto 0; }
+/* Lock screen preview */
+.lock-screen {
+  background: linear-gradient(165deg, #0d2137, #1c3d59 55%, #2f5e6e);
+  color: #fff;
+  border-radius: 20px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lock-clock { text-align: center; padding: 6px 0 4px; }
+.lock-clock b { display: block; font-size: 2.3em; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+.lock-clock span { font-size: 0.82em; opacity: 0.85; }
+.notif-card {
+  background: rgba(255,255,255,0.16);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 15px;
+  padding: 11px 13px;
+}
+.notif-card.old { opacity: 0.78; background: rgba(255,255,255,0.10); }
+.notif-head { display: flex; justify-content: space-between; font-size: 0.75em; opacity: 0.85; margin-bottom: 3px; }
+.notif-card strong { display: block; font-size: 0.9em; }
+.notif-card p { margin: 2px 0 0; font-size: 0.83em; opacity: 0.94; }
+.notif-acts { display: flex; gap: 6px; margin-top: 8px; }
+.notif-acts button {
+  flex: 1; border: 0; border-radius: 9px; padding: 7px; font-size: 0.8em; font-weight: 700;
+  background: rgba(255,255,255,0.22); color: #fff; cursor: pointer;
+}
+/* Sidebar items for desktop web */
+.sb-ctx {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 9px 10px;
+  margin-bottom: 4px;
+}
+.sb-ctx strong { display: block; font-size: 13px; }
+.sb-ctx span { font-size: 11.5px; color: var(--sub); }
+.sb-biz-chip {
+  background: var(--lav);
+  color: var(--violet);
+  border: 0;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+.sb-item {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  padding: 7px 10px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+}
+.sb-item.active { background: var(--sky); color: var(--blue); }
+.sb-sep { height: 1px; background: var(--line); margin: 4px 0; }
+.select-field {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+}
+.search-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 0.86em;
+}
+.rule-footer {
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-line);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  font-size: 12.5px;
+}
+.rule-footer strong { display: block; font-size: 12px; color: var(--blue); margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<header class="studio-top">
+  <div class="studio-wrap studio-row">
+    <div class="brand-title">
+      <div class="brand-mark">P</div>
+      <div>
+        <h1>Pantopus · Simplified Multi-Device UI Studio</h1>
+        <p>10 Core Screens + 5 Stress-Test Scenarios · Real Pantopus tokens · 100% offline</p>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <div class="seg" role="group" aria-label="Device form factor" id="deviceSeg">
+        <button data-dev="iphone" aria-pressed="true">iPhone</button>
+        <button data-dev="duo" aria-pressed="false">iPhone Duo</button>
+        <button data-dev="ipad" aria-pressed="false">iPad / Tablet</button>
+        <button data-dev="android" aria-pressed="false">Android</button>
+        <button data-dev="web" aria-pressed="false">Desktop Web</button>
+      </div>
+      <button id="duoFoldBtn" class="chip-toggle" aria-pressed="false" style="display:none">Fold Duo</button>
+      <div class="seg" role="group" aria-label="Appearance" id="themeSeg">
+        <button data-theme-btn="light" aria-pressed="true">Light</button>
+        <button data-theme-btn="dark" aria-pressed="false">Dark</button>
+      </div>
+      <div class="seg" role="group" aria-label="Text size" id="scaleSeg">
+        <button data-scale="1" aria-pressed="true">100%</button>
+        <button data-scale="1.2" aria-pressed="false">120%</button>
+        <button data-scale="1.4" aria-pressed="false">140%</button>
+      </div>
+      <button id="offlineBtn" class="chip-toggle" aria-pressed="false">Offline: Off</button>
+    </div>
+  </div>
+</header>
+
+<main class="studio-main">
+  <aside class="nav-rail" aria-label="Screens and scenarios">
+    <div class="rail-label">10 Core Screens</div>
+    <div id="coreNav"></div>
+    <div class="rail-label" style="margin-top:14px">5 Stress-Test Scenarios</div>
+    <div id="stressNav"></div>
+  </aside>
+
+  <section class="stage-col">
+    <div class="stage-banner" id="stageBanner"></div>
+    <div class="stage-canvas" id="stageCanvas"></div>
+    <div class="rule-footer">
+      <div><strong>1. One Spotlight + Escape Hatch</strong>Today never stacks assistant dashboards. Urgent business orders, pickups, bills, and expiring skip windows always rank first.</div>
+      <div><strong>2. Three Presentation Modes</strong>Inline + Undo for simple reversible tasks · 3-Part Sheet for decisions · Full screen / detail pane for complex planning.</div>
+      <div><strong>3. Zero Internal Jargon</strong>People see My Assistant, Around you, On it, My Life, Permissions, Skip before 7:25, Handled, Business assistant, and While I'm away.</div>
+      <div><strong>4. Adaptive Continuity</strong>iPhone Duo never draws across the hinge. Folding, rotating, or resizing preserves open decisions and edits with one active detail pane.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const CORE_SCREENS = [
+    ['today', '1. Today', '4 states · real chrome'],
+    ['around', '2. Around you', 'Contextual 2 + More'],
+    ['sheet', '3. 3-Part Sheet', '3 presentation modes'],
+    ['correct', '4. Correction UX', 'Fix & recover in place'],
+    ['week', '5. Your Week', '8-day & safe Undo'],
+    ['onit', '6. On it & Handled', 'Receipts & Retry 1'],
+    ['assistant', '7. My Assistant', '3 tabs · Pause all'],
+    ['away', '8. While I’m away', 'Dual clocks & home'],
+    ['public', '9. Public Links', '/ask & /m/reply'],
+    ['business', '10. Business & Lock', 'Digest & 1-alert UX']
+  ];
+  const STRESS_SCENARIOS = [
+    ['s_overwhelmed', 'S1. Overwhelmed', '12 items · 3 biz'],
+    ['s_disappointed', 'S2. Disappointed', '3 failures · refund'],
+    ['s_new', 'S3. Brand New', '0 setup · 10 sec'],
+    ['s_experienced', 'S4. 6-Mo Power User', '20 active rules'],
+    ['s_traveling', 'S5. Travel Offline', 'Denver MT · no Wi-Fi']
+  ];
+
+  const S = {
+    device: 'iphone', // iphone | duo | ipad | android | web
+    duoFolded: false,
+    theme: 'light',
+    scale: 1,
+    offline: false,
+    screen: 'today',
+    // Interactive screen states
+    todayMode: 'busy', // busy | lunch | quiet | visitor
+    coffeeSkipped: false,
+    bagDone: false,
+    bagUndoToast: false,
+    lunchOrdered: false,
+    lunchWatchSaved: false,
+    visitorArea: 0,
+    visitorMins: 15,
+    visitorPicked: false,
+    detailPane: 'coffee', // active detail on Duo / iPad / Web or modal on phone
+    phoneOverlay: null, // null | 'coffee' | 'queue' | 'onit' | 'handled' | 'lunch_review' | 'lunch_grad' | 'more' | 'overwhelmed_queue'
+    // Screen 2 Around you
+    aroundContext: 'lunch', // morning | lunch | fri | sat | travel
+    // Screen 3 Sheet variants
+    sheetMode: 'review', // inline | review | full
+    sheetVariant: 'coffee', // coffee | cafe | crew | card
+    inlineTaskDone: false,
+    // Screen 4 Correction
+    corrAction: 'change', // menu | not_today | change | stop | wrong
+    corrDrink: 'Oat cortado',
+    corrScope: 'remember', // once | remember
+    corrSaved: false,
+    corrWrongReported: false,
+    // Screen 5 Your Week
+    weekApproved: false,
+    weekUndone: false,
+    weekChecks: { prep: true, filter: true, move: true },
+    // Screen 6 On it & Handled
+    jordanState: 'failed', // failed | retrying | delivered | direct
+    // Screen 7 My Assistant
+    asstTab: 'active', // active | life | perms
+    pausedAll: false,
+    resumeReviewOpen: false,
+    perms: { calendar: true, location: true, wallet: true, contacts: false, forwarding: true },
+    powerSearch: '',
+    // Screen 8 Away
+    plantPaused: true,
+    // Screen 9 Public links
+    pubKind: 'sam', // sam | merchant
+    samReply: 'waiting', // waiting | yes_no_email | yes_verified | declined
+    merchModel: 'hold', // hold | avail
+    merchState: 'incoming', // incoming | offered | confirmed | declined | quiet
+    // Screen 10 Business & Lock
+    bizRuleAsked: 'open', // open | accepted | declined
+    bizReqState: 'open', // open | approved | declined
+    bizMobilePane: 'biz', // biz | lock (for single-pane phones)
+    lockMode: 'after', // before | after
+    lockPrivacy: false,
+    lockSkipped: false,
+    // Stress S2
+    s2WalkSent: false,
+    s2CrewApproved: false
+  };
+
+  const SKY_SVG = `<svg viewBox="0 0 180 96" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
+    <circle fill="var(--sun)" cx="126" cy="28" r="17"/>
+    <path d="M0 76L44 48 66 53 102 24 146 61 180 38V96H0Z" fill="var(--ridge)"/>
+    <path fill="var(--paper)" d="M77 45l25-21 26 22-14-7-5 5-8-7-9 8-3-5z"/>
+    <path fill="var(--hill)" d="M0 73q52-24 95-9t85-10v42H0Z"/>
+    <path fill="var(--pine)" d="M180 46l-10-22-11 26h6l-13 18h7l-13 11-56 17h90zM44 60l-6 11h3l-7 8h20l-7-9h3z"/>
+  </svg>`;
+
+  const AREAS = ['Waterfront', 'Esther Short Park', 'Uptown Village'];
+  const WALKS = ['Riverfront loop', 'Garden loop', 'Main Street stroll'];
+  const CONTEXT_CHOOSERS = {
+    morning: { label: 'Morning · 7:15 AM', pills: ['Coffee', 'On my way'], pick: ['Mill Café · Oat cortado', 'Ready in 8 min · $6.25 · On your route'], free: ['Morning stretch walk', '12 min loop · Back by 7:45 · Free'] },
+    lunch: { label: 'Lunchtime · 12:00 PM', pills: ['Lunch', 'Free time'], pick: ['Pier Kitchen · Ginger bowl', '6 min each way · Ready in 10 min · $12.40'], free: ['Riverfront loop', '18 min round trip · Back by 12:18 · Free'] },
+    fri: { label: 'Friday · 2:10 PM', pills: ['Golf', 'Friends'], pick: ['Cedar Bend · 4:10 PM opening', '3 spots listed · $58 each · Nothing held yet'], free: ['Invite Alex & Sam for coffee', 'Draft private plan · No booking needed'] },
+    sat: { label: 'Saturday · 9:15 AM', pills: ['Explore', 'Family'], pick: ['Farmers Market · Open until 2', '10 min drive · Dry until noon'], free: ['Lacamas trail loop', '45 min easy walk · Free parking'] },
+    travel: { label: 'Traveling · Denver MT', pills: ['Nearby', 'Eat'], pick: ['Union Station coffee counter', '4 min walk · $5.50 · Counter service only'], free: ['LoDo 15-min morning walk', 'Back by 9:45 MT · Before 10 AM meeting'] }
+  };
+
+  function isSplitDevice() {
+    if (S.device === 'duo') return !S.duoFolded;
+    return S.device === 'ipad' || S.device === 'web';
+  }
+  function isOfflineBlocked() {
+    return S.offline || S.screen === 's_traveling';
+  }
+
+  function actionBtn(act, label, cls = 'btn primary', disabled = false) {
+    const dis = disabled ? ' disabled' : '';
+    return `<button type="button" class="${cls}" data-act="${act}"${dis}>${label}</button>`;
+  }
+  function submitRow(act, label, secondHtml = '') {
+    if (isOfflineBlocked()) {
+      return `<div class="chunk amber"><strong>Offline · No change confirmed</strong><p>Check again when connected. The original plan still applies.</p></div>` +
+        (secondHtml ? `<div class="btn-row">${secondHtml}</div>` : '');
+    }
+    return `<div class="btn-row">${actionBtn(act, label, 'btn primary')}${secondHtml}</div>`;
+  }
+
+  function renderTopHeader(title, sub, biz = false) {
+    return `<div class="pt-header${biz ? ' biz' : ''}">
+      <div class="pt-h-left">
+        <button class="pt-icon-btn" data-act="goto:assistant" title="Side menu / My Assistant" aria-label="Menu">☰</button>
+        <div style="min-width:0"><span class="pt-h-title">${title}</span>${sub ? `<span class="pt-h-sub">${sub}</span>` : ''}</div>
+      </div>
+      <div style="display:flex;gap:2px">
+        <button class="pt-icon-btn" title="Order, book & shop" aria-label="Search">🔍</button>
+        <button class="pt-icon-btn" title="Create or ask" aria-label="Create">＋</button>
+        <button class="pt-icon-btn" title="Messages" aria-label="Messages">💬</button>
+      </div>
+    </div>`;
+  }
+
+  function renderTabBar(biz = false) {
+    if (S.device === 'web') return '';
+    if (biz) {
+      const tabs = [['🏠','Home',true],['📦','Orders',false],['📋','Catalog',false],['💳','Money',false],['👥','Customers',false]];
+      return `<nav class="tab-bar biz" aria-label="Business tabs">${tabs.map(([ic,l,a])=>`<div class="tab-item${a?' active':''}"><span class="tab-dot">${ic}</span>${l}</div>`).join('')}</nav>`;
+    }
+    const tabs = [['☀️','Today',true],['🏡','Place',false],['✉️','Mail',false],['✨','Pulse',false],['📅','Plans',false],['👤','Profile',false]];
+    return `<nav class="tab-bar" aria-label="Personal tabs">${tabs.map(([ic,l,a])=>`<div class="tab-item${a?' active':''}"><span class="tab-dot">${ic}</span>${l}</div>`).join('')}</nav>`;
+  }
+
+  function renderQuickStrip() {
+    return `<div class="quick-strip" aria-label="Quick actions">
+      <button class="q-pill magic" data-act="goto:assistant">✨ Ask Pantopus</button>
+      <button class="q-pill" data-act="goto:around">🛍 Order &amp; Book</button>
+      <button class="q-pill">💳 Pay</button>
+      <button class="q-pill">＋ Post</button>
+    </div>`;
+  }
+
+  function renderHalfSwitch(active = 'home') {
+    return `<div style="background:var(--paper);padding:8px 0 9px;border-bottom:1px solid var(--line)">
+      <div class="pt-half-switch" role="group" aria-label="Today halves">
+        <button data-act="goto:today" aria-pressed="${active==='home'}">At home</button>
+        <button data-act="goto:around" aria-pressed="${active==='around'}">Around you</button>
+      </div>
+    </div>`;
+  }
+
+  function renderDetailView(kind) {
+    const closeBtn = !isSplitDevice() ? `<button class="btn-link" data-act="close_overlay">← Back to Today</button>` : '';
+    switch (kind) {
+      case 'coffee':
+        return `${closeBtn}<div class="tag amber">⏱ Skip before 7:25 AM · Mill Café</div>
+          <h3 class="h3">Oat cortado · $6.25</h3>
+          <p class="muted" style="margin-top:4px">Pickup at 7:42 AM · East Mill branch. Mill Café receives only your first name and drink.</p>
+          <div class="chunk amber"><strong>If you do nothing</strong><p>Orders at 7:30 AM. Skip before 7:25 AM. Your card is charged when the café accepts — Pantopus orders can’t be canceled after acceptance.</p></div>
+          <details class="details-box"><summary>Details &amp; why</summary><p>Your weekday “Handle this for me” rule allows one drink under $10 on your East Mill commute. Nothing has been sent yet. Skipping affects today only.</p></details>
+          ${submitRow('skip_coffee', 'Skip today ($0)', actionBtn('goto:correct', 'Change drink', 'btn'))}`;
+      case 'queue':
+        return `${closeBtn}<div class="tag">Needs you · Ordered by deadline</div>
+          <h3 class="h3">2 things need attention</h3>
+          <div style="margin-top:8px">
+            ${!S.coffeeSkipped ? `<div class="list-row"><div><strong>Oat cortado · $6.25</strong><div class="muted">Skip before 7:25 AM · Mill Café</div></div><button class="s-pill amber" data-act="open_detail:coffee">Review</button></div>` : ''}
+            <div class="list-row"><div><strong>Bring the sports bag</strong><div class="muted">Sam needs it by 7:40 AM · Shared list</div></div><button class="s-pill${S.bagDone?' green':''}" data-act="toggle_bag">${S.bagDone?'Done ✓':'Mark done'}</button></div>
+          </div>`;
+      case 'lunch_review':
+        return `${closeBtn}<div class="tag">Pier Kitchen · Pickup at 12:08 PM</div>
+          <h3 class="h3">Ginger rice bowl · $12.40</h3>
+          <p class="muted" style="margin-top:4px">One bowl $11.40 + $1.00 tax · Personal card ••42 (or Pay at pickup). Pier Kitchen sees your first name.</p>
+          <div class="chunk"><strong>If you do nothing</strong><p>Nothing ordered or charged. Once accepted by the kitchen, the order is final.</p></div>
+          <details class="details-box"><summary>Details &amp; why</summary><p>6 min walk each way + 10 min prep puts you back by 12:25 — 20 minutes before your 12:45 meeting. Fits your $15 lunch preference.</p></details>
+          ${submitRow('order_lunch', 'Order for $12.40', actionBtn('close_overlay', 'Free walk instead', 'btn'))}`;
+      case 'lunch_grad':
+        return `${closeBtn}<div class="tag green">✓ Accepted · Pier Kitchen #41</div>
+          <h3 class="h3">Ready around 12:08 PM</h3>
+          <p class="muted" style="margin-top:4px">$12.40 charged on acceptance · Collection pending.</p>
+          <div class="chunk mint"><strong>Check again tomorrow?</strong><p>At 11:30 AM I can find a lunch under $15 near work and place it in Today. No automatic ordering.</p></div>
+          ${submitRow('save_lunch_watch', 'Check tomorrow', actionBtn('close_overlay', 'No thanks', 'btn'))}`;
+      case 'onit':
+        return `${closeBtn}<div class="tag violet">✨ On it · 2 active</div>
+          <div class="list-row"><div><strong>Friday golf · Cedar Bend</strong><div class="muted">Next check: Noon · If untouched: stays in Today, no hold or invite</div></div><span class="s-pill violet">Watching</span></div>
+          <div class="list-row"><div><strong>Saturday walk rain watch</strong><div class="muted">Next check: Fri 9 AM · No guests contacted</div></div><span class="s-pill">Active</span></div>
+          <div class="btn-row">${actionBtn('goto:onit', 'Open full On it & receipts', 'btn')}</div>`;
+      case 'handled':
+        return `${closeBtn}<div class="tag green">✓ Handled today</div>
+          ${S.coffeeSkipped ? `<div class="chunk mint"><strong>Coffee skipped · $0</strong><p>Nothing sent to Mill Café. Your weekday rule is unchanged for tomorrow.</p></div>` : ''}
+          ${S.bagDone ? `<div class="chunk mint"><strong>Sports bag · Marked done</strong><p>Sam can see the update on your shared list.</p><div class="btn-row">${actionBtn('undo_bag', 'Undo completion', 'btn')}</div></div>` : ''}
+          ${!S.coffeeSkipped && !S.bagDone ? `<p class="muted">Nothing handled yet today. Receipts appear here automatically with Undo and Correction options.</p>` : ''}
+          <div class="btn-row">${actionBtn('goto:correct', 'Something went wrong?', 'btn')}</div>`;
+      case 'overwhelmed_queue':
+        return `${closeBtn}<div class="tag amber">12 items · Grouped calmly by priority</div>
+          <h3 class="h3">Everything waiting on you</h3>
+          <p class="muted">Ordered by nearest consequence — never mixed randomly.</p>
+          <div class="chunk amber"><strong>1. Businesses (3 waiting)</strong><p>Mill Café · 2 new orders · Cedar Roasters · 1 pickup note</p></div>
+          <div class="chunk"><strong>2. Expiring soon (2)</strong><p>Skip coffee before 7:25 AM · Confirm Tuesday $145 gutter slot before noon</p></div>
+          <div class="chunk"><strong>3. Two homes &amp; family (4)</strong><p>Camas: Sports bag (7:40) · Bins ask · Rental: Lease renewal reminder · Mail waiting</p></div>
+          <div class="chunk"><strong>4. Upcoming trip &amp; plans (3)</strong><p>Denver check-in opens 2 PM · 2 friends waiting for Saturday · Your week is ready</p></div>`;
+      default:
+        return `${closeBtn}<div class="tag">Preview pane</div><h3 class="h3">Select any item on the left</h3><p class="muted" style="margin-top:4px">On iPhone Duo, iPad, and Desktop Web, tapping any card opens its full review or week view right here — never stacking panels or crossing the hinge.</p>`;
+    }
+  }
+
+  function renderTodayScreen(forcedMode = null) {
+    const tMode = forcedMode || S.todayMode;
+    const modePicker = forcedMode ? '' : `<div class="seg" style="width:100%;justify-content:space-between" role="group" aria-label="Today state">
+      <button data-act="tmode:busy" aria-pressed="${tMode==='busy'}">Busy AM</button>
+      <button data-act="tmode:lunch" aria-pressed="${tMode==='lunch'}">Lunch</button>
+      <button data-act="tmode:quiet" aria-pressed="${tMode==='quiet'}">Quiet</button>
+      <button data-act="tmode:visitor" aria-pressed="${tMode==='visitor'}">1st Visit</button>
+    </div>`;
+
+    let spotlight = '';
+    const handledCount = (S.coffeeSkipped ? 1 : 0) + (S.bagDone ? 1 : 0) + (S.lunchOrdered ? 1 : 0);
+
+    if (tMode === 'busy') {
+      spotlight = `<div class="card">
+        ${!S.coffeeSkipped
+          ? `<div class="tag amber">⏱ Skip before 7:25 AM</div>
+             <button class="spot-row" data-act="open_detail:coffee">
+               <span><strong>Oat cortado · $6.25</strong><small>Mill Café · Orders at 7:30 AM · charged on accept</small></span>
+               <span style="color:var(--sub);font-size:1.2em">›</span>
+             </button>`
+          : `<div class="tag green">✓ Coffee skipped · $0 charged</div>
+             <div class="h4">Nothing urgent right now</div>
+             <div class="muted">Your weekday coffee rule resumes tomorrow.</div>`}
+        ${!S.bagDone ? `<div class="inline-task">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0">
+            <button class="inline-check" data-act="toggle_bag" aria-label="Mark sports bag done"></button>
+            <div style="min-width:0"><strong style="font-size:0.9em;display:block">Bring the sports bag</strong><span class="muted">Sam needs it by 7:40 AM · Inline + Undo</span></div>
+          </div>
+        </div>` : ''}
+        <div class="pill-row">
+          ${(!S.coffeeSkipped && !S.bagDone) ? `<button class="s-pill amber" data-act="open_detail:queue">1 more due by 7:40</button>` : ''}
+          <button class="s-pill violet" data-act="open_detail:onit">On it · 2</button>
+          ${handledCount ? `<button class="s-pill green" data-act="open_detail:handled">Handled · ${handledCount}</button>` : ''}
+          <button class="s-pill" data-act="goto:week">Your week</button>
+        </div>
+      </div>
+      ${S.bagUndoToast ? `<div class="undo-bar"><span>Sports bag marked done · Sam notified</span><button data-act="undo_bag">Undo</button></div>` : ''}
+      <div class="card tight"><div class="list-row"><div><strong>Team check-in</strong><div class="muted">Protected · 9:00 – 9:30 AM</div></div><span class="muted">9:00 AM</span></div></div>`;
+    } else if (tMode === 'lunch') {
+      spotlight = S.lunchOrdered
+        ? `<div class="card">
+            <div class="tag green">✓ Accepted · Pickup at 12:08 PM</div>
+            <button class="spot-row" data-act="open_detail:lunch_grad"><span><strong>Ginger rice bowl · Pier Kitchen</strong><small>$12.40 charged · Show order #41 at counter</small></span><span>›</span></button>
+            ${S.lunchWatchSaved ? `<div class="chunk mint" style="margin-top:9px"><strong>Watching lunch for tomorrow</strong><p>We’ll check near work at 11:30 AM. No automatic order.</p></div>` : ''}
+          </div>`
+        : `<div class="card">
+            <div class="tag green">✓ Nothing needs you right now</div>
+            <h3 class="h3">You have 45 minutes before your next meeting.</h3>
+            <p class="muted" style="margin-top:4px">Pier Kitchen is six minutes away and can have your ginger bowl ready in ten ($12.40).</p>
+            <div class="btn-row">
+              ${actionBtn('open_detail:lunch_review', 'Review lunch', 'btn primary')}
+              ${actionBtn('goto:around', 'Something else', 'btn')}
+            </div>
+            <div class="pill-row">
+              <button class="s-pill lead" data-act="open_detail:lunch_review">Lunch</button>
+              <button class="s-pill" data-act="goto:around">Free time</button>
+              <button class="s-pill" data-act="goto:around">More</button>
+            </div>
+          </div>`;
+    } else if (tMode === 'quiet') {
+      spotlight = `<div class="card">
+        <div class="tag green">✓ Protected afternoon</div>
+        <h3 class="h3">You’re all set. Enjoy your afternoon.</h3>
+        <p class="muted" style="margin-top:4px">No suggested tasks or filler cards. Discovery stays one tap away in Around you whenever you want it.</p>
+        <div class="pill-row">
+          <button class="s-pill violet" data-act="open_detail:onit">On it · 2</button>
+          <button class="s-pill green" data-act="open_detail:handled">Handled · 3</button>
+        </div>
+      </div>`;
+    } else {
+      const dur = S.visitorMins === 15 ? 9 : S.visitorMins === 30 ? 20 : 32;
+      spotlight = `<div class="card">
+        <div class="tag">📍 No account or location needed</div>
+        <h3 class="h3">What would make today better?</h3>
+        <p class="muted" style="margin-top:3px">Start with an area and time — zero setup first.</p>
+        <div style="margin-top:10px">
+          <select class="select-field" data-change="visitorArea" aria-label="Starting area">
+            ${AREAS.map((a,i)=>`<option value="${i}"${i===S.visitorArea?' selected':''}>${a}</option>`).join('')}
+          </select>
+        </div>
+        <div class="seg" style="width:100%;margin-top:8px;justify-content:space-between">
+          ${[15,30,45].map(m=>`<button data-act="vmins:${m}" aria-pressed="${S.visitorMins===m}">${m} min</button>`).join('')}
+        </div>
+        ${S.visitorPicked
+          ? `<div class="chunk mint"><strong>${WALKS[S.visitorArea]} · Free</strong><p>${dur} min round trip (${S.visitorMins-dur} min buffer). No booking or tracking needed.</p></div>
+             <div class="btn-row">${actionBtn('vpick:reset', 'Try another time', 'btn')}${actionBtn('goto:assistant', 'Keep an eye out?', 'btn primary')}</div>`
+          : `<div class="btn-row">${actionBtn('vpick:go', 'Find something nearby', 'btn primary')}</div>`}
+      </div>`;
+    }
+
+    const leftBody = `${renderTopHeader('Today', tMode==='busy' ? 'Tue, Mar 2 · 7:20 AM' : tMode==='lunch' ? 'Tue, Mar 2 · 12:00 PM' : tMode==='quiet' ? 'Tue, Mar 2 · 3:15 PM' : 'First visit · 11:30 AM')}
+      ${S.offline ? `<div class="offline-strip">Offline · Last saved view — live changes unconfirmed</div>` : ''}
+      ${renderHalfSwitch('home')}
+      <div class="pane-scroll">
+        ${modePicker}
+        <div class="pt-sky"><div class="pt-sky-copy"><strong>${tMode==='visitor'?AREAS[S.visitorArea]:'Camas'}</strong><span>${tMode==='busy'?'53° · Clearing':'61° · Sunny'}</span></div>${SKY_SVG}</div>
+        ${tMode!=='visitor' ? renderQuickStrip() : ''}
+        ${(!isSplitDevice() && S.phoneOverlay) ? `<div class="card">${renderDetailView(S.phoneOverlay)}</div>` : spotlight}
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = renderDetailView(S.detailPane || 'coffee');
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderAroundScreen() {
+    const ctx = CONTEXT_CHOOSERS[S.aroundContext];
+    const leftBody = `${renderTopHeader('Today', ctx.label)}
+      ${S.offline ? `<div class="offline-strip">Offline · Showing cached public ideas only</div>` : ''}
+      ${renderHalfSwitch('around')}
+      <div class="pane-scroll">
+        <div class="seg" style="width:100%;overflow-x:auto" role="group" aria-label="Time context">
+          ${[['morning','AM'],['lunch','Lunch'],['fri','Fri PM'],['sat','Sat AM'],['travel','Travel']].map(([k,l])=>`<button data-act="acontext:${k}" aria-pressed="${S.aroundContext===k}">${l}</button>`).join('')}
+        </div>
+        <div class="card">
+          <div class="tag">Contextual chooser · Stable in session</div>
+          <h3 class="h3">What fits right now?</h3>
+          <div class="pill-row">
+            <button class="s-pill lead">${ctx.pills[0]}</button>
+            <button class="s-pill">${ctx.pills[1]}</button>
+            <button class="s-pill">More</button>
+          </div>
+          <div class="chunk" style="margin-top:12px"><strong>1. Best timed fit · ${ctx.pick[0]}</strong><p>${ctx.pick[1]}</p></div>
+          <div class="chunk mint"><strong>2. Free option · ${ctx.free[0]}</strong><p>${ctx.free[1]}</p></div>
+        </div>
+        <div class="card tight">
+          <div class="tag">Local headlines · Always accessible</div>
+          <div class="list-row"><div><strong>Waterfront market extends spring hours</strong><div class="muted">Events · 4 neighbor replies</div></div><span>›</span></div>
+          <div class="list-row"><div><strong>East Mill repaving starts Thursday 8 AM</strong><div class="muted">Roads &amp; safety · 2 replies</div></div><span>›</span></div>
+        </div>
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = `<div class="tag">Contextual Design Rule</div>
+      <h3 class="h3">Only 2 relevant options + More</h3>
+      <p class="muted" style="margin-top:6px">Instead of permanently showing 5 generic chips every day, Around you adapts gently to the time and place — and locks pill positions during a session so nothing jumps under your finger.</p>
+      <div class="chunk"><strong>Morning</strong><p>Coffee · On my way · More</p></div>
+      <div class="chunk"><strong>Lunchtime</strong><p>Lunch · Free time · More</p></div>
+      <div class="chunk"><strong>Friday afternoon</strong><p>Golf · Friends · More</p></div>
+      <div class="chunk"><strong>Saturday morning</strong><p>Explore · Family · More</p></div>
+      <div class="chunk"><strong>Traveling</strong><p>Nearby · Eat · More</p></div>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderSheetScreen() {
+    const variants = {
+      coffee: { tag:'Pre-submit skip · Mill Café', tone:'amber', title:'Oat cortado · $6.25', desc:'East Mill branch · Pickup 7:42 AM · Café sees first name only.', idle:'Orders at 7:30 AM. Skip before 7:25. Card charges on acceptance (final once accepted).', why:'Weekday rule under $10 on confirmed commute. Nothing sent yet.', p:'Skip today ($0)', s:'Change drink' },
+      cafe: { tag:'Offer valid until 11:15 AM · Guaranteed hold', tone:'', title:'Alder Cup · 7 seats at 9:00 AM', desc:'Saturday backup for rainy walk · $0 fee · Café holds seats until 11:15 AM.', idle:'Offer expires at 11:15. Walk stays at 9 AM. Zero guests messaged until you approve the separate send step.', why:'Rain 85% at 9 AM. Confirming seats never messages friends automatically.', p:'Confirm 7 seats · $0', s:'Let offer expire' },
+      crew: { tag:'Crew Day quote · Ends Thu noon', tone:'green', title:'Fernhollow Gutters · $145', desc:'Tuesday, Jan 26 at 10:00 AM · Gate access fits your calendar · Above your $75 auto limit.', idle:'Offer expires Thursday at noon. $0 charged. Job stays open to pick another day.', why:'Matches a nearby Crew Day ($75 below $220 solo quote; savings counted only after work completes & settles).', p:'Approve Tue · $145', s:'Pick another day' },
+      card: { tag:'Mom’s birthday · Order by tomorrow', tone:'violet', title:'Printed card · $4.00 total', desc:'Watercolor cover · Saved address · “Happy birthday, Mom. Love, Maya.” ($3 print + $1 postage).', idle:'Card stays a private draft. Nothing printed or charged.', why:'From Mom’s saved occasion. Once sent to printer, mailing is final (no Undo).', p:'Print & mail · $4', s:'Edit note' }
+    };
+    const v = variants[S.sheetVariant];
+    let body = '';
+    if (S.sheetMode === 'inline') {
+      body = `<div class="card">
+        <div class="tag green">Mode 1 · Inline + Undo (No sheet!)</div>
+        <h3 class="h3">Simple reversible actions stay fast</h3>
+        <p class="muted" style="margin-top:4px">Marking a chore done should never force a modal dialog.</p>
+        <div class="inline-task">
+          <div style="display:flex;align-items:center;gap:9px">
+            <button class="inline-check${S.inlineTaskDone?' done':''}" data-act="toggle_inline">${S.inlineTaskDone?'✓':''}</button>
+            <div><strong>Check downspout before rain</strong><div class="muted">Home task · Camas</div></div>
+          </div>
+          <span class="muted">${S.inlineTaskDone?'Done':'Open'}</span>
+        </div>
+      </div>
+      ${S.inlineTaskDone ? `<div class="undo-bar"><span>Downspout check marked done</span><button data-act="toggle_inline">Undo</button></div>` : ''}`;
+    } else if (S.sheetMode === 'review') {
+      body = `<div class="seg" style="width:100%;justify-content:space-between">
+          ${[['coffee','Coffee'],['cafe','Café'],['crew','Crew $145'],['card','Card $4']].map(([k,l])=>`<button data-act="svar:${k}" aria-pressed="${S.sheetVariant===k}">${l}</button>`).join('')}
+        </div>
+        <div class="card">
+          <div class="tag ${v.tone}">${v.tag}</div>
+          <h3 class="h3">${v.title}</h3>
+          <p class="muted" style="margin-top:4px">${v.desc}</p>
+          <div class="chunk ${v.tone==='amber'?'amber':''}"><strong>2. If you leave it alone</strong><p>${v.idle}</p></div>
+          <details class="details-box"><summary>Details &amp; why</summary><p>${v.why}</p></details>
+          ${submitRow('noop', v.p, `<button class="btn">${v.s}</button>`)}
+        </div>`;
+    } else {
+      body = `<div class="card">
+        <div class="tag violet">Mode 3 · Full screen / Spacious pane</div>
+        <h3 class="h3">Denver work trip · $1,840 est.</h3>
+        <p class="muted" style="margin-top:3px">High-stakes multi-provider plans always get full-page room — never crammed into a small bottom sheet.</p>
+        <div class="list-row"><div><strong>Flight · Alaska #412</strong><div class="muted">Mar 9–11 · 24h free cancel · Work card</div></div><strong>$420</strong></div>
+        <div class="list-row"><div><strong>Hotel · Maven Union Station</strong><div class="muted">Free cancel until Mar 7 · 2 nights</div></div><strong>$1,180</strong></div>
+        <div class="list-row"><div><strong>Home coverage (Camas)</strong><div class="muted">Pause personal plant alert · Keep shared pet care</div></div><strong>$0</strong></div>
+        <div class="chunk amber"><strong>Before you approve</strong><p>Each provider keeps its own cancellation clock. Nothing booked until you review each item separately.</p></div>
+        ${submitRow('noop', 'Review each booking (3)', '<button class="btn">Keep as draft</button>')}
+      </div>`;
+    }
+
+    const leftBody = `${renderTopHeader('Universal Action Language', '3 Questions × 3 Presentation Modes')}
+      ${S.offline ? `<div class="offline-strip">Offline · Review readable; actions safely paused</div>` : ''}
+      <div class="pane-scroll">
+        <div class="seg" style="width:100%;justify-content:space-between">
+          <button data-act="smode:inline" aria-pressed="${S.sheetMode==='inline'}">1. Inline</button>
+          <button data-act="smode:review" aria-pressed="${S.sheetMode==='review'}">2. 3-Part Sheet</button>
+          <button data-act="smode:full" aria-pressed="${S.sheetMode==='full'}">3. Full / Pane</button>
+        </div>
+        ${body}
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = `<div class="tag">Every decision answers 3 questions</div>
+      <div class="chunk"><strong>1. What’s happening?</strong><p>Exact item, place, time, total, and who receives your info.</p></div>
+      <div class="chunk amber"><strong>2. What if I leave it alone?</strong><p>Plain silence default — never guess whether ignoring it costs money or sends a message.</p></div>
+      <div class="chunk mint"><strong>3. What can I do right now?</strong><p>One primary action + one secondary action, plus collapsed Details &amp; why.</p></div>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderCorrectScreen() {
+    const drinks = ['Oat cortado ($6.25)', 'Drip coffee ($3.75)', 'Iced oat latte ($6.50)'];
+    const leftBody = `${renderTopHeader('Fix & Recover', 'In-place correction — no settings hunt')}
+      ${S.offline ? `<div class="offline-strip">Offline · Preference updates queue until reconnected</div>` : ''}
+      <div class="pane-scroll">
+        <div class="card">
+          <div class="tag amber">Mill Café · Routine suggestion</div>
+          <h3 class="h3">${S.corrDrink} · 7:30 AM</h3>
+          <p class="muted">Every suggestion and Handled receipt offers immediate correction right in place.</p>
+          <div class="pill-row">
+            <button class="s-pill${S.corrAction==='not_today'?' lead':''}" data-act="cact:not_today">Not today</button>
+            <button class="s-pill${S.corrAction==='change'?' lead':''}" data-act="cact:change">Change this</button>
+            <button class="s-pill${S.corrAction==='stop'?' amber':''}" data-act="cact:stop">Stop suggesting</button>
+            <button class="s-pill${S.corrAction==='wrong'?' amber':''}" data-act="cact:wrong">Something went wrong</button>
+          </div>
+        </div>
+        ${S.corrAction === 'change' ? `<div class="card">
+          <div class="tag">That isn’t my usual coffee</div>
+          <h3 class="h3">Pick what you actually want</h3>
+          <div style="margin-top:8px">
+            ${drinks.map(d=>`<div class="list-row"><strong>${d}</strong><button class="s-pill${S.corrDrink===d.split(' (')[0]?' lead':''}" data-act="cdrink:${d.split(' (')[0]}">${S.corrDrink===d.split(' (')[0]?'Selected':'Choose'}</button></div>`).join('')}
+          </div>
+          <div class="seg" style="width:100%;margin-top:10px;justify-content:space-between">
+            <button data-act="cscope:once" aria-pressed="${S.corrScope==='once'}">Just today</button>
+            <button data-act="cscope:remember" aria-pressed="${S.corrScope==='remember'}">Remember as usual</button>
+          </div>
+          <div class="chunk"><strong>Order impact</strong><p>Nothing has been sent to Mill Café yet — your updated choice applies to today’s 7:30 AM window.</p></div>
+          ${S.corrSaved ? `<div class="chunk mint"><strong>Saved · ${S.corrDrink}</strong><p>${S.corrScope==='remember'?'Updated for future weekday mornings.':'Applied to today only.'}</p></div>` : submitRow('csave', 'Save change')}
+        </div>` : ''}
+        ${S.corrAction === 'not_today' ? `<div class="card"><div class="tag green">✓ Skipped for today</div><h3 class="h3">Nothing ordered · $0</h3><p class="muted" style="margin-top:4px">Tomorrow’s weekday coffee rule stays intact. No settings changed.</p></div>` : ''}
+        ${S.corrAction === 'stop' ? `<div class="card"><div class="tag amber">Muted · Weekday coffee</div><h3 class="h3">We won’t suggest weekday coffee</h3><p class="muted" style="margin-top:4px">Your other Today items and Your week stay completely unchanged. You can re-enable anytime in My Assistant.</p></div>` : ''}
+        ${S.corrAction === 'wrong' ? `<div class="card">
+          <div class="tag red">Something went wrong · #CF-4821</div>
+          <h3 class="h3">Help with an unresolved $6.25 hold</h3>
+          <p class="muted" style="margin-top:4px">Tell us what happened at the counter. Your report is saved separately from bank verification so we never claim money was refunded early.</p>
+          ${S.corrWrongReported
+            ? `<div class="chunk amber"><strong>You reported this to us</strong><p>Payment status: $6.25 hold still awaiting bank confirmation. We’ll keep checking automatically (last check 8:05 AM; next check 12:00 PM).</p></div>`
+            : submitRow('cwrong', 'Staff voided my order', '<button class="btn">Contact café</button>')}
+        </div>` : ''}
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = `<div class="tag">Recovery builds trust</div>
+      <h3 class="h3">4 universal correction paths</h3>
+      <div class="chunk"><strong>Not today</strong><p>Local one-time skip. Never silently turns off a rule.</p></div>
+      <div class="chunk"><strong>Change this</strong><p>Fix the item inline, choose Once vs. Remember, and explicitly state whether an existing order is affected.</p></div>
+      <div class="chunk"><strong>Stop suggesting this</strong><p>Scoped kind mute without losing Today or Your week.</p></div>
+      <div class="chunk amber"><strong>Something went wrong</strong><p>Records user report without faking processor confirmation; keeps tracking until bank release settles.</p></div>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderWeekScreen() {
+    const days = [['Sun','52°',1],['Mon','48°',1],['Tue','55°',1],['Wed','57°',0],['Thu','49°',1],['Fri','54°',0],['Sat','51°',1],['Sun','—',0]];
+    const leftBody = `${renderTopHeader('Your Week', 'Sun, Jan 3 · Usable through Wed')}
+      ${S.offline ? `<div class="offline-strip">Offline · Review your week; approvals pause until online</div>` : ''}
+      <div class="pane-scroll">
+        <div class="card tight">
+          <div class="tag">8-day outlook · Day 8 shows “—” if unavailable</div>
+          <div class="week-strip">${days.map(([d,t,dot],i)=>`<div class="day-cell${i===0?' today':''}"><div>${d}</div><strong>${t}</strong>${dot?'<div class="day-dot"></div>':''}</div>`).join('')}</div>
+        </div>
+        <div class="card">
+          <div class="tag green">Add together · Private &amp; reversible only</div>
+          <h3 class="h3">3 household items ready</h3>
+          <p class="muted" style="margin-top:2px">Zero outgoing messages, zero money, per-row Undo.</p>
+          <div style="margin-top:8px">
+            <div class="list-row"><div><strong>Move gutter prep to Tue</strong><div class="muted">Rain moved Thursday’s crew</div></div><span>✓</span></div>
+            <div class="list-row"><div><strong>Downspout check</strong><div class="muted">Before Saturday rain</div></div><span>✓</span></div>
+            <div class="list-row"><div><strong>Bins out Wed night</strong><div class="muted">You set Thursday pickup</div></div><span>✓</span></div>
+          </div>
+          ${!S.weekApproved
+            ? submitRow('week_approve', 'Add 3 to my list')
+            : !S.weekUndone
+              ? `<div class="chunk mint"><strong>Added 3 to your list</strong><p>Unticked items closed cleanly for this week.</p></div><div class="btn-row">${actionBtn('week_undo', 'Undo batch', 'btn')}</div>`
+              : `<div class="chunk amber"><strong>Per-item Undo result</strong><p>Removed your prep &amp; bin reminders. <strong>Kept “Downspout check” — Sam already finished it.</strong></p></div>`}
+        </div>
+        <div class="card">
+          <div class="tag">Review separately · Others will see these</div>
+          <div class="list-row"><div><strong>2 friends want to join Saturday</strong><div class="muted">Review in Plans · Nothing sent yet</div></div><button class="s-pill lead">Review</button></div>
+          <div class="list-row"><div><strong>Ask Sam about Thursday bins</strong><div class="muted">Share private link · No absence info</div></div><button class="s-pill" data-act="goto:public">Preview</button></div>
+        </div>
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = `<div class="tag">Your Week Guardrails</div>
+      <h3 class="h3">Why Undo preserves Sam’s work</h3>
+      <p class="muted" style="margin-top:6px">One person’s Undo only reverts tasks still open and unchanged. If Sam already checked the downspout, Pantopus preserves Sam’s completion and tells Maya clearly.</p>
+      <div class="chunk"><strong>Strict batch rule</strong><p>Items that notify another person, cost money, or book scarce inventory NEVER enter “Add together.”</p></div>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderOnItScreen() {
+    const leftBody = `${renderTopHeader('On it & Handled', 'Who moves next & exact receipts')}
+      <div class="pane-scroll">
+        <div class="card">
+          <div class="tag violet">✨ On it · 2 active</div>
+          <div class="list-row"><div><strong>Saturday walk rain backup</strong><div class="muted">Next actor: You · Café confirmed 7 seats ($0) · 5 of 6 guests reached</div></div></div>
+          ${S.jordanState === 'failed' ? `<div class="chunk amber"><strong>⚠️ Jordan’s message wasn’t delivered</strong><p>5 friends already got the update. Retrying contacts Jordan only.</p>
+            <div class="btn-row">${actionBtn('retry_jordan', 'Retry Jordan', 'btn primary')}${actionBtn('contact_jordan', 'Contact Jordan', 'btn')}</div></div>` : ''}
+          ${S.jordanState === 'retrying' ? `<div class="chunk"><strong>Retrying Jordan only…</strong><p>5 deliveries stand unchanged.</p><div class="btn-row">${actionBtn('jordan_ok', 'Simulate delivered', 'btn primary')}</div></div>` : ''}
+          ${S.jordanState === 'delivered' ? `<div class="chunk mint"><strong>✓ All 6 friends received the update</strong><p>Attendance isn’t assumed — we’ll ask gently after Saturday.</p></div>` : ''}
+          ${S.jordanState === 'direct' ? `<div class="chunk"><strong>You contacted Jordan directly</strong><p>Marked as reached by you; Pantopus delivery still honestly shows failed.</p></div>` : ''}
+        </div>
+        <div class="card">
+          <div class="tag green">✓ Handled · Plain-English receipts</div>
+          <div class="list-row"><div><strong>Mill Café · Oat cortado</strong><div class="muted">Collected 7:42 AM · $6.25 settled</div></div><button class="btn-link" data-act="goto:correct">Fix</button></div>
+          <details class="details-box" open><summary>What happened? (7 independent truths)</summary>
+            <p><strong>Wish:</strong> Weekday coffee under $10 · <strong>Attempt:</strong> #27 Mar 2 · <strong>Permission:</strong> Pre-approved rule + 7:00 notice · <strong>Provider:</strong> Café scan 7:42 · <strong>Money:</strong> $6.25 settled once · <strong>Delivery:</strong> 1 ready alert · <strong>Outcome:</strong> Collected.</p>
+          </details>
+        </div>
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = `<div class="tag">Zero guessed attendance</div>
+      <h3 class="h3">Separate delivery from what happened</h3>
+      <p class="muted" style="margin-top:6px">Confirming a table never sends guest messages. Delivering 6 messages never claims “All 7 attended.” And fixing 1 failed guest never re-texts the 5 people who already got it.</p>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderAssistantScreen() {
+    const leftBody = `${renderTopHeader('My Assistant', 'Almost invisible · 3 clean tabs')}
+      <div class="pane-scroll">
+        <div class="card${S.pausedAll?' warm':''}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <div><strong style="font-size:0.96em">${S.pausedAll?'Everything paused':'Assistant active'}</strong><div class="muted">${S.pausedAll?'No new automatic actions. Existing confirmed bookings stay intact.':'Pause stops new automatic runs anytime.'}</div></div>
+            <button class="s-pill${S.pausedAll?' green':' amber'}" data-act="toggle_pause_all">${S.pausedAll?'Review & resume':'Pause all'}</button>
+          </div>
+          ${S.resumeReviewOpen ? `<div class="chunk amber" style="margin-top:10px"><strong>Review before resuming</strong><p>Weekday coffee ($6.25, max $10/day, East Mill only) starts tomorrow morning. Missed runs stay skipped.</p><div class="btn-row">${actionBtn('confirm_resume', 'Resume rules', 'btn primary')}${actionBtn('cancel_resume', 'Stay paused', 'btn')}</div></div>` : ''}
+        </div>
+        <div class="seg" style="width:100%;justify-content:space-between">
+          <button data-act="atab:active" aria-pressed="${S.asstTab==='active'}">Active</button>
+          <button data-act="atab:life" aria-pressed="${S.asstTab==='life'}">My Life</button>
+          <button data-act="atab:perms" aria-pressed="${S.asstTab==='perms'}">Permissions</button>
+        </div>
+        ${S.asstTab === 'active' ? `<div class="card">
+          <div class="list-row"><div><strong>Weekday coffee · Handle for me</strong><div class="muted">Mill Café · Max $10/day · Skip before 7:25</div></div><span class="s-pill${S.pausedAll?' amber':' green'}">${S.pausedAll?'Paused':'On'}</span></div>
+          <div class="list-row"><div><strong>Friday golf · On it</strong><div class="muted">Cedar Bend · Under $60 · Ask before booking</div></div><span class="s-pill violet">Watching</span></div>
+          <div class="list-row"><div><strong>Weekly review · In-app</strong><div class="muted">Sundays at 5:00 PM · Push &amp; email off</div></div><span class="s-pill">In-app</span></div>
+        </div>` : ''}
+        ${S.asstTab === 'life' ? `<div class="card">
+          <div class="tag">What matters to me</div>
+          <div class="list-row"><div><strong>Play outdoor golf twice a month</strong><div class="muted">1 of 2 played · Range stays separate</div></div><button class="btn-link">Edit</button></div>
+          <div class="list-row"><div><strong>Keep weeknights free after 6 PM</strong><div class="muted">Suppresses optional picks &amp; late tee times</div></div><button class="btn-link">Edit</button></div>
+          <div class="list-row"><div><strong>Lunch under $15 near work</strong><div class="muted">Vegetarian preferred · Saved Waterfront area</div></div><button class="btn-link">Edit</button></div>
+        </div>` : ''}
+        ${S.asstTab === 'perms' ? `<div class="card">
+          <div class="tag">Plain-English permissions</div>
+          ${[
+            ['calendar','Calendar','Busy times only — no meeting titles'],
+            ['location','Location','On my way · No location history'],
+            ['wallet','Payment & limits','Max $10/day coffee · Explicit review above'],
+            ['contacts','Contacts','Selected birthdays only'],
+            ['forwarding','Forwarding inbox','Single forwarded receipts only']
+          ].map(([k,n,d])=>`<div class="list-row"><div><strong>${n}</strong><div class="muted">${S.perms[k]?d:'Off'}</div></div><button class="s-pill${S.perms[k]?' green':''}" data-act="tperm:${k}">${S.perms[k]?'On':'Off'}</button></div>`).join('')}
+        </div>` : ''}
+      </div>
+      ${renderTabBar(false)}`;
+
+    const rightBody = `<div class="tag">In-Context Graduation</div>
+      <h3 class="h3">People rarely need to open My Assistant</h3>
+      <p class="muted" style="margin-top:6px">Rules grow naturally after real wins:</p>
+      <div class="chunk"><strong>After 3 weekday coffees</strong><p>“Want me to have this ready on weekday mornings?” → Set it up · No thanks</p></div>
+      <div class="chunk"><strong>After protecting 2 evenings</strong><p>“Keep weeknights free after 6?” → Remember this · No thanks</p></div>
+      <div class="chunk amber"><strong>Revoke safety</strong><p>Turning off Location or Wallet pauses dependent rules immediately — and restoring them requires a fresh terms review before running again.</p></div>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderAwayScreen() {
+    const leftBody = `${renderTopHeader('While I’m away', 'Denver MT · Home in Camas PT')}
+      <div class="pane-scroll">
+        <div class="card">
+          <div class="tag">✈️ Denver · 8:15 AM MT</div>
+          <h3 class="h3">First meeting at 10:00 AM MT</h3>
+          <p class="muted" style="margin-top:4px">12-minute walk near Union Station fits cleanly. Your Camas weekday coffee rule stayed home automatically — zero local substitutes.</p>
+          <div class="btn-row">${actionBtn('noop', 'Save 20-min walk', 'btn primary')}${actionBtn('goto:around', 'Nearby food', 'btn')}</div>
+        </div>
+        <div class="card">
+          <div class="tag green">🏡 At home · 7:15 AM PT (Camas)</div>
+          <div class="list-row"><div><strong>Shared pet care · Sam confirmed</strong><div class="muted">Home schedule stays active · Nobody told home is empty</div></div><span class="s-pill green">Covered</span></div>
+          <div class="list-row"><div><strong>Personal plant reminder</strong><div class="muted">${S.plantPaused?'Paused Mar 9–11 · Resumes Mar 12':'Active'}</div></div><button class="s-pill" data-act="toggle_plant">${S.plantPaused?'Paused':'Pause'}</button></div>
+          <div class="list-row"><div><strong>Open ride credit ($18.50)</strong><div class="muted">Stays visible until settled — outlives trip</div></div><span class="s-pill amber">Tracking</span></div>
+        </div>
+      </div>
+      ${renderTabBar(false)}`;
+    const rightBody = `<div class="tag">Travel Continuity Rules</div>
+      <h3 class="h3">What travels vs. what stays home</h3>
+      <div class="chunk"><strong>Always anchored at home</strong><p>Home spending caps, local coffee rules, and other residents’ tasks stay anchored in Camas Pacific time.</p></div>
+      <div class="chunk mint"><strong>Privacy first</strong><p>One traveler departing NEVER marks a household vacant or posts travel dates publicly.</p></div>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderPublicScreen() {
+    const samCard = `<div class="card">
+      <div class="tag">Zero-account web link · /ask/a9f3…</div>
+      <h3 class="h3">Maya asked for help</h3>
+      <p class="muted" style="margin-top:4px"><strong>Could you put the bins out tonight by 8:00 PM?</strong> Just tonight — future Thursdays stay Maya’s. Reply by 6:00 PM.</p>
+      <p class="muted" style="margin-top:4px;font-size:0.78em">No private calendar, absence info, or account required.</p>
+      ${S.samReply==='waiting' ? `<div class="btn-row">${actionBtn('sam:yes_no_email', 'I’ll take it', 'btn primary')}${actionBtn('sam:declined', 'Can’t tonight', 'btn')}</div>` : ''}
+      ${S.samReply==='yes_no_email' ? `<div class="chunk amber"><strong>You accepted · No reminder set for you</strong><p>Because you didn’t add a reminder channel, <strong>Maya’s 6 PM backup stays on</strong> until you verify one or Maya turns it off.</p></div>
+        <div class="btn-row">${actionBtn('sam:yes_verified', 'Verify email for 6 PM alert', 'btn primary')}${actionBtn('sam:waiting', 'Reset', 'btn')}</div>` : ''}
+      ${S.samReply==='yes_verified' ? `<div class="chunk mint"><strong>✓ Your 6 PM reminder is set</strong><p>Maya’s backup alert is now off. One-time only — zero subscription.</p></div><div class="btn-row">${actionBtn('sam:waiting', 'Hand back / Reset', 'btn')}</div>` : ''}
+      ${S.samReply==='declined' ? `<div class="chunk"><strong>Declined · Still Maya’s</strong><p>Maya’s 6 PM reminder stays active. Thanks for letting her know.</p></div><div class="btn-row">${actionBtn('sam:waiting', 'Reset', 'btn')}</div>` : ''}
+    </div>`;
+
+    const merchCard = `<div class="card">
+      <div class="tag">Zero-pitch merchant reply · /m/reply/k4b2…</div>
+      <div class="seg" style="width:100%;margin-bottom:10px"><button data-act="mmodel:hold" aria-pressed="${S.merchModel==='hold'}">Guaranteed hold</button><button data-act="mmodel:avail" aria-pressed="${S.merchModel==='avail'}">Availability only</button></div>
+      <h3 class="h3">Can you seat 7 people?</h3>
+      <p class="muted" style="margin-top:3px">Saturday, Jan 9 · 9:00–10:00 AM · Reply open until 11:30 AM. No guest names or account required.</p>
+      ${S.merchState==='incoming' ? `<div class="btn-row">${actionBtn('mstate:offered', 'Offer 9:00 AM', 'btn primary')}${actionBtn('mstate:declined', 'Can’t take it', 'btn')}</div>
+        <button class="btn-link" data-act="mstate:quiet">Don’t send Pantopus requests</button>` : ''}
+      ${S.merchState==='offered' ? `<div class="chunk amber"><strong>Waiting for customer · Offer ends 11:15 AM</strong><p>${S.merchModel==='hold'?'Hold 7 seats until 11:15 AM.':'No seats held — we’ll re-check with you before confirming.'}</p></div>
+        <div class="btn-row">${actionBtn('mstate:confirmed', 'Simulate customer confirm', 'btn primary')}${actionBtn('mstate:incoming', 'Reset', 'btn')}</div>` : ''}
+      ${S.merchState==='confirmed' ? `<div class="chunk mint"><strong>✓ Confirmed · 7 seats Saturday 9:00 AM</strong><p>Customer confirmed. You’re all set.</p></div>
+        <div class="chunk" style="margin-top:8px"><strong>Optional: Want future requests in Business Mode?</strong><p>Claim your free Pantopus page anytime — only shown after a real confirmed customer.</p></div>
+        <div class="btn-row">${actionBtn('mstate:incoming', 'Reset', 'btn')}</div>` : ''}
+      ${S.merchState==='declined' ? `<div class="chunk"><strong>Declined</strong><p>Customer was told cleanly. Request closed.</p></div><div class="btn-row">${actionBtn('mstate:incoming', 'Reset', 'btn')}</div>` : ''}
+      ${S.merchState==='quiet' ? `<div class="chunk"><strong>Requests paused</strong><p>Pantopus won’t contact your shop — persists across all customers without an account.</p></div><div class="btn-row">${actionBtn('mstate:incoming', 'Reset', 'btn')}</div>` : ''}
+    </div>`;
+
+    const leftBody = `${renderTopHeader('Public Web Links', 'Zero account · Works in SMS / Safari')}
+      <div class="pane-scroll">
+        <div class="seg" style="width:100%"><button data-act="pub:sam" aria-pressed="${S.pubKind==='sam'}">Sam’s Handoff (/ask)</button><button data-act="pub:merchant" aria-pressed="${S.pubKind==='merchant'}">Merchant (/m/reply)</button></div>
+        ${S.pubKind==='sam' ? samCard : merchCard}
+        ${(!isSplitDevice() && S.pubKind==='sam') ? `<div class="card tight"><div class="tag">Maya’s live receipt</div><div class="muted"><strong>Owner:</strong> ${S.samReply==='waiting'||S.samReply==='declined'?'Still Maya':'Sam (accepted)'} · <strong>6 PM Alert:</strong> ${S.samReply==='yes_verified'?'Sam (Maya backup OFF)':'Maya’s backup stays ON'}</div></div>` : ''}
+      </div>`;
+    const rightBody = S.pubKind==='sam'
+      ? `<div class="tag">Maya’s live receipt</div><h3 class="h3">Owner vs. Reminder stays crystal clear</h3>
+         <div class="chunk"><strong>Responsibility:</strong><p>${S.samReply==='waiting'||S.samReply==='declined'?'Still Maya':'Sam (accepted from link)'}</p></div>
+         <div class="chunk ${S.samReply==='yes_verified'?'mint':'amber'}"><strong>6:00 PM Reminder:</strong><p>${S.samReply==='yes_verified'?'Sam (verified email) · Maya’s backup OFF':'Maya’s 6 PM backup stays ON'}</p></div>`
+      : `<div class="tag">Zero-pitch acquisition</div><h3 class="h3">Single active clock, zero spam</h3><p class="muted" style="margin-top:6px">Unclaimed shops never endure a sales pitch before answering a real customer, and cross-customer advisory locks prevent flooding any local business.</p>`;
+    return { leftBody, rightBody, biz: false };
+  }
+
+  function renderBusinessScreen() {
+    const lockPanel = `<div class="tag">Unified Notification Policy</div>
+      <div class="seg" style="margin-bottom:10px">
+        <button data-act="lmode:after" aria-pressed="${S.lockMode==='after'}">After: 1 calm update</button>
+        <button data-act="lmode:before" aria-pressed="${S.lockMode==='before'}">Before: 5 noisy alerts</button>
+      </div>
+      <button class="chip-toggle" data-act="toggle_lpriv" aria-pressed="${S.lockPrivacy}" style="margin-bottom:10px">Lock-screen privacy: ${S.lockPrivacy?'Concealed':'Full preview'}</button>
+      <div class="lock-screen">
+        <div class="lock-clock"><b>7:40</b><span>Tuesday, March 2</span></div>
+        ${S.lockMode==='after' ? `
+          <div class="notif-card">
+            <div class="notif-head"><span>PANTOPUS</span><span>now</span></div>
+            <strong>${S.lockPrivacy?'Morning update ready':'Your coffee is ready at Mill Café.'}</strong>
+            <p>${S.lockPrivacy?'Unlock to view pickup and schedule details.':'Your first meeting starts at 9, and you’re on schedule.'}</p>
+          </div>
+          <div class="notif-card old">
+            <div class="notif-head"><span>PANTOPUS · ACTIONABLE PRE-SUBMIT</span><span>7:00 AM</span></div>
+            <strong>${S.lockPrivacy?'Scheduled routine ready':'Ordering your oat cortado ($6.25) at 7:30'}</strong>
+            <p>${S.lockPrivacy?'Unlock to review or skip.':'Skip before 7:25 AM if your morning changed.'}</p>
+            ${!S.lockPrivacy ? `<div class="notif-acts"><button data-act="lock_skip">${S.lockSkipped?'Skipped ✓':'Skip today'}</button><button data-act="goto:correct">Change drink</button></div>` : ''}
+          </div>` : `
+          ${['7:00 AM · Morning brief: 53° clearing, 9 AM meeting','7:25 AM · Autopilot: Submitting coffee order','7:31 AM · Mill Café accepted #27 ($6.25)','7:40 AM · Order #27 is ready for pickup!','7:43 AM · Thanks for picking up! How was it?'].map(t=>`<div class="notif-card old"><div class="notif-head"><span>PANTOPUS</span><span>noise</span></div><p>${t}</p></div>`).join('')}`}
+      </div>`;
+
+    const mobileToggle = !isSplitDevice() ? `<div class="seg" style="width:100%"><button data-act="bizpane:biz" aria-pressed="${S.bizMobilePane==='biz'}">Business assistant</button><button data-act="bizpane:lock" aria-pressed="${S.bizMobilePane==='lock'}">Lock-screen alerts</button></div>` : '';
+    const bizCards = `<div class="card lav">
+          <div class="tag violet">✨ Good morning, Alex</div>
+          <h3 class="h3">12 orders prepared overnight. Two tables filled from cancellations.</h3>
+          <p class="muted" style="margin-top:4px"><strong>One request needs your decision.</strong> Everything else stays inside Orders, Catalog, Money, and Customers.</p>
+          ${S.bizReqState==='open'
+            ? `<div class="chunk" style="background:var(--paper)"><strong>Group request · 7 seats Sat 9 AM</strong><p>Valid until 11:15 AM · $0 fee · Regular local group.</p>${submitRow('bizreq:approved', 'Offer 9:00 AM', actionBtn('bizreq:declined', 'Can’t take it', 'btn'))}</div>`
+            : `<div class="chunk mint"><strong>${S.bizReqState==='approved'?'✓ Offered 9:00 AM — waiting on customer':'Declined cleanly'}</strong><p>0 extra items need your attention.</p></div>`}
+        </div>
+        <div class="card">
+          <div class="tag violet">Learn from real wins · In context</div>
+          <h3 class="h3">Fill quiet hours automatically?</h3>
+          <p class="muted" style="margin-top:4px">You approved two last-minute table fills this week. Would you like me to offer unfilled tables at 10% off during the final hour?</p>
+          ${S.bizRuleAsked==='open'
+            ? `<div class="btn-row">${actionBtn('bizrule:accepted', 'Set limits & enable', 'btn violet')}${actionBtn('bizrule:declined', 'No thanks', 'btn')}</div>`
+            : `<div class="chunk mint"><strong>${S.bizRuleAsked==='accepted'?'✓ Rule drafted (floor: 10% max · final hour only · pause anytime)':'Skipped — we won’t ask again'}</strong><p>You always stay in control of terms, availability, and expiration.</p></div>`}
+        </div>`;
+
+    const leftBody = `${renderTopHeader('Mill Café · Business Mode', 'Business assistant · Violet header', true)}
+      <div class="pane-scroll">
+        ${mobileToggle}
+        ${(!isSplitDevice() && S.bizMobilePane==='lock') ? lockPanel : bizCards}
+      </div>
+      ${renderTabBar(true)}`;
+
+    return { leftBody, rightBody: lockPanel, biz: true };
+  }
+
+  function renderStressScreen() {
+    if (S.screen === 's_overwhelmed') {
+      const leftBody = `${renderTopHeader('Today', 'Stress 1 · Overwhelmed User')}
+        ${renderHalfSwitch('home')}
+        <div class="pane-scroll">
+          <div class="pt-sky"><div class="pt-sky-copy"><strong>Camas + 2nd Home + 3 Biz</strong><span>12 items waiting · Still 1 calm spotlight</span></div>${SKY_SVG}</div>
+          ${renderQuickStrip()}
+          ${(!isSplitDevice() && S.phoneOverlay==='overwhelmed_queue') ? `<div class="card">${renderDetailView('overwhelmed_queue')}</div>` : `
+          <div class="card">
+            <div class="tag violet">🏪 Highest priority · Live business order</div>
+            <button class="spot-row" data-act="open_detail:overwhelmed_queue">
+              <span><strong>Mill Café · 2 new orders waiting</strong><small>Open Business Orders · Live customer queue</small></span>
+              <span style="font-size:1.2em;color:var(--sub)">›</span>
+            </button>
+            <div class="pill-row">
+              <button class="s-pill amber" data-act="open_detail:overwhelmed_queue">11 more need you · next by 7:25</button>
+              <button class="s-pill violet" data-act="open_detail:onit">On it · 4</button>
+              <button class="s-pill" data-act="goto:week">Your week</button>
+            </div>
+          </div>
+          <div class="card tight"><div class="muted">Notice: 12 competing items across 3 businesses, 2 households, and an upcoming trip STILL stay at <strong>one spotlight + one escape pill</strong>. No panic, no rotating banners.</div></div>`}
+        </div>
+        ${renderTabBar(false)}`;
+      return { leftBody, rightBody: renderDetailView('overwhelmed_queue'), biz: false };
+    }
+    if (S.screen === 's_disappointed') {
+      const leftBody = `${renderTopHeader('Today', 'Stress 2 · Disappointed User')}
+        <div class="pane-scroll">
+          <div class="card warm">
+            <div class="tag red">3 things went wrong — calm recovery</div>
+            <h3 class="h3">Nothing was hidden or guessed.</h3>
+            <p class="muted" style="margin-top:3px">Every setback shows what stayed safe and one clear next step.</p>
+          </div>
+          <div class="card">
+            <div class="tag amber">1. Café declined Saturday</div>
+            <strong>Alder Cup couldn’t take 7 seats · Walk stays at 9 AM</strong>
+            <p class="muted" style="margin-top:2px">Zero guests contacted yet. Ready to send a quick jacket note.</p>
+            ${S.s2WalkSent ? `<div class="chunk mint"><strong>Sent jacket update to 6 friends</strong><p>Original 9 AM walk kept.</p></div>` : submitRow('s2_walk', 'Send “Bring a jacket” to 6')}
+          </div>
+          <div class="card">
+            <div class="tag amber">2. Contractor canceled (storm)</div>
+            <strong>Tuesday, Jan 26 at 10 AM · Still $145</strong>
+            <p class="muted" style="margin-top:2px">Fits your calendar. Expires Thu noon ($0 if ignored).</p>
+            ${S.s2CrewApproved ? `<div class="chunk mint"><strong>✓ Tuesday confirmed · $145</strong><p>Billed only when work completes.</p></div>` : submitRow('s2_crew', 'Approve Tue · $145')}
+          </div>
+          <div class="card">
+            <div class="tag red">3. Pending $6.25 hold (#CF-4821)</div>
+            <strong>Bank hasn’t confirmed release yet</strong>
+            <p class="muted" style="margin-top:2px">Last checked 8:05 AM · Next auto check 12:00 PM · Still counted in your daily limit so you can’t double-spend.</p>
+            <div class="btn-row">${actionBtn('goto:correct', 'Report issue', 'btn')}</div>
+          </div>
+        </div>
+        ${renderTabBar(false)}`;
+      return { leftBody, rightBody: `<div class="tag red">Recovery Test</div><h3 class="h3">Honesty under failure</h3><p class="muted" style="margin-top:6px">When 3 providers fail at once, Pantopus separates each failure, keeps untouched commitments safe, tracks open payment holds past midnight, and offers 1-tap recovery without blame.</p>`, biz: false };
+    }
+    if (S.screen === 's_new') {
+      const res = renderTodayScreen('visitor');
+      res.rightBody = `<div class="tag green">Completely New User Test</div><h3 class="h3">Zero account, zero home, zero permissions</h3><p class="muted" style="margin-top:6px">A brand-new download gets a genuinely useful local answer in under 15 seconds — before ever seeing a signup screen, home address prompt, or the word “Autopilot.”</p>`;
+      return res;
+    }
+    if (S.screen === 's_experienced') {
+      const rules = [
+        ['Morning (3)', ['Weekday coffee · Mill Café ($6.25)', 'Commute weather check (7:00 AM)', 'Lunch near work (<$15)']],
+        ['Home (6)', ['Thursday bins reminder', 'Furnace filter quarterly', 'Gutter Crew Day watch', 'Warranty renewal alerts', 'Shared grocery dedupe', 'Mail summary']],
+        ['Weekends (5)', ['Outdoor golf 2×/mo', 'Rain watch on Plans', 'Protected Sunday 12–5', 'Date night once/mo', 'Free afternoon picks']],
+        ['People & travel (6)', ['Mom’s birthday card', 'Dad’s birthday card', 'Sister visit watch', 'Work flight inbox', 'Home Away plant pause', 'Ride credit tracker']]
+      ];
+      const q = S.powerSearch.toLowerCase();
+      const leftBody = `${renderTopHeader('My Assistant', 'Stress 4 · 6-Month Power User (20 rules)')}
+        <div class="pane-scroll">
+          <div class="card mint">
+            <div class="tag green">✓ 18 useful days this month</div>
+            <h3 class="h3">14 days handled without opening the app</h3>
+            <p class="muted" style="margin-top:2px">20 active instructions grouped cleanly — legible in 3 seconds.</p>
+          </div>
+          <div class="card tight">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+              <input class="search-input" placeholder="Filter 20 rules (e.g. golf, coffee, bins)…" value="${S.powerSearch}" data-input="powerSearch">
+              <button class="s-pill${S.pausedAll?' green':' amber'}" data-act="toggle_pause_all" style="white-space:nowrap">${S.pausedAll?'Paused':'Pause all'}</button>
+            </div>
+            ${rules.map(([grp, items])=>{
+              const f = items.filter(x => !q || x.toLowerCase().includes(q) || grp.toLowerCase().includes(q));
+              if (!f.length) return '';
+              return `<details class="details-box" ${q||grp.startsWith('Morning')?'open':''}><summary>${grp}</summary>${f.map(it=>`<div class="list-row"><span style="font-size:0.86em">${it}</span><span class="s-pill${S.pausedAll?' amber':' green'}" style="min-height:26px;padding:3px 8px;font-size:0.75em">${S.pausedAll?'Paused':'Active'}</span></div>`).join('')}</details>`;
+            }).join('')}
+          </div>
+        </div>
+        ${renderTabBar(false)}`;
+      return { leftBody, rightBody: `<div class="tag">6-Month Legibility Test</div><h3 class="h3">20 rules without chaos</h3><p class="muted" style="margin-top:6px">Grouping into 4 human buckets + instant filter + 1-tap Pause all guarantees that power users can audit everything Pantopus is doing in seconds.</p>`, biz: false };
+    }
+    // s_traveling
+    const leftBody = `${renderTopHeader('Today · Denver', 'Stress 5 · 8:15 AM MT · Offline')}
+      <div class="offline-strip">Offline · Last saved view (8:02 AM MT) — unconfirmed edits paused</div>
+      <div class="pane-scroll">
+        <div class="pt-sky"><div class="pt-sky-copy"><strong>Denver · Union Station</strong><span>48° · Dry · Home: 7:15 AM PT</span></div>${SKY_SVG}</div>
+        <div class="card">
+          <div class="tag">✈️ Dual-timezone &amp; Offline safe</div>
+          <h3 class="h3">20-min Union Station walk (cached)</h3>
+          <p class="muted" style="margin-top:3px">Readable offline · Back by 9:35 AM MT before your 10:00 AM meeting. Live café stock hidden while offline.</p>
+          <div class="chunk amber"><strong>Offline · No change confirmed</strong><p>Live bookings and edits unlock when reconnected. Your Camas coffee rule stayed home automatically; Sam’s pet care in Camas continues normally.</p></div>
+        </div>
+      </div>
+      ${renderTabBar(false)}`;
+    return { leftBody, rightBody: `<div class="tag amber">Traveling Offline Test</div><h3 class="h3">Graceful degradation</h3><p class="muted" style="margin-top:6px">Dual clocks stay explicit, cached plans stay useful offline, unconfirmed commits lock safely, and home rules never fire across timezones.</p>`, biz: false };
+  }
+
+  function getScreenContent() {
+    if (S.screen.startsWith('s_')) return renderStressScreen();
+    switch (S.screen) {
+      case 'today': return renderTodayScreen();
+      case 'around': return renderAroundScreen();
+      case 'sheet': return renderSheetScreen();
+      case 'correct': return renderCorrectScreen();
+      case 'week': return renderWeekScreen();
+      case 'onit': return renderOnItScreen();
+      case 'assistant': return renderAssistantScreen();
+      case 'away': return renderAwayScreen();
+      case 'public': return renderPublicScreen();
+      case 'business': return renderBusinessScreen();
+      default: return renderTodayScreen();
+    }
+  }
+
+  function renderWebSidebar(biz) {
+    return `<aside class="web-sidebar" aria-label="Pantopus desktop sidebar">
+      <div class="sb-ctx"><strong>Maya Chen</strong><span>Camas · Switch ⌄</span></div>
+      <button class="sb-biz-chip" data-act="goto:business">🏪 Open Mill Café · 2 new</button>
+      <button class="sb-item${!biz&&S.screen==='today'?' active':''}" data-act="goto:today"><span>☀️ Today</span></button>
+      <button class="sb-item" data-act="goto:week"><span>📅 Your Week</span></button>
+      <button class="sb-item" data-act="goto:around"><span>🧭 Around you</span></button>
+      <button class="sb-item"><span>🏡 Place</span></button>
+      <button class="sb-item"><span>✨ Pulse</span></button>
+      <button class="sb-item"><span>✉️ Mail</span></button>
+      <button class="sb-item"><span>💬 Messages</span></button>
+      <div class="sb-sep"></div>
+      <button class="sb-item${S.screen==='assistant'?' active':''}" data-act="goto:assistant"><span>🪄 My Assistant</span><span style="color:var(--green)">On</span></button>
+      <button class="sb-item${S.screen==='away'?' active':''}" data-act="goto:away"><span>✈️ While I’m away</span></button>
+      <div style="margin-top:auto;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--sub)">Settings &nbsp;|&nbsp; Help</div>
+    </aside>`;
+  }
+
+  function renderDeviceFrame({ leftBody, rightBody, biz }) {
+    const offBar = S.offline && S.screen !== 's_traveling' ? `<div class="offline-strip">Offline · Last saved view — unconfirmed edits paused</div>` : '';
+    const sb = `<div class="status-bar${biz?' biz':''}"><span>${S.device==='android'?'7:20':'7:20 AM'}</span><span>${S.offline||S.screen==='s_traveling'?'No Service · 84%':'5G · 92%'}</span></div>${offBar}`;
+    if (S.device === 'iphone' || S.device === 'android' || (S.device === 'duo' && S.duoFolded)) {
+      const cls = S.device === 'android' ? 'android' : 'iphone';
+      return `<div class="device-frame ${cls}">${sb}<div class="pane-col">${leftBody}</div></div>`;
+    }
+    if (S.device === 'duo') {
+      return `<div class="device-frame duo-open">${sb}
+        <div class="duo-grid">
+          <div class="pane-col">${leftBody}</div>
+          <div class="duo-hinge" aria-label="iPhone Duo center hinge">Hinge · 0 elements cross</div>
+          <div class="ipad-right" style="border-left:0;padding:16px 18px">${rightBody}</div>
+        </div>
+      </div>`;
+    }
+    if (S.device === 'ipad') {
+      return `<div class="device-frame ipad">${sb}
+        <div class="ipad-grid">
+          <div class="pane-col">${leftBody}</div>
+          <div class="ipad-right">${rightBody}</div>
+        </div>
+      </div>`;
+    }
+    // Desktop Web
+    return `<div class="device-frame web">
+      <div class="web-browser-bar"><div class="web-dots"><i></i><i></i><i></i></div><div class="web-url">https://pantopus.com/app/${S.screen==='public'?'ask/a9f3…':S.screen==='business'?'business/mill-cafe':'today'}</div></div>
+      ${offBar}
+      <div class="web-grid">
+        ${renderWebSidebar(biz)}
+        <div class="pane-col">${leftBody}</div>
+        <div class="web-focus">${rightBody}</div>
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    document.documentElement.dataset.theme = S.theme;
+    document.documentElement.style.setProperty('--ui-scale', String(S.scale));
+    document.querySelectorAll('#deviceSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.dev === S.device));
+    document.querySelectorAll('#themeSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeBtn === S.theme));
+    document.querySelectorAll('#scaleSeg button').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.scale) === S.scale));
+    const foldBtn = document.getElementById('duoFoldBtn');
+    foldBtn.style.display = S.device === 'duo' ? 'inline-block' : 'none';
+    foldBtn.textContent = S.duoFolded ? 'Unfold Duo (Sideways)' : 'Fold Duo (Continuity)';
+    foldBtn.setAttribute('aria-pressed', S.duoFolded);
+    const offBtn = document.getElementById('offlineBtn');
+    offBtn.textContent = S.offline ? 'Offline: ON' : 'Offline: Off';
+    offBtn.setAttribute('aria-pressed', S.offline);
+
+    document.getElementById('coreNav').innerHTML = CORE_SCREENS.map(([id,n,sub]) =>
+      `<button class="rail-btn" data-nav="${id}" aria-current="${S.screen===id?'page':'false'}"><span>${n}</span><small>${sub}</small></button>`).join('');
+    document.getElementById('stressNav').innerHTML = STRESS_SCENARIOS.map(([id,n,sub]) =>
+      `<button class="rail-btn stress" data-nav="${id}" aria-current="${S.screen===id?'page':'false'}"><span>${n}</span><small>${sub}</small></button>`).join('');
+
+    const allMeta = Object.fromEntries([...CORE_SCREENS, ...STRESS_SCENARIOS].map(([id,n,sub])=>[id,{n,sub}]));
+    const cur = allMeta[S.screen] || { n: 'Today', sub: '' };
+    const devLabel = S.device==='duo' ? (S.duoFolded?'iPhone Duo · Folded (State Preserved)':'iPhone Duo · Open Sideways (Hinge-Aware)') : S.device.toUpperCase();
+    document.getElementById('stageBanner').innerHTML = `<div><h2>${cur.n} — ${devLabel}</h2><p>${cur.sub} · Interactive sketch — click buttons inside the frame to test real flows, Undo, Correction, and offline safety.</p></div>
+      <div class="ctrl-group"><span class="s-pill${isOfflineBlocked()?' amber':' green'}" style="cursor:default">${isOfflineBlocked()?'Offline mode active':'Interactive · Live state'}</span></div>`;
+
+    document.getElementById('stageCanvas').innerHTML = renderDeviceFrame(getScreenContent());
+  }
+
+  document.addEventListener('click', e => {
+    const dev = e.target.closest('[data-dev]');
+    if (dev) { S.device = dev.dataset.dev; S.phoneOverlay = null; render(); return; }
+    const th = e.target.closest('[data-theme-btn]');
+    if (th) { S.theme = th.dataset.themeBtn; render(); return; }
+    const sc = e.target.closest('[data-scale]');
+    if (sc) { S.scale = Number(sc.dataset.scale); render(); return; }
+    if (e.target.id === 'duoFoldBtn') { S.duoFolded = !S.duoFolded; if (S.duoFolded && S.detailPane) S.phoneOverlay = S.detailPane; else S.phoneOverlay = null; render(); return; }
+    if (e.target.id === 'offlineBtn') { S.offline = !S.offline; render(); return; }
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { S.screen = nav.dataset.nav; S.phoneOverlay = null; render(); return; }
+
+    const actEl = e.target.closest('[data-act]');
+    if (!actEl) return;
+    const [cmd, arg] = actEl.dataset.act.split(':');
+    switch (cmd) {
+      case 'goto': S.screen = arg; S.phoneOverlay = null; break;
+      case 'tmode': S.todayMode = arg; S.phoneOverlay = null; S.detailPane = arg==='lunch'?'lunch_review':'coffee'; break;
+      case 'open_detail':
+        S.detailPane = arg;
+        if (!isSplitDevice()) S.phoneOverlay = arg;
+        break;
+      case 'close_overlay': S.phoneOverlay = null; break;
+      case 'skip_coffee': S.coffeeSkipped = true; S.phoneOverlay = null; S.detailPane = 'handled'; break;
+      case 'toggle_bag': S.bagDone = !S.bagDone; S.bagUndoToast = S.bagDone; break;
+      case 'undo_bag': S.bagDone = false; S.bagUndoToast = false; break;
+      case 'order_lunch': S.lunchOrdered = true; S.detailPane = 'lunch_grad'; if (!isSplitDevice()) S.phoneOverlay = 'lunch_grad'; break;
+      case 'save_lunch_watch': S.lunchWatchSaved = true; S.phoneOverlay = null; break;
+      case 'vmins': S.visitorMins = Number(arg); S.visitorPicked = false; break;
+      case 'vpick': S.visitorPicked = arg === 'go'; break;
+      case 'acontext': S.aroundContext = arg; break;
+      case 'smode': S.sheetMode = arg; break;
+      case 'svar': S.sheetVariant = arg; break;
+      case 'toggle_inline': S.inlineTaskDone = !S.inlineTaskDone; break;
+      case 'cact': S.corrAction = arg; S.corrSaved = false; break;
+      case 'cdrink': S.corrDrink = arg; S.corrSaved = false; break;
+      case 'cscope': S.corrScope = arg; S.corrSaved = false; break;
+      case 'csave': S.corrSaved = true; break;
+      case 'cwrong': S.corrWrongReported = true; break;
+      case 'week_approve': S.weekApproved = true; S.weekUndone = false; break;
+      case 'week_undo': S.weekUndone = true; break;
+      case 'retry_jordan': S.jordanState = 'retrying'; break;
+      case 'jordan_ok': S.jordanState = 'delivered'; break;
+      case 'contact_jordan': S.jordanState = 'direct'; break;
+      case 'atab': S.asstTab = arg; break;
+      case 'toggle_pause_all':
+        if (!S.pausedAll) { S.pausedAll = true; S.resumeReviewOpen = false; }
+        else { S.resumeReviewOpen = true; }
+        break;
+      case 'confirm_resume': S.pausedAll = false; S.resumeReviewOpen = false; break;
+      case 'cancel_resume': S.resumeReviewOpen = false; break;
+      case 'tperm': S.perms[arg] = !S.perms[arg]; if (!S.perms.wallet || !S.perms.location) S.pausedAll = true; break;
+      case 'toggle_plant': S.plantPaused = !S.plantPaused; break;
+      case 'pub': S.pubKind = arg; break;
+      case 'sam': S.samReply = arg; break;
+      case 'mmodel': S.merchModel = arg; break;
+      case 'mstate': S.merchState = arg; break;
+      case 'bizreq': S.bizReqState = arg; break;
+      case 'bizrule': S.bizRuleAsked = arg; break;
+      case 'bizpane': S.bizMobilePane = arg; break;
+      case 'lmode': S.lockMode = arg; break;
+      case 'toggle_lpriv': S.lockPrivacy = !S.lockPrivacy; break;
+      case 'lock_skip': S.lockSkipped = !S.lockSkipped; break;
+      case 's2_walk': S.s2WalkSent = true; break;
+      case 's2_crew': S.s2CrewApproved = true; break;
+    }
+    render();
+  });
+
+  document.addEventListener('change', e => {
+    if (e.target.dataset.change === 'visitorArea') {
+      S.visitorArea = Number(e.target.value);
+      S.visitorPicked = false;
+      render();
+    }
+  });
+  document.addEventListener('input', e => {
+    if (e.target.dataset.input === 'powerSearch') {
+      S.powerSearch = e.target.value;
+      render();
+      const inp = document.querySelector('[data-input="powerSearch"]');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
