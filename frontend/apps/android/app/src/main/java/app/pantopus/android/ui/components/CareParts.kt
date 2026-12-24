@@ -61,13 +61,14 @@ private val TILE_GAP = 12.dp
 
 /** What a tile's color says: the home, people and time, money and food, a business, or something that is off. */
 enum class CareTone(
-    internal val background: Color,
-    internal val foreground: Color,
+    val background: Color,
+    val foreground: Color,
 ) {
     Home(PantopusColors.homeBg, PantopusColors.home),
     Sky(PantopusColors.primary100, PantopusColors.primary600),
     Amber(PantopusColors.warmAmberBg, PantopusColors.warning),
     Business(PantopusColors.businessBg, PantopusColors.business),
+    Rose(PantopusColors.roseBg, PantopusColors.rose),
     Muted(PantopusColors.appSurfaceSunken, PantopusColors.appTextSecondary),
 }
 
@@ -168,8 +169,18 @@ fun CareRow(
     modifier: Modifier = Modifier,
     /** At the end of the row, in place of the chevron; under the words at the largest text sizes. */
     trailing: (@Composable () -> Unit)? = null,
+    /** [trailing] is too long to stand beside the words: it stands under them at every text size. */
+    trailingBelow: Boolean = false,
     /** Without a tile, the icon stands alone and quiet: a way to another page. */
     plainIcon: Boolean = false,
+    /** In the tile's place: a person's circle. */
+    leading: (@Composable () -> Unit)? = null,
+    /** A quiet word before the chevron: "Weekdays". */
+    note: String? = null,
+    /** News and the like open without one. */
+    chevron: Boolean = true,
+    /** Paused with everything else: its name steps back too. */
+    muted: Boolean = false,
 ) {
     val large = largestText
     Row(
@@ -183,7 +194,9 @@ fun CareRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
     ) {
-        if (!large && icon != null) {
+        if (!large && leading != null) {
+            leading()
+        } else if (!large && icon != null) {
             if (plainIcon) {
                 Box(modifier = Modifier.size(TILE, 24.dp), contentAlignment = Alignment.Center) {
                     PantopusIconImage(icon, null, size = 19.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)
@@ -193,18 +206,34 @@ fun CareRow(
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(
+                title,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (muted) PantopusColors.appTextSecondary else PantopusColors.appText,
+            )
             subtitle?.takeIf { it.isNotBlank() }?.let {
                 Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary)
             }
-            if (large) trailing?.invoke()
+            if (large) note?.let { RowNote(it) }
+            if (large || trailingBelow) trailing?.invoke()
         }
+        if (!large) note?.let { RowNote(it) }
         when {
-            trailing != null -> if (!large) trailing()
-            onClick != null -> PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
+            trailing != null -> if (!large && !trailingBelow) trailing()
+            onClick != null && chevron -> PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
         }
     }
 }
+
+/** How often it comes round. */
+@Composable
+private fun RowNote(words: String) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        PantopusIconImage(PantopusIcon.ArrowsRepeat, null, size = 14.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)
+        Text(words, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
+    }
 
 /** The line between two rows, from where their words start. */
 @Composable
@@ -241,16 +270,18 @@ fun CareButton(
     kind: CareButtonKind = CareButtonKind.Quiet,
     enabled: Boolean = true,
     busy: Boolean = false,
+    icon: PantopusIcon? = null,
 ) {
     val background =
         when (kind) {
-            CareButtonKind.Filled -> PantopusColors.primary600
+            // A business decides in violet, as every main button in Business Mode.
+            CareButtonKind.Filled -> actionAccent()
             CareButtonKind.Quiet -> PantopusColors.appSurfaceSunken
             CareButtonKind.Outlined, CareButtonKind.Destructive -> PantopusColors.appSurface
         }
     val color =
         when {
-            kind == CareButtonKind.Filled -> PantopusColors.appTextInverse
+            kind == CareButtonKind.Filled && enabled -> PantopusColors.appTextInverse
             enabled && kind == CareButtonKind.Destructive -> PantopusColors.error
             enabled -> PantopusColors.appText
             else -> PantopusColors.appTextMuted
@@ -259,7 +290,7 @@ fun CareButton(
         modifier =
             modifier
                 .clip(BUTTON_SHAPE)
-                .background(if (enabled || kind != CareButtonKind.Filled) background else PantopusColors.appTextMuted)
+                .background(if (enabled || kind != CareButtonKind.Filled) background else PantopusColors.appBorder)
                 .then(
                     if (background == PantopusColors.appSurface) {
                         Modifier.border(1.dp, PantopusColors.appBorderStrong, BUTTON_SHAPE)
@@ -272,7 +303,11 @@ fun CareButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        if (busy) CircularProgressIndicator(color = color, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        if (busy) {
+            CircularProgressIndicator(color = color, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        } else if (icon != null) {
+            PantopusIconImage(icon, null, size = 18.dp, strokeWidth = 2.2f, tint = color)
+        }
         Text(label, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = color, textAlign = TextAlign.Center)
     }
 }

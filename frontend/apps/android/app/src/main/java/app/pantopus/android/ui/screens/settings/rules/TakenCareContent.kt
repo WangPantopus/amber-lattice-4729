@@ -43,6 +43,8 @@ data class CareRowUi(
     val busy: Boolean = false,
     /** Everything is paused, this with it. */
     val muted: Boolean = false,
+    /** How often it comes round: "Weekdays". */
+    val note: String? = null,
 )
 
 /** The whole page (founder, 2026-12-24): one list, no tabs. */
@@ -129,6 +131,9 @@ fun CareUiRows(
             subtitle = row.words,
             onClick = if (row.opens) ({ actions.onOpen(row) }) else null,
             modifier = Modifier.testTag("takenCare.row"),
+            note = row.note,
+            muted = row.muted,
+            trailingBelow = (row.action?.length ?: 0) > SHORT_LABEL,
             trailing =
                 row.action?.let { label ->
                     { CareTextAction(label, { actions.onTurnOn(row) }, Modifier.testTag("takenCare.turnOn"), enabled = !row.busy) }
@@ -136,6 +141,9 @@ fun CareUiRows(
         )
     }
 }
+
+/** A label up to this long fits beside another button, or beside a row's words. */
+private const val SHORT_LABEL = 14
 
 /** What Pantopus remembers, as it is, one quiet row away. */
 @Composable
@@ -211,8 +219,9 @@ fun CareThingContent(
             }
         }
     }
-    // Two side by side; a third takes the next line, so no label is squeezed.
-    ui.controls.chunked(2).takeIf { it.isNotEmpty() }?.let { lines ->
+    // Short ones side by side; a long one takes a line of its own under them, so none is squeezed.
+    val (short, long) = ui.controls.partition { it.label.length <= SHORT_LABEL }
+    (short.chunked(2) + long.map { listOf(it) }).takeIf { it.isNotEmpty() }?.let { lines ->
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             lines.forEach { line ->
                 CareButtons(

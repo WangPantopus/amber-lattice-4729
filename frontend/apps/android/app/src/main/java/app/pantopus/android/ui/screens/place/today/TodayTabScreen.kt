@@ -60,7 +60,6 @@ import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
-import app.pantopus.android.data.api.models.place.PlaceAddressRef
 import app.pantopus.android.ui.components.CreateAskButton
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.MessagesButton
@@ -374,6 +373,7 @@ fun TodayTabScreen(
                                     onTopics = { topicsOpen = true },
                                 )
                             },
+                        placeLines = if (simplerToday != null && largestText) 2 else 1,
                         offlineStrip = simplerToday?.online == false && (showsAround || state !is TodayTabUiState.Loaded),
                     )
                 },
@@ -463,7 +463,7 @@ fun TodayTabScreen(
                     when (val current = state) {
                         TodayTabUiState.Loading ->
                             if (simplerToday != null) {
-                                SimplerTodayLoading(simplerToday, quickStrip, Modifier.padding(top = top))
+                                SimplerTodayLoading(simplerToday, quickStrip, houseOn, Modifier.padding(top = top))
                             } else {
                                 TodayPlaceholders(Modifier.padding(top = top))
                             }
@@ -543,7 +543,10 @@ fun TodayTabScreen(
                                         onRadonShown = onRadonShown,
                                         first =
                                             simplerToday?.takeIf { largestText }?.let { simple ->
-                                                { simple.Card(Modifier.padding(bottom = 14.dp)) }
+                                                {
+                                                    simple.Card(Modifier)
+                                                    quickStrip?.invoke(Modifier.padding(top = 8.dp, bottom = 14.dp))
+                                                }
                                             },
                                         needsYouTaskIds = simplerToday?.taskIds.orEmpty(),
                                         pickupDaysAsked = simplerToday?.pickupDaysAsked == true,
@@ -562,7 +565,10 @@ fun TodayTabScreen(
                                                 live = liveRows,
                                             )
                                         },
-                                        quickStrip = quickStrip?.let { strip -> { strip(Modifier.padding(top = 10.dp)) } },
+                                        quickStrip =
+                                            quickStrip
+                                                ?.takeUnless { simplerToday != null && largestText }
+                                                ?.let { strip -> { strip(Modifier.padding(top = 10.dp)) } },
                                         // The top alert block already names the advisory: the hourly strip leaves out its band.
                                         dedupeAlertBand = quick != null,
                                         skyShare = skyShare,
@@ -712,7 +718,7 @@ internal data class TodayEditionUi(
 
 /** The title, date and address, with the side menu at the end of the title line. */
 @Composable
-private fun TodayHeader(
+internal fun TodayHeader(
     placeNow: ZonedDateTime,
     state: TodayTabUiState,
     onOpenMenu: (() -> Unit)?,
@@ -722,9 +728,14 @@ private fun TodayHeader(
     /** Around you's magazine is showing: its edition line and Topics stand under the switch, not the date and address. */
     edition: TodayEditionUi? = null,
     offlineStrip: Boolean = false,
+    /** At the largest text sizes the simpler Today never cuts the address. */
+    placeLines: Int = 1,
+    /** Under the title where an address would stand, for a first visit: "No address yet". */
+    noPlace: String? = null,
 ) {
     Column(modifier = Modifier.padding(top = 10.dp, bottom = if (edition == null) 10.dp else 2.dp)) {
-        TodayTitleRow(placeNow, state, onOpenMenu, showsPlace = edition == null)
+        TodayTitleRow(placeNow, state, onOpenMenu, showsPlace = edition == null, placeLines)
+        noPlace?.let { TodayAddressText(it, Modifier.padding(start = 54.dp)) }
         if (half != null) {
             TodayHalfSwitch(half, onHalf, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
@@ -758,6 +769,7 @@ private fun TodayTitleRow(
     onOpenMenu: (() -> Unit)?,
     /** The date and the address; Around you's edition line says both itself. */
     showsPlace: Boolean,
+    placeLines: Int,
 ) {
     // ☰ first, the chat button last (founder decisions 2026-10-20 and 2026-11-08).
     Row(modifier = Modifier.padding(start = 4.dp, end = 6.dp)) {
@@ -782,9 +794,9 @@ private fun TodayTitleRow(
                     // A city kept before an address shows its name ("Vancouver, WA") where an address would.
                     val area = loaded.area
                     if (area != null) {
-                        TodayAddressText(area.label ?: loaded.intelligence.place.label)
+                        TodayAddressText(area.label ?: loaded.intelligence.place.label, maxLines = placeLines)
                     } else {
-                        TodayAddressLine(loaded.intelligence.place)
+                        TodayAddressText(placeDetailAddress(loaded.intelligence.place), maxLines = placeLines)
                     }
                 }
             }
@@ -856,9 +868,6 @@ private val LIST_MAX_WIDTH = 410.dp
 private const val LIST_SHARE = 0.42f
 
 /** "1421 SE Oak St · Portland", as iOS's Today and the Place pages show it. */
-@Composable
-private fun TodayAddressLine(place: PlaceAddressRef) = TodayAddressText(placeDetailAddress(place))
-
 @Composable
 private fun TodayAddressText(
     text: String,

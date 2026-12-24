@@ -34,6 +34,7 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareButtons
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareSectionTitle
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.Shimmer
@@ -64,6 +65,8 @@ data class NeedsYouLeadUi(
     /** What a deadline or doing nothing means: "By 7:40". */
     val line: String?,
     val buttons: List<NeedsYouButtonUi>,
+    /** A tap on its words opens the thing itself, whichever buttons it has: "Still coming?" opens its plan. */
+    val onOpen: (() -> Unit)? = null,
 )
 
 /** "2 more, next by 7:40", and the page it opens. */
@@ -120,8 +123,7 @@ fun NeedsYouNow(
             is NeedsYouNowUi.Lead -> {
                 // At the largest text the item itself comes first; its title says what the heading would.
                 if (!largestText) CareSectionTitle("Needs you")
-                NeedsYouLeadCard(ui.item, ui.more)
-                ui.unchecked?.let { NeedsYouUncheckedCard(it) }
+                NeedsYouLeadCard(ui.item, ui.more, ui.unchecked)
             }
             is NeedsYouNowUi.Quiet -> NeedsYouAllSet(ui)
             is NeedsYouNowUi.Elsewhere -> {
@@ -142,11 +144,16 @@ fun NeedsYouNow(
 private fun NeedsYouLeadCard(
     item: NeedsYouLeadUi,
     more: NeedsYouMoreUi?,
+    unchecked: NeedsYouUncheckedUi?,
 ) {
     CareCard(modifier = Modifier.testTag("needsYou.lead")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(item.onOpen?.let { Modifier.clickable(role = Role.Button, onClickLabel = "Open it", onClick = it) } ?: Modifier)
+                        .semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
             ) {
                 if (!largestText) CareTile(item.icon, item.tone, size = 46.dp)
@@ -193,6 +200,35 @@ private fun NeedsYouLeadCard(
             }
         }
         more?.let { NeedsYouMoreRow(it) }
+        unchecked?.let { NeedsYouUncheckedRow(it) }
+    }
+}
+
+/** "We couldn't check everything.", small, under what did answer. */
+@Composable
+private fun NeedsYouUncheckedRow(notice: NeedsYouUncheckedUi) {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
+    NeedsYouUncheckedLine(notice, Modifier.padding(start = 16.dp, end = 12.dp))
+}
+
+@Composable
+fun NeedsYouUncheckedLine(
+    notice: NeedsYouUncheckedUi,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().testTag("needsYou.uncheckedRow"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            notice.title,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+        )
+        CareTextAction(notice.retry, notice.onRetry, Modifier.testTag("needsYou.retry"), enabled = !notice.retrying)
     }
 }
 

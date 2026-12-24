@@ -1,11 +1,14 @@
 package app.pantopus.android.ui.screens.place.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -22,6 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,7 +45,6 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.Toast
-import app.pantopus.android.ui.components.ToastAction
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.toastDurationMillis
@@ -92,6 +98,8 @@ class NeedsYouActions internal constructor(
     fun buttons(
         item: AINeedsTodayItemDto,
         busy: String?,
+        /** Offline, a button that would send something is gray; one that only opens a page still works. */
+        online: Boolean,
     ): List<NeedsYouButtonUi> =
         item.actions.filter(::known).map { action ->
             NeedsYouButtonUi(
@@ -99,7 +107,7 @@ class NeedsYouActions internal constructor(
                 label = action.label,
                 filled = action.style == "filled",
                 busy = busy == NeedsNow.busyKey(item, action),
-                enabled = busy == null,
+                enabled = busy == null && (online || action.kind !in SENDS),
                 onClick = { run(item, action) },
             )
         }
@@ -126,16 +134,17 @@ class NeedsYouActions internal constructor(
         }
     }
 
-    /** What a tap on the item itself does, on the house's door too: its link, or its first button. */
+    /** What a tap on the item itself does, on the house's door too: its link, or the page its button shows. Never "Done". */
     fun open(item: AINeedsTodayItemDto): (() -> Unit)? =
         item.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
-            ?: item.actions.firstOrNull(::known)?.let { action -> { run(item, action) } }
+            ?: item.actions.firstOrNull { known(it) && it.kind !in SENDS }?.let { action -> { run(item, action) } }
 
     private companion object {
         const val OPEN = "open"
         const val TASK_DONE = "task_done"
         const val STILL_COMING = "still_coming"
         const val PICKUP_DAYS = "pickup_days"
+        val SENDS = setOf(TASK_DONE, STILL_COMING)
     }
 }
 
@@ -230,10 +239,12 @@ class SimplerToday internal constructor(
         val lead = state.items.firstOrNull()
         val rest = state.items.size - 1
         return when {
-            answer == null -> if (state.failed) NeedsYouNowUi.Unchecked(unchecked(COULDNT_CHECK, COULDNT_CHECK_WORDS)) else NeedsYouNowUi.Loading
+            // Offline with nothing kept, there is nothing to wait for.
+            answer == null && (state.failed || !online) -> NeedsYouNowUi.Unchecked(unchecked(COULDNT_CHECK, COULDNT_CHECK_WORDS))
+            answer == null -> NeedsYouNowUi.Loading
             lead != null ->
                 NeedsYouNowUi.Lead(
-                    lead.toLead(actions.buttons(lead, state.busy)),
+                    lead.toLead(actions.buttons(lead, state.busy, online), actions.open(lead)),
                     // The app's own count once it took something away: no "next by", which only the server knows.
                     (if (state.tookAway) "$rest more" else state.moreLine)?.takeIf { rest > 0 }?.let { NeedsYouMoreUi(it, routes.onOpenNeeds) },
                     unchecked(COULDNT_CHECK_ALL, null).takeIf { answer.state == PARTIAL },
@@ -250,7 +261,7 @@ class SimplerToday internal constructor(
     private fun unchecked(
         title: String,
         words: String?,
-    ) = NeedsYouUncheckedUi(title, words, "Try again", retrying = state.refreshing, onRetry = needs::pull)
+    ) = NeedsYouUncheckedUi(title, words, "Try again", retrying = state.refreshing && online, onRetry = needs::pull)
 
     internal companion object {
         const val QUIET = "quiet"
@@ -264,8 +275,10 @@ class SimplerToday internal constructor(
 }
 
 /** The item as the card draws it. */
-internal fun AINeedsTodayItemDto.toLead(buttons: List<NeedsYouButtonUi>) =
-    NeedsYouLeadUi(id, type, needsNowIcon(type), needsNowTone(type), title, subtitle, line, buttons)
+internal fun AINeedsTodayItemDto.toLead(
+    buttons: List<NeedsYouButtonUi>,
+    onOpen: (() -> Unit)?,
+) = NeedsYouLeadUi(id, type, needsNowIcon(type), needsNowTone(type), title, subtitle, line, buttons, onOpen)
 
 /** The old list's picture for the same thing (contract section 3.5); a type this build doesn't know gets the bell. */
 internal fun needsNowIcon(type: String): PantopusIcon =
@@ -331,25 +344,61 @@ fun NeedsNowToasts(
     val message = state.message
     when {
         state.undo != null ->
-            Toast(
-                remember(state.undo) { ToastMessage("Done", ToastKind.Neutral) },
-                modifier.testTag("needsYou.undoBar"),
-                action = ToastAction("Undo", needs::undo, "needsYou.undo"),
-            )
+            UndoBar("Done", needs::undo, modifier)
         message != null -> Toast(remember(message) { ToastMessage(message, ToastKind.Error) }, modifier.testTag("needsYou.message"))
     }
 }
 
 private const val MESSAGE_MS = 4_000L
 
+/** What was done and the one way back, with a full-size button: it is there for only a few seconds. */
+@Composable
+fun UndoBar(
+    words: String,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(26.dp))
+                .background(PantopusColors.appText)
+                .padding(start = 20.dp, end = 6.dp)
+                .testTag("needsYou.undoBar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            words,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = PantopusColors.appTextInverse,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Box(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(role = Role.Button, onClick = onUndo)
+                    .heightIn(min = 50.dp)
+                    .padding(horizontal = 16.dp)
+                    .testTag("needsYou.undo"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Undo", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appTextInverse)
+        }
+    }
+}
+
 /** Where the sky will be, while Today is read or when it can't be. */
 @Composable
 fun SkyShape(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
+    /** The picture with the house is taller than the card without one: the page doesn't jump when it comes. */
+    house: Boolean = false,
 ) {
     Box(
-        modifier = modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
+        modifier = modifier.fillMaxWidth().height(if (house) 320.dp else 188.dp).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
         contentAlignment = Alignment.Center,
     ) {
         if (failed) PantopusIconImage(PantopusIcon.CloudOff, null, size = 34.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)
@@ -437,10 +486,11 @@ fun TodayAgeLine(
 fun SimplerTodayLoading(
     today: SimplerToday,
     askBar: (@Composable (Modifier) -> Unit)?,
+    house: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SkyShape()
+        SkyShape(house = house)
         askBar?.invoke(Modifier)
         today.Card(Modifier)
     }

@@ -84,11 +84,12 @@ fun TakenCareScreen(
             modifier = Modifier.testTag("takenCare.page"),
             refreshing = false,
             onRefresh = viewModel::load,
-            action = data?.takeIf { it.count > 0 || it.paused != null }?.let { page -> { place -> PauseAll(page, work, place, viewModel) { asksPause = true } } },
+            action = data?.takeIf { it.count > 0 || it.paused != null }?.let { page -> { place -> PauseAll(page, work, online, place, viewModel) { asksPause = true } } },
         ) {
             when {
-                data == null && stored.failure != null ->
-                    CareCouldntLoad(onRetry = viewModel::load, busy = stored.refreshing)
+                // Offline with nothing kept, there is nothing to wait for.
+                data == null && (stored.failure != null || !online) ->
+                    CareCouldntLoad(onRetry = viewModel::load, busy = stored.refreshing && online)
                 data == null -> TakenCarePlaceholder()
                 data.empty -> {
                     CareEmpty(
@@ -111,7 +112,9 @@ fun TakenCareScreen(
                             },
                             onTurnOn = { row ->
                                 data.off.firstOrNull { it.id == row.id }?.let { thing ->
-                                    thing.rowControl?.let { viewModel.run(thing, it) }
+                                    thing.rowControl?.let { control ->
+                                        if (control.kind == "open") control.link?.let(routes.onOpenLink) else viewModel.run(thing, control)
+                                    }
                                 }
                             },
                             onEarlier = routes.onEarlier,
@@ -143,6 +146,7 @@ fun TakenCareScreen(
 private fun PauseAll(
     page: AITakenCareResponse,
     work: TakenCareWork,
+    online: Boolean,
     modifier: Modifier,
     viewModel: TakenCareViewModel,
     onAsk: () -> Unit,
@@ -152,7 +156,7 @@ private fun PauseAll(
         work.all ?: if (paused) "Resume" else "Pause all",
         onClick = { if (paused) viewModel.resumeAll() else onAsk() },
         modifier = modifier.testTag(if (paused) "takenCare.resume" else "takenCare.pauseAll"),
-        enabled = work.all == null,
+        enabled = work.all == null && online,
         paused = paused,
     )
 }
@@ -188,7 +192,7 @@ fun CareThingScreen(
             when {
                 shown != null ->
                     CareThingContent(
-                        shown.toThing(work),
+                        shown.toThing(work, online),
                         onControl = { pressed ->
                             shown.controls.firstOrNull { it.kind == pressed.key }?.let { control ->
                                 when {
@@ -200,7 +204,8 @@ fun CareThingScreen(
                         },
                         onOpenRun = { run -> shown.lately.getOrNull(run.id.toIntOrNull() ?: -1)?.link?.let(routes.onOpenLink) },
                     )
-                data == null && stored.failure != null -> CareCouldntLoad(onRetry = viewModel::load, busy = stored.refreshing)
+                data == null && (stored.failure != null || !online) ->
+                    CareCouldntLoad(onRetry = viewModel::load, busy = stored.refreshing && online)
                 data == null || stored.refreshing -> CareRowsPlaceholder(rows = 3)
                 // Opened again after it had ended, or been deleted on another device.
                 else ->
@@ -369,7 +374,7 @@ private fun AITakenCareResponse.toUi(
                 row.title,
                 row.line,
                 action = control?.label,
-                busy = control != null && work.control != null,
+                busy = control != null && (work.control != null || (!online && control.kind != "open")),
             )
         },
     updating = updating,
@@ -379,7 +384,10 @@ private fun AITakenCareResponse.toUi(
 private fun AICareReceiptDto.toUi() =
     CareRowUi(id, careIcon(kind), careTone(kind), title, line, opens = link?.let(DeepLinkRouter::canRoute) == true)
 
-private fun AICareRowDto.toThing(work: TakenCareWork) =
+private fun AICareRowDto.toThing(
+    work: TakenCareWork,
+    online: Boolean,
+) =
     CareThingUi(
         title = title,
         sentence = detail?.sentence.orEmpty(),
@@ -394,7 +402,7 @@ private fun AICareRowDto.toThing(work: TakenCareWork) =
                     filled = control.style == "filled",
                     destructive = control.style == "destructive",
                     busy = work.control == TakenCareViewModel.workKey(this, control),
-                    enabled = work.control == null,
+                    enabled = work.control == null && (online || control.kind == "open"),
                 )
             },
         lately =

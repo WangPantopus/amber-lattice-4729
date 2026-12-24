@@ -92,7 +92,7 @@ fun NeedsYouScreen(
             val answer = state.answer
             pageAgeWords(state.refreshing, state.fetchedAt, online)?.let { UpdatingLine(it, turning = online) }
             when {
-                answer == null && !state.failed -> repeat(2) { CareRowsPlaceholder(rows = 3) }
+                answer == null && !state.failed && online -> repeat(2) { CareRowsPlaceholder(rows = 3) }
                 answer == null || (answer.state == SimplerToday.PARTIAL && state.items.isEmpty()) ->
                     NeedsYouUncheckedCard(
                         NeedsYouUncheckedUi(
@@ -104,13 +104,13 @@ fun NeedsYouScreen(
                         ),
                     )
                 else -> {
-                    NeedsYouGroups(state, actions, open) { id -> open = id.takeIf { it != open } }
+                    NeedsYouGroups(state, actions, online, open) { id -> open = id.takeIf { it != open } }
                     if (state.items.isEmpty()) answer.quiet?.let { NeedsYouNow(NeedsYouNowUi.Quiet(it.title, it.line)) }
                     answer.elsewhere?.line?.let {
                         Text(it, fontSize = 15.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
                     }
                     if (answer.state == SimplerToday.PARTIAL) {
-                        NeedsYouUncheckedCard(
+                        NeedsYouUncheckedLine(
                             NeedsYouUncheckedUi(SimplerToday.COULDNT_CHECK_ALL, null, "Try again", state.refreshing, needs::pull),
                         )
                     }
@@ -126,6 +126,7 @@ fun NeedsYouScreen(
 private fun NeedsYouGroups(
     state: NeedsNowState,
     actions: NeedsYouActions,
+    online: Boolean,
     open: String?,
     onToggle: (String) -> Unit,
 ) {
@@ -144,7 +145,7 @@ private fun NeedsYouGroups(
                     modifier = Modifier.padding(horizontal = 2.dp).semantics { heading() },
                 )
             }
-            CareRows(items) { item -> NeedsYouListRow(item, actions, state.busy, open == item.id) { onToggle(item.id) } }
+            CareRows(items) { item -> NeedsYouListRow(item, actions.buttons(item, state.busy, online), actions.open(item), open == item.id) { onToggle(item.id) } }
         }
     }
 }
@@ -152,12 +153,11 @@ private fun NeedsYouGroups(
 @Composable
 private fun NeedsYouListRow(
     item: AINeedsTodayItemDto,
-    actions: NeedsYouActions,
-    busy: String?,
+    buttons: List<NeedsYouButtonUi>,
+    onOpen: (() -> Unit)?,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
-    val buttons = actions.buttons(item, busy)
     val words = item.line ?: item.subtitle
     if (buttons.size < 2) {
         CareRow(
@@ -165,17 +165,19 @@ private fun NeedsYouListRow(
             needsNowTone(item.type),
             item.title,
             words,
-            buttons.firstOrNull()?.onClick ?: actions.open(item),
+            buttons.firstOrNull()?.onClick ?: onOpen,
             Modifier.testTag("needsYou.row.${item.type}"),
         )
         return
     }
+    // Without an "Open" of its own ("Still coming?"), a tap on the opened row opens the plan; the arrow folds it again.
+    val opens = onOpen?.takeIf { open && buttons.none { it.key == "open" } }
     Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = if (open) "Hide its buttons" else "Show its buttons", onClick = onToggle)
+                    .clickable(role = Role.Button, onClickLabel = toggleWords(open).takeIf { opens == null } ?: "Open it", onClick = opens ?: onToggle)
                     .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
                     .padding(horizontal = 16.dp)
                     .heightIn(min = 56.dp)
@@ -187,15 +189,18 @@ private fun NeedsYouListRow(
             if (!largestText) CareTile(needsNowIcon(item.type), needsNowTone(item.type))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                words?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
-                // Opened, the row says all the lead would.
-                item.subtitle?.takeIf { open && it != words }?.let {
-                    Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary)
+                if (open && item.line != null) {
+                    // Opened, the row says what the lead would, in its order.
+                    item.subtitle?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
+                    Text(item.line, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.warning)
+                } else {
+                    words?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
                 }
             }
             PantopusIconImage(
                 if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
-                null,
+                toggleWords(open).takeIf { opens != null },
+                Modifier.then(if (opens == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onToggle).padding(15.dp)),
                 size = 18.dp,
                 tint = PantopusColors.appTextMuted,
             )
@@ -219,3 +224,5 @@ private fun NeedsYouListRow(
         }
     }
 }
+
+private fun toggleWords(open: Boolean): String = if (open) "Hide its buttons" else "Show its buttons"

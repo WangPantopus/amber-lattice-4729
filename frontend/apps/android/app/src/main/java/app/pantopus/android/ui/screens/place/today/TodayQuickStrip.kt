@@ -133,6 +133,7 @@ fun TodayQuickStrip(
 fun TodayAskBar(
     onAsk: () -> Unit,
     modifier: Modifier = Modifier,
+    words: String = TODAY_ASK_WORDS,
 ) {
     val shape = RoundedCornerShape(26.dp)
     Row(
@@ -151,7 +152,7 @@ fun TodayAskBar(
     ) {
         PantopusIconImage(PantopusIcon.Sparkles, null, size = 20.dp, strokeWidth = 2f, tint = PantopusColors.magic)
         Text(
-            TODAY_ASK_WORDS,
+            words,
             color = PantopusColors.appTextSecondary,
             fontSize = 16.sp,
             lineHeight = 21.sp,
