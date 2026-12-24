@@ -606,6 +606,8 @@ const FAST_CHECK_COLUMNS = 'fast_check_kind, fast_check_at, fast_check_expires_a
 const MAIL_PROOF_REQUIRED = Object.freeze({
   code: 'MAIL_PROOF_REQUIRED', error: 'This needs a mailed code. Ask for the postcard in Place.',
 });
+/** The same refusal while no postcard can be sent: a document a person has checked is the proof to give. */
+const DOCUMENT_PROOF_WORDS = 'This opens once a person at Pantopus has checked a document with your name and this address. Add one in Place.';
 
 /**
  * Does this occupancy row carry a standing fast check, on the row alone (before the flag and the set-aside check)?
@@ -674,7 +676,10 @@ async function verifiedRows(rows) {
  * Verified by a fast check, otherwise the route's own refusal, unchanged.
  */
 async function mailLevelRefusal(access, refusal) {
-  return (await fastVerified(access && access.occupancy)) ? { ...MAIL_PROOF_REQUIRED } : refusal;
+  if (!(await fastVerified(access && access.occupancy))) return refusal;
+  // eslint-disable-next-line global-require
+  const canMail = require('../services/addressValidation/mailVendorService').canSendPostcards();
+  return canMail ? { ...MAIL_PROOF_REQUIRED } : { ...MAIL_PROOF_REQUIRED, error: DOCUMENT_PROOF_WORDS };
 }
 
 module.exports = {
