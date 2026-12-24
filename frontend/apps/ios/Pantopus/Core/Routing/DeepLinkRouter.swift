@@ -278,6 +278,8 @@ final class DeepLinkRouter {
         case todayTab
         /// `pantopus://week` and `/app/today/week`: "Your week" over Today, or Today alone while it is off for the person.
         case yourWeek
+        /// `pantopus://away` and `/app/at-home`: "Home while you're away", over Today.
+        case homeAway
         /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
         /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
         /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
@@ -861,6 +863,10 @@ final class DeepLinkRouter {
             return .unknown(url)
         case "week" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
             return .yourWeek
+        case "away" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .homeAway
+        case "at-home" where segments.count == 1 && rawSegments.first == "app":
+            return .homeAway
         case "today":
             if segments.count == 1 { return .todayTab }
             if segments.count == 2, segments[1] == "week" { return .yourWeek }

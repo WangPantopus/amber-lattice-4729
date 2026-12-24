@@ -23,6 +23,7 @@ import SwiftUI
 
 public struct VacationHoldView: View {
     @State private var viewModel: VacationHoldViewModel
+    @State private var atHome: OpenedPage?
 
     public init(viewModel: VacationHoldViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -67,6 +68,7 @@ public struct VacationHoldView: View {
                                 onTapEmergency: { viewModel.tapEmergency() },
                                 onEndHold: { viewModel.showsEndHoldConfirm = true }
                             )
+                            HomeAwayDoor { atHome = OpenedPage() }
                         }
                     }
                 }
@@ -80,6 +82,9 @@ public struct VacationHoldView: View {
         .accessibilityIdentifier("vacationHold")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.loadIfNeeded() }
+        .navigationDestination(item: $atHome) { _ in
+            HomeAwayPage(onDates: { atHome = nil }, onBack: { atHome = nil })
+        }
         .onAppear { Analytics.track(.screenVacationHoldViewed(mode: modeAnalyticsTag)) }
         .sheet(item: $viewModel.pickingDate) { field in
             if case let .scheduling(draft) = viewModel.mode {

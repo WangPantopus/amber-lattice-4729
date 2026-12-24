@@ -254,6 +254,8 @@ public final class RootTabModel {
     public var todayPickupLitHomeId: String?
     /// A link asked for "Your week": Today opens it, once it knows whose week it is.
     public var todayOpensWeek = false
+    /// `pantopus://away`: the same, for "Home while you're away".
+    public var todayOpensAway = false
     /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
     /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
     var sceneID: String?
@@ -746,7 +748,7 @@ extension RootTabView {
              .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
-        case .hubToday, .todayTab, .yourWeek, .todayStory:
+        case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:
             model.selected = .today
         // `pantopus://place` — the address dashboard is the Place tab's
         // landing surface; its stack consumes the concrete destination.
@@ -1755,14 +1757,14 @@ public struct TodayTabRoot: View {
             briefingKind = kind
             generation += 1
             _ = router.consume()
-        case .yourWeek:
+        case .yourWeek, .homeAway:
             // Over Today as it stands: starting it anew would lose the page again.
             isShowingBriefing = false
             briefingDeliveryId = nil
             briefingKind = nil
             showsNotificationSettings = false
             systemSheet = nil
-            rootTabs.todayOpensWeek = true
+            if pending == .homeAway { rootTabs.todayOpensAway = true } else { rootTabs.todayOpensWeek = true }
             _ = router.consume()
         case let .todayStory(key):
             // Today's own day, with the story opened in Around you's reader.

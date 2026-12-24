@@ -131,6 +131,9 @@ struct NeedsYouAnswer: Equatable {
     var takingCare: String?
     var takingCareCount = 0
     var isPaused = false
+    /// "At home", while they are away.
+    var away: Words?
+    var homeClock: AINeedsYouTodayResponse.HomeClock?
 }
 
 // MARK: - From the server
@@ -215,6 +218,8 @@ extension NeedsYouAnswer {
         takingCare = response.takingCare?.line
         takingCareCount = response.takingCare?.count ?? 0
         isPaused = response.takingCare?.paused ?? false
+        away = response.away.map { Words(title: $0.title, line: $0.line) }
+        homeClock = response.homeClock
     }
 }
 
@@ -279,6 +284,8 @@ struct NeedsYouLook: Equatable {
         "home_ask_back": home(.trash),
         "home_ask": home(.trash),
         "home_invite": home(.home),
+        "away_ready": home(.home),
+        "away_back": home(.home),
         "household_request": home(.home),
         "connection_request": sky(.userPlus),
         "question_answered": sky(.messageSquare),
@@ -322,7 +329,8 @@ extension NeedsYouNowModel {
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
-        return plans + week
+        // Also with its switch off: what was paused for a trip is asked about once more.
+        return plans + week + ["away"]
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
             + (homeId == nil ? [] : ["pickup_days"])
     }

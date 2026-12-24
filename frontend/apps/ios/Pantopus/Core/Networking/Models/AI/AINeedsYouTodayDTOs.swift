@@ -33,6 +33,26 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
         public let line: String?
     }
 
+    /// Today while they are away (`home_while_away`): "2 things on the list have nobody yet". Theirs alone.
+    public struct Away: Decodable, Sendable, Hashable {
+        public let title: String
+        public let line: String?
+    }
+
+    /// The time at home, where the phone tells another one.
+    public struct HomeClock: Decodable, Sendable, Hashable {
+        public let timeZone: String
+        public let label: String
+        /// Whose times this answer tells.
+        public let timesLine: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case label
+            case timeZone = "time_zone"
+            case timesLine = "times_line"
+        }
+    }
+
     /// `today`; nil means the switch is off for this person.
     public let view: String?
     public let asOf: String?
@@ -51,6 +71,8 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
     public let takingCare: TakingCare?
     /// One plan or event soon, while nothing needs the person (`finding_things`).
     public let idea: IdeaDTO?
+    public let away: Away?
+    public let homeClock: HomeClock?
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -69,10 +91,13 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
         takingCare = try container.decodeIfPresent(TakingCare.self, forKey: .takingCare)
         // Never the reason the day can't be read.
         idea = try? container.decodeIfPresent(IdeaDTO.self, forKey: .idea)
+        away = try? container.decodeIfPresent(Away.self, forKey: .away)
+        homeClock = try? container.decodeIfPresent(HomeClock.self, forKey: .homeClock)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case view, state, lead, more, groups, quiet, problem, elsewhere, idea
+        case view, state, lead, more, groups, quiet, problem, elsewhere, idea, away
+        case homeClock = "home_clock"
         case asOf = "as_of"
         case moreLine = "more_line"
         case moreLineKept = "more_line_kept"

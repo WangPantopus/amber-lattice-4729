@@ -18,10 +18,16 @@ enum TodayNowPage: Hashable {
     case task(NeedsYouThing.TaskRef)
     /// "Your week".
     case week
+    /// "Home while you're away".
+    case away
 
     /// `pantopus://week`: the page opens here, over Today or over the list, so Back comes back to it.
     @MainActor
     init?(link: String) {
+        if link == "pantopus://away" || link == "/app/at-home" {
+            self = .away
+            return
+        }
         guard YourWeekFlags.shared.isOn, link == "pantopus://week" || link == "/app/today/week" else { return nil }
         self = .week
     }
@@ -125,7 +131,10 @@ struct TodayNowSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
+            // Whose times they are, beside the times.
+            if let clock = now.model.answer?.homeClock { TodayHomeClock(clock: clock) }
             NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
+            if let away = now.model.answer?.away { TodayAtHome(words: away) { now.show(.away) } }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
@@ -182,6 +191,19 @@ struct TodayNowUpdates: ViewModifier {
         tabs.todayOpensWeek = false
     }
 
+    private var opensAway: Bool {
+        tabs.todayOpensAway && isKnown && tabs.selected == .today
+    }
+
+    /// The page itself asks the server whether there is one for this person.
+    private func openAway() async {
+        guard opensAway else { return }
+        await TakenCareOfFlags.shared.askedOnce()
+        guard !Task.isCancelled else { return }
+        if isOn { page = .away }
+        tabs.todayOpensAway = false
+    }
+
     func body(content: Content) -> some View {
         content
             .task(id: showing) {
@@ -208,6 +230,7 @@ struct TodayNowUpdates: ViewModifier {
                 Task { await model.load(.shown) }
             }
             .task(id: opensWeek) { await openWeek() }
+            .task(id: opensAway) { await openAway() }
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }
@@ -252,6 +275,7 @@ private struct TodayNowDestination: View {
                 .navigationDestination(item: $over) { page in
                     if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
                     if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
+                    if case .away = page { HomeAwayPage { over = nil } }
                 }
                 .onChange(of: over) { before, after in
                     model.settle()
@@ -267,6 +291,8 @@ private struct TodayNowDestination: View {
             TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
         case .week:
             YourWeekPage(homeId: homeId, onBack: onBack)
+        case .away:
+            HomeAwayPage(onBack: onBack)
         }
     }
 }
