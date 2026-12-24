@@ -107,7 +107,7 @@ struct IdeaPage: View {
         case .useLocation, .typePlace:
             model.askWhere()
             if action.known == .typePlace { model.asksForTown = true }
-        default: IdeaOpener(tabs: tabs, openURL: openURL, onAsk: { model.onAsk?($0) }).run(action)
+        default: IdeaOpener(tabs: tabs, openURL: openURL) { model.onAsk?($0) }.run(action)
         }
     }
 }
