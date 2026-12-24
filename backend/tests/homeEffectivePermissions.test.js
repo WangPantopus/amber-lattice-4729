@@ -246,7 +246,7 @@ test('an owner denied finance/docs view cannot use management rights or the dash
   override('docs.view', false);
   db.setRpcMock(async name => name === 'home_record_context'
     ? { data: { allowed: true, private: false, user_id: USER, role: 'owner', permissions: (await getUserAccess(HOME, USER)).permissions }, error: null }
-    : name === 'get_home_records'
+    : name === 'read_home_records'
     ? { data: { ok: true, records: [], attendees: [] }, error: null }
     : name === 'home_delete_eligibility'
       ? { data: { allowed: false, deleted: false, code: 'HOME_DELETE_ACCESS_DENIED' }, error: null }
