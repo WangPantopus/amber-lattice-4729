@@ -260,7 +260,7 @@ private struct KeysRest: ViewModifier {
 private struct UnseenShortcut: ViewModifier {
     let title: String
     let shortcut: KeyboardShortcut
-    /// Whether the screen offers the key now. It is `enabled` only while this part of the screen shows, too.
+    /// Whether the screen offers the key now. It is on only while this part of the screen shows, too.
     let wanted: Bool
     let action: @MainActor (KeyPlace) -> Void
     @Environment(\.keysRest) private var keysRest
@@ -271,30 +271,19 @@ private struct UnseenShortcut: ViewModifier {
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.appSceneID) private var sceneID
 
-    private var enabled: Bool {
-        wanted && !keysRest
-    }
-
     func body(content: Content) -> some View {
         content.background {
             ZStack {
-                KeyPlaceProbe(place: place)
-                Button(title) {
-                    HeldKeys.hear(shortcut, at: shortcut.key.character == KeyEquivalent.escape.character ? place : nil)
-                    guard HeldKeys.isNewPress || goesOn else { return }
-                    // The key may have been pressed just as the app locked.
-                    guard place.isInUse, !AppLockManager.shared.isLocked else { return }
-                    guard !place.isUnderMenu(of: tabs) else {
-                        // Esc is the menu's then, but of two buttons with one key SwiftUI presses the first it finds.
-                        if shortcut.key.character == KeyEquivalent.escape.character { tabs?.showsNavigationMenu = false }
-                        return
-                    }
-                    AppScenes.shared.use(place.view?.window?.windowScene)
-                    action(place)
+                if isEscape {
+                    // In a sheet or a cover the system's own Esc comes before the button's (`SheetEscapeKey`).
+                    EscapeProbe(place: place, answer: EscapeAnswer(isShowing: isUncovered, acts: isOn, press: press))
+                } else {
+                    KeyPlaceProbe(place: place)
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut(isOn ? shortcut : nil)
-                .opacity(0)
+                Button(title, action: press)
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(isOn ? shortcut : nil)
+                    .opacity(0)
             }
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
@@ -303,8 +292,31 @@ private struct UnseenShortcut: ViewModifier {
         .onDisappear { isShowing = false }
     }
 
+    private var isEscape: Bool {
+        shortcut.key.character == KeyEquivalent.escape.character
+    }
+
+    /// This part of the screen shows, with no guidance card over it.
+    private var isUncovered: Bool {
+        isShowing && !keysRest && !GuidanceCenter.shared.coversWindow(sceneID)
+    }
+
     private var isOn: Bool {
-        isShowing && enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
+        isUncovered && wanted && !AppLockManager.shared.isLocked
+    }
+
+    private func press() {
+        HeldKeys.hear(shortcut, at: isEscape ? place : nil)
+        guard HeldKeys.isNewPress || goesOn else { return }
+        // The key may have been pressed just as the app locked.
+        guard place.isInUse, !AppLockManager.shared.isLocked else { return }
+        guard !place.isUnderMenu(of: tabs) else {
+            // Esc is the menu's then, but of two buttons with one key SwiftUI presses the first it finds.
+            if isEscape { tabs?.showsNavigationMenu = false }
+            return
+        }
+        AppScenes.shared.use(place.view?.window?.windowScene)
+        action(place)
     }
 
     /// An arrow goes on while it is held, and `SendKey` listens for as long as its key is. Any other key acts once a press.
