@@ -20,8 +20,7 @@ import { isRefusal, LOOK_AGAIN_MS } from '@/components/tableRequests/moves';
 import { AWAY_KEY, needsYouChanged } from '@/components/takenCareOf/keys';
 import { kindLook } from '@/components/takenCareOf/looks';
 import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting, Section, SOFT_BUTTON, TEXT_BUTTON, useSwitchedPage, type Look } from '@/components/takenCareOf/parts';
-import { useSettling } from '@/components/takenCareOf/useSettling';
-import { confirmStore } from '@/components/ui/confirm-store';
+import { askFirst, useSettling } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
@@ -211,7 +210,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
 
   // ── What Pantopus goes on doing ──
   const pause = async (row: ai.TakenCareRow, rule: string) => {
-    if (!(await confirmStore.open({ title: `Pause “${row.title}”?`, description: 'It stays paused until you turn it on again. We’ll remind you when you’re back.', confirmLabel: 'Pause', cancelLabel: 'Not now' }))) return;
+    if (!(await askFirst({ title: `Pause “${row.title}”?`, description: 'It stays paused until you turn it on again. We’ll remind you when you’re back.', confirmLabel: 'Pause', cancelLabel: 'Not now' }))) return;
     await run(`pause:${rule}`, () => homeAway.pauseWhileAway(id, rule));
   };
   const goesOn = (row: ai.TakenCareRow) => {
