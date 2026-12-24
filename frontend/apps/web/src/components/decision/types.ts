@@ -37,6 +37,8 @@ export interface DecisionView {
   options?: { list: Option[]; picked: string; onPick: (id: string) => void };
   /** Each one is its own next step. */
   steps?: { title: string; list: { label: string; onPress: () => void }[] };
+  /** Something under way, or why it didn't work, above the buttons. */
+  status?: ReactNode;
   /** Why the yes can't be used now. */
   warning?: string;
   /** Nothing left for them to do. */
