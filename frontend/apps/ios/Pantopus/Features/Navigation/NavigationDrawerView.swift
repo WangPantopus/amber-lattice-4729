@@ -69,6 +69,8 @@ struct NavigationDrawerView: View {
                         // the person may open there decides its rows.
                         .task(id: viewModel.accessKey) { await viewModel.loadAccess() }
                         .task(id: viewModel.accessKey) { await viewModel.loadOrdersNow() }
+                        // Over the scrim while both leave, too: without it the menu went dark as it closed.
+                        .zIndex(1)
                 }
             }
             .animation(.easeOut(duration: 0.22), value: isPresented)

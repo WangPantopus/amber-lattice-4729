@@ -858,6 +858,7 @@ describe('chat attachment retry identity', () => {
   beforeEach(() => {
     db.resetTables();
     db.seedTable('ChatParticipant', [{ id: 'p', room_id: room, user_id: user, is_active: true }]);
+    db.seedTable('ChatRoom', [{ id: room, type: 'direct', is_active: true }]);
     stored.clear();
     s3.uploadToS3.mockReset().mockImplementation(async (body, objectKey) => {
       const chunks = [];

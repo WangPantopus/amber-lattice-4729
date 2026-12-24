@@ -75,6 +75,8 @@ public struct UploadDocumentFormView: View {
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("uploadDocumentShell")
+        // It opens empty, so it doesn't ask, as adding an access code doesn't; the file picked here is still private.
+        .sensitiveScreen()
         .fileImporter(
             isPresented: $showsFilePicker,
             allowedContentTypes: allowedUploadTypes,

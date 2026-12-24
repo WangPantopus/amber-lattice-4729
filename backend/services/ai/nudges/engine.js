@@ -449,6 +449,29 @@ async function heldPushDropped(row) {
   return !prefs.enabled || Boolean(prefs.muted[row.metadata?.kind]);
 }
 
+/**
+ * Resuming after a pause (pauses.js): what still waited for quiet hours to end, of the things the pause stopped, is dropped.
+ * It came before the pause and would arrive after the person was told that nothing comes late. The rows stay in the
+ * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for.
+ */
+async function dropHeldAfterPause(userId) {
+  const { data: rules, error: rulesError } = await supabaseAdmin.from('AgentRule').select('id, config').eq('user_id', userId).limit(50);
+  if (rulesError) throw new Error(`Rules read failed: ${rulesError.message}`);
+  const held = (query) => query.not('metadata->>push_deferred_until', 'is', null).is('metadata->>push_sent_at', null).limit(500);
+  const rows = () => supabaseAdmin.from('Notification').select('id, user_id, type, metadata');
+  const people = [...new Set([userId, ...(rules || []).map((rule) => rule.config?.member_user_id).filter(isUuid)])];
+  const reads = await Promise.all([
+    held(rows().eq('user_id', userId).eq('type', TYPES.nudge).in('metadata->>kind', [...PAUSED_KINDS])),
+    held(rows().eq('user_id', userId).eq('type', 'plan_series')),
+    ...(rules || []).length ? [held(rows().in('user_id', people).eq('type', RULE_TYPE).in('metadata->>rule_id', rules.map((rule) => rule.id)))] : [],
+  ]);
+  const failed = reads.find((read) => read.error);
+  if (failed) throw new Error(`Held notices read failed: ${failed.error.message}`);
+  for (const row of reads.flatMap((read) => read.data || [])) {
+    if (await heldPushes.claim(row, { push_sent_at: new Date().toISOString(), push_skipped: true })) await recordReleased(row, { dropped: true });
+  }
+}
+
 /** A held push that went out or was dropped: the nudge's notify step says so (agentRecord.js). */
 function recordReleased(row, { dropped }) {
   return agentRecord.notifyReleased(row.metadata?.agent_request_id, row.user_id, dropped ? 'dropped' : 'sent');
@@ -701,6 +724,7 @@ module.exports = {
   nudgeCard,
   fewerLikeThis,
   releaseHeldNudges,
+  dropHeldAfterPause,
   nudgesSentDuring,
   // The push a nudge sends, also for the memory review (memory.js).
   pushNudge,

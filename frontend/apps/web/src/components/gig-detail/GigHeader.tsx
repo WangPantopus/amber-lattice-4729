@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bookmark, Tag, Flag } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { Bookmark, Flag } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import ReportModal from '@/components/ui/ReportModal';
 import { launchFeatures } from '@/lib/featureFlags';
+import { savedChanged, savedToast } from '@/components/saved/saved';
 import { getErrorMessage } from '@pantopus/utils';
 
 type AnyObj = Record<string, any>;
@@ -23,6 +26,8 @@ export default function GigHeader({
   currentUserId,
   initialSaved = false,
 }: GigHeaderProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [isSaved, setIsSaved] = useState(Boolean(initialSaved));
   const [savingGig, setSavingGig] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -41,8 +46,11 @@ export default function GigHeader({
       } else {
         await api.gigs.saveGig(gigId);
       }
+      savedToast(!wasSaved, (path) => router.push(path), 'tasks');
+      savedChanged(queryClient);
     } catch {
       setIsSaved(wasSaved); // revert on error
+      toast.error(wasSaved ? 'Couldn’t take it off Saved. Try again.' : 'Couldn’t save this task. Try again.');
     } finally {
       setSavingGig(false);
     }
@@ -71,9 +79,10 @@ export default function GigHeader({
               ? 'bg-primary-50 border-primary-300 text-primary-700'
               : 'bg-app-surface border-app-border text-app-text-secondary hover:bg-app-hover'
           } disabled:opacity-50`}
-          title={isSaved ? 'Remove bookmark' : 'Save this gig'}
+          aria-pressed={isSaved}
+          title={isSaved ? 'Remove from Saved' : 'Save this task'}
         >
-          <span>{isSaved ? <Bookmark className="w-4 h-4 inline-block" /> : <Tag className="w-4 h-4 inline-block" />}</span>
+          <span><Bookmark className={`w-4 h-4 inline-block ${isSaved ? 'fill-current' : ''}`} /></span>
           <span>{isSaved ? 'Saved' : 'Save'}</span>
         </button>}
         <button
