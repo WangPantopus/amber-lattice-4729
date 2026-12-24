@@ -53,6 +53,8 @@ struct TakenCareRow: View {
     let look: NeedsYouLook
     let title: String
     var line: String?
+    /// How often it happens, at the end: "Weekdays".
+    var badge: String?
     var isOpen = false
     /// Opens nothing: words alone.
     var opens = true
@@ -117,6 +119,16 @@ struct TakenCareRow: View {
         HStack(alignment: .center, spacing: Spacing.s3) {
             if !typeSize.isAccessibilitySize { picture }
             words
+            if let badge, !typeSize.isAccessibilitySize {
+                HStack(spacing: Spacing.s1) {
+                    Icon(.repeat2, size: 14, color: Theme.Color.appTextSecondary)
+                        .accessibilityHidden(true)
+                    Text(badge)
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize()
+                }
+            }
             if opens, button == nil {
                 Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
                     .accessibilityHidden(true)

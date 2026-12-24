@@ -27,6 +27,10 @@ struct PantopusApp: App {
             // Every window is this same root: the first one, and on an iPad any other the person opens (a chat, a
             // post or a plan in a window of its own, `AppWindowLink`), so every screen works in every window.
             RootView()
+                #if DEBUG
+                // `PANTOPUS_DESIGNED=<number>` opens one designed screen, with made-up content.
+                .opensDesignedScreen()
+                #endif
                 // A tap outside the text being typed closes the keyboard, on every screen.
                 .dismissesKeyboardOnTapOutside()
                 // A window opened for a chat, a post or a plan goes straight to it.
