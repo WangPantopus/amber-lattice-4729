@@ -1,12 +1,34 @@
-# What would it cost to earn a second task?
+# The cost of a useful day
 
 Open the [monthly model](./05-unit-economics-calculator.html) locally. All amounts are USD assumptions. No provider rate, conversion rate, partner access, integration or willingness to pay is verified by this design. Replace the inputs with invoices and observed cohorts before a spending decision.
 
-## Start with zero revenue
+## Price an ordinary routine first
+
+Choose **Everyday** or **Recovery** in the calculator. Both replay **Coffee alone** in the separate March coffee fixture from the [walkthrough](./04-prototype-v2.1.4.html). This deliberately tests a frequent, small order with no assumed revenue. No other purchase, outcome or app session is bundled into it. The optional household overlay has other activities and costs. Price those independently before evaluating its useful-day total.
+
+| March assumption · one solo household | Everyday | Recovery |
+|---|---|---|
+| Weekdays at home | 23 weekdays less 3 away = 20 | 20 |
+| Exceptions | Commute canceled, café unavailable, over cap | Same three, plus one unknown result and one paused day |
+| Verified collection days / days without an app open among them | 17 / 17 | 15 / 15 |
+| Required notices / incremental checks | 17 / 20 | 16 / 21 including reconciliation |
+| Customer purchases settled | $106.25 | $93.75 |
+| Processing and incremental provider checks and notices | $8.18 + $0.37 | $7.22 + $0.37 |
+| Base variable cost plus support | $0.07 + $0 | $0.07 + $4 |
+| Incremental spend / useful household day | $8.62 total · $0.51 per day | $11.66 total · $0.78 per day |
+
+The assumed customer pays $6.25 per collected order. The model deliberately assigns Pantopus 2.9% of the total plus $0.30 per settled payment, zero commission, $0.01 per extra check or notice, and $30/hour for support. Recovery assumes eight minutes of help and authoritative release of the unresolved attempt without a fee. Enter any actual loss or unrecovered fee under disputes. Change processing to zero when the provider bears it. Round for display only. Test the actual agreement before choosing a payment route.
+
+Monthly incremental cost adds household count × (extra checks × cost per check + required notices × cost per notice + collected small orders × processing per order). Small-order receipts use only the commission. Enter background model and messaging costs once. Keep small orders out of completed bookings. Useful days only change the cost denominator. Count each household date once with verified evidence. A day without an open can still contain several notices. Run separate cases for different household patterns before weighting by observed cohort mix.
+
+**Decision.** If a frequent order loses money, test a direct merchant checkout, a lower-cost reminder, or a different routine. Never inflate the apparent value with order volume or rank businesses by commission. Compare provider labor, support per incident and renewal after repeat fulfillment.
+
+
+## Compare the free reminder pilot
 
 Five active solo households, no sales, a modeled $0.07 of variable cost per active person and no incremental fixed costs imply **$0.35 incremental monthly spend**. The same example allocates $1,500 of overhead and $16.50 of fixed email cost, giving **−$1,516.85**. These are different decisions. If the email plan is new, move its amount into extra fixed spend rather than counting it twice.
 
-The $0.35 omits the largest likely pilot cost. Enter 15 support minutes per household and $30 per hour and the total rises to **$37.85**. Log founder minutes even if nobody draws a salary. Track cost per resolved occurrence and per household returning with a different task. With zero outcomes report the spend and no ratio.
+The $0.35 omits the largest likely pilot cost. Enter 15 support minutes per household and $30 per hour and the total rises to **$37.85**. Log founder minutes even if nobody draws a salary. Track cost per resolved occurrence and per household returning for the same routine or a different task. With zero outcomes report the spend and no ratio.
 
 ## What moves the model
 

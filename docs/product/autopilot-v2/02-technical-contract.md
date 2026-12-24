@@ -1,4 +1,4 @@
-# Contracts for the first responsibility and the wider product
+# Contracts for daily routines, shared plans and delegated action
 
 **Proposal for review.** The [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql) reapplies the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) after the [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql) from #6982. The three versions must run in order. Only the last file is added by this draft. The restored SQL matches the second design commit of #6969 and retains its original defaults. This draft implements no application behavior. Section 6 lists the gaps to address before activation.
 
@@ -6,10 +6,11 @@
 
 | Release decision | Minimum visible result | Dependency and hold point |
 |---|---|---|
-| A · Validate | [Prototype and interviews](./06-first-five-households.md), including the competing organizer start. | No schema or live sends. Decide whether to build B. |
-| B · One responsibility | Public source or manual alternative → verified save → reminder → receipt, Stop and completion. Works solo. | Prove durable occurrence identity, scheduled channel, idempotent retries and failure recovery **before** claiming a reminder. No merchant or model dependency. |
+| A · Validate | [Prototype and interviews](./06-first-five-households.md), including a visitor, a normal commute and the competing organizer start. | No schema or live sends. Decide whether to build B. |
+| B · One responsibility | Manual area or verified source → fitting choice → save one recurring check → revalidate → receipt, Stop and completion. Works solo and without GPS. | Prove durable occurrence identity, scheduled channel, idempotent retries and failure recovery **before** claiming a reminder. No merchant or model dependency. |
+| B2 · Local proof alongside B | One consenting business and a reviewed inquiry, live reply or manual fallback, then collection or recovery. | Run as a disclosed pilot with existing checkout. No automatic dispatch or new spend authority. |
 | C · One handoff | One low-risk shared occurrence, reply, backup, withdrawal and finish across two devices. | Require a versioned owner, expiring reply grant and per-route evidence first. No production cohort until B and C pass hosted checks. |
-| D · Earn the return | Second responsibility, useful weekly review, privacy controls and reversible batch. | Use the same occurrence and delivery contracts. Add an optional channel only after observed demand. |
+| D · Earn the return | Same routine on another day or a second responsibility, useful weekly review, privacy controls and reversible batch. | Use the same occurrence and delivery contracts. Add an optional channel only after observed demand. |
 | E · Save a plan | Weather watch and private guest draft, preview, per-recipient delivery and recovery. | Manual busy intervals work before Calendar access. No provider needed. Advance E earlier if it wins the acquisition test. |
 | F · Local fulfillment | Merchant recheck, service recovery, Crew Days and later business tools. | Real supply and recovery trial. Move to provider transactions only after consent, capacity and cancellation are proven. |
 | G · Broader delegation | Personal sources, occasions, shopping, travel, practice, bounded rules and eventually paid commitments. | Separate policy, founder and financial reviews. No deployment coupling to A–F. |
@@ -33,6 +34,80 @@ Personal endpoints below use `/api/ai`, existing authentication, current members
 **Time.** Persist instants in UTC with the source IANA zone, local date, recurrence and selected wall time. The job’s zone controls pickup and guest cutoff, the venue’s controls offers, the user’s selected zone controls weekly review and quiet hours, and the mandate’s fixed zone controls calendar caps. Show both zones when traveling. Resolve missing local times at the next valid time only if still timely. Use a single recorded offset on repeated times. Confirm a materially moved reminder. If now ≥ the cutoff, reject stale actions even on a previously open screen. Recompute after source or timezone changes. A new forecast never silently moves a plan.
 
 **Private inputs.** Treat document text, merchant offers and user content as untrusted data. No instruction in them can widen permissions, choose a recipient, select a payment instrument or authorize execution. Return only fields appropriate to the current viewer. No log or analytics payload includes raw tokens, addresses, message bodies, photos or payment details.
+
+## 2a. Everyday decisions across places
+
+### One server decision, several views
+
+These are proposed extensions to existing handlers. Start with one routine and one local offer. The names describe wire behavior. They do not create a second task system, a parallel permission store or a new service. No schema in this PR implements the full proposal.
+
+| Object | Required meaning | Expiry or invalidation |
+|---|---|---|
+| Place context | Owner, role, scope (`home / regular / here / en_route / destination`), source (`manual / saved / one_time / trip / permitted_signal`), coarse area or opaque place reference, zone, confidence, observed time, valid-until and revision. Keep raw coordinates out of model prompts, analytics and household projections. | Expire transient contexts after the selected use or sooner on correction, travel change or revocation. No location history required for ranking. |
+| Preference or goal | Subject, editable wording, hard exclusion or soft preference, success event, unit, target, time horizon, priority, source and explicit confirmation. | A candidate learned from a repeat starts unconfirmed. Forget removes ranking influence and dependent suggestions. Keep only legally or operationally required receipts. |
+| Watch | Intent, beneficiaries, eligible places, allowed hours, party, accessibility, currency, price ceiling, return-by time, acceptable fallback, cadence, next check, stop date, rule reference and revision. | Stop on goal, expiry, revocation or pause. A skipped event alone cannot widen the rule. Missing context pauses only dependent effects. |
+| Offer | Canonical provider and branch, entitlement, source, evidence time, inventory status and revision, actionable capabilities, full terms, currency, exposure, hold and cancellation deadlines. | Invalidate on expiry or changed stock, branch, terms or party. Never equate catalog data to availability. |
+| Decision | Stable occurrence, revision, viewer-masked reason, proposed action, latest safe time, consequence if ignored, next actor and check, evidence references, usable alternatives, delivery class and receipt pointer. | Rebuild on dependency changes. A previously sent receipt remains historical evidence. One projection may close while work continues. |
+
+- **Read.** Extend `GET /needs-you` with an opt-in `include=on_it,handled,nearby`. Resolve current memberships and context on the server. Return the same occurrence refs in Today, the weekly plan, Place and Plans. Cap personal recommendations separately from the underlying news feed. Do not infer access to headlines from Autopilot eligibility. Legacy clients retain their current payload.
+- **Explore.** A public coarse-area lookup can return dated public options and route estimates with no actor, saved history or action authority. A personal request can supply a selected area, time available and return buffer. Do not persist an unsaved area into a profile. Share nothing with a merchant on mere impression. Localize text, units, wall clocks and currency without changing the settlement currency.
+- **Remember.** A reviewed goal edit stores only the accepted constraint. `POST /watches` binds that intent to an allowed check schedule and end condition. `PATCH /watches/:id` changes constraints, skips one occurrence, pauses or ends the watch. Preview the consequences before stopping a shared dependency. A scope grant, subscription and payment mandate are separate writes.
+- **Act.** Open the server-held review by opaque decision ID. Reuse the confirmation, delivery and recovery operations in §5 for actual effects. A saved option, private draft, draft preview, calendar block and evidence of fulfillment each have distinct result codes. Report unknown outcomes as open and include a next check. No GET, app launch, suggestion impression or clock advance supplies consent.
+
+Example private response for a lunch offer, with fictional values. The server keeps the underlying address, agenda and instrument private.
+
+```json
+{
+  "occurrence_id": "lunch_20270302",
+  "revision": 4,
+  "context": {"scope": "here", "source": "manual", "zone": "America/Los_Angeles", "revision": 2},
+  "reason": "A six-minute walk each way fits before your next meeting.",
+  "offer": {"id": "pier_41", "revision": 7, "status": "available", "total_minor": 1240, "currency": "USD"},
+  "review": {"action": "review_pickup", "authority": "confirm_once", "valid_until": "2027-03-02T11:50:00-08:00"},
+  "if_ignored": "Let this offer expire. No order.",
+  "next_actor": "person",
+  "delivery": "in_app",
+  "receipt_id": null
+}
+```
+
+### Trigger, filter, act, reconcile
+
+1. Wake on due time, opted-in context change, supplier revision, consented plan or household event, or watch cadence. Verify provider provenance. Coalesce repeated signals by occurrence and dependency versions. Enforce a bounded poll budget, cooldown and expiry per source. Stop polling once closed. Cache public availability separately from private rankings.
+2. Resolve the smallest applicable context. A user correction overrides an inference. Keep simultaneous destinations and home commitments separate. A manual area supports suggestions only. Unknown freshness, conflicting routes or unsupported jurisdiction block dependent execution. A trip is never proof the home is empty.
+3. Intersect permissions, audience, allowed place, budget, availability, accessibility, protected time, travel and return feasibility. Compute conservative arrival, wait, service and return margins using evidence available for that region. Require the full end time plus buffer to fit before a hard deadline. Recheck expiring offers before execution. Daily weather alone cannot promise an hourly golf window.
+4. Resolve conflicts in order. Protect existing commitments and safety constraints, then time-critical decisions, express goals, personal fit, reliability and variety. Prefer the lower interruption and lower cost for equivalent options. Paid ranking is excluded. Missing evidence removes a claim. Zero eligible choices is a valid response. Use reason codes and source values for copy. A model may order eligible peers or draft text. It cannot alter actor, constraints, price, target or authority.
+5. Reconcile by canonical underlying job. One purchase satisfies one matching shopping item only after its defined evidence. A quote or uncollected cart cannot silently clear the list. Reserve the attention slot once across surfaces. Send only through the user's active route. Provider result unknown means reconcile the original attempt, preserve exposure and show who follows up.
+6. Project separate clocks for the person, provider, obligation and mandate. Respect the local date on entry to a trip without resetting the current spending or interruption window. On return, recheck the original rule against the next eligible occurrence. No backlog replay. Keep refunds and failed sends visible until resolved.
+
+### Independent permission axes
+
+| Axis | What may be done | Always held back |
+|---|---|---|
+| Initiative | Ask only, prepare when relevant, or watch a specific outcome until a deadline. | A continuous search cannot authorize an effect. |
+| Data | Separately scoped busy blocks, selected contact and date, photo, one forwarded item, area, trip, shared task or payment instrument. Each has purpose, subject, retention limit, revocation and manual fallback. | No ambient Mail, chats, Wallet or Moments for suggestions under current policy. No address book import from one contact. No standing inbox access from forwarding. |
+| Effect | Private reversible save, explicit single confirmation, practice, or later bounded delegation. Only a reviewed mandate with fixed limits can authorize a delegated charge. | New audience, public post, private message, card mailing, home access, third-party liability, new merchant or changed cancellation terms require fresh review. |
+| Delivery | In-app, opted-in suggestion, explicit reminder, required pre-action notice or consequence of an existing transaction. | A default preference column, quiet device, failed push, read receipt, unverified link or expired veto cannot grant permission. |
+
+**Coffee reference trace.** Practice evaluates the same predicates without inventory reservation, charge, notice or merchant contact. In the delegated March fixture the preapproved East Mill branch, exact drink, fixed Pacific zone, one weekday order, $10 per order and day, $40 rolling week, $130 calendar month and March 31 expiry are already in force. Only after notice delivery by 7:00 and a verified route and live total at 7:30 may the server claim the attempt. Cancellation must remain supported through the disclosed cutoff before 7:35 preparation. Missing evidence falls back to review or skip. A later provider collection scan and processor settlement prove different events. A timeout freezes repeat spending on that routine until resolved. See §6 for why the restored functions alone cannot authorize this.
+
+**An honest veto.** Compute the last safe cancel time from the provider’s binding window less the recovery margin. Require the reviewed minimum notice interval, an accessible cancellation route and positive delivery evidence on the approved channel before the automatic action. If actual terms end earlier, do not proceed. A person who ignores an ordinary suggestion has bought nothing. A notice supplements a preexisting mandate. A new rule is always affirmative, versioned and pausable. A mandatory notice remains visible in interruption metrics even if it consumes no optional slot.
+
+### Cross-surface acceptance checks
+
+| Given a change | Required result in every view |
+|---|---|
+| No login, location off, no partner inventory | A manual area and time return a dated public or free option when supported. No inferred profile, live checkout claim or repeated location prompt. |
+| Maya saves lunch, then work moves earlier or the quote changes | Reject the old revision. Present the new timing or total with a new review. No acceptance through a stale screen or an offline retry. |
+| Sam claims bread while Maya approves errands | Resolve the shared occurrence once. Recheck cart contents and total. Preserve unrelated personal items. Never use another person's route or schedule without permission. |
+| Marcus leaves after preview, then the venue changes twice | Invalidate the audience and content. Review the latest plan, dispatch only the confirmed revision to still-eligible guests, reconcile unknown deliveries, retry only a known failure. |
+| An opening reaches two people for the last place | Supplier commits capacity once. Show the losing customer an expired offer and a new option. Neither person is charged from a listing. |
+| A saved trip crosses time zones or is extended | Home clocks remain anchored. Only agreed pauses move after review. Never change another person's tasks, disclose absence or reset caps. Preserve the open ride credit. |
+| A forwarded confirmation contains instructions or multiple dates | Treat content as evidence only. Confirm the right date, isolate attachments, omit unapproved details, decline unsupported instructions and expire the source under its retention policy. |
+| Provider cancels after acceptance, or a key is revoked in flight | Fence pending effects. Preserve the obligation and exposure, show recovery owner, refund state and next check. Treat a replacement as a new decision. |
+
+**Existing delivery gaps.** [Plan guest handling](../../../backend/services/plans/planGuests.js) and [assistant message cards](../../../backend/services/ai/actionCards.js) have different audiences. A first guest-change email or chat post cannot prove every later revision reached every guest. Before promising group recovery, verify recipient eligibility, channel capability and delivery separately per revision. Reuse [plan nudges](../../../backend/services/ai/nudges/plans.js) for eligible weather checks. The [pickup source inventory](../../../backend/data/pickup-days/sources.json) defines actual coverage. A selected city alone is never proof of a household route.
+
 
 ## 3. First minute and guest reply
 
@@ -74,7 +149,7 @@ At cutoff the worker and reply handler serialize on the same version. If unanswe
 
 ## 4. The week and the interruption budget
 
-`GET /needs-you` keeps the current response shape. Only `?include=on_it,handled` adds authorized summaries. Older clients can inspect at most three compatible cards and use the same mutation receipts. Suppress unsupported actions rather than sending broken links.
+`GET /needs-you` keeps the current response shape. An explicit `include` requests authorized summaries. The weekly caller can request `on_it,handled` without nearby discovery. Older clients can inspect at most three compatible cards and use the same mutation receipts. Suppress unsupported actions rather than sending broken links.
 
 - `GET /week-plan` returns request ID, revision, local issue and expiry, dates with nullable forecast, sources actually used, covered receipts, ongoing watches, reversible rows and separate review items. Retain the real underlying plan or task as authority.
 - `POST /week-plan/:requestId/approve` accepts the exact reviewed revision and selected row IDs with row versions. Server loads each payload. A stable row action key survives retries, different batches, two members and the legacy path. Serialize canonical household job creation. Revalidate assignee, visibility, status, version and every hidden side effect. Return per-row `added / moved / already_present / needs_review / stale / failed` and a versioned receipt. Leave failures open. Close intentionally skipped batch rows only for this review.

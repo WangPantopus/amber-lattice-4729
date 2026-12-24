@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pantopus · One less thing · January rehearsal</title>
+  <title>Pantopus · Everyday life · Two interactive months</title>
   <style>
     :root {--primary:#086383; --link:#046887; --success:#146851; --card-border:#d3e0e5; --background:#eef3f5; --foreground:#173447}
     * {box-sizing:border-box; border:0 solid var(--card-border)}
@@ -96,13 +96,97 @@
     .sw-track-off { background-color: var(--border, #cbd5e1); }
     .sw-thumb { background-color: var(--card, #ffffff); transition: transform 0.15s ease; }
   </style>
+  <style>
+    /* The playback controls sit outside the product. */
+    .dd {--ink:#143744;--muted:#4e6872;--pine:#076454;--sea:#065e7e;--line:#d3e1e4;--paper:#fff;
+      color:var(--ink);font:15px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:1190px;margin:auto;padding:20px}
+    .dd button,.dd select,.dd input {font:inherit;font-weight:600;min-height:40px;padding:8px 13px;border-radius:13px;border:1px solid var(--line);background:#fff}
+    .dd button:hover,.dd button[aria-pressed=true] {background:#e2f2ef;color:#115744;border-color:#a3cfc5}
+    .dd button.primary {background:var(--sea);color:white;border-color:transparent}
+    .dd h1 {font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.15;margin-bottom:6px}
+    .dd h2 {font-size:19px;line-height:1.26;letter-spacing:-.4px}
+    .dd p {color:var(--muted);margin:6px 0;font-size:14px}
+    .dd small {font-size:12px;color:var(--muted);display:block}
+    .dd .kicker {font-size:11px;letter-spacing:1.45px;text-transform:uppercase;color:var(--pine);font-weight:750}
+    .dd .row,.dd.row,.dd .actions {display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    .dd .actions {justify-content:start;margin-top:12px}
+    .dd .actions>* {flex:auto;font-size:14px}
+    .dd.row {padding-block:15px;border-bottom:1px solid var(--line)}
+    .dd .logo {display:flex;align-items:center;gap:10px;letter-spacing:-.7px;font-size:19px}
+    .dd .logo svg {background:var(--pine);border-radius:11px;padding:6px}
+    .dd nav {display:flex;flex-wrap:wrap;gap:5px;font-size:14px}
+    .dd .layout {display:grid;grid-template-columns:minmax(210px,1fr) minmax(370px,416px) minmax(265px,1.15fr);gap:clamp(16px,3vw,42px);align-items:start;margin:18px 0}
+    .dd .layout>* {min-width:0}
+    .dd .box,.dd .phone {border:1px solid var(--line);padding:17px;border-radius:21px;background:var(--paper);margin-bottom:12px}
+    .dd .phone {padding:10px;background:#f2f6f7;border:5px solid #183844;border-radius:36px;box-shadow:0 16px 42px #12334719}
+    .dd .phone .box {margin:10px 0 0;border-radius:18px}
+    .dd .phone .box b {font-size:15px}
+    .dd .sky {border-radius:23px 23px 15px 15px;position:relative;overflow:hidden;color:#103746;padding:16px 16px 71px;isolation:isolate;background:#c5e4ea}
+    .dd .sky svg {width:100%;height:100%;position:absolute;inset:0;z-index:-1}
+    .dd .sky h2 {font-size:25px;letter-spacing:-.9px;margin-top:10px}
+    .dd .sky span {font-size:13px;font-weight:600}
+    .dd .switch {display:flex;border-radius:14px;padding:4px;background:#dfe9eb;margin-top:10px}
+    .dd .switch button {flex:1;color:var(--muted);border:none;background:none;font-size:14px}
+    .dd .switch button[aria-pressed=true] {background:white;color:var(--sea);box-shadow:0 1px 4px #28445216}
+    .dd .phone .kicker {margin-bottom:6px}
+    .dd .path {margin:14px 0}
+    .dd .path button {display:grid;grid-template-columns:66px 1fr;gap:7px;text-align:left;align-items:center;width:100%;padding:9px;font-size:14px;margin-bottom:3px}
+    .dd .path button[aria-pressed=false] {background:transparent;border-color:transparent;color:var(--muted)}
+    .dd .path button:disabled {opacity:.7}
+    .dd .path button span {font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+    .dd .note {padding:11px 13px;font-size:13px;background:#e9f5f2;border-radius:13px;color:#19574f;margin:11px 0 3px}
+    .dd .warn {background:#fff4df;color:#724d0d}
+    .dd .item {margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+    .dd label {display:flex;gap:8px;font-size:14px;align-items:center;margin-top:12px}
+    .dd input[type=checkbox] {min-height:19px;width:19px;flex-shrink:0;accent-color:var(--pine)}
+    .dd input[type=text],.dd select {width:100%;margin:8px 0;font-size:14px;font-weight:500}
+    .dd summary {cursor:pointer;font-weight:600;font-size:14px;padding:6px 0}
+    .dd .month {grid-template-columns:1.5fr 1fr}
+    .dd .calendar {display:grid;grid-template-columns:repeat(7,1fr);gap:5px;font-size:13px;text-align:center;margin:16px 0}
+    .dd .calendar button {position:relative;min-height:55px;padding:5px 0 12px}
+    .dd .calendar button::after {content:"";position:absolute;width:7px;height:7px;border-radius:50%;background:#bccbd0;bottom:8px;left:calc(50% - 3px)}
+    .dd .calendar .extra {box-shadow:inset 0 4px #2776bf}
+    .dd .calendar .won::after {background:#078360}
+    .dd .calendar .miss::after {background:#cd7918}
+    .dd .calendar button[aria-pressed=true] {outline:2px solid var(--sea)}
+    .dd .metrics {display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:16px 0}
+    .dd .metrics b {display:block;font-size:23px}
+    .dd a {color:var(--sea);text-decoration:underline}
+    .dd .compact {display:none}
+    @media(max-width:970px){
+      .dd .layout:not(.month) {grid-template-columns:minmax(325px,1fr) minmax(280px,.9fr)}
+      .dd .rail {display:none}.dd .compact {display:flex;gap:6px;align-items:center;margin-bottom:6px}
+      .dd .compact select {flex:1;min-width:0}
+    }
+    @media(max-width:700px) {
+      .dd {padding:12px}.dd.row {gap:12px}
+      .dd.row {padding-block:10px;gap:7px}.dd.row small {order:1}.dd nav {order:2}
+      .dd .intro h1,.dd .intro p {display:none}.dd .intro .actions {margin:0;width:100%}
+      .dd .compact {position:sticky;top:0;z-index:1;background:var(--background)}
+      .dd nav {font-size:12px;width:100%}.dd nav button {flex:auto;padding:6px}
+      .dd .layout,.dd .layout:not(.month) {display:block;max-width:455px;margin:10px auto}
+      .dd .box {padding:14px}.dd .phone {border:0;padding:0;background:transparent;box-shadow:none}
+      .dd .calendar {gap:3px}.dd .metrics b {font-size:18px}.dd .wide {display:none}
+    }
+  </style>
 </head>
 <body class="antialiased p-0 m-0">
+  <header class="dd row">
+    <div class="logo"><svg width="34" height="34" viewBox="0 0 28 28" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="11" r="8"/><path d="M6 12v7q0 5-4 3m9-3v5m6-5v5m5-12v7q0 5 4 3M11 11v1m6-1v1"/></svg><b>Pantopus</b></div>
+    <nav id="rehearsals" aria-label="Prototype scenarios">
+      <button data-do="day">Everyday life</button>
+      <button data-do="month">March replay</button>
+      <button data-do="jan">January scenarios</button>
+    </nav>
+    <small>Design study · Fictional data<br>No real orders or messages</small>
+  </header>
+  <main class="dd" id="everyday"></main>
+  <div id="january" hidden>
   <div class="max-w-7xl mx-auto px-4 py-5 space-y-4 min-w-0">
     <!-- Reviewer Header (Hidden completely in Participant Mode) -->
     <div class="reviewer-only flex flex-wrap items-center justify-between gap-3 pb-3 border-b" style="border-color: var(--card-border, #e2e8f0);">
       <div class="min-w-0">
-        <div class="text-xs font-semibold uppercase tracking-wider text-brand">Pantopus Autopilot · Design 3 · Reviewer &amp; Facilitator Workspace</div>
+        <div class="text-xs font-semibold uppercase tracking-wider text-brand">Pantopus Autopilot · January · Reviewer &amp; Facilitator Workspace</div>
         <h1 class="text-lg font-bold mt-0.5">One less thing to remember</h1>
         <p class="text-xs text-muted">Fictional data · No real sends or bookings. Moving ahead crosses deadlines. Start Untouched resets all choices. Later stories simulate established accounts.</p>
       </div>
@@ -178,6 +262,7 @@
       </div>
     </div>
   </div>
+  </div>
   <script>
     const DAY_NAMES = ['Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
     const QUIET_COPY = {
@@ -236,7 +321,14 @@
     };
     const secondJobs = ['Return a package', 'Pick up a repair', 'Collect a library hold'];
     const firstJob = () => st.firstKind === 'notice' ? 'Return the library books' :
-      st.firstKind === 'manual' ? 'Bring in the delivery' : 'Put out the bins';
+      st.firstKind === 'manual' ? (st.manualLabel || 'Bring in the delivery') : 'Put out the bins';
+    function useManualTask() {
+      const raw = document.getElementById('manual-label').value.trim();
+      const label = document.createElement('span');
+      label.textContent = raw;
+      pilot({firstStep:'where',firstKind:raw?'manual':document.getElementById('task').value,
+        manualLabel:label.innerHTML,firstDay:Number(document.getElementById('when').value)});
+    }
     const act = (label, code, primary = false) =>
       `<button type="button" class="${primary ? 'primary' : ''}" onclick="${code}">${label}</button>`;
     const hero = (tag, title, note) =>
@@ -294,8 +386,9 @@
         case 'manual':
           return hero('Private · One task','Choose what needs doing.', 'Only you can see this unless you share it.') +
             `<label>Example task<select id="task"><option value="manual">Bring in the delivery</option><option value="bins">Put out the bins</option></select></label>
+            <label>Or type a fictional task<input id="manual-label" type="text" maxlength="64" placeholder="Return the rental"></label>
             <label>Due by 8 PM<select id="when"><option value="1">Friday, Jan 1</option><option value="2">Saturday, Jan 2</option></select></label>` +
-            act('Use my date', "pilot({firstStep:'where',firstKind:document.getElementById('task').value,firstDay:Number(document.getElementById('when').value)})",true) +
+            act('Use my date', "useManualTask()",true) +
             act('Back', "pilot({firstStep:'address',firstDay:1,firstKind:'holiday'})");
         case 'where':
           return hero('One time only',firstJob(),`${st.firstDay===1?'Friday, Jan 1':'Saturday, Jan 2'} · Remind at 6 PM Pacific · Due by 8 PM`) +
@@ -409,7 +502,7 @@
         cafePickerOpen: false,
         cafeQuietFuture: false,
         guestJordanFailed: false,
-        guestJordanRetried: false,
+        guestJordanRetried: false, jordanPending:false,
         guestJordanContactOpen: false,
         guestJordanReachedDirectly: false,
         satAttendance: 'unconfirmed',
@@ -1055,14 +1148,14 @@
                 </div>
               ` : satEff === 'confirmed' ? `
                 <div><strong>Tidewren confirmed · Saturday at ${st.cafeOfferTime}</strong> (7 seats reserved · $0)</div>
-                ${!st.guestsSent ? flow(guestUpdate()) : st.guestJordanFailed && !st.guestJordanRetried ? `
+                ${!st.guestsSent ? flow(guestUpdate()) : st.jordanPending ? jordanStatus() : st.guestJordanFailed && !st.guestJordanRetried ? `
                   <div class="space-y-1">
                     <div class="text-ok">✓ 5 friends received the update</div>
                     <div class="text-warn font-semibold">⚠️ Jordan’s Pantopus message wasn’t delivered</div>
                     ${st.guestJordanReachedDirectly ? `<div class="text-muted">You marked that you contacted Jordan directly (Pantopus delivery still failed).</div>` : ''}
                   </div>
                   <div class="grid grid-cols-2 gap-1.5">
-                    <button onclick="retryJordan()" class="py-2 rounded-xl bg-brand font-semibold">Retry Jordan</button>
+                    ${st.guestJordanReachedDirectly ? '' : '<button onclick="retryJordan()" class="py-2 rounded-xl bg-brand font-semibold">Retry Jordan</button>'}
                     <button onclick="toggleContactJordan()" class="py-2 rounded-xl border surface-card font-medium">Contact Jordan</button>
                   </div>
                   ${st.guestJordanContactOpen ? `
@@ -1120,7 +1213,7 @@
             <div class="font-bold">Saturday gathering</div>
             ${satEff === 'confirmed' ? `
               <div>Tidewren confirmed seven seats at ${st.cafeOfferTime}.</div>
-              ${!st.guestsSent ? flow(guestUpdate()) : st.guestJordanFailed && !st.guestJordanRetried && !st.guestJordanReachedDirectly ? `
+              ${!st.guestsSent ? flow(guestUpdate()) : st.jordanPending ? jordanStatus() : st.guestJordanFailed && !st.guestJordanRetried && !st.guestJordanReachedDirectly ? `
                 <div class="text-warn font-semibold">⚠️ Jordan still hasn’t received the new meeting spot.</div>
                 <div class="grid grid-cols-2 gap-1.5">
                   <button onclick="retryJordan()" class="py-2 rounded-xl bg-brand font-semibold">Retry Jordan now</button>
@@ -1389,7 +1482,7 @@
         ['3. Permission', `Devon Loc: ${st.devonLocationOn?'On':'Off'} · Wallet: ${st.devonWalletOn?'On':'Off'} · Resumed: ${st.devonResumedAfterReview?'Yes':'No'}`],
         ['4. Provider hold', [cafeHold, coffeeHold].filter(Boolean).join(' · ') || 'No unresolved holds'],
         ['5. Liability', `Reported recreation $${m.recSpent}/$600 · Golf commitment $${m.golfExposure} · Gutters settled $${m.crewSpent} · Devon coffee settled $${m.devonCoffeeSpent.toFixed(2)}`],
-        ['6. Delivery', satEff === 'confirmed' && !st.guestsSent ? 'Draft only' : satEff === 'confirmed' && st.guestJordanFailed && !st.guestJordanRetried ? `5 reached, Jordan failed${st.guestJordanReachedDirectly?' (Maya contacted directly)':''}` : 'Per-recipient receipts'],
+        ['6. Delivery', satEff === 'confirmed' && !st.guestsSent ? 'Draft only' : st.jordanPending ? '5 reached, Jordan pending' : satEff === 'confirmed' && st.guestJordanFailed && !st.guestJordanRetried ? `5 reached, Jordan failed${st.guestJordanReachedDirectly?' (Maya contacted directly)':''}` : 'Per-recipient receipts'],
         ['7. Outcome', `Sat attendance: ${st.satAttendance}`],
       ];
       document.getElementById('sevenAnswers').innerHTML = `
@@ -1461,7 +1554,7 @@
     function setJan8Clock(c) { st.jan8Clock = c; st.cafeReviewOpen = false; render(); }
     function setSatMode(mode) {
       st.satMode = mode;
-      Object.assign(st,{guestReview:false, guestsSent:false, guestJordanRetried:false,
+      Object.assign(st,{guestReview:false, guestsSent:false, guestJordanRetried:false, jordanPending:false,
         guestJordanReachedDirectly:false, satAttendance:'unconfirmed', walkNote:'none',walkReview:false});
       st.cafeReviewOpen = false;
       st.cafePickerOpen = false;
@@ -1482,8 +1575,18 @@
     function openCafePicker() { st.cafePickerOpen = true; render(); }
     function pickCafeTime(t) { if(st.satMode==='confirmed') return; st.cafeOfferTime=t; setSatMode('offer_waiting'); }
     function toggleCafeQuiet() { st.cafeQuietFuture = !st.cafeQuietFuture; render(); }
-    function toggleJordanFail() { st.guestJordanFailed = !st.guestJordanFailed; st.guestJordanRetried = false; st.guestJordanReachedDirectly = false; render(); }
-    function retryJordan() { st.guestJordanRetried = true; st.guestJordanContactOpen = false; render(); }
+    function toggleJordanFail() { st.guestJordanFailed = !st.guestJordanFailed; st.guestJordanRetried = false; st.jordanPending = false; st.guestJordanReachedDirectly = false; render(); }
+    function retryJordan() {
+      if (!st.guestJordanFailed || st.guestJordanRetried || st.jordanPending || st.guestJordanReachedDirectly) return;
+      pilot({jordanPending:true,guestJordanContactOpen:false});
+    }
+    function resolveJordan(delivered) {
+      if (st.jordanPending) pilot({jordanPending:false,guestJordanRetried:delivered});
+    }
+    function jordanStatus() {
+      return flow(note('Retry pending for Jordan only. Five deliveries stand. No second send while unknown.')+
+        act('Simulate delivery receipt','resolveJordan(true)',true)+act('Simulate known failure','resolveJordan(false)'));
+    }
     function toggleContactJordan() { st.guestJordanContactOpen = !st.guestJordanContactOpen; render(); }
     function markJordanReached() { st.guestJordanReachedDirectly = true; st.guestJordanContactOpen = false; render(); }
     function setSatAttendance(val) { st.satAttendance = val; render(); }
@@ -1529,6 +1632,347 @@
     function setDevonAfternoon(v) { st.devonAfternoon = v; render(); }
     function toggleCountRange() { st.countRangeInGoal = !st.countRangeInGoal; render(); }
     render();
+  </script>
+  <script>
+  // Independent fictional clocks. No network, storage, location or device APIs.
+  (() => {
+    const root = document.getElementById('everyday');
+    const diary = document.getElementById('january');
+    const tabs = document.querySelector('#rehearsals');
+    const stops = [
+      ['6:30 AM','Start at home','Camas','Clear · 51°F'],
+      ['7:30 AM','The usual stop','East Mill','Clouds lifting · 53°F'],
+      ['9:00 AM','Settle into work','Vancouver','Clear · 55°F'],
+      ['11:30 AM','Lunch nearby','Waterfront','Sunny · 61°F'],
+      ['2:00 PM','After work','Vancouver','Sunny · 64°F'],
+      ['3:30 PM','On the way back','Mill Plain','Sunny · 63°F'],
+      ['5:00 PM','Dinner together','Camas','Partly cloudy · 59°F'],
+      ['6:30 PM','An open evening','Camas','Sunset · 55°F'],
+      ['8:00 PM','People & plans','Camas','Clear · 49°F'],
+      ['Mar 9','A city away','Denver','Dry · 48°F'],
+      ['Mar 12','Back home','Camas','Showers · 51°F']
+    ];
+    let mode = 'day', day = 2, pattern = 'usual';
+    const initial = () => ({i:0, route:true, coffee:'delegate', quote:'normal', goal:'golf',
+      view:'', around:false, receipts:[], pick:'', trip:false, skip:false, native:true,
+      invited:false, changed:false, sent:false, protected:false, saved:false, visitor:false});
+    let s = initial();
+    const btn = (id, label, primary=false) => `<button data-do="${id}" class="${primary?'primary':''}">${label}</button>`;
+    const actions = (...items) => `<div class="actions">${items.join('')}</div>`;
+    const note = (text, warn=false) => `<div class="note ${warn?'warn':''}">${text}</div>`;
+    const card = (k,title,desc,extra='') => `<div class="box"><div class="kicker">${k}</div><h2>${title}</h2><p>${desc}</p>${extra}</div>`;
+    const opt = (id, value, pairs) => `<select id="${id}" aria-label="${id.replaceAll('-',' ')}">${pairs.map(([k,n])=>
+      `<option value="${k}" ${String(value)===String(k)?'selected':''}>${n}</option>`).join('')}</select>`;
+    const check = (id, label) => `<label><input id="${id}" type="checkbox" ${s[id]?'checked':''}>${label}</label>`;
+    const segment = (id,label,on) => `<button data-do="${id}" aria-pressed="${on}">${label}</button>`;
+    const art = (evening, away) => `<svg viewBox="0 0 400 170" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="light" x2="0" y2="1"><stop stop-color="${evening?'#cfceed':'#c5e8f9'}"/><stop offset=".82" stop-color="${evening?'#ffcd94':'#fff4cc'}"/></linearGradient></defs>
+      <path fill="url(#light)" d="M0 0h400v170H0z"/>
+      <circle cx="324" cy="${evening?118:74}" r="25" fill="#fff7ca"/>
+      <path fill="#9cbcca" d="M0 130L103 96 140 110 167 98 193 109 252 59 329 116 363 93 400 111V170H0"/>
+      <path fill="#f8faf9" d="M210 95l42-36 46 34-32-11-8 9-9-11-13 12 1-8z"/>
+      <path fill="#5f9899" d="M0 104Q50 107 124 125T268 114T400 109V170H0"/>
+      <path fill="#a8d8d9" d="M0 138h400v32H0z"/><path fill="#fff0c2" d="M279 143h103l-65 3 41 3-58 3 29-6z"/>
+      ${away ? '<path fill="#335965" d="M40 145V99h18v46h9V80h20v65h9v-32h24v30h50v-30h14v-10h10v41h10V97h23v48"/>'
+        : '<path stroke="#2f626c" stroke-width="3" fill="none" d="M48 140h240M75 150v-46m134 46v-46M18 140q42-5 57-35 63 61 134 0 39 39 84 35"/>'}
+      <path fill="#225b5e" d="M0 143Q62 139 120 159L218 170H0M400 123Q358 145 326 152L253 170H400"/>
+      ${[5,21,38,58,96,349,360,379,393].map((x,i)=>`<path transform="translate(${x},${x<300?152:148}) scale(${.6+i%3*.3})" fill="#144952" d="M0-40l-9 20h5L-13 0H13L4-20h5z"/>`).join('')}
+    </svg>`;
+
+    // Before the 7:30 event, these controls can prevent the order. No setting edits history.
+    function block() {
+      if (s.skip) return 'Skipped this morning. Your next eligible day is unchanged.';
+      if (s.coffee==='off') return 'Paused. A fresh review is required to resume.';
+      if (s.coffee==='practice') return 'Practice only. You can see what would happen without spending.';
+      if (!s.route) return 'No confirmed route. A saved café alone can’t trigger a purchase.';
+      if (!s.native) return 'Counter service only. No way to confirm a pickup.';
+      if (s.quote==='high') return '$10.50 total exceeds your $10 day limit.';
+      if (s.quote==='silent') return 'Required advance notice couldn’t be verified.';
+      return '';
+    }
+    function record(text) { s.receipts.unshift(stops[s.i][0]+' · '+text); }
+    function advance(target) {
+      for (; s.i<target;) {
+        if (s.i===1 && s.pick==='accepted') {
+          s.pick='fulfilled';
+          s.receipts.unshift('7:42 AM · Mill Café scan confirmed collection. Processor settled $6.25. No second order.');
+        }
+        s.i++;
+        s.area='';s.time='';
+        if (s.i===1) {
+          s.reason=block();
+          s.pick=s.reason?'blocked':'accepted';
+          record(s.reason?'No purchase. '+s.reason:'Mill Café accepted #27. $6.25 reserved. Advance notice delivered at 7:00. Cancel before 7:35.');
+        }
+        if (s.i===4 && s.lunch) s.receipts.unshift('12:04 PM · Pier Kitchen scan confirmed collection. $12.40 settled.');
+        if (s.i===5 && !s.route) record('Route off. Saved the shopping list without matching stops.');
+        if (s.i===9) record(s.trip?'Your personal plant reminder paused through March 11. Shared care stays active.':'Home schedule unchanged. No one was told you’re away.');
+        if (s.i===10 && s.trip) record('Personal plant reminder resumed. No missed alerts replayed.');
+      }
+      s.view=''; s.around=false; s.saved=false;s.recheck=false;
+    }
+    function targetCard() {
+      const label = s.goal==='golf'?'Watch for two outdoor rounds':s.goal==='family'?'Keep evenings for family':'Spend less on lunch';
+      return card('My Ideal Life',label,'Your choice changes what comes first. It never grants access or permission to pay.',
+        opt('priority',s.goal,[['golf','Two outdoor rounds a month'],['family','Family time after 4 PM'],['save','Prefer free options']])+
+        note(s.goal==='golf'?'0 of 2 played · A free spot or an invitation doesn’t count.':s.goal==='family'?'Skip late tee times. Leave room for dinner.':'Show a free walk before paid lunch. Your existing coffee rule stays separate.'));
+    }
+    function garage() {
+      if (s.booked) return card('North Garage · Confirmed','Thursday at 8 AM','Inspection #84 · $0. Free cancellation before Thursday at 7 AM. Repairs require separate approval.',note('Visit still outstanding.'));
+      if (s.service) return card('Private list','Garage details saved','Check again later. Nothing booked.');
+      if (!s.native || s.stale) return card('Service due','Keep the inspection on your list',
+        s.stale?'The 8 AM opening just closed. No booking or charge.':'North Garage has a listing only. Contact them to check openings.',
+        actions(btn('service','Save garage details')));
+      return card('Needs you · until noon','Your service window fits','North Garage · Free safety inspection Thursday at 8. Twenty minutes for the visit, ten to work and thirty to spare.',
+        s.view==='garage'?note('March 4 · 8 AM Pacific · one vehicle · $0 total · share Maya’s first name and vehicle model only. Free cancellation before 7 AM that day. No repairs authorized.')+
+          actions(btn('reserve','Book inspection · $0',true),btn('back','Back'),btn('expire','Simulate slot taken')):
+          actions(btn('review-garage','Review appointment',true),btn('service','Save details')));
+    }
+    function pulse() {
+      if (s.pick!=='fulfilled') return '';
+      return `<details class="box" ${s.view==='pulse'?'open':''}><summary>Pulse · A question about your coffee stop</summary>
+        <p>“Does Mill Café offer an oat cortado?” Your pickup matches. No rating or location history shared.</p>
+        ${s.posted?note('Reply posted to the public thread.'):s.view==='pulse'?
+          note('Public reply to Jo · Pulse · Maya · “I ordered an oat cortado at the East Mill branch.” No photo or location tag.')+
+          actions(btn('post','Post public reply',true),btn('back','Back')):actions(btn('review-pulse','Preview a factual reply'))}</details>`;
+    }
+    function today() {
+      const go = (id,label) => actions(btn(id,label,true));
+      const canSpend = s.native && s.route;
+      const pending = (why) => note(why,true);
+      const park = () => card('Free · 18 minutes','Walk the river loop','Start at the public pier. Back by 12:15 with a 15-minute buffer. Based on your selected lunch area.',
+        s.walk?note('Saved privately. No alert.'):go('walk','Save the walk'));
+      switch (s.i) {
+        case 0: return card('Today · Tuesday, March 2','Room for lunch at noon','First meeting at 9. The 4 PM finish leaves time for one stop. Sam already has dinner on the shared plan.',
+          note('From busy times you shared and one household plan. No meeting details shared.'))+
+          card('On it · 7:30 AM',block()?'No coffee order planned':'Your usual on the way',block()||'Mill Café · Oat cortado · $6.25 total. Only on your confirmed route, after advance notice. Cancel until 7:35.',
+          s.skip?'':go('skip','Skip this morning'));
+        case 1: return card('Autopilot · Mill Café',s.pick==='accepted'?'Pickup #27 at 7:42':'No order',
+          s.reason||'Oat cortado · $6.25 reserved. The café confirmed. Preparation starts at 7:35. Your weekday rule and verified notice allowed this.',
+          s.pick==='accepted'?go('cancel','Cancel before 7:35'):note('No charge. No substitute order.'))+
+          card('Next · 9 AM','Work time stays clear','Lunch and a car service opening can wait in Today. No alert.');
+        case 2: return garage()+
+          card('Handled · this morning',s.pick==='fulfilled'?'Coffee collected':'No coffee purchase',s.pick==='fulfilled'?'Mill Café scan at 7:42. $6.25 settled.':s.reason)+pulse();
+        case 3: {
+          if (!s.native) return park()+card('Listing only','Pier Kitchen','Hours and stock unverified. Ask at the counter. No order placed.');
+          const lunch = card('Nearby · ready at noon',s.lunch?'Pickup #41 confirmed':'A lunch you can fit in',
+            'Pier Kitchen · Ginger rice bowl · 6 minutes each way. Your saved vegetarian choice fits the $15 lunch target.',
+            s.lunch?note('$12.40 authorized. Collection and settlement still open.'):s.view==='lunch'?
+              note('One bowl $11.40 + $1 tax · $12.40 USD total · pickup today at noon PT · personal card ••42 · share first name. Final once accepted. No substitutions.')+
+              actions(btn('buy','Order for $12.40',true),btn('back','Back')):go('review-lunch','Review order'));
+          return s.goal==='save'?park()+lunch:lunch+park();
+        }
+        case 4:
+          if(s.goal!=='golf') return card('Your priority','The afternoon stays open',s.goal==='family'?'A twilight round would run into family time. Your dinner plan is still on.':'A paid tee time stayed out of your picks. Your free riverside route is still available.')+(s.goal==='family'?'':parkAtDusk());
+          return card('Your golf watch · Friday','4:10 at Cedar Bend',s.native?'3 places listed at 1:58 PM. $58 each. Nothing held. Ask friends before deciding.':'Course listing only. Ask about Friday. Nobody has confirmed an opening.',
+            s.invited?note('Sent in Plans. Awaiting replies. No booking or charges.'):
+            s.view==='invite'?note(`To ${s.changed?'Alex':'Alex and Marcus'} in Plans · “Free for a round at Cedar Bend on Friday at 4:10? No tee time booked yet.”`)+
+            actions(btn('send','Send invitation',true),btn('back','Back'),s.changed?'':btn('change','Simulate Marcus leaving')):
+            (s.changed?pending('The guest list changed. Check the updated audience first.'):'')+go('review-invite','Preview invitation'))+
+            card('Ahead & Away','Dinner for four','Watching for a Friday at 7 PM through March 31. Next check tomorrow. No holds, deposits or guest messages.');
+        case 5: return card('One shared list',canSpend?'One stop, two errands':'Milk and a filter',
+          canSpend?'Market pickup and the dry cleaner are on the same block. Adds 8 minutes before dinner. Sam already took bread.':'The 16 × 25 × 1 filter size is saved. Check stock yourself. No location or availability assumed.',
+          s.list?note('Added to your private checklist. Shared items unchanged. No purchase.'):go('list','Keep both on my list'))+
+          card('Home maintenance','Gutter cleaning due soon','Compare a one-time quote with a Crew Day. Your address stays private.',
+            s.crew?note('Watching for groups nearby. No household details or requests shared.'):go('crew','Watch for a Crew Day'));
+        case 6: return card('My People · shared plan','Sam has dinner covered','Sam marked the meal arranged at 4:46. The grocery list stays open. No need for a second dinner order.',
+          note('From the family plan · only the shared status is visible.'))+parkAtDusk();
+        case 7: return s.protected||s.goal==='family'?card('Protected time','Enjoy the evening','No suggestions until tomorrow. Your requested reminders still run.'):parkAtDusk();
+        case 8:
+          if ((s.protected || s.goal==='family') && !s.openDrafts) return card('Protected time','Your evening stayed free','Birthday and trip drafts are ready when you want them. Nothing sent or changed.',go('drafts','Look at my drafts'));
+          return card('My People · March 8',s.sent?'Print shop accepted the card':'A birthday in six days','From Mom’s saved occasion. Order by tomorrow for estimated arrival March 6–8.',
+          s.sent?note('Print accepted. Delivery and settlement pending. No Undo.'):
+          s.view==='card'?note('To Mom · saved address 14 Example Lane, Camas, WA 98607 (sample) · watercolor cover · no photo · “Happy birthday, Mom. Let’s take a long walk together soon. Love, Maya.” Print $3 + postage $1 · $4 USD total · personal card ••42 · final on acceptance.')+
+          actions(btn('mail','Print & mail for $4',true),btn('back','Back')):go('review-card','Preview card'))+
+          card('Ahead & Away · March 9–11','Denver next week','From one trip confirmation you shared. Keep shared pet care and package alerts active.',
+            s.trip?note('Personal plant reminder paused only for these dates. Mail unchanged.'):go('trip','Pause my plant reminder for the trip'));
+        case 9: return card('Here · 8 AM Mountain','First meeting at 10','A 12-minute walk from your chosen Union Station area. Your usual coffee rule stays in Camas. No local substitute.',
+          s.denver?note('Saved a free walk near the station. No one contacted.'):go('denver','Save a 20-minute walk'))+
+          card('At home · 7 AM Pacific','Sam confirmed pet care',s.trip?'Your personal plant reminder resumes March 12. Mail and package alerts stay on.':'Your regular reminders are active. No change to Mail or deliveries.');
+        default: return card('Friday · March 12','Welcome back','The Denver suggestions expired. '+(s.trip?'Your plant reminder resumed. ':'Your home reminders stayed on. ')+'No catch-up orders. Your next coffee still needs a fresh route.')+
+          card('Worth following up','Keep the trail of receipts','A pickup, a message, a charge and an actual visit each have their own evidence.',go('month','Replay all of March'));
+      }
+    }
+    function parkAtDusk() {
+      if (s.goal==='family') return note('Family time protected until tomorrow. Optional picks are quiet.');
+      return card('Enjoy · free nearby',s.protected?'Evening protected':'A short park loop',
+        s.protected?'Optional ideas are quiet through tonight.':'A 20-minute loop fits before dinner or later this evening. No booking needed.',
+        s.protected?'':actions(btn('protect','Keep tonight free',true)));
+    }
+
+    function nearby() {
+      const away=s.i===9, late=s.i>=7 && s.i<=8;
+      const choices=away?['Union Station','River path','Civic gardens']:['Waterfront','Public pier','Library gardens'];
+      const place=s.area||choices[0];
+      const short=s.time==='short';
+      const cost=s.native && !late && s.goal!=='save' && !short;
+      return card('Around you · Explore','What fits right here?', 'Choose an area and time. No GPS, account or home needed.',
+        opt('area',place,choices.map(p=>[p,p]))+opt('free-time',s.time||'long',[['short','15 minutes'],['long','45 minutes']]))+
+        (late || ((s.protected || s.goal==='family') && s.i===6) ?card('Personal picks paused','Nothing scheduled','Your evening is yours. Local headlines stay available.'):
+        card('Best fit · '+place,cost?'A bakery on the way':short?'The short loop':'Take the scenic route',
+          cost?'8-minute walk each way · $4.50 pastry · counter service only. Check today’s selection in person.':
+          `Free · ${short?'9':'25'} minutes round trip from ${place}. Leave ${short?6:20} minutes to spare.${!s.native?' No live business inventory here.':''}`,
+          s.saved?note('Saved in this demo. No booking, payment or tracking.')+
+          (s.recheck?note('Tomorrow at 11:30 local · in-app check only. No notification or order.'):actions(btn('recheck','Preview a repeat check'))):actions(btn('save','Save this idea',true),cost?btn('short','Show a free option'):'')))+
+        '<p style="text-align:center">Local headlines continue below these picks.</p>';
+    }
+    function controls() {
+      return card('Scenario controls','Coffee before work','An established account with a previously reviewed rule. Changes apply to future runs.',
+        opt('coffee-rule',s.coffee,[['delegate','Delegated · sample prior approval'],['practice','Practice · no purchase'],['off','Paused']])+
+        opt('offer',s.quote,[['normal','$6.25 · notice verified if due'],['high','$10.50 · over the cap'],['silent','Notice delivery unknown']])+
+        check('route','Confirmed commute signal')+check('native','Participating businesses')+
+        '<details><summary>Review the sample rule</summary><p>March weekdays · East Mill branch only · one oat cortado · USD $10 per order and day, $40 rolling week, $130 month Pacific. Requires a fresh local route and 30 minutes’ verified advance notice. Cancel before prep at 7:35. No substitutions or fallback tender. Ends March 31.</p></details>'+
+        (s.i>0?note('March 2 has already been evaluated. Restart to try a different morning.'):''))+
+        targetCard();
+    }
+    function walkthrough() {
+      let [when,where,area,weather]=stops[s.i];
+      const visitor=s.visitor, away=s.i===9;
+      if(visitor) {when='11:30 AM';area=s.area||'Waterfront';weather='Manual area'; }
+      const next=s.i<10?btn('next','Next →',true):btn('reset','Start over',true);
+      const label=visitor?'New here?':away?'A few days away':s.i===0?'Good morning, Maya':s.i===10?'Back in Camas':where;
+      const time=s.i>=9?'8:00 AM':when;
+      const list=stops.map(([t,title],i)=>`<button data-do="at-${i}" aria-pressed="${s.i===i}" ${i<s.i?'disabled':''}><span>${t}</span>${title}</button>`).join('');
+      return `<div class="row intro"><div><h1>${visitor?'A useful first minute':'A day with Pantopus'}</h1>
+        <p>${visitor?'Try a neighborhood with no signup or precise location.':'Follow Maya from home to work and away. Skip any decision.'}</p></div>
+        ${actions(btn('visitor',visitor?'Return to Maya':'Try as a visitor'),btn('reset','Restart day'))}</div>
+        <div class="layout">
+        <div class="rail">${visitor?card('First visit','Start with a place','No standing instructions, private history or hidden permissions. Change the area and time, then try an unsupported place.'):
+        `<div class="kicker">March 2027 · Sample clock</div>${actions(next,btn('month','Full month'))}<div class="path">${list}</div>
+        <p>Moving forward runs the intervening checks. Restart to revisit an earlier choice.</p>`}</div>
+        <div>${visitor?'':`<div class="compact">${opt('sample-time',s.i,stops.map(([t,n],i)=>[i,t+' · '+n]).slice(s.i))}${next}</div>`}
+        <div class="phone">
+          <div class="sky">${art(s.i>=7&&s.i<=8,away)}
+            <div class="row"><b>${visitor?'Explore':'Today'}</b><span>${time} ${away?'MT':'PT'}</span></div>
+            <h2>${label}</h2><span>${area} · ${weather}</span>
+          </div>
+          ${visitor?'':`<div class="switch">${segment('home','At home',!s.around)}${segment('around','Around you',s.around)}</div>`}
+          ${visitor||s.around?nearby():today()}
+          ${s.receipts.length?`<details class="box"><summary>Activity · ${s.receipts.length} updates</summary>${s.receipts.map(r=>`<div class="item">${r}</div>`).join('')}</details>`:''}
+        </div></div>
+        <div>${visitor?card('Local coverage','Try a sparse market','A listing can help with discovery. It can’t guarantee a sale.',check('native','Participating businesses')+
+        (s.saved?note('After the first win, a repeat check would require saving this area to a private account. This demo only previews it.'):'')):controls()}</div></div>`;
+    }
+
+    // Separate month-wide fixture. Only a provider collection event qualifies here.
+    function march(d) {
+      if ([9,10,11].includes(d)) return ['quiet','Denver · home rule stayed home','A destination walk was available. Shared care stayed active. No coffee or catch-up run.'];
+      if ((d-1)%7>4) return ['quiet','A weekend left open',d===7?'The week is available inside Today. No decision needed.':'No weekday order. No substitute task to fill the space.'];
+      if (pattern==='pause' && d>=15) return ['quiet','Rule paused from March 15','Existing receipts remain. The next scheduled check can’t place an order.'];
+      if (d===16) return ['miss','Commute canceled','No confirmed route. Nothing ordered.'];
+      if (d===19) return ['miss','Café unavailable','Listing only. No checkout or alternate shop.'];
+      if (d===24) return ['miss','Above the $10 cap','The new total is $10.50. No charge.'];
+      if (pattern==='practice') return ['quiet','Practice · would fit','The sample matched. No purchase, provider pickup or completed day credited.'];
+      if (pattern==='fault' && d===22) return ['miss','Confirmation unknown','One $6.25 exposure. No retry. Reconcile with the provider.'];
+      if (pattern==='fault' && d===23) return ['miss','Release verified at 10 AM','The rule stayed paused while unresolved. No replacement order.'];
+      return ['won','Collected · $6.25','Verified advance notice, fresh route and prior permission. Mill Café recorded collection. Payment settled. No app open.'];
+    }
+    // Extra reports are independent of the delegated rule and never imply another purchase.
+    const otherDays = {
+      2:['Sam arranged dinner','Shared meal plan marked handled by Sam. One date even if coffee was also collected.'],
+      4:['Garage visit completed','Provider marked the free inspection complete. No repairs authorized.'],
+      6:['An outdoor round','Maya recorded the first of two outdoor rounds.'],
+      8:['Birthday card delivered','Postal delivery evidence for an earlier, individually approved mailing.'],
+      10:['Pet care at home','Sam reported the check-in while Maya was in Denver. No address was shared.'],
+      13:['An errand together','The household marked two shared shopping items collected. One useful day.'],
+      16:['A walk near work','Maya reported using the free walk even though the coffee route fell through.'],
+      20:['Another round played','Maya recorded her second round. The March golf watch stopped.'],
+      27:['A family outing','Maya confirmed they used the free Saturday plan.']
+    };
+    let household=false;
+    function month() {
+      const rows=Array.from({length:31},(_,i)=>march(i+1));
+      const n=rows.filter(([kind])=>kind==='won').length, [kind,title,desc]=rows[day-1];
+      const wins=rows.filter(([k],i)=>k==='won'||(household && otherDays[i+1])).length;
+      const extra=household && otherDays[day];
+      return `<h1>${household?'What else got done this month?':'What if Maya never opens the app?'}</h1><p>March 2027 · ${household?'Independent household diary. Add explicit reports and other verified outcomes. This view includes app use.':'Independent replay of the weekday coffee rule. No prompts or daily taps. Only verified pickups count.'}</p>
+        <div class="actions">${segment('solo','Coffee alone',!household)}${segment('both','Include household life',household)}</div>
+        <div class="layout month"><div class="box">
+        <div class="kicker">${household?'Maya and Sam':'One person'} · 31 days</div>
+        ${opt('replay',pattern,[['usual','Delegated · usual month'],['practice','Practice only'],['pause','Paused March 15'],['fault','Unknown provider result March 22']])}
+        <div class="metrics"><div><b>${wins} / 31</b><small>Useful days</small></div><div><b>$${(6.25*n).toFixed(2)}</b><small>Coffee settled</small></div><div><b>${n+(pattern==='fault'?1:0)}</b><small>Coffee notices</small></div></div>
+        <div class="calendar">${['M','Tu','W','Th','F','Sa','Su'].map(d=>`<b>${d}</b>`).join('')}
+        ${rows.map(([k,t],i)=>`<button data-do="date-${i+1}" aria-label="March ${i+1} · ${t}${household&&otherDays[i+1]?' · '+otherDays[i+1][0]:''}" aria-pressed="${day===i+1}" class="${k} ${household&&otherDays[i+1]?'extra':''}">${i+1}</button>`).join('')}</div>
+        <small>Green · pickup &nbsp; Amber · exception &nbsp; Gray · no purchase ${household?' · Blue line · other outcome':''}</small>
+        <p>Choose any date to see what happened. March 9–11 is a trip. March 16, 19 and 24 test three reasons to stop.</p></div>
+        <div>${extra?card('March '+day+' · household',...extra):''}${card('March '+day+' · '+(kind==='won'?'provider receipt':kind==='miss'?'exception':'quiet'),title,desc,
+        actions(btn('another','Next date →'),btn('day','Return to day')))}
+        ${household?card('Same day, two outcomes', (wins-n)+' extra useful days', 'Nine dates have another outcome. Only dates without a pickup add to the daily total. Coffee spending excludes other activities. Select a date with a blue line to inspect the report.'):card('Cost of convenience','Do the notices feel worth it?','Each automatic purchase still needs advance notice. No app opens can still mean too many interruptions. If that feels intrusive, move to practice or review only.',
+        '<p>One repeated routine is evidence of depth only. This fixture assumes no disputes. It cannot establish retention, relief or profit.</p><a href="./05-unit-economics-calculator.html">Price the weekday routine →</a>')}</div></div>`;
+    }
+    let savedDay;
+    function draw(focus) {
+      tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.do===mode));
+      diary.hidden=mode!=='jan'; root.hidden=!diary.hidden;
+      if(root.hidden) return;
+      root.innerHTML=mode==='month'?month():walkthrough();
+      if(focus) root.querySelector(focus)?.focus({preventScroll:true});
+    }
+    function act(key) {
+      const [type,value]=key.split('-');
+      if (['day','jan','month'].includes(key)) mode=key;
+      else if (key==='reset') {s=initial();savedDay=null;}
+      else if (key==='visitor') {
+        if (s.visitor) s=savedDay;
+        else { savedDay=s; s={...initial(),visitor:true,goal:'none',coffee:'off',route:false}; }
+      }
+      else if (key==='next') advance(s.i+1);
+      else if (type==='at') advance(+value);
+      else if (type==='date') day=+value;
+      else if (key==='another') day=day%31+1;
+      else if (key==='solo'||key==='both') {household=key==='both';day=household?16:2;}
+      else if (['home','around'].includes(key)) s.around=key==='around';
+      else if (type==='review') s.view=value;
+      else if (key==='back') s.view='';
+      else if (key==='short') { s.time='short';s.saved=false; }
+      else if (key==='save') s.saved=true;
+      else if (key==='recheck') s.recheck=true;
+      else if (key==='cancel' && s.pick==='accepted') {
+        s.pick='canceled';s.reason='Café canceled before prep. Processor confirmed a full release.';record(s.reason);
+      }
+      else if (key==='change') {s.changed=true;s.view='';}
+      else if (key==='drafts') s.openDrafts=true;
+      else if (key==='expire') {s.stale=true;s.view='';}
+      else if (key==='reserve' && s.view==='garage' && s.native && !s.stale) {
+        s.booked=true; record('North Garage confirmed #84 · March 4, 8 AM PT · $0. No repairs authorized.');
+      }
+      else if (key==='post' && s.view==='pulse') {
+        s.posted=true;record('Public reply posted to Jo’s thread. No rating, photo or payment details.');
+      }
+      else if (key==='buy' && s.view==='lunch') {
+        s.lunch=true;record('Pier Kitchen #41 · $12.40 authorized. Pickup and settlement unverified.');
+      }
+      else if (key==='send' && s.view==='invite') {
+        s.invited=true;record('Invitation sent to '+(s.changed?'Alex':'Alex and Marcus')+'. Delivery and responses unknown.');
+      }
+      else if (key==='mail' && s.view==='card') {
+        s.sent=true;record('Print accepted · $4 authorized. Arrival and settlement unverified.');
+      }
+      else if (key==='protect') s.protected=true;
+      else if (['trip','skip','crew','walk','list','denver','service'].includes(key)) s[key]=true;
+      draw(`[data-do="${key}"]`);
+    }
+    function click(e) {
+      const b=e.target.closest('button[data-do]');
+      if (b) act(b.dataset.do);
+    }
+    tabs.addEventListener('click',click);
+    root.addEventListener('click',click);
+    root.addEventListener('change',e=>{
+      const {id,value,checked}=e.target;
+      if (id==='sample-time') advance(+value);
+      else if (id==='replay') { pattern=value;day=({fault:22,pause:15})[value]||2; }
+      else if (id==='area') s.area=value;
+      else if (id==='free-time') s.time=value;
+      else if (id==='priority') s.goal=value;
+      else if (id==='coffee-rule') s.coffee=value;
+      else if (id==='offer') s.quote=value;
+      else if (['route','native'].includes(id)) s[id]=checked;
+      s.saved=false;s.recheck=false;s.view='';
+      draw('#'+id);
+    });
+    draw();
+  })();
   </script>
 </body>
 </html>
