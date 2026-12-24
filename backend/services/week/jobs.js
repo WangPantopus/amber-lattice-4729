@@ -278,11 +278,13 @@ async function jobsFor({ homeId, user, now, monday, dates, tasks, forecast, earl
   return { rows, unsure };
 }
 
-/** The open task that is this job, when somebody at home has already added it. */
-function onList(row, tasks) {
+/** The task that is this job, when somebody at home has already added it, or has done it since the week began (`since`). */
+function onList(row, tasks, since = Infinity) {
   const base = JOBS[row.job] || SYSTEMS[row.job.replace(/^system_/, '')] || {};
   const job = { ...base, key: row.job, title: row.title, listed: LISTED_TITLES.get(row.job) || [] };
-  return tasks.find((task) => (task.status === 'open' || task.status === 'in_progress') && isJob(job, task)) || null;
+  const same = tasks.filter((task) => isJob(job, task));
+  return same.find((task) => task.status === 'open' || task.status === 'in_progress')
+    || same.find((task) => task.status === 'done' && Date.parse(task.completed_at) >= since) || null;
 }
 
 /**

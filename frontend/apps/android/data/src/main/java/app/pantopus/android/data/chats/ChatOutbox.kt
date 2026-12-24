@@ -4,6 +4,7 @@ import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
 import app.pantopus.android.data.api.models.chats.FindOrCreateTopicBody
 import app.pantopus.android.data.api.net.NetworkError
@@ -15,11 +16,11 @@ import app.pantopus.android.data.upload.UploadRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,7 +39,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import timber.log.Timber
 import java.net.HttpURLConnection.HTTP_BAD_REQUEST
+import java.net.SocketTimeoutException
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -76,7 +80,25 @@ class ChatOutbox
 
         /** False only after this process cancelled the job and arranged nothing since; null when unknown. */
         @Volatile private var jobArranged: Boolean? = null
-        private var request: Job? = null
+
+        /** What one conversation is sending now. */
+        private class Lane(val clientId: String, val startedAt: Long, uploads: Boolean) {
+            @Volatile var uploading = uploads
+            var job: Job? = null
+        }
+
+        /**
+         * Each conversation sends in order, one message at a time, and none waits for another's: a long video used to
+         * hold up every text to everyone. Changed only under [lock]; read anywhere.
+         */
+        private val lanes: MutableMap<ChatSendTarget, Lane> = ConcurrentHashMap()
+        private val _uploadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
+
+        /** How much of a message's files has left, 0 to 1, by client id, while they are going out. */
+        val uploadProgress = _uploadProgress.asStateFlow()
+
+        /** The queue goes on for a moment after the app leaves the screen, so a message just sent doesn't wait for a job. */
+        @Volatile private var lingerUntil = 0L
         private val draftRevisions = mutableMapOf<Pair<ChatSendTarget, String?>, Long>()
 
         @Synchronized
@@ -104,6 +126,10 @@ class ChatOutbox
                     if (state == SocketManager.ConnectionState.Connected) {
                         lock.withLock {
                             _entries.value = _entries.value.map { if (it.terminal || it.rateLimited) it else it.copy(retryAt = 0) }
+                            // A text still waiting for its answer was asked over the connection that just went: it asks again
+                            // now, under the same id, instead of waiting out its time. An upload keeps what it has sent.
+                            val before = SystemClock.elapsedRealtime() - STALE_REQUEST_MS
+                            lanes.values.filter { !it.uploading && it.startedAt < before }.forEach { it.job?.cancel() }
                         }
                         wake.trySend(Unit)
                     }
@@ -132,8 +158,11 @@ class ChatOutbox
 
         fun backgrounded() {
             foreground = false
+            lingerUntil = SystemClock.elapsedRealtime() + BACKGROUND_LINGER_MS
             scope.launch { scheduleDelivery() }
         }
+
+        private fun mayDeliver() = foreground || backgroundRuns > 0 || SystemClock.elapsedRealtime() < lingerUntil
 
         /** The platform grants a finite opportunity; foreground and background share the same ordered writer. */
         suspend fun runScheduledDelivery(): Boolean {
@@ -141,13 +170,16 @@ class ChatOutbox
             try {
                 synchronizeAccount()
                 wake.trySend(Unit)
-                withTimeoutOrNull(BACKGROUND_BUDGET_MS) { entries.first { pending -> pending.none { !it.terminal } } }
+                // A video needs minutes on a slow connection, and stopping it means starting over. The system lets a job
+                // run for ten, and stops it itself (onStopJob) when it can't.
+                val budget = if (_entries.value.any { !it.terminal && it.needsUpload() }) UPLOAD_BUDGET_MS else BACKGROUND_BUDGET_MS
+                withTimeoutOrNull(budget) { entries.first { pending -> pending.none { !it.terminal } } }
             } finally {
                 withContext(NonCancellable) {
                     lock.withLock {
                         backgroundRuns--
                         // A stopped job must release its upload/send. Lost acceptance is retried with the durable id.
-                        if (!foreground && backgroundRuns == 0) request?.cancel()
+                        if (!foreground && backgroundRuns == 0) lanes.values.forEach { it.job?.cancel() }
                     }
                     wake.trySend(Unit)
                 }
@@ -225,7 +257,7 @@ class ChatOutbox
                     val changed = !accountRestored || user != account
                     if (user != account) {
                         generation++
-                        request?.cancel()
+                        endLanes()
                         account = user
                         _entries.value = if (user == null) emptyList() else store.load(user)
                     }
@@ -305,12 +337,17 @@ class ChatOutbox
             }
         }
 
+        /** Whether a waiting message can still be called off: it hasn't left yet, or only its files are on their way. */
+        fun canTakeBack(clientId: String): Boolean = lanes.values.none { it.clientId == clientId && !it.uploading }
+
         fun discard(clientId: String) {
             scope.launch {
                 lock.withLock {
                     val entry = _entries.value.firstOrNull { it.clientId == clientId } ?: return@withLock
-                    // Only a failed/refused row offers this action; an active send completes normally.
-                    if (entry.error == null) return@withLock
+                    val lane = lanes[entry.target]?.takeIf { it.clientId == clientId }
+                    // One being sent completes normally.
+                    if (entry.error == null && !canTakeBack(clientId)) return@withLock
+                    lane?.job?.cancel()
                     store.remove(entry)
                     _entries.value = _entries.value.filterNot { it.clientId == clientId }
                 }
@@ -342,8 +379,7 @@ class ChatOutbox
                 lock.withLock {
                     blockedSession = tokens.sessionMarker()
                     generation++
-                    request?.cancel()
-                    request = null
+                    endLanes()
                     account = null
                     _entries.value = emptyList()
                     synchronized(this@ChatOutbox) { draftRevisions.clear() }
@@ -357,40 +393,80 @@ class ChatOutbox
 
         private suspend fun drain() {
             while (scope.isActive) {
-                val next = lock.withLock { if ((!foreground && backgroundRuns == 0) || account == null) null else nextEntry() }
-                when {
-                    next == null -> wake.receive()
-                    next.retryAt > System.currentTimeMillis() ->
-                        withTimeoutOrNull(next.retryAt - System.currentTimeMillis()) { wake.receive() }
-                    else -> attempt(next)
-                }
+                val wait = lock.withLock { startReady() }
+                if (wait == null) wake.receive() else withTimeoutOrNull(wait) { wake.receive() }
             }
+        }
+
+        /**
+         * Under [lock]: starts every conversation whose next message is due, and answers how long until the next one is.
+         * Order holds within a conversation; one that is refused, waiting or uploading never blocks another.
+         */
+        private fun startReady(): Long? {
+            if (!mayDeliver() || account == null) return null
+            val now = System.currentTimeMillis()
+            val (due, later) =
+                _entries.value.filterNot { it.terminal }.groupBy { it.target }.values.map { it.first() }
+                    .filterNot { it.target in lanes }
+                    .partition { it.retryAt <= now }
+            due.sortedWith(compareBy<ChatOutboxEntry> { it.retryAt }.thenBy { Instant.parse(it.pending.createdAt) })
+                .forEach { entry -> if (hasRoom(entry.needsUpload())) start(entry, entry.needsUpload()) }
+            return later.minOfOrNull { it.retryAt - now }
+        }
+
+        private fun hasRoom(uploads: Boolean): Boolean {
+            if (lanes.size >= SENDERS_AT_ONCE) return false
+            return !uploads || lanes.values.count { it.uploading } < UPLOADS_AT_ONCE
         }
 
         @Suppress("TooGenericExceptionCaught") // A provider failure must not stop delivery of every subsequent queued message.
-        private suspend fun attempt(next: ChatOutboxEntry) {
+        private fun start(
+            entry: ChatOutboxEntry,
+            uploads: Boolean,
+        ) {
             val revision = generation
-            val sending =
-                lock.withLock {
-                    if (!foreground && backgroundRuns == 0) return
-                    scope.async { deliver(next, revision) }.also { request = it }
+            val lane = Lane(entry.clientId, SystemClock.elapsedRealtime(), uploads)
+            lanes[entry.target] = lane
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        deliver(entry, revision, lane)
+                    } catch (cancelled: CancellationException) {
+                        // Sign-out, a message taken back or a connection that went: the queue goes on without this try.
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Timber.w("An outgoing chat attempt could not finish")
+                        fail(entry, NetworkError.Transport(error), revision)
+                    } finally {
+                        withContext(NonCancellable) {
+                            lock.withLock { if (lanes[entry.target] === lane) lanes.remove(entry.target) }
+                            _uploadProgress.update { it - entry.clientId }
+                            wake.trySend(Unit)
+                        }
+                    }
                 }
-            try {
-                sending.await()
-            } catch (_: CancellationException) {
-                // Sign-out ends the request; the queue loop remains available for the next account.
-            } catch (error: Exception) {
-                Timber.w("An outgoing chat attempt could not finish")
-                fail(next, NetworkError.Transport(error), revision)
-            } finally {
-                if (request === sending) request = null
-            }
+            lane.job = job
+            job.start()
         }
 
-        /** Preserve order within a thread; one refused/rate-limited thread must not block every other thread. */
-        private fun nextEntry(): ChatOutboxEntry? =
-            _entries.value.filterNot { it.terminal }.groupBy { it.target }.values.map { it.first() }
-                .minWithOrNull(compareBy<ChatOutboxEntry> { it.retryAt }.thenBy { Instant.parse(it.pending.createdAt) })
+        /** Under [lock]: the account changed, and nothing of its goes on. */
+        private fun endLanes() {
+            lanes.values.forEach { it.job?.cancel() }
+            lanes.clear()
+            _uploadProgress.value = emptyMap()
+        }
+
+        private fun ChatOutboxEntry.needsUpload() = attachments.isNotEmpty() && body.fileIds.isNullOrEmpty()
+
+        private fun noteProgress(
+            clientId: String,
+            fraction: Float,
+        ) {
+            val shown = _uploadProgress.value[clientId]
+            // In whole percents: more often than that only redraws the same number.
+            if (shown != null && (shown * PERCENT).toInt() == (fraction * PERCENT).toInt()) return
+            _uploadProgress.update { it + (clientId to fraction) }
+        }
 
         private suspend fun current(
             entry: ChatOutboxEntry,
@@ -404,6 +480,7 @@ class ChatOutbox
         private suspend fun deliver(
             original: ChatOutboxEntry,
             revision: Long,
+            lane: Lane,
         ) {
             var entry = original.copy(error = null)
             // A first attempt is already saved exactly as queued; only a retry rewrites its cleared error first.
@@ -421,7 +498,12 @@ class ChatOutbox
             }
             entry = uploadAttachments(entry, revision) ?: return
             if (!current(entry, revision)) return
-            when (val result = repo.sendMessage(entry.body)) {
+            lane.uploading = false
+            // The client's usual 45 seconds is for screens. A text whose connection went is asked again sooner.
+            val result =
+                withTimeoutOrNull(SEND_TIMEOUT_MS) { repo.sendMessage(entry.body) }
+                    ?: NetworkResult.Failure(NetworkError.Transport(SocketTimeoutException("No answer to a message yet")))
+            when (result) {
                 is NetworkResult.Failure -> fail(entry, result.error, revision)
                 is NetworkResult.Success ->
                     lock.withLock {
@@ -491,9 +573,13 @@ class ChatOutbox
             revision: Long,
         ): ChatOutboxEntry? {
             if (!current(entry, revision)) return null
-            if (entry.attachments.isEmpty() || !entry.body.fileIds.isNullOrEmpty()) return entry
+            if (!entry.needsUpload()) return entry
             val files = lock.withLock { store.attachments(entry) }
-            return when (val result = uploads.uploadChatMedia(entry.body.roomId, files, clientRequestId = entry.clientId)) {
+            val result =
+                uploads.uploadChatMedia(entry.body.roomId, files, clientRequestId = entry.clientId) { fraction ->
+                    noteProgress(entry.clientId, fraction)
+                }
+            return when (result) {
                 is NetworkResult.Failure -> {
                     fail(entry, result.error, revision)
                     null
@@ -556,7 +642,12 @@ class ChatOutbox
                     } else if (saved) {
                         entry
                     } else {
-                        it.copy(error = "Couldn't update the saved message. Free some device storage and retry.", terminal = true)
+                        // The message itself is saved and asking again is safe under the same id: it tries again here, and
+                        // after a relaunch, instead of giving up because the disk was full for a moment.
+                        entry.copy(
+                            retryAt = maxOf(entry.retryAt, System.currentTimeMillis() + UNSAVED_RETRY_MS),
+                            error = entry.error ?: "Couldn't update the saved message. Free some device storage.",
+                        )
                     }
                 }
             return saved
@@ -572,6 +663,16 @@ class ChatOutbox
             const val DELIVERY_JOB_ID = 63_109
             const val BACKGROUND_DELAY_MS = 5_000L
             const val BACKGROUND_BUDGET_MS = 30_000L
+            const val UPLOAD_BUDGET_MS = 9 * 60_000L
+            const val BACKGROUND_LINGER_MS = 20_000L
+            const val STALE_REQUEST_MS = 3_000L
+            const val SEND_TIMEOUT_MS = 12_000L
+            const val UNSAVED_RETRY_MS = 5_000L
+
+            // Conversations that may send at once, and how many of those may upload: the server takes two per person.
+            const val SENDERS_AT_ONCE = 6
+            const val PERCENT = 100
+            const val UPLOADS_AT_ONCE = 2
             const val FOREGROUND_JOB_DELAY_MS = 1_000L
             const val MAX_PHOTO_PREVIEW_BYTES = 10 * 1024 * 1024
         }

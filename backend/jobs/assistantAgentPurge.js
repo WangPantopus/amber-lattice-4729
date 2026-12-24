@@ -96,7 +96,7 @@ async function purgeRuleRuns(cutoff) {
 async function purgeWeeks(cutoff) {
   let removed = 0;
   for (let batch = 0; batch < MAX_BATCHES; batch++) {
-    const { data, error } = await supabaseAdmin.from('AgentRequest').select('id').in('kind', ['your_week', 'home_ask']).neq('status', 'waiting')
+    const { data, error } = await supabaseAdmin.from('AgentRequest').select('id').in('kind', ['your_week', 'house_job', 'home_ask']).neq('status', 'waiting')
       .lt('created_at', cutoff).order('created_at', { ascending: true }).limit(BATCH);
     if (error) throw new Error(`Old weeks read failed: ${error.message}`);
     if (!data || !data.length) break;

@@ -23,7 +23,7 @@ const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
 const homeAsks = require('../homeAsks');
-const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, fullClock } = require('./plainTimes');
+const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
 const PAUSED_ROW = 'Paused with everything else';
@@ -243,10 +243,11 @@ function askRow(ask, { now }) {
   const answerBy = inZone(ask.answer_by, now.zoneName);
   const day = capital(dayWords(due, now));
   const has = ask.state === 'accepted';
-  const until = `${dayWords(answerBy, now)} at ${fullClock(answerBy)}`;
+  const until = dayAndTime(answerBy, now);
+  const by = daysFrom(answerBy, now) === 0 ? fullClock(answerBy) : until;
   return row({
     id: `home_ask:${ask.id}`, kind: 'home_ask', title: `The bins, ${day.toLowerCase() === 'today' ? 'tonight' : day}`, at: has ? ask.due_at : ask.answer_by,
-    line: has ? `${ask.name} has them` : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes.`,
+    line: has ? `${ask.name} has them` : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes by ${by}.`,
     sentence: has ? `${ask.name} is putting the bins out, just this once.` : `You asked ${ask.name} to put the bins out, just this once.`,
     next: has ? `By ${dayAndTime(due, now)}` : `${ask.name} can answer until ${until}`,
     note: ask.gave ? `${ask.gave} gave them to ${ask.name}.` : has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
