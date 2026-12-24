@@ -18,6 +18,8 @@ import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
 import { useDispatchOn } from '@/lib/dispatch';
+import { takeForAsk } from '@/lib/findingThings';
+import { useFindingThings } from '@/lib/takenCareOf';
 
 /** "posts, Moments and letters": the things the assistant writes for this person, as their app has them. */
 function writes(momentsOn: boolean, plansOn: boolean): string {
@@ -53,6 +55,8 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     deleteConversations,
     abort,
   } = useAIChat({ context });
+  // Read here too: this page can be the first one opened, and useAIChat asks for the idea card only once it is known.
+  useFindingThings();
   const { confirm } = useConfirm();
   const [deleting, setDeleting] = useState(false);
   const plansOn = useFeatureFlagState('plans').enabled;
@@ -73,6 +77,19 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
       sendMessage(initialMessage);
     }
   }, [initialMessage, sendMessage]);
+
+  // Words handed over by an idea's "Ask Pantopus": in the box, not sent.
+  useEffect(() => {
+    const given = takeForAsk();
+    if (!given) return;
+    setInput(given);
+    inputRef.current?.focus();
+  }, []);
+  const changeAsk = (index: number, given?: string) => {
+    const asked = messages.slice(0, index).reverse().find((message) => message.role === 'user')?.content ?? '';
+    setInput(given ?? asked);
+    inputRef.current?.focus();
+  };
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -207,8 +224,8 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
           </div>
         )}
 
-        {messages.map((msg) => (
-          <AIMessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1] && msg.role === 'assistant'} statusText={statusText} />
+        {messages.map((msg, index) => (
+          <AIMessageBubble key={msg.id} message={msg} onChangeAsk={(given) => changeAsk(index, given)} isStreaming={isStreaming && msg === messages[messages.length - 1] && msg.role === 'assistant'} statusText={statusText} />
         ))}
 
         {error && (

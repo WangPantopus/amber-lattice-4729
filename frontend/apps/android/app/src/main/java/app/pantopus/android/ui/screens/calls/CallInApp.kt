@@ -160,6 +160,19 @@ data class ChatCallLine(
             else -> "Voice call, no answer"
         }
 
+    /** What can be done about it, in words. Null for nothing. */
+    fun nextStep(
+        isMine: Boolean,
+        isHere: Boolean,
+        canCall: Boolean,
+    ): String? =
+        when {
+            isHere -> if (state == "ringing" && !isMine) "Open call" else "Return to call"
+            !canCall -> null
+            isMine -> "Call again"
+            else -> "Call back"
+        }
+
     fun isMissed(isMine: Boolean): Boolean = state == "ended" && !isMine && outcome !in setOf("answered", "declined", "failed")
 
     fun icon(isMine: Boolean): PantopusIcon =
@@ -214,13 +227,7 @@ fun ChatCallLineRow(
     val person = callable(other.takeIf { line.state == "ended" }, viewModel)
     val showing = viewModel.manager.showing.collectAsStateWithLifecycle().value
     val isHere = line.state != "ended" && showing != null && viewModel.manager.isOn(messageId)
-    val next =
-        when {
-            isHere -> "Return to call"
-            person == null -> null
-            isMine -> "Call again"
-            else -> "Call back"
-        }
+    val next = line.nextStep(isMine, isHere, canCall = person != null)
     val context = LocalContext.current
     val isMissed = line.isMissed(isMine)
     Column(

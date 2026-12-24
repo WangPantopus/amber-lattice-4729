@@ -291,7 +291,6 @@ private fun ViewerVideoSlide(
     isActive: Boolean,
 ) {
     val context = LocalContext.current
-    val headers = LocalMediaHeaders.current
     var player by remember(url) { mutableStateOf<ExoPlayer?>(null) }
     var position by rememberSaveable(url) { mutableStateOf(0L) }
     var resumePlayback by rememberSaveable(url) { mutableStateOf(true) }
@@ -302,7 +301,7 @@ private fun ViewerVideoSlide(
     LifecycleStartEffect(url, isActive) {
         val activePlayer =
             if (isActive) {
-                mediaPlayer(context, headers).apply {
+                mediaPlayer(context, url).apply {
                     setMediaItem(MediaItem.fromUri(url))
                     seekTo(position)
                     playWhenReady = resumePlayback

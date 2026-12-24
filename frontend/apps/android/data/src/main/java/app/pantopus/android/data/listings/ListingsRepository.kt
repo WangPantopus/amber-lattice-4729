@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.models.listings.UpdateListingResponse
+import app.pantopus.android.data.api.models.posts.PostSaveStateRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ListingsMutationApi
@@ -101,9 +102,10 @@ class ListingsRepository
             request: UpdateListingRequest,
         ): NetworkResult<UpdateListingResponse> = safeApiCall { mutationApi.update(id, request) }
 
-        suspend fun save(id: String): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.save(id) }
-
-        suspend fun unsave(id: String): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.unsave(id) }
+        suspend fun save(
+            id: String,
+            saved: Boolean,
+        ): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.save(id, PostSaveStateRequest(saved)) }
 
         suspend fun detail(id: String): NetworkResult<ListingDetailResponse> = safeApiCall { readApi.detail(id) }
 

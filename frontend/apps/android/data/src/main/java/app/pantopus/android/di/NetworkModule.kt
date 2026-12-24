@@ -169,6 +169,7 @@ import app.pantopus.android.data.api.services.ResidencyClaimsApi
 import app.pantopus.android.data.api.services.ResidencyLettersApi
 import app.pantopus.android.data.api.services.ReviewsApi
 import app.pantopus.android.data.api.services.RewardsApi
+import app.pantopus.android.data.api.services.SavedApi
 import app.pantopus.android.data.api.services.SavedPlacesApi
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
@@ -218,6 +219,7 @@ import javax.inject.Singleton
 
 private const val CONNECT_TIMEOUT_SECONDS = 15L
 private const val READ_WRITE_TIMEOUT_SECONDS = 30L
+private const val UPLOAD_ANSWER_SECONDS = 300
 
 /** Qualifier for the unauthenticated client serving Calendarly `/api/public/…`. */
 private const val PUBLIC_SCHEDULING = "publicScheduling"
@@ -365,6 +367,12 @@ object NetworkModule {
         return OkHttpClient
             .Builder()
             .addInterceptor(chatMediaInterceptor)
+            // The server cleans and stores a chat's photos and videos before it answers. Giving up on a 100 MB video after
+            // the usual wait meant sending all of it again.
+            .addInterceptor { chain ->
+                val upload = chain.request().url.encodedPath.startsWith("/api/upload/chat-media/")
+                (if (upload) chain.withReadTimeout(UPLOAD_ANSWER_SECONDS, TimeUnit.SECONDS) else chain).proceed(chain.request())
+            }
             // Outermost: UTC timestamps reach Moshi as "Z", which Android 8–13 can parse.
             .addInterceptor(UtcTimestampInterceptor())
             // `biz=1` and `more=1` on the Plans routes: this build can draw a business's plan (Plans with businesses),
@@ -811,6 +819,9 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideProfileInsightsApi(retrofit: Retrofit): ProfileInsightsApi = retrofit.create(ProfileInsightsApi::class.java)
+
+    @Provides @Singleton
+    fun provideSavedApi(retrofit: Retrofit): SavedApi = retrofit.create(SavedApi::class.java)
 
     @Provides @Singleton
     fun provideSavedPlacesApi(retrofit: Retrofit): SavedPlacesApi = retrofit.create(SavedPlacesApi::class.java)

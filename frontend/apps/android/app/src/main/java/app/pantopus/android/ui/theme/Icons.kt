@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -450,6 +451,7 @@ enum class PantopusIcon(
     Siren("siren"),
     Cross("cross"),
     Flag("flag"),
+    Footprints("footprints"),
     UserRound("user-round"),
     FlaskConical("flask-conical"),
     FlameKindling("flame-kindling"),
@@ -950,6 +952,7 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.HeartPulse -> IconSource.Material(Icons.Filled.MonitorHeart)
         PantopusIcon.Siren -> IconSource.Material(Icons.Filled.EmergencyShare)
         PantopusIcon.Cross -> IconSource.Material(Icons.Filled.Healing)
+        PantopusIcon.Footprints -> IconSource.Material(Icons.AutoMirrored.Filled.DirectionsWalk)
         PantopusIcon.Flag -> IconSource.Material(Icons.Filled.Flag)
         PantopusIcon.UserRound -> IconSource.Material(Icons.Filled.PersonPin)
         PantopusIcon.FlaskConical -> IconSource.Material(Icons.Filled.Science)

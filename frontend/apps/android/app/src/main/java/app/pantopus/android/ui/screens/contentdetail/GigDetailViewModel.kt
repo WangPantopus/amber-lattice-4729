@@ -57,6 +57,7 @@ import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundCoordinator
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundFactory
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -2015,9 +2016,9 @@ class GigDetailViewModel
 
         /**
          * Toggle the bookmark optimistically: flip immediately, call the
-         * endpoint, revert + [onError] on failure.
+         * endpoint, revert on failure; [onSettled] is told what happened.
          */
-        fun toggleSave(onError: (String) -> Unit = {}) {
+        fun toggleSave(onSettled: (words: String, isError: Boolean) -> Unit = { _, _ -> }) {
             if (saveInFlight) return
             saveInFlight = true
             val target = !_saved.value
@@ -2026,7 +2027,9 @@ class GigDetailViewModel
                 val result = if (target) repo.save(gigId) else repo.unsave(gigId)
                 if (result is NetworkResult.Failure) {
                     _saved.value = !target
-                    onError(if (target) "Couldn't save this task." else "Couldn't remove the save.")
+                    onSettled(if (target) "Couldn't save this task. Try again." else SavedDoor.NOT_REMOVED, true)
+                } else {
+                    onSettled(if (target) SavedDoor.SAVED else SavedDoor.REMOVED, false)
                 }
                 saveInFlight = false
             }

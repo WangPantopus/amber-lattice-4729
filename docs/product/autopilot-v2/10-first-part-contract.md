@@ -7,6 +7,7 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, with [Your week](./12-your-week-contract.md), only for people with its switch:** two types in Needs you (`your_week`, `home_ask_back`), one action (`week_not_now`), one name for `opens` (`week`), and in Taken care of one kind (`home_ask`) and one control (`take_back_ask`). What each does is in section 7.1 of that page. An app that doesn't know them needs no change.
 - **December 24, two sentences, noticed on a phone. No field changed:**
   - **A pickup that needs its date** is said by its evening: "Wednesday evening, December 30", not "The evening before Thursday, December 31's pickup". Within a week it is still "The evening before Saturday's pickup".
   - **From 10 PM until 4 AM** the quiet card says "Have a good night." It said "Enjoy your evening." at 3 AM.
