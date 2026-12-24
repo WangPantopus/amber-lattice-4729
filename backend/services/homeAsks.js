@@ -10,7 +10,6 @@
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
 const homeRecordService = require('./homeRecordService');
 
@@ -64,12 +63,7 @@ async function accept({ ask, answerer, asker, messageId }) {
   return {
     state: 'accepted',
     reply: { text: "I'll do it.", alone: true },
-    // Not recorded because the asker took it back, or its time passed: the task goes too. While it is still open the next tap
-    // finds the same task, and when a tap at the same moment was recorded, the task is that one's.
-    undo: async (state) => {
-      if (state === 'accepted' || state === 'open') return;
-      await dropTask(ask.home_id, messageId).catch((err) => logger.warn('home_ask.task_left', { messageId, error: err.message }));
-    },
+    undo: () => dropTask(ask.home_id, messageId),
   };
 }
 
@@ -77,11 +71,7 @@ async function accept({ ask, answerer, asker, messageId }) {
 async function handBack({ ask, messageId }) {
   const task = await taskOf(ask.home_id, messageId);
   if (task?.status === 'done') throw refuse(409, 'ALREADY_DONE', "You've already done this one.");
-  return {
-    state: 'returned',
-    reply: { text: "Sorry, I can't after all.", alone: true },
-    after: () => dropTask(ask.home_id, messageId).catch((err) => logger.warn('home_ask.task_left', { messageId, error: err.message })),
-  };
+  return { state: 'returned', reply: { text: "Sorry, I can't after all.", alone: true } };
 }
 
 module.exports = { JOBS, accept, handBack, taskOf, dropTask };

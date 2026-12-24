@@ -18,10 +18,11 @@
  *    asks for before it sends the answer: home | location | business | time;
  *  - `outcome(who, state, { mine, other })`: how it ended, `who` being "You" or a first name;
  *  - `later(ask)`: the buttons left for the one who said yes, once it is accepted;
- *  - `answers`: action id → async ({ ask, input, answerer, asker, messageId }) => { state, reply?, ask?, undo?, after? }. `state` ends
+ *  - `answers`: action id → async ({ ask, input, answerer, asker, messageId }) => { state, reply?, ask?, undo? }. `state` ends
  *    it (accepted or declined) or leaves it `open`; `reply` is the answerer's message (`alone`: it says it all, with no need to
- *    quote the question); `ask` is what changes on the question itself; `undo(state)` takes back what the answer did when it couldn't
- *    be recorded, told how the request stands instead; `after()` is what follows once it is;
+ *    quote the question); `ask` is what changes on the question itself; `undo()` takes back what the answer did when it couldn't be
+ *    recorded and the request has ended another way;
+ *  - `ended({ ask, messageId, state })`: what follows once a request has ended in anything but a yes, however it came to that;
  *  - `start(context)`: a request another part of Pantopus carries out (an invitation): it runs that part's own flow and
  *    answers { item }, the thing the message shows instead of a question.
  *
@@ -202,7 +203,8 @@ const ASKS = [
 /**
  * One job at home, once ("Can you put the bins out on Wednesday?"), sent by Pantopus after the asker's tap on Your week
  * (docs/product/autopilot-v2/12-your-week-contract.md, section 7; services/homeAsks.js). The words are fixed and carry no reason.
- * The yes makes the task of the person who gave it, under this message's id, so a second tap finds the same one.
+ * The yes makes the task of the person who gave it, under this message's id, so a second tap finds the same one. Any other end
+ * takes that task away, also one left by a yes that couldn't be recorded.
  */
 const homeAsks = () => require('../homeAsks');
 ASKS.push({
@@ -221,6 +223,7 @@ ASKS.push({
     decline: declined("Sorry, I can't this time."),
     hand_back: ({ ask, messageId }) => homeAsks().handBack({ ask, messageId }),
   },
+  ended: ({ ask, messageId }) => homeAsks().dropTask(ask.home_id, messageId),
 });
 
 const byType = new Map(ASKS.map((ask) => [ask.type, ask]));
