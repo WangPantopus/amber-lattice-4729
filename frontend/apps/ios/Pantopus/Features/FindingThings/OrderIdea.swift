@@ -134,7 +134,9 @@ struct OrderIdeaScreen: View {
                         DecisionButton(act: IdeaActs.act(action)) { onRun(action) }
                     }
                     if answer.near != nil {
-                        DecisionButton(act: Decision.Act(id: "place", title: IdeaSentences.anotherPlace, style: .quiet)) { model.askWhere() }
+                        DecisionButton(act: Decision.Act(id: "place", title: IdeaSentences.anotherPlace, style: .quiet)) {
+                            model.askWhere()
+                        }
                     }
                 }
                 if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, onRun: onRun) {} }

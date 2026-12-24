@@ -278,21 +278,6 @@ final class StorefrontCheckoutModel {
         )
     }
 
-    /// The price Pantopus showed for this bag; never beside only a part of it.
-    private var seenCents: Int? {
-        bag?.wayIn == StorefrontWayIn.suggested && linesNotHere.isEmpty ? bag?.seenCents : nil
-    }
-
-    /// A bag Pantopus suggested costs something else than what it was shown with, and until when it can be canceled. Both
-    /// only while the bag is that one.
-    var changed: StorefrontPreviewDTO.Changed? {
-        seenCents == nil ? nil : preview?.changed
-    }
-
-    var cancelLine: String? {
-        bag?.wayIn == StorefrontWayIn.suggested ? preview?.cancelLine : nil
-    }
-
     private func tipCents(on preview: StorefrontPreviewDTO?) -> Int {
         switch tip {
         case .none: 0
