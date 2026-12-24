@@ -701,6 +701,8 @@ extension RootTabView {
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
         if !Self.keepsProfileOpen(pending) { showsTheTabs() }
+        // A chat's task or thing for sale opens on its own, not in Tasks or the Marketplace: Back is the chat.
+        if router.pendingFromChat, pending.tabFromChat == .place { return model.selected = .place }
         // Root owns cross-tab dispatch. Concrete drill-down links stay
         // pending so the selected tab can push them into its own
         // NavigationStack.

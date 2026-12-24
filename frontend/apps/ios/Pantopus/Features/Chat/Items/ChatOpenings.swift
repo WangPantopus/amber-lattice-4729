@@ -45,7 +45,7 @@ struct ChatOpenings: ViewModifier {
     private static func hasCard(_ url: URL) -> Bool {
         let destination = DeepLinkRouter.shared.resolve(url: url)
         if case .moment = destination { return true }
-        return destination.tabFromChat != nil && destination.isAvailableAtLaunch
+        return destination.tabFromChat != nil
     }
 }
 

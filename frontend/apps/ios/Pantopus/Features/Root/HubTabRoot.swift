@@ -1930,11 +1930,11 @@ public struct HubTabRoot: View {
         guard navigationReady, rootTabs.selected == owningTab else { return }
         // An onChange callback can still carry a value consumed by the
         // mount task in the same frame. Never push that stale value twice.
+        let fromChat = router.pendingFromChat
         guard let pending, pending == router.pending(in: rootTabs.sceneID),
-              Self.ownsDeepLink(pending, tab: owningTab) else { return }
+              fromChat ? pending.tabFromChat == owningTab : Self.ownsDeepLink(pending, tab: owningTab) else { return }
         // A business's link waits until the person's businesses are known; one of theirs is Business Mode's, but for a chat's
         // card: Back from its screen is the chat, with nothing put under it.
-        let fromChat = router.pendingFromChat
         if !fromChat, let id = pending.businessLinkId, !rootTabs.businessesKnown || rootTabs.ownBusinessIds.contains(id) { return }
         // Mailbox is off for launch: a mailbox link or mail push opens the
         // "not in the app yet" placeholder (the mailbox root's launch scope).
@@ -1944,10 +1944,13 @@ public struct HubTabRoot: View {
             return
         }
         switch pending {
-        case let .gig(id) where !LaunchFeatures.openGigs:
+        case let .gig(id) where !LaunchFeatures.openGigs || fromChat:
             // Launch cut #4 (Open gigs): with the Tasks door hidden, a task's
             // detail (the lifecycle of a task you are part of) opens here.
             path.append(.gigDetail(gigId: id))
+            _ = router.consume()
+        case let .listing(id) where fromChat:
+            path.append(.listingDetail(listingId: id))
             _ = router.consume()
         case .feed, .post, .gig, .listing:
             // The Pulse tab owns these links. The Place stack can observe a

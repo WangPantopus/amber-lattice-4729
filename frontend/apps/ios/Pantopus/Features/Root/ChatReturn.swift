@@ -98,12 +98,13 @@ extension RootTabModel {
 extension DeepLinkRouter.Destination {
     /// The tab a card's screen opens in; nil for one that opens over the tabs, and for what a chat has no card of.
     var tabFromChat: RootTab? {
-        switch self {
+        guard isAvailableAtLaunch else { return nil }
+        return switch self {
         case .plan: .plans
         case .post: RootTab.pulseHome
         case .todayStory: .today
-        case .gig: LaunchFeatures.openGigs ? nil : .place
-        case .businessProfile, .businessPage, .user, .beaconProfile, .supportTrain, .order, .myOrders, .businessOrders,
+        case let .gig(id): id == "new" ? nil : .place
+        case .listing, .businessProfile, .businessPage, .user, .beaconProfile, .supportTrain, .order, .myOrders, .businessOrders,
              .bookingDetail, .myBookings, .homeDetail, .homeDashboard: .place
         default: nil
         }
