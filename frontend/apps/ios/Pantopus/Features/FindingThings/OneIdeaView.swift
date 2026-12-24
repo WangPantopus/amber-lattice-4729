@@ -66,7 +66,9 @@ struct OneIdeaView: View {
 
     private var main: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let answer = model.answer {
+            if let question = model.question, WideLayout.mayBeBigScreen {
+                IdeaQuestionCard(model: model, question: question)
+            } else if let answer = model.answer {
                 if let idea = answer.idea { card(idea) } else { other(answer) }
             } else if model.hasPassed {
                 IdeaMessageCard(message: IdeaSentences.passed) {
