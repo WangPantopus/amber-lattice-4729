@@ -8,6 +8,7 @@ import { SHOW_BEACON_RESULTS } from './discoverTypes';
 import { queryKeys } from '@/lib/query-keys';
 import { launchFeatures } from '@/lib/featureFlags';
 import { listingMapHref } from '@/lib/doorway';
+import { searchFailedText } from '@/lib/searchText';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 
 const NONE: UnifiedResult[] = [];
@@ -23,6 +24,8 @@ const NONE_FOR_SALE: ItemSearchResult[] = [];
  *  - The AbortSignal passed to queryFn is checked after Promise.allSettled,
  *    so even if the in-flight API calls can't be plumbed through to axios,
  *    stale results never reach the component.
+ *  - The last words' results stay until the next words' are here; a search that
+ *    found nothing because a source couldn't be read is a failure, not "no results".
  */
 export function useUniversalSearch(
   debouncedQuery: string,
@@ -36,12 +39,12 @@ export function useUniversalSearch(
   const enabled = showUniversalUI && scope !== 'items' && trimmed.length >= 2;
   const withItems = scope === 'all';
 
-  const query = useQuery<{ results: UnifiedResult[]; items: ItemSearchResult[]; itemsTotal: number }>({
+  const query = useQuery<{ results: UnifiedResult[]; items: ItemSearchResult[]; itemsTotal: number; scope: SearchScope }>({
     queryKey: [...queryKeys.discover('universal', { query: trimmed, scope }), 'with-items', withItems && center ? [center.lat, center.lng] : null],
     enabled,
     staleTime: 30_000,
-    // Where the person is came in after the first answer: that one stays until the next is here.
-    placeholderData: (shown, before) => (JSON.stringify(before?.queryKey.slice(0, -1)) === JSON.stringify([...queryKeys.discover('universal', { query: trimmed, scope }), 'with-items']) ? shown : undefined),
+    // The last answer stays until the next is here: under the same tab only.
+    placeholderData: (shown) => (enabled && shown?.scope === scope ? shown : undefined),
     queryFn: async ({ signal }) => {
       const unified: UnifiedResult[] = [];
       let items: ItemSearchResult[] = [];
@@ -55,6 +58,8 @@ export function useUniversalSearch(
       const shouldSearchListings = (scope === 'all' || scope === 'listings') && launchFeatures.marketplace;
 
       const promises: Promise<void>[] = [];
+      const failures: unknown[] = [];
+      const missed = (error: unknown) => { failures.push(error); };
 
       if (shouldSearchProfiles) {
         promises.push(
@@ -82,7 +87,7 @@ export function useUniversalSearch(
                 linkedProfile: profile.linkedProfile?.type === 'public_profile' && !SHOW_BEACON_RESULTS ? null : profile.linkedProfile ?? null,
               });
             }
-          }).catch(() => {}),
+          }).catch(missed),
         );
       }
 
@@ -116,7 +121,7 @@ export function useUniversalSearch(
                 href: listingMapHref(l, { words: trimmed }),
               });
             }
-          }).catch(() => {}),
+          }).catch(missed),
         );
       }
 
@@ -135,7 +140,7 @@ export function useUniversalSearch(
                 href: `/app/gigs/${g.id}`,
               });
             }
-          }).catch(() => {}),
+          }).catch(missed),
         );
       }
 
@@ -154,7 +159,7 @@ export function useUniversalSearch(
                 href: `/app/marketplace/${l.id}`,
               });
             }
-          }).catch(() => {}),
+          }).catch(missed),
         );
       }
 
@@ -162,7 +167,8 @@ export function useUniversalSearch(
 
       // Discard results from superseded queries.
       if (signal.aborted) throw new Error('aborted');
-      return { results: unified, items, itemsTotal };
+      if (failures.length > 0 && unified.length === 0 && items.length === 0) throw failures[0];
+      return { results: unified, items, itemsTotal, scope };
     },
   });
 
@@ -172,5 +178,10 @@ export function useUniversalSearch(
     uniItems: query.data?.items ?? NONE_FOR_SALE,
     uniItemsTotal: query.data?.itemsTotal ?? 0,
     uniLoading: enabled && query.isPending,
+    /** What is shown answers the words before these. */
+    uniStale: enabled && query.isPlaceholderData,
+    /** What a failed search says. */
+    uniError: enabled && query.isError ? searchFailedText(query.error) : null,
+    retryUni: () => void query.refetch(),
   };
 }

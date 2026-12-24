@@ -15,6 +15,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { GeoCache } = require('../../utils/geoCache');
 const { ilikeContains } = require('../../utils/escapeIlike');
+const { typedWords, holdingWords } = require('../../utils/typedWords');
 const { isUuid, isIsoTime, finiteNumber, invalidPosition } = require('../../utils/pagingValues');
 const s3 = require('../s3Service');
 const {
@@ -990,12 +991,11 @@ async function autocompleteListings({ query: searchQuery, lat, lng, limit = 5 })
   const parsedLimit = Math.min(Number(limit) || 5, 10);
 
   // Title matches
-  let titleQuery = supabaseAdmin
+  let titleQuery = holdingWords(supabaseAdmin
     .from('Listing')
     .select('title, id, latitude, longitude, location_precision')
     .eq('status', 'active')
-    .is('archived_at', null)
-    .ilike('title', `%${cleanQuery}%`)
+    .is('archived_at', null), typedWords(cleanQuery), ['title'])
     .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString());
 
   // If location provided, prefer nearby results: listings whose point, as a

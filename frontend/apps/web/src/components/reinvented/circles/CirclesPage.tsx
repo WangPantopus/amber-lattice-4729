@@ -29,6 +29,7 @@ import {
 } from './circlesApi';
 import Windows from './Windows';
 import { useMe } from '@/lib/me';
+import { matchesTyped } from '@/lib/searchText';
 import './circles.css';
 
 const MAX_OTHERS = 7;
@@ -52,12 +53,15 @@ function Faces({ people }: { people: Circle['members'] }) {
   );
 }
 
+const MOST_SHOWN = 30;
+
 /** Pick connections: a search over the person's connections, the picked ones shown as chips. */
 function PeoplePicker({ picked, onChange, leaveOut = [], max }: { picked: string[]; onChange(ids: string[]): void; leaveOut?: string[]; max: number }) {
   const people = useConnectionsForMentions(true);
   const [q, setQ] = useState('');
   const all = (people.data || []).filter((p) => !leaveOut.includes(p.id));
-  const shown = all.filter((p) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 30);
+  const found = all.filter((p) => matchesTyped(q, p.name));
+  const shown = found.slice(0, MOST_SHOWN);
   const names = new Map(all.map((p) => [p.id, p.name]));
   return (
     <div className="cc-picker">
@@ -87,6 +91,7 @@ function PeoplePicker({ picked, onChange, leaveOut = [], max }: { picked: string
         </p>
       ) : (
         <ul className="cc-people">
+          {!shown.length && <li className="cc-note">No one by that name. Check the spelling.</li>}
           {shown.map((p) => {
             const on = picked.includes(p.id);
             return (
@@ -98,6 +103,7 @@ function PeoplePicker({ picked, onChange, leaveOut = [], max }: { picked: string
               </li>
             );
           })}
+          {found.length > shown.length && <li className="cc-note">{found.length - shown.length} more. Search for a name.</li>}
         </ul>
       )}
     </div>

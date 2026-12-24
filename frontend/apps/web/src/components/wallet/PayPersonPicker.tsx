@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Search, Store } from 'lucide-react';
-import * as api from '@pantopus/api';
-import type { Relationship, RelationshipUser } from '@pantopus/api/endpoints/relationships';
+import type { RelationshipUser } from '@pantopus/api/endpoints/relationships';
 import BottomSheet from '@/components/ui/BottomSheet';
+import { connectionsQuery } from '@/lib/connections';
 import { doorwayHref } from '@/lib/doorway';
-import { queryKeys } from '@/lib/query-keys';
+import { matchesTyped } from '@/lib/searchText';
 
 // "Pay" and "Request" on Pay & Wallet (navigation simplification, spec 2.3): pick a connection and their one-to-one
 // conversation opens with its own "Pay" or "Request money" sheet already open (components/chat/PersonMoney.tsx, the
@@ -26,11 +26,7 @@ export default function PayPersonPicker({ mode, onClose }: { mode: PayMode; onCl
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   // The same read, under the same key, as the Connections page.
-  const connections = useQuery({
-    queryKey: queryKeys.connections(),
-    queryFn: async (): Promise<Relationship[]> => (await api.relationships.getConnections()).relationships || [],
-    staleTime: 30_000,
-  });
+  const connections = useQuery(connectionsQuery());
   // Once the sheet is drawn and knows which button opened it (it gives focus back there when it closes).
   useEffect(() => {
     const frame = requestAnimationFrame(() => input.current?.focus());
@@ -41,8 +37,7 @@ export default function PayPersonPicker({ mode, onClose }: { mode: PayMode; onCl
     const seen = new Set<string>();
     const all = (connections.data ?? []).map((rel) => rel.other_user).filter((user): user is RelationshipUser => Boolean(user?.id))
       .filter((user) => (seen.has(user.id) ? false : (seen.add(user.id), true)));
-    const q = query.trim().toLowerCase();
-    return q ? all.filter((user) => `${nameOf(user)} ${user.username ?? ''}`.toLowerCase().includes(q)) : all;
+    return all.filter((user) => matchesTyped(query, nameOf(user), user.username));
   }, [connections.data, query]);
 
   const open = (user: RelationshipUser) => {

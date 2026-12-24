@@ -5,6 +5,7 @@ import { Plus, User, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { ProfileCredit, ProfileSuggestedCredit } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
+import { matchesTyped } from '@/lib/searchText';
 import { InkGlyph, howText, inkOf } from './ink';
 import Picture from './Picture';
 
@@ -89,10 +90,10 @@ export default function CreditsField({ pieceId, initial, suggested = [], queued,
   useEffect(() => {
     if (!adding || connections) return;
     let live = true;
-    Promise.resolve().then(() => api.relationships.getConnections({ limit: 100 })).then(
+    Promise.resolve().then(() => api.relationships.getAllConnections()).then(
       (res) => {
         if (!live) return;
-        const people = (res?.relationships || []).map((r) => r.other_user).filter(Boolean).map((u) => ({
+        const people = (res || []).map((r) => r.other_user).filter(Boolean).map((u) => ({
           id: u!.id,
           name: u!.name || [u!.first_name, u!.last_name].filter(Boolean).join(' ') || u!.username || 'Someone',
           username: u!.username,
@@ -129,7 +130,7 @@ export default function CreditsField({ pieceId, initial, suggested = [], queued,
   const reset = () => { setAdding(false); setWho(''); setChosen(null); setRole(''); setRelation('with'); setNote(null); };
   const text = who.trim();
   const matches = !chosen && text && connections
-    ? connections.filter((c) => c.name.toLowerCase().includes(text.toLowerCase()) || (c.username || '').toLowerCase().includes(text.toLowerCase())).slice(0, 6)
+    ? connections.filter((c) => matchesTyped(text, c.name, c.username)).slice(0, 6)
     : [];
 
   const add = async () => {

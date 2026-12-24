@@ -170,7 +170,7 @@ export function HomeTaskGigComposer({ homeId, taskId, invalid = false }: { homeI
                 {['General',...GIG_CATEGORIES].map(c => <option key={c}>{c}</option>)}</select></div>
           </div>
           <div><label id="home-gig-location-label" className="mb-1 block font-medium">Choose the work location</label>
-            <AddressAutocomplete near={homeCenter} value={addressText} labelId="home-gig-location-label" hintText="Start typing, then choose a suggested work location." onChange={text => { setAddressText(text); setLocation(null); setReviewed(false); }}
+            <AddressAutocomplete near={homeCenter} streetOnly value={addressText} labelId="home-gig-location-label" hintText="Start typing, then choose a suggested work location." onChange={text => { setAddressText(text); setLocation(null); setReviewed(false); }}
               onSelectNormalized={n => {
                 setReviewed(false);
                 if (typeof n.latitude !== 'number' || typeof n.longitude !== 'number') { setLocation(null); return; }

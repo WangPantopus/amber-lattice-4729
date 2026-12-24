@@ -58,8 +58,8 @@ function logResponse(startTime, fields) {
 }
 
 // ── GET /geo/autocomplete?q=...[&lat=..&lng=..][&kind=address] ──
-// lat/lng (optional) favor suggestions near a point, e.g. the caller's own
-// home when they type a neighbor's address. They are rounded to about a
+// lat/lng (optional) favor suggestions near a point, e.g. the caller's own home;
+// a typed street address lists the nearest first. They are rounded to about a
 // kilometer before they reach the cache key or the provider: a bias needs no
 // more, and the exact point stays here. kind=address (optional) keeps street
 // addresses only, for fields that hold a house number and street.
@@ -131,7 +131,8 @@ router.get('/autocomplete', optionalAuth, geocodeLimiter, async (req, res) => {
     // Back-compat: map NormalizedSuggestion → legacy shape so existing
     // clients that expect { place_id, label, center: [lng,lat], context, ... }
     // continue to work during the migration window.
-    const legacySuggestions = result.suggestions.map((s) => ({
+    const { nearestFirst } = require('../services/businessMap/suggest');
+    const legacySuggestions = nearestFirst(result.suggestions, { q, near }).map((s) => ({
       place_id: s.suggestion_id,
       label: s.label,
       center: s.center ? [s.center.lng, s.center.lat] : undefined,
@@ -471,7 +472,7 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
       return res.json(cached);
     }
 
-    const { placesToTag } = require('../services/businessMap/suggest');
+    const { placesToTag, nearestFirst } = require('../services/businessMap/suggest');
     const [named, mapbox, businesses] = await Promise.allSettled([
       hasProximity ? venues.searchVenues({ q, latitude: lat, longitude: lng }) : { places: [], attribution: null },
       geoProvider.searchPlaces(q, hasProximity ? { lat, lng, limit: 8 } : { limit: 8 }),
@@ -500,7 +501,8 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
       .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity));
     // A Mapbox point of interest the venues already list (same name, a few doors away) is shown once, and a
     // street address reads as one ("Address · Portland, Oregon 97205", a house icon), never like a venue.
-    const mapboxRows = (mapbox.status === 'fulfilled' ? mapbox.value.places : []).filter((place) => !(
+    const mapboxPlaces = nearestFirst(mapbox.status === 'fulfilled' ? mapbox.value.places : [], { q, near: hasProximity ? { lat, lng } : null });
+    const mapboxRows = mapboxPlaces.filter((place) => !(
       place.kind === 'poi' && venueRows.some((venue) => venue.name.toLowerCase() === String(place.name).toLowerCase()
         && metersApart(venue.center, place.center) < SAME_PLACE_M)))
       .map((place) => (place.kind === 'address' ? { ...place, category: 'Address', icon: 'address' } : place));

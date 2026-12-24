@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import ErrorState from '@/components/ui/ErrorState';
+import { connectionsQuery } from '@/lib/connections';
 import { queryKeys } from '@/lib/query-keys';
 import type { Relationship, ConnectionRequest, RelationshipUser } from '@pantopus/types';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
@@ -43,14 +44,7 @@ function ConnectionsPageContent() {
   // Fetch all 4 relationship collections in parallel via useQueries
   const [connectionsQ, pendingQ, sentQ, blockedQ] = useQueries({
     queries: [
-      {
-        queryKey: queryKeys.connections(),
-        queryFn: async (): Promise<Relationship[]> => {
-          const res = await api.relationships.getConnections();
-          return res.relationships || [];
-        },
-        staleTime: 30_000,
-      },
+      connectionsQuery(),
       {
         queryKey: queryKeys.connectionRequests('pending'),
         queryFn: async (): Promise<ConnectionRequest[]> => {

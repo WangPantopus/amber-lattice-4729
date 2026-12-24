@@ -13,6 +13,7 @@
 'use client';
 
 import {
+  keepPreviousData,
   useQuery,
   useInfiniteQuery,
   useMutation,
@@ -35,7 +36,6 @@ import type {
   MailItemDetailResponse,
   MailboxPaginatedResponse,
   VaultFolder,
-  VaultSearchResult,
   EarnWallet,
   WalletTransaction,
   OfferRedemption,
@@ -93,8 +93,6 @@ export const mailboxKeys = {
   vaultFolders: () => [...mailboxKeys.all, 'vault', 'folders'] as const,
   vaultFolderItems: (folderId: string, params?: Record<string, any>) =>
     [...mailboxKeys.all, 'vault', 'folder', folderId, params] as const,
-  vaultSearch: (query: string) =>
-    [...mailboxKeys.all, 'vault', 'search', query] as const,
 
   // Earn
   earnWallet: () => [...mailboxKeys.all, 'earn', 'wallet'] as const,
@@ -194,6 +192,7 @@ export function useCardRecipients(query: string) {
     queryKey: mailboxKeys.cardRecipients(q.toLowerCase()),
     queryFn: () => api.searchCardRecipients(q),
     enabled: q.length >= 2,
+    placeholderData: q.length >= 2 ? keepPreviousData : undefined,
     staleTime: STALE_30S,
   });
 }
@@ -468,6 +467,8 @@ export function useMailSearch(query: string) {
     initialPageParam: 0,
     getNextPageParam: (last) => (last.has_more ? last.next_offset : undefined),
     enabled: q.length >= 2,
+    // The last words' mail stays until the next words' is here.
+    placeholderData: q.length >= 2 ? keepPreviousData : undefined,
     staleTime: STALE_30S,
   });
 }
@@ -695,19 +696,6 @@ export function useVaultFolderItems(
     queryFn: () => api.getFolderItems(folderId, params),
     staleTime: STALE_1M,
     enabled: !!folderId,
-    ...options,
-  });
-}
-
-export function useVaultSearch(
-  query: string,
-  options?: Omit<UseQueryOptions<VaultSearchResult[], MailboxApiError>, 'queryKey' | 'queryFn'>,
-) {
-  return useQuery<VaultSearchResult[], MailboxApiError>({
-    queryKey: mailboxKeys.vaultSearch(query),
-    queryFn: () => api.searchVault(query),
-    staleTime: STALE_30S,
-    enabled: query.length >= 2,
     ...options,
   });
 }

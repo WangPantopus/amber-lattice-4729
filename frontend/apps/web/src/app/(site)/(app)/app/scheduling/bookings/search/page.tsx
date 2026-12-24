@@ -140,25 +140,32 @@ export default function BookingsSearchPage() {
       })
       .catch(() => {
         if (reqRef.current !== reqId) return;
+        setBookings([]);
         setPhase("error");
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, owner]);
 
+  // What the last filters found stays, dimmed, until the next answer; one on its way for them never lands.
   useEffect(() => {
+    setPhase("loading");
     const t = setTimeout(fetchBookings, 300);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      reqRef.current++;
+    };
   }, [fetchBookings]);
 
-  // Reflect filters into the URL for shareability (no history spam).
+  // Reflect filters into the URL for shareability (no history spam), once the typing pauses.
   useEffect(() => {
     const params = new URLSearchParams(key);
     new URLSearchParams(ownerQueryString(owner)).forEach((value, name) => {
       params.set(name, value);
     });
     const qs = params.toString();
-    router.replace(qs ? `?${qs}` : "?", { scroll: false });
-  }, [key, owner, router]);
+    const t = setTimeout(() => window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname), 300);
+    return () => clearTimeout(t);
+  }, [key, owner]);
 
   const activeCount = countActiveFilters(filters);
 
@@ -215,8 +222,8 @@ export default function BookingsSearchPage() {
             <input
               value={filters.q}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
-              placeholder="Search invitee name"
-              aria-label="Search invitee name"
+              placeholder="Search by name or email"
+              aria-label="Search by name or email"
               className="w-full bg-transparent py-2.5 text-sm text-app-text placeholder:text-app-text-muted focus:outline-none"
             />
           </div>
@@ -236,7 +243,7 @@ export default function BookingsSearchPage() {
         </div>
       </header>
 
-      {phase === "loading" && (
+      {phase === "loading" && bookings.length === 0 && (
         <div className="flex flex-col gap-2">
           {[0, 1, 2, 3].map((i) => (
             <ShimmerBlock key={i} className="h-[68px] rounded-2xl" />
@@ -269,8 +276,8 @@ export default function BookingsSearchPage() {
         />
       )}
 
-      {phase === "ready" && bookings.length > 0 && (
-        <div>
+      {phase !== "error" && bookings.length > 0 && (
+        <div className="kept-results" aria-busy={phase === "loading"}>
           <SectionOverline className="mb-2">
             {bookings.length} booking{bookings.length === 1 ? "" : "s"}
           </SectionOverline>
@@ -333,7 +340,6 @@ export default function BookingsSearchPage() {
           setFilters({
             q: "",
             status: "all",
-            scope: "all",
             eventTypeId: null,
             date: "all",
             from: null,

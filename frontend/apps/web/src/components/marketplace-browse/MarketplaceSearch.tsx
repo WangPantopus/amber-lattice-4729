@@ -77,6 +77,7 @@ export default function MarketplaceSearch({
       setSuggestions({ titles: [], categories: [] });
       return;
     }
+    let cancelled = false;
     debounceRef.current = setTimeout(async () => {
       try {
         const params: { q: string; lat?: number; lng?: number; limit?: number } = { q, limit: 6 };
@@ -85,12 +86,14 @@ export default function MarketplaceSearch({
           params.lng = userLocation.longitude;
         }
         const result = await api.listings.autocompleteListings(params);
+        if (cancelled) return;
         setSuggestions({ titles: result.titles || [], categories: result.categories || [] });
       } catch {
-        setSuggestions({ titles: [], categories: [] });
+        if (!cancelled) setSuggestions({ titles: [], categories: [] });
       }
     }, 200);
     return () => {
+      cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [value, userLocation]);

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as api from '@pantopus/api';
 import AddressAutocomplete from './AddressAutocomplete';
+import { useMyHomeCenter } from '@/lib/myHomes';
 import type { Home } from '@pantopus/types';
 
 // Normalized payload the Gig create route expects.
@@ -90,6 +91,7 @@ export default function LocationPicker({ value, onChange, className }: Props) {
     return value.mode === 'home' ? 'home' : value.mode === 'current' ? 'current' : 'address';
   });
 
+  const homeCenter = useMyHomeCenter();
   const [homes, setHomes] = useState<Home[]>([]);
   const [homesLoading, setHomesLoading] = useState(false);
   const [homesError, setHomesError] = useState('');
@@ -278,7 +280,7 @@ export default function LocationPicker({ value, onChange, className }: Props) {
     setEditGeoError('');
 
     try {
-      const data = await api.geo.autocomplete(editedAddress.trim());
+      const data = await api.geo.autocomplete(editedAddress.trim(), { near: value ? { lat: value.latitude, lng: value.longitude } : null, streetOnly: true });
       const best = (data?.suggestions || [])[0];
 
       if (!best?.center) {
@@ -423,6 +425,8 @@ export default function LocationPicker({ value, onChange, className }: Props) {
             value={customText}
             onChange={setCustomText}
             onSelectNormalized={selectCustomNormalized}
+            near={homeCenter}
+            streetOnly
             placeholder="123 Main St"
           />
 

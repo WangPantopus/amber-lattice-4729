@@ -28,12 +28,14 @@ const {
 } = require('../../utils/homeMailAccess');
 const mailDelivery = require('../mailDelivery');
 const mailPiece = require('../mailPiece');
+const mailSearch = require('../mailSearch');
 const holidayCards = require('../holidayCards');
 const mailEnclosures = require('../mailEnclosures');
 const mailObjects = require('../mailObjectStorage');
 const { attachInvoices } = require('../invoiceBills');
 const { loadChatPeople } = require('../chatPeople');
 const { presentMailSender, nameMailSenders } = require('../../utils/mailSenderView');
+const { holdsWord } = require('../../utils/typedWords');
 const { OTHERS_WORDS, isUuid, clip, dayLabel, todayIn, zoneOr } = require('./assistantKit');
 
 const LIST_MAX = 15;
@@ -271,9 +273,7 @@ const LIST_SELECT = [
 ].join(', ');
 const ITEM_SELECT = `${LIST_SELECT}, content, object_id`;
 
-// What the search matches (SEARCH_FIELDS, routes/mailboxV2.js:507), and its page limit (SEARCH_MAX_PAGES).
-const SEARCH_FIELDS = ['subject', 'display_title', 'sender_display', 'sender_business_name', 'preview_text', 'content',
-  'mail_extracted->>summary'];
+// The Mail tab search's page limit (SEARCH_MAX_PAGES, routes/mailboxV2.js); what it matches is services/mailSearch.js.
 const SEARCH_MAX_PAGES = 10;
 
 /**
@@ -283,22 +283,8 @@ const SEARCH_MAX_PAGES = 10;
 function searchTerms(query) {
   const text = query.normalize('NFKC').replace(/[\u0000-\u001f]/g, ' ').trim();
   if (text.length > 100) return { error: 'Search for 100 characters or fewer.' };
-  const terms = [...new Set(text.toLowerCase().split(/\s+/)
-    .map((t) => t.replace(/[^\p{L}\p{N}$.@'&-]/gu, '').replace(/^[.'&-]+|[.'&-]+$/g, ''))
-    .filter((t) => t.length > 0))].slice(0, 6);
+  const terms = mailSearch.typedWords(text);
   return terms.length ? { terms } : { error: 'Search with letters or numbers.' };
-}
-
-// The search's own check after naming senders (routes/mailboxV2.js:547): a letter a person sent matches only
-// by the name they show now, never one they no longer show.
-const matchesNow = (item, term) => [item.sender_display, item.sender_business_name && !item.sender_user_id ? item.sender_business_name : null,
-  item.subject, item.display_title, item.preview_text, item.content, item.mail_extracted?.summary]
-  .some((value) => typeof value === 'string' && value.toLowerCase().includes(term));
-
-// An English stem the plain check can't see (matchesStem, routes/mailboxV2.js:586).
-function matchesStem(item, term) {
-  const stem = term.slice(0, Math.max(4, Math.min(5, term.length)));
-  return typeof item.content === 'string' && new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(item.content);
 }
 
 /**
@@ -345,9 +331,7 @@ function receivedQuery({ userId, homeIds, drawer, tab, terms, unreadOnly, dueBy 
     // Due and still waiting: in the box, as the Counter keeps it (filed or archived pieces are done).
     if (!tab) query = query.in('lifecycle', ['delivered', 'opened']).eq('archived', false);
   }
-  for (const term of terms) {
-    query = query.or([...SEARCH_FIELDS.map((field) => `${field}.ilike.*${term}*`), `content.wfts(english).${term}`].join(','));
-  }
+  query = mailSearch.holding(query, terms);
 
   // The Counter soonest due first, undated last; every list then newest delivery first (routes/mailboxV2.js:405-409).
   if (tab === 'counter' || dueBy) query = query.order('due_date', { ascending: true, nullsFirst: false });
@@ -378,8 +362,7 @@ async function listReceived(options, userId) {
     count = result.count || 0;
     nextOffset += found.length;
     const named = await nameMailSenders(found, userId);
-    kept = named.filter((item) => (item.sender_user_id
-      ? options.terms.every((term) => matchesNow(item, term) || matchesStem(item, term)) : true));
+    kept = named.filter((item) => mailSearch.stillHolds(item, options.terms));
     excluded += named.length - kept.length;
     if (!found.length) break;
     pages += 1;
@@ -612,8 +595,8 @@ async function findSent(filters, ctx) {
   if (words.length) {
     matched = matched.filter(({ mail, name }) => {
       const text = [mail.subject, mail.display_title, name.toName, holidayCards.cardView(mail)?.caption]
-        .filter((value) => typeof value === 'string').join(' ').toLowerCase();
-      return words.every((word) => text.includes(word));
+        .filter((value) => typeof value === 'string');
+      return words.every((word) => holdsWord(text, word));
     });
   }
   const page = matched.slice(0, LIST_MAX);

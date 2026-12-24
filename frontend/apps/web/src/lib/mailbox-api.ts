@@ -23,7 +23,6 @@ import type {
   MailItemDetailResponse,
   MailboxPaginatedResponse,
   VaultFolder,
-  VaultSearchResult,
   EarnWallet,
   WalletTransaction,
   OfferRedemption,
@@ -506,17 +505,6 @@ export async function getFolderItems(
       page,
       has_more: page * limit < res.total,
     };
-  });
-}
-
-export async function searchVault(query: string): Promise<VaultSearchResult[]> {
-  return call(async () => {
-    const res = await get<{
-      results: VaultSearchResult[];
-      total: number;
-      query: string;
-    }>('/api/mailbox/v2/p2/vault/search', { q: query });
-    return res.results;
   });
 }
 
