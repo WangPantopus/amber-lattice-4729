@@ -21,6 +21,7 @@ const mailPiece = require('../services/mailPiece');
 const cardTravel = require('../services/cardTravel');
 const holidayCards = require('../services/holidayCards');
 const cardMedia = require('../services/holidayCardMedia');
+const mailSearch = require('../services/mailSearch');
 const mailSummaries = require('../services/mailSummaries');
 const mailVault = require('../services/mailVault');
 const mailEnclosures = require('../services/mailEnclosures');
@@ -517,11 +518,9 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
 
 // GET /api/mailbox/v2/search?q=&limit=&offset= — Search everything this person can read (Mail tab, SRV-3): their
 // own mail, their proven Homes' mail and Biz, including filed and archived pieces; never a piece still waiting for
-// its round, deleted or shredded. Every word must match the sender, subject, letter text (full text, English stems),
-// its title, preview or "Pantopus read this for you". Rows are pieces like the drawer lists'. The words searched are
+// its round, deleted or shredded. Every word must match the sender, subject, letter text,
+// its title, preview or "Pantopus read this for you" (services/mailSearch.js). Rows are pieces like the drawer lists'. The words searched are
 // never logged or stored.
-const SEARCH_FIELDS = ['subject', 'display_title', 'sender_display', 'sender_business_name', 'preview_text', 'content',
-  'mail_extracted->>summary'];
 // Pages one search reads while every match on them is left out (a search for someone's old name would otherwise read
 // the whole mailbox in one request); the answer's nextOffset lets the app go on from there.
 const SEARCH_MAX_PAGES = 10;
@@ -534,10 +533,7 @@ router.get('/search', verifyToken, async (req, res) => {
     if (req.query.scope !== undefined && req.query.scope !== 'vault') {
       return res.status(400).json({ error: 'Choose a valid mail search scope.', code: 'MAIL_SEARCH_INVALID' });
     }
-    // Words of letters, digits and a few signs ($84.00, a@b): nothing PostgREST would read as syntax.
-    const terms = [...new Set(text.toLowerCase().split(/\s+/)
-      .map((t) => t.replace(/[^\p{L}\p{N}$.@'&-]/gu, '').replace(/^[.'&-]+|[.'&-]+$/g, ''))
-      .filter((t) => t.length > 0))].slice(0, 6);
+    const terms = mailSearch.typedWords(text);
     if (!terms.length) return res.status(400).json({ error: 'Search with letters or numbers.', code: 'MAIL_SEARCH_INVALID' });
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
@@ -555,14 +551,7 @@ router.get('/search', verifyToken, async (req, res) => {
       .is('deleted_at', null));
     // Filter before paging: newer Incoming matches must not hide older saved letters.
     if (req.query.scope === 'vault') query = query.or('lifecycle.eq.filed,archived.eq.true');
-    for (const term of terms) {
-      query = query.or([...SEARCH_FIELDS.map((field) => `${field}.ilike.*${term}*`), `content.wfts(english).${term}`].join(','));
-    }
-    // Each sender as neighbors see them now (their Local Profile): a letter only the name stored when it came
-    // matched is left out, so no one finds a sender by a name they no longer show.
-    const matches = (item, term) => [item.sender_display, item.sender_business_name && !item.sender_user_id ? item.sender_business_name : null,
-      item.subject, item.display_title, item.preview_text, item.content, item.mail_extracted?.summary]
-      .some((value) => typeof value === 'string' && value.toLowerCase().includes(term));
+    query = mailSearch.holding(query, terms);
     let kept = [], nextOffset = offset, count = 0, excluded = 0, pages = 0;
     query = query.order('delivered_at', { ascending: false }).order('id', { ascending: false });
     do {
@@ -576,8 +565,7 @@ router.get('/search', verifyToken, async (req, res) => {
       count = result.count || 0;
       nextOffset += found.length;
       const named = await nameMailSenders(found, userId);
-      kept = named.filter((item) => item.sender_user_id
-        ? terms.every((term) => matches(item, term) || matchesStem(item, term)) : true);
+      kept = named.filter((item) => mailSearch.stillHolds(item, terms));
       excluded += named.length - kept.length;
       if (!found.length) break;
       pages += 1;
@@ -596,13 +584,6 @@ router.get('/search', verifyToken, async (req, res) => {
     return res.status(500).json({ error: "Couldn't search your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
   }
 });
-
-// A full-text match the plain check above can't see (an English stem: "holds" for "hold"): the letter text has a word
-// starting with the term's first five letters.
-function matchesStem(item, term) {
-  const stem = term.slice(0, Math.max(4, Math.min(5, term.length)));
-  return typeof item.content === 'string' && new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(item.content);
-}
 
 // A bundle's pieces this person may read (SRV-5): delivered, newest first, as the lists show them.
 async function bundlePieces(bundleId, userId, timeZone) {

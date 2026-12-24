@@ -44,6 +44,7 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { namesHold } = require('../utils/typedWords');
 const shared = require('../services/businessMoney/shared');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const invoiceSending = require('../services/businessMoney/invoices');
@@ -279,7 +280,7 @@ router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
     const userId = req.user.id;
     if (!(await actingFor(req, res, 'finance.manage'))) return;
 
-    const query = String(req.query.q || '').trim().slice(0, 80).toLowerCase();
+    const query = String(req.query.q || '').trim().slice(0, 80);
     const relationById = await knownInvoiceRecipients(businessId, userId);
     const { blockedUserIds } = require('../services/blockService');
     const [crewBlocks, senderBlocks] = await Promise.all([blockedUserIds(businessId), blockedUserIds(userId)]);
@@ -304,7 +305,7 @@ router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
       .map((id) => byId.get(id))
       .filter((u) => u && u.account_type !== 'business')
       .map((u) => chatPersonRow(u, named))
-      .filter((u) => !query || (u.name || '').toLowerCase().includes(query) || (u.username || '').toLowerCase().includes(query))
+      .filter((u) => !query || namesHold([u.name, u.username], query))
       .slice(0, INVOICE_RECIPIENT_RESULT_LIMIT)
       .map((u) => ({
         id: u.id,

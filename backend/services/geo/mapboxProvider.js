@@ -72,7 +72,8 @@ function providerIdFromSuggestionId(suggestionId) {
 function featureToNormalized(f, source, mode) {
   const ctx = f.context || [];
   const postcode = findCtx(ctx, 'postcode')?.text || '';
-  const place = findCtx(ctx, 'place')?.text || '';
+  // A town's own name isn't in its context.
+  const place = findCtx(ctx, 'place')?.text || (['place', 'locality'].includes(featureKind(f)) ? f.text : '') || '';
   const region = findCtx(ctx, 'region')?.text || '';
   const regionShort = findCtx(ctx, 'region')?.short_code || '';
 

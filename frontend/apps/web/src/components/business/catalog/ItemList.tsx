@@ -5,6 +5,7 @@ import * as api from '@pantopus/api';
 import type { CatalogCategory, CatalogItem } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { matchesTyped } from '@/lib/searchText';
 import { priceLine } from '@/components/businessMap/format';
 import { kindLabel } from '../shared/catalogItemForm';
 import { useSellingLocations } from '../shared/SoldAt';
@@ -70,14 +71,11 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   const categoryName = useMemo(() => new Map(categories.map((row) => [row.id, row.name])), [categories]);
   const source = archived.shown ? archived.items : items;
   const shown = useMemo(() => {
-    const wanted = words.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return source.filter((item) => {
       if ((showing === 'active' || showing === 'draft') && item.status !== showing) return false;
       if (showing === 'sold_out' && !(item.is_orderable && item.in_stock === false)) return false;
       if (category && (item.category_id || 'none') !== category) return false;
-      if (!wanted.length) return true;
-      const said = `${item.name} ${item.description ?? ''} ${categoryName.get(item.category_id ?? '') ?? ''} ${kindLabel(item.kind)} ${(item.tags ?? []).join(' ')}`.toLowerCase();
-      return wanted.every((word) => said.includes(word));
+      return matchesTyped(words, item.name, item.description, categoryName.get(item.category_id ?? ''), kindLabel(item.kind), ...(item.tags ?? []));
     });
   }, [source, showing, category, words, categoryName]);
 

@@ -10,7 +10,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { geo, moments, penNames, posts as postsApi, upload } from '@pantopus/api';
 import { post } from '@pantopus/api/client';
 import type { Audience, Background, Hours, Location, Moment, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
@@ -51,6 +51,7 @@ import {
 import { readCaptureMetadata, type CaptureMetadata } from '@/components/feed/composer/mediaLocation';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { withFreshFix } from '@/lib/freshPostFix';
+import { searchFailedText } from '@/lib/searchText';
 import MomentCamera, { type CameraCapture } from '@/components/moments/MomentCamera';
 import { blankArt, edited, inks, type Artwork, type Stroke } from '@/components/moments/momentArtwork';
 import { offPicture, stageFrame } from './frame';
@@ -325,6 +326,7 @@ export default function Studio({
     [locError, setLocError] = useState('');
   const [venue, setVenue] = useState(''),
     [venueTerm, setVenueTerm] = useState(''),
+    [foundVenues, setFoundVenues] = useState<geo.GeoPlace[]>([]),
     [search, setSearch] = useState('');
   const [height, setHeight] = useState(false),
     [weather, setWeather] = useState(false),
@@ -1148,18 +1150,21 @@ export default function Studio({
     setPicked(kind);
   }
   useEffect(() => {
-    const t = setTimeout(() => setSearch(venueTerm.trim()), 300);
+    const t = setTimeout(() => setSearch(venueTerm.trim()), venueTerm.trim() ? 300 : 0);
     return () => clearTimeout(t);
   }, [venueTerm]);
   const venues = useQuery({
-    queryKey: ['moments', 'venues', account, point?.latitude, point?.longitude, search],
+    queryKey: ['moments', 'venues', account, point?.latitude, point?.longitude, search.length >= 2 ? search : ''],
     enabled: placement === 'place' && !!point,
     queryFn: ({ signal }) =>
       search.length >= 2 ? geo.searchPlaces(search, point, signal) : geo.nearbyPlaces(point!.latitude, point!.longitude, signal),
     retry: false,
     staleTime: 30000,
+    // The last places stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
-  const pickedVenue = venues.data?.places.find((v) => v.place_id === venue);
+  // A place found by name is kept once picked: the box is emptied then, and the nearby list may not hold it.
+  const pickedVenue = [...(venues.data?.places ?? []), ...foundVenues].find((v) => v.place_id === venue);
   const shownPoint = area
     ? p?.area
     : placement === 'place' && pickedVenue
@@ -1172,6 +1177,13 @@ export default function Studio({
         point &&
         distance(point, { latitude: v.center.lat, longitude: v.center.lng }) <= (p?.pick_within_m || 0),
     ) || [];
+  const venueTyped = venueTerm.trim();
+  const venueLooking = venueTyped !== search || venues.isPending || venues.isPlaceholderData;
+  function pickFound(place: geo.GeoPlace) {
+    setFoundVenues((was) => [...was.filter((v) => v.place_id !== place.place_id), place]);
+    setVenue(place.place_id!);
+    setVenueTerm('');
+  }
   // At home with the Sky on, the Moment shows as the area: say why the first time only.
   useEffect(() => {
     if (!(p?.at_home && p.sky) || noPlace || mode === 'none') return;
@@ -1770,7 +1782,7 @@ export default function Studio({
   // choice can still stand after a new location fix at home, where the suggestion is only the venue beside it.
   const pinnedPlace =
     placement === 'place'
-      ? (venue && (p?.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name)) || (p?.at_home ? null : p?.place?.label) || null
+      ? (venue && (p?.places.find((v) => v.key === venue)?.label || pickedVenue?.name)) || (p?.at_home ? null : p?.place?.label) || null
       : null;
   const sentPlace = (() => {
     if (pinnedPlace) return pinnedPlace;
@@ -2038,7 +2050,7 @@ export default function Studio({
 
   const placeName =
     placement === 'place'
-      ? (venue && (p?.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name)) ||
+      ? (venue && (p?.places.find((v) => v.key === venue)?.label || pickedVenue?.name)) ||
         p?.place?.label
       : area || underPenName
         ? p?.area?.label || p?.area_label
@@ -2325,23 +2337,60 @@ export default function Studio({
             <>
               <label className="st-field">
                 Place nearby
-                <input value={venueTerm} onChange={(e) => setVenueTerm(e.target.value)} placeholder="Search places nearby" />
+                <input
+                  value={venueTerm}
+                  onChange={(e) => setVenueTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || !venueTyped) return;
+                    e.preventDefault();
+                    if (!venueLooking && nearby.length) pickFound(nearby[0]);
+                  }}
+                  placeholder="Search places nearby"
+                />
               </label>
-              <select aria-label="Pin location" value={venue} onChange={(e) => setVenue(e.target.value)}>
-                <option value="">{p?.place?.label || 'Suggested place'}</option>
-                {p?.places
-                  .filter((v) => v.key.startsWith('v_'))
-                  .map((v) => (
-                    <option key={v.key} value={v.key}>
-                      {v.label}
+              {venueTyped &&
+                (venues.isError ? (
+                  <p className="st-note" role="alert">
+                    {searchFailedText(venues.error, 'Couldn’t search places.')}
+                    <button type="button" className="st-found-again" onClick={() => void venues.refetch()}>
+                      Try again
+                    </button>
+                  </p>
+                ) : venueTyped.length < 2 ? (
+                  <p className="st-note">Type two letters or more.</p>
+                ) : nearby.length ? (
+                  <ul className="st-found kept-results" aria-label="Places found" aria-busy={venueLooking}>
+                    {nearby.map((v) => (
+                      <li key={v.place_id}>
+                        <button type="button" onClick={() => pickFound(v)}>
+                          <strong>{v.name}</strong>
+                          {(v.category || v.address) && <small>{[v.category, v.address].filter(Boolean).join(' · ')}</small>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="st-note" role="status">
+                    {venueLooking ? 'Searching…' : 'No place by that name close enough to pin. Try another name.'}
+                  </p>
+                ))}
+              {!venueTyped && (
+                <select aria-label="Pin location" value={venue} onChange={(e) => setVenue(e.target.value)}>
+                  <option value="">{p?.place?.label || 'Suggested place'}</option>
+                  {p?.places
+                    .filter((v) => v.key.startsWith('v_'))
+                    .map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.label}
+                      </option>
+                    ))}
+                  {[...nearby, ...(pickedVenue && !nearby.some((v) => v.place_id === venue) ? [pickedVenue] : [])].map((v) => (
+                    <option key={v.place_id} value={v.place_id!}>
+                      {v.name}
                     </option>
                   ))}
-                {nearby.map((v) => (
-                  <option key={v.place_id} value={v.place_id!}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
+                </select>
+              )}
               {venues.data?.attribution && <small>{venues.data.attribution}</small>}
             </>
           )}

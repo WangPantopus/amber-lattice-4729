@@ -594,6 +594,8 @@ export default function EditProfilePage() {
                   }}
                   placeholder="123 Main St"
                   near={homeCenter}
+                  streetOnly
+                  quietUntilTyped
                   inputClassName="w-full px-4 py-2 border border-app-strong rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 text-app bg-surface"
                 />
                 {fieldErrors.address ? <p className={fieldErrorClass}>{fieldErrors.address}</p> : null}

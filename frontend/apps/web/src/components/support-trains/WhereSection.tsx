@@ -242,6 +242,7 @@ export default function WhereSection({
             value={addressQuery}
             onChange={setAddressQuery}
             near={homeCenter}
+            streetOnly
             onSelectNormalized={(n) => {
               if (n.latitude == null || n.longitude == null) return;
               onResolvedLocationChange({

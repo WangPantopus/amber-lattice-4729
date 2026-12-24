@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
+import { matchesTyped } from '@/lib/searchText';
 import { BID_STATUS } from '@/components/statusColors';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -66,14 +67,7 @@ export default function OffersPage() {
   const items = tab === 'received' ? received : sent;
   const filtered = items.filter(o => {
     if (filter !== 'all' && o.status !== filter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const title = (o.gig?.title || '').toLowerCase();
-      const msg = (o.message || '').toLowerCase();
-      const name = (o.bidder?.displayName || o.bidder?.name || o.bidder?.username || '').toLowerCase();
-      if (!title.includes(q) && !msg.includes(q) && !name.includes(q)) return false;
-    }
-    return true;
+    return matchesTyped(search, o.gig?.title, o.message, o.bidder?.displayName || o.bidder?.name || o.bidder?.username);
   });
 
   const recvPending = received.filter(o => o.status === 'pending').length;
