@@ -1932,8 +1932,10 @@ public struct HubTabRoot: View {
         // mount task in the same frame. Never push that stale value twice.
         guard let pending, pending == router.pending(in: rootTabs.sceneID),
               Self.ownsDeepLink(pending, tab: owningTab) else { return }
-        // A business's link waits until the person's businesses are known; one of theirs is Business Mode's.
-        if let id = pending.businessLinkId, !rootTabs.businessesKnown || rootTabs.ownBusinessIds.contains(id) { return }
+        // A business's link waits until the person's businesses are known; one of theirs is Business Mode's, but for a chat's
+        // card: Back from its screen is the chat, with nothing put under it.
+        let fromChat = router.pendingFromChat
+        if !fromChat, let id = pending.businessLinkId, !rootTabs.businessesKnown || rootTabs.ownBusinessIds.contains(id) { return }
         // Mailbox is off for launch: a mailbox link or mail push opens the
         // "not in the app yet" placeholder (the mailbox root's launch scope).
         if pending.opensMailbox, !LaunchFeatures.mailbox {
@@ -2057,7 +2059,7 @@ public struct HubTabRoot: View {
             // their shortcut to the queue. The list goes under a link
             // opened from the stack root, so Back has somewhere known to
             // land; opened from a screen (Notifications), Back returns there.
-            if path.isEmpty { path.append(.supportTrains) }
+            if path.isEmpty, !fromChat { path.append(.supportTrains) }
             if !id.isEmpty {
                 path.append(.supportTrainDetail(supportTrainId: id))
             }
@@ -2230,7 +2232,7 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .businessOrders(businessId, orderId):
             // An order notice: the owner view underneath, so Back lands on the business.
-            path.append(.businessOwner(businessId: businessId))
+            if !fromChat { path.append(.businessOwner(businessId: businessId)) }
             path.append(.businessOrders(businessId: businessId, orderId: orderId))
             _ = router.consume()
         default:

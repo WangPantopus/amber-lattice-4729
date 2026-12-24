@@ -2,8 +2,8 @@
 //  ChatOpenings.swift
 //  Pantopus
 //
-//  What opens out of a conversation: its cards, and a plan's or a Moment's link in its words. A Moment plays over the
-//  conversation, so closing it is back in the chat; a plan opens in Plans, where Back returns to the chat
+//  What opens out of a conversation: its cards, and a link in its words to a thing that has a card. A Moment plays over the
+//  conversation, so closing it is back in the chat; anything else opens in its tab, where Back returns to the chat
 //  (`ChatReturn`).
 //
 
@@ -21,8 +21,8 @@ struct ChatOpenings: ViewModifier {
         return content
             .environment(\.chatItems, handlers)
             .environment(\.openURL, OpenURLAction { url in
-                // Anyone's link opens as a web page; Pantopus's own page of a plan or a Moment opens as its card does.
-                guard opensLinks, CheckoutLinks.isOurs(url), Self.isPlanOrMoment(url) else {
+                // Anyone's link opens as a web page; Pantopus's own page of a thing with a card opens as its card does.
+                guard opensLinks, CheckoutLinks.isOurs(url), Self.hasCard(url) else {
                     return CheckoutLinks.open(url) ? .handled : .systemAction
                 }
                 open(url.absoluteString)
@@ -33,19 +33,19 @@ struct ChatOpenings: ViewModifier {
     }
 
     private func open(_ path: String) {
-        if let url = URL(string: DeepLinkRouter.normalizeIncoming(path)),
-           case let .moment(id) = DeepLinkRouter.shared.resolve(url: url) {
-            moment = id
-        } else {
-            handlers.open(path)
+        guard let url = URL(string: DeepLinkRouter.normalizeIncoming(path)) else { return }
+        switch DeepLinkRouter.shared.resolve(url: url) {
+        case let .moment(id): moment = id
+        // A page the app has no screen for (a time poll's): on the web.
+        case .unknown: URL(string: InviteLinks.publicPageURLString(path: path)).map { UIApplication.shared.open($0) }
+        default: handlers.open(path)
         }
     }
 
-    private static func isPlanOrMoment(_ url: URL) -> Bool {
-        switch DeepLinkRouter.shared.resolve(url: url) {
-        case .plan, .moment: true
-        default: false
-        }
+    private static func hasCard(_ url: URL) -> Bool {
+        let destination = DeepLinkRouter.shared.resolve(url: url)
+        if case .moment = destination { return true }
+        return destination.tabFromChat != nil && destination.isAvailableAtLaunch
     }
 }
 

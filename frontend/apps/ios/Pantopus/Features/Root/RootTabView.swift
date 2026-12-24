@@ -214,7 +214,7 @@ public final class RootTabModel {
             if selected == .messages, oldValue != .messages { messagesReturnTab = oldValue }
             // Another tab opened from there: Back is that tab's own.
             if selected != .place, selected != .messages { placeReturn = nil }
-            if selected != .plans { chatReturn = nil }
+            if let back = chatReturn, selected != back.opensIn { chatReturn = nil }
         }
     }
 
@@ -222,10 +222,10 @@ public final class RootTabModel {
     /// Back from it returns there (`PlaceReturn.swift`).
     var placeReturn: PlaceReturn?
 
-    /// The chat the open plan came from: Back from the plan returns there (`ChatReturn.swift`).
+    /// The chat whose card opened what shows: Back from it returns there (`ChatReturn.swift`).
     var chatReturn: ChatReturn?
-    /// The plan about to open goes on top of the chat it was tapped in, on the Plans tab's own stack.
-    var planOpensOverChat = false
+    /// The tab about to open a card's screen on top of the chat it was tapped in, on that tab's own stack.
+    var cardOpensOnTop: RootTab?
 
     /// The tab Messages was opened from: it stays lit on the bar while
     /// Messages shows, and Messages' Back returns to it.
@@ -412,8 +412,8 @@ public final class RootTabModel {
         selected = messagesReturnTab == .messages ? .place : messagesReturnTab
     }
 
-    /// The tab the bar lights: while Messages shows, the one it was opened from; in Business Mode a plan opened from a
-    /// chat keeps the tab that was lit under the chat.
+    /// The tab the bar lights: while Messages shows, the one it was opened from; in Business Mode what a chat's card
+    /// opened keeps the tab that was lit under the chat.
     var barSelection: RootTab {
         if businessMode != nil, let chatReturn { return chatReturn.underneath }
         return selected == .messages ? messagesReturnTab : selected
@@ -433,7 +433,7 @@ public final class RootTabModel {
         return RootTab.barTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
     }
 
-    /// A tab of Personal's own is on screen: not Messages or a plan opened from a chat, which show over a business's tabs.
+    /// A tab of Personal's own is on screen: not Messages or what a chat's card opened, which show over a business's tabs.
     var showsPersonalTab: Bool {
         !selected.isBusinessTab && selected != .messages && chatReturn == nil
     }
@@ -1238,9 +1238,10 @@ extension RootTabView {
     func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == pendingLink else { return }
         guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
+        let fromChat = router.pendingFromChat
         dispatchLink(pending)
         guard !pending.opensOverTabs, model.selected != .messages else { return }
-        if pending.isBusinessLink { drawerModel.stayPersonalForNow() } else { openedLink = true }
+        if !pending.isBusinessLink { openedLink = true } else if !fromChat { drawerModel.stayPersonalForNow() }
     }
 
     /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
@@ -1257,7 +1258,8 @@ extension RootTabView {
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
     /// Mode on the tab and sub-tab it is about, with the screen it names on top (NAV-6); any other opens as before.
     func opensInBusinessMode(_ pending: DeepLinkRouter.Destination) -> Bool {
-        guard let request = Self.businessLink(pending),
+        // A chat's card opens over the chat's own tabs, and Back returns to the chat.
+        guard !router.pendingFromChat, let request = Self.businessLink(pending),
               let target = drawerModel.businesses.first(where: { $0.id == request.businessId }) else { return false }
         _ = router.consume()
         // Business Mode would open hidden under what sits above the tabs.
@@ -1504,8 +1506,8 @@ extension RootTabView {
                 openingIsOver = true
                 businessesAreKnown()
             }
-            // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab. A plan from a
-            // chat only shows over the business's tabs, as the chat does.
+            // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab. What a
+            // chat's card opened only shows over the business's tabs, as the chat does.
             .onChange(of: model.showsPersonalTab) { _, personal in
                 guard model.businessMode != nil, personal else { return }
                 model.businessMode = nil
@@ -1630,7 +1632,6 @@ extension RootTabView {
         // The person chose where to go: Back from a new account's first plan is the Plans tab's own again.
         PlanFirstOpen.shared.forget()
         model.forgetPlaceReturn()
-        model.chatReturn = nil
         guard tab == model.selected else {
             model.selected = tab
             return
@@ -1773,7 +1774,7 @@ public struct TodayTabRoot: View {
             briefingKind = nil
             showsNotificationSettings = false
             systemSheet = nil
-            TodayStoryLinks.shared.open(key)
+            TodayStoryLinks.shared.open(key, fromChat: rootTabs.opensChatStory())
             _ = router.consume()
         default:
             break

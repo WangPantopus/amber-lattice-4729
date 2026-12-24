@@ -362,7 +362,7 @@ extension DeepLinkRouter {
     }
 }
 
-extension DeepLinkRouter.Destination {
+private extension DeepLinkRouter.Destination {
     var isPlan: Bool {
         if case .plan = self { true } else { false }
     }

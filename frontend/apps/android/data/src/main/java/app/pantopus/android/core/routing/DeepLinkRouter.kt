@@ -653,7 +653,7 @@ object DeepLinkRouter {
     var pendingFromOutside: Boolean = false
         private set
 
-    /** True while [pending] was tapped in a chat: a plan or a Moment opens over the chat, so Back returns there. */
+    /** True while [pending] was tapped in a chat: its screen opens over the chat, so Back returns there. */
     @Volatile
     var pendingFromChat: Boolean = false
         private set
@@ -839,14 +839,23 @@ object DeepLinkRouter {
     /** Receive a payload path through the same resolver as full URL links. */
     fun handle(path: String) = arrive(path, fromOutside = false)
 
-    /** [handle] for a card or a link tapped in a chat: Back from a plan or a Moment returns to the chat. */
+    /** [handle] for a card or a link tapped in a chat: Back from its screen returns to the chat. */
     fun handleFromChat(path: String) = arrive(path, fromOutside = false, fromChat = true)
 
-    /** Whether [url], a link in a message, is Pantopus's own page of a plan or a Moment. */
-    fun isPlanOrMomentPage(url: String): Boolean {
+    /** Whether [url], a link in a message, is Pantopus's own page of a thing a chat has a card of. */
+    fun hasChatCard(url: String): Boolean {
         val page = OWN_PAGE.matchEntire(url) ?: return false
         val destination = resolveString(page.value)
-        return destination is Destination.Plan || destination is Destination.Moment
+        return isLaunchAvailable(destination) &&
+            when (destination) {
+                is Destination.Plan, is Destination.Moment, is Destination.Post, is Destination.AroundStory,
+                is Destination.BusinessProfile, is Destination.BusinessPage, is Destination.User, is Destination.BeaconProfile,
+                is Destination.SupportTrain, is Destination.Gig, is Destination.Listing, is Destination.Order,
+                is Destination.BusinessOrder, is Destination.BookingDetail, Destination.MyBookings,
+                is Destination.HomeDetail, is Destination.HomeDashboard,
+                -> true
+                else -> false
+            }
     }
 
     private val OWN_PAGE = Regex("""https://((www|staging)\.)?pantopus\.(com|app)/.*""", RegexOption.IGNORE_CASE)

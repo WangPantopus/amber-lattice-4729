@@ -24,9 +24,10 @@ final class TodayStoryLinks {
 
     private init() {}
 
-    func open(_ key: String) {
+    /// `fromChat`: tapped in a chat, where Back from the reader returns.
+    func open(_ key: String, fromChat: Bool = false) {
         count += 1
-        request = TodayStoryLinkRequest(key: key, count: count)
+        request = TodayStoryLinkRequest(key: key, count: count, fromChat: fromChat)
     }
 
     /// Today took the link.
@@ -118,6 +119,7 @@ enum AroundYouStoryProbe {
 struct TodayStoryLinkRequest: Hashable, Identifiable {
     let key: String
     let count: Int
+    var fromChat = false
 
     var id: Int {
         count
