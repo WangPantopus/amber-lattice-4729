@@ -227,19 +227,29 @@ struct ProfileShelfBlock: View {
     /// for any word. Set as it is: `scaledFont` grows a smaller size by another system style, past what's measured here.
     private var captionSize: CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
-        let plain = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 12, compatibleWith: traits))
-        guard captionsWidth > 0, typeSize < .xxLarge else { return plain.pointSize }
+        var size = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 12, compatibleWith: traits)
+        guard captionsWidth > 0, typeSize < .xxLarge else { return size }
+        let place = (captionsWidth - 4 * CGFloat(objects.count - 1)) / CGFloat(objects.count) - 1
+        // Measured again at each smaller size: the serif is drawn wider for its size as it shrinks.
+        for _ in 0..<3 {
+            let longest = longestWord(at: size)
+            guard longest > place else { break }
+            size *= place / longest
+        }
+        return max(10, size)
+    }
+
+    /// How wide the captions' longest word is at this size.
+    private func longestWord(at size: CGFloat) -> CGFloat {
+        let plain = UIFont.systemFont(ofSize: size)
         let italic = plain.fontDescriptor.withDesign(.serif)?.withSymbolicTraits(.traitItalic)
-        let serif = UIFont(descriptor: italic ?? plain.fontDescriptor, size: plain.pointSize)
-        var longest: CGFloat = 0
-        for (object, ink) in zip(objects, inks) {
-            for word in object.caption.split(separator: " ") {
-                let font = ink == .said ? serif : plain
-                longest = max(longest, (String(word) as NSString).size(withAttributes: [.font: font]).width)
+        let serif = UIFont(descriptor: italic ?? plain.fontDescriptor, size: size)
+        let widths = zip(objects, inks).flatMap { object, ink in
+            object.caption.split(separator: " ").map { word in
+                (String(word) as NSString).size(withAttributes: [.font: ink == .said ? serif : plain]).width
             }
         }
-        let place = (captionsWidth - 4 * CGFloat(objects.count - 1)) / CGFloat(objects.count) - 1
-        return longest > place ? max(10, plain.pointSize * place / longest) : plain.pointSize
+        return widths.max() ?? 0
     }
 
     /// Each object's ink, and the one ink when they all share it (then it is written once, under the shelf).
