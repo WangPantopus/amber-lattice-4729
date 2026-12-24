@@ -201,8 +201,10 @@ function writeIndex(set, out, built, sources, timestamps) {
   const fd = fs.openSync(path.join(out, dataName), 'w');
   const regions = {};
   let offset = 0;
+  let dated = 0;
   for (const area of [...set.areas.keys()].sort()) {
     const elements = set.areas.get(area).sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] < b[0] ? -1 : 1));
+    dated += elements.filter(([, , , , tags]) => tags['@edited']).length;
     const bytes = zlib.gzipSync(JSON.stringify(elements), { level: 9 });
     fs.writeSync(fd, bytes);
     regions[area] = [offset, bytes.length, elements.length];
@@ -223,7 +225,7 @@ function writeIndex(set, out, built, sources, timestamps) {
     regions,
   };
   fs.writeFileSync(path.join(out, set.manifest), JSON.stringify(manifest));
-  log(`wrote ${dataName}: ${set.seen.size} elements in ${set.areas.size} areas, ${(offset / 1e6).toFixed(1)} MB`);
+  log(`wrote ${dataName}: ${set.seen.size} elements in ${set.areas.size} areas, ${(offset / 1e6).toFixed(1)} MB; ${dated} say when they were last edited`);
 }
 
 async function main() {
