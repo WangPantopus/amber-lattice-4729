@@ -3087,7 +3087,8 @@ router.get('/saved', verifyToken, async (req, res) => {
     const { data: savedRows, error: savedErr } = await supabaseAdmin
       .from('GigSave')
       .select('gig_id, created_at')
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
 
     if (savedErr) {
       if (isMissingTableError(savedErr, 'GigSave')) {
@@ -3172,16 +3173,29 @@ router.get('/saved', verifyToken, async (req, res) => {
     }
 
     const savedOrder = new Map(savedGigIds.map((gigId, index) => [String(gigId), index]));
+    const savedAt = new Map((savedRows || []).map((row) => [String(row.gig_id), row.created_at]));
     const posterFields = await loadTaskPosterFields(gigs);
     const enriched = (gigs || [])
       .map(({ User: poster, ...gig }) => {
+        // What the task's own page keeps to its poster and worker (the pickup and drop-off addresses, who took it), as
+        // serializeGigForViewer does there: saving a task shows no more of it.
+        const partOfIt = gig.user_id === userId || gig.accepted_by === userId;
+        const shown = redactGigTracking(gig, partOfIt, userId);
+        if (!partOfIt) {
+          for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+          if (shown.accepted_by) {
+            for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
+            shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
+          }
+        }
         return {
-          ...redactGigTracking(gig, gig.user_id === userId || gig.accepted_by === userId, userId),
+          ...shown,
           ...posterFields(gig),
           poster_account_type: poster?.account_type || null,
           bid_count: bidCountsByGigId[String(gig.id)] || 0,
           bidsCount: bidCountsByGigId[String(gig.id)] || 0,
           viewer_has_saved: true,
+          saved_at: savedAt.get(String(gig.id)) || null,
           first_image: extractFirstImage(gig.attachments),
         };
       })
@@ -3376,7 +3390,8 @@ router.post('/:gigId/save', verifyToken, async (req, res) => {
         user_id: userId,
       });
 
-      if (insertErr) {
+      // 23505: saved by another tap at the same moment.
+      if (insertErr && insertErr.code !== '23505') {
         if (isMissingTableError(insertErr, 'GigSave')) {
           logMissingGigFeatureTableOnce('GigSave', 'save');
           return res.status(503).json({

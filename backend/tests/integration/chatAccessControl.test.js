@@ -705,7 +705,7 @@ describe('Message retry scope', () => {
     db.from.mockImplementation(table => {
       const query = previous(table);
       if (table === 'ChatMessage') query.insert = payload => {
-        saved({ ...payload, actor_user_id: null });
+        saved({ ...payload, id: MSG_1, actor_user_id: null });
         return { select: () => ({ single: async () => ({ data: null, error: { code: '23505', message: 'idx_chat_message_client_id' } }) }) };
       };
       return query;
