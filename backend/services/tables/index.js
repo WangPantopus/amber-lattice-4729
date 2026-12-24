@@ -105,6 +105,28 @@ function holdUntil(at, now, zone) {
 
 // ─── Whether it can be asked ───────────────────────────────────────────────
 
+/** The hours of one place of a café, or null when they aren't known: then it can't be asked here. */
+async function hoursAt(cafe, place) {
+  const hours = await loadBusinessHours(cafe.id, place.id);
+  return hours && hours.location_id === place.id && hours.timezone ? hours : null;
+}
+
+/**
+ * GET /api/table-requests/places: where this person could ask at all, for the button on a café's page: { places: [{ id, name, time_zone }] }.
+ * Empty when they can't, without saying why. The day, the time and the group are the sheet's to check (`preview`).
+ */
+async function places(user, input) {
+  const businessId = String(input.business_id || '').toLowerCase();
+  if (!UUID.test(businessId)) throw invalid();
+  const [cafe, blocked] = await Promise.all([cafeOf(businessId), require('../blockService').isBlocked(user.id, businessId)]);
+  if (!cafe || blocked || !cafe.published || !cafe.food || cafe.off || !cafe.locations.length || await isTheirs(cafe, user)) return { places: [] };
+  const hours = await Promise.all(cafe.locations.map((place) => hoursAt(cafe, place)));
+  return { places: cafe.locations.map((place, i) => hours[i] && { id: place.id, name: place.name, time_zone: hours[i].timezone }).filter(Boolean) };
+}
+
+/** Whether it is this person's own business. The check's own error speaks of a payment. */
+const isTheirs = (cafe, user) => shared.isBusinessInsider(cafe.id, user.id).catch((err) => { throw new Error(err.message); });
+
 /** What the app sent, checked for shape: { businessId, locationId, at, people, planId }. */
 function asked(input) {
   const businessId = String(input.business_id || '').toLowerCase();
@@ -140,16 +162,15 @@ async function check(user, wanted, now) {
   // Blocked either way, not published, or not a place to eat: it says no more than that.
   if (!cafe || blocked || !cafe.published || !cafe.food) throw cant("This place can't be asked for a table here.");
   const { name } = cafe;
-  // Its own error speaks of a payment.
-  if (await shared.isBusinessInsider(cafe.id, user.id).catch((err) => { throw new Error(err.message); })) throw cant('This is your own business.');
+  if (await isTheirs(cafe, user)) throw cant('This is your own business.');
   if (cafe.off) throw cant(`${name} doesn't take requests for tables here.`);
   const place = wanted.locationId ? cafe.locations.find((one) => one.id === wanted.locationId) : cafe.locations.length === 1 ? cafe.locations[0] : cafe.locations.find((one) => one.main);
   if (!place) throw cant(cafe.locations.length ? 'Choose which one to ask.' : "This place can't be asked for a table here.");
   if (wanted.people < PEOPLE.least || wanted.people > PEOPLE.most) throw cant(`You can ask for a table for ${PEOPLE.least} to ${PEOPLE.most} people.`);
   if (wanted.at < now + AHEAD.least) throw cant("It's too soon for a request. Try calling them.");
   if (wanted.at > now + AHEAD.most) throw cant('You can ask up to 30 days ahead.');
-  const hours = await loadBusinessHours(cafe.id, place.id);
-  if (!hours || hours.location_id !== place.id || !hours.timezone) throw cant(`We don't know ${name}'s hours, so it can't be asked here. Try calling them.`);
+  const hours = await hoursAt(cafe, place);
+  if (!hours) throw cant(`We don't know ${name}'s hours, so it can't be asked here. Try calling them.`);
   if (!openTimes(hours, wanted.at, wanted.at + MINUTE_MS).length) throw cant(`${name} isn't open then, as far as we know.`);
   const by = answerBy(hours, wanted.at, now);
   if (!by) throw cant(wanted.at - now >= TO_ANSWER_MS ? `${name} is closed until shortly before that, so nobody could answer in time. Try calling them.` : "It's too soon for a request. Try calling them.");
@@ -513,7 +534,7 @@ async function runTables({ now = Date.now() } = {}) {
 }
 
 module.exports = {
-  KIND, PERMISSIONS, isOn, preview, ask, act, answer, ofPerson, viewForPerson, viewsForCafe, listForCafe, waitingAt, countWords, mine, lostFor, heldLine, beforeChange, questionAfter, runTables, stateAt, clockOf: words.clockOf,
+  KIND, PERMISSIONS, isOn, places, preview, ask, act, answer, ofPerson, viewForPerson, viewsForCafe, listForCafe, waitingAt, countWords, mine, lostFor, heldLine, beforeChange, questionAfter, runTables, stateAt, clockOf: words.clockOf,
   // For the checks of this module alone.
   _internals: { answerBy, holdUntil, openTimes },
 };
