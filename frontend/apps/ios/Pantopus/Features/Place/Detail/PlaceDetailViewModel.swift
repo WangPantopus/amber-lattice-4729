@@ -120,9 +120,10 @@ final class PlaceDetailViewModel {
     /// For someone verified by a fast check (FASTVERIFY): the proof the mail-level cards still need, and its screen.
     /// Nil for everyone else, and while the options are off or not read yet.
     var neededProof: PlaceNeededProof? {
-        guard let onStartVerify, let kind = HomeVerifyOptionsStore.shared.cached(homeId: homeId)?.neededProof else { return nil }
-        let method: PlaceVerifyMethod = kind == .mail ? .mail : .document
-        return PlaceNeededProof(method: method) { onStartVerify(method) }
+        guard let onStartVerify, let options = HomeVerifyOptionsStore.shared.cached(homeId: homeId), options.needsMail else { return nil }
+        if options.offers(.mail) { return .mailedCode { onStartVerify(.mail) } }
+        if options.offers(.document) { return .document { onStartVerify(.document) } }
+        return options.option(.document)?.reason == "IN_REVIEW" ? .inReview(onOpenVerificationStatus) : nil
     }
 
     /// Reads the verify options on a page with a mail-level card: a link may open it before Place has read them, and

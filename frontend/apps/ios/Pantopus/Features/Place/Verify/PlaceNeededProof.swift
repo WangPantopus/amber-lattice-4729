@@ -12,19 +12,31 @@
 
 import SwiftUI
 
-/// The proof a fast check doesn't give, and the screen that takes it.
+/// The proof a fast check doesn't give: what to say, and the screen that takes it or shows where it stands.
 struct PlaceNeededProof {
-    let method: PlaceVerifyMethod
-    let open: () -> Void
+    let reason: String
+    let cta: String
+    let open: (() -> Void)?
 
-    var reason: String {
-        method == .mail
-            ? "This needs a mailed code. Ask for the postcard in Place."
-            : "This opens once a person at Pantopus has checked a document with your name and this address."
+    static func mailedCode(_ open: @escaping () -> Void) -> Self {
+        Self(reason: "This needs a mailed code. Ask for the postcard in Place.", cta: "Mail me a code", open: open)
     }
 
-    var cta: String {
-        method == .mail ? "Mail me a code" : "Add a document"
+    static func document(_ open: @escaping () -> Void) -> Self {
+        Self(
+            reason: "This opens once a person at Pantopus has checked a document with your name and this address.",
+            cta: "Add a document",
+            open: open
+        )
+    }
+
+    /// The verify sheet's words for a document that waits on a reviewer.
+    static func inReview(_ open: (() -> Void)?) -> Self {
+        Self(
+            reason: "A person is reviewing your document. You'll get a notification when it's decided.",
+            cta: "Check status",
+            open: open
+        )
     }
 }
 
