@@ -31,23 +31,25 @@ const { MINUTE_MS, earliest, shuffle } = require('./words');
 
 const SWITCH = 'suggest_orders';
 const WAY_IN = 'assistant';
-// Each shop's places, the nearest first; so many shops' hours at a time, until enough are open; and what is read of one menu.
+// Each shop's places, the nearest first; so many shops at a time, until something fits; and what is read of one menu.
 const MOST_PLACES = 3;
 const AT_ONCE = 8;
-const ENOUGH_OPEN = 8;
 const MOST_ITEMS = 100;
 // Priced so many at a time, until one fits. Another round needs this long.
 const PRICED = 3;
 const ROUND_MS = 900;
+const LOOKED_AT_MS = 10 * MINUTE_MS;
 const HOLDS_MS = 15 * MINUTE_MS;
 const SPARE_MS = 10 * MINUTE_MS;
 // Wanted this much later than it would be ready, a pickup time close to theirs is better, where the shop offers them.
 const MUCH_LATER_MS = 45 * MINUTE_MS;
 const KINDS = ['menu_item', 'product'];
 const FOOD_GROUPS = new Set(['food_drink', 'coffee']);
-const MAYBE_FOOD = new Set([...FOOD_GROUPS, 'groceries', 'other']);
+const FOOD_LOOK = new Set([...FOOD_GROUPS, 'groceries']);
+// A shop that doesn't say what it is may sell food too: the line about allergies goes with it.
+const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
-const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|BUSINESS_CANNOT_RECEIVE|OWN_BUSINESS|BLOCKED|PAY_AT_PICKUP_(?!CAP))/;
+const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
   + 'available_at_location_ids, sort_order';
 // Places of a shop nobody comes to, and those that are somebody's home.
@@ -96,7 +98,7 @@ async function shopsTakingOrders({ user, where, now }) {
     const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile)
       .map((place) => ({ ...place, distance_m: metersBetween(where.point, place) }))
       .filter((place) => place.distance_m <= furthest).sort((a, b) => a.distance_m - b.distance_m).slice(0, MOST_PLACES);
-    return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), mayBeFood: MAYBE_FOOD.has(group), near: places };
+    return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), looksFood: FOOD_LOOK.has(group), mayBeFood: MAYBE_FOOD.has(group), near: places };
   }).filter((shop) => shop.near.length).sort((a, b) => a.near[0].distance_m - b.near[0].distance_m);
 }
 
@@ -110,20 +112,10 @@ async function openPlaces(shop, now) {
   return { ...shop, places: places.filter(Boolean) };
 }
 
-/** Of these shops, in their order, those that are open: a few at a time, until there are enough or the time is up. */
-async function openAmong(shops, now, until, enough = ENOUGH_OPEN) {
-  const open = [];
-  for (let i = 0; i < shops.length && open.length < enough && Date.now() < until; i += AT_ONCE) {
-    // eslint-disable-next-line no-await-in-loop -- each batch only if the ones before weren't enough
-    open.push(...(await Promise.all(shops.slice(i, i + AT_ONCE).map((shop) => openPlaces(shop, now)))).filter((shop) => shop.places.length));
-  }
-  return open;
-}
-
 // ─── What they sell ────────────────────────────────────────────────────────
 
 /** Things in stock that can be ordered from these shops, as the shops keep them. */
-const sellable = (shopIds, columns) => supabaseAdmin.from('BusinessCatalogItem').select(columns).in('business_user_id', shopIds)
+const sellable = (columns) => supabaseAdmin.from('BusinessCatalogItem').select(columns)
   .eq('status', 'active').eq('is_orderable', true).in('kind', KINDS).gt('price_cents', 0).not('in_stock', 'is', false)
   .or('track_inventory.not.is.true,stock_quantity.is.null,stock_quantity.gt.0');
 
@@ -139,7 +131,7 @@ const priceIsOne = (item) => (item.price_max_cents == null || item.price_max_cen
 async function matching(shops, words) {
   const ids = shops.map((shop) => shop.id);
   const found = (await storefrontItems.matchItems(ids, words, { kinds: KINDS, orderableOnly: true, inStockOnly: true })).map((item) => item.id);
-  const rows = found.length ? await readByIds(found, (some) => sellable(ids, ITEM_COLUMNS).in('id', some)) : [];
+  const rows = found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS).in('id', some)) : [];
   const menus = new Map();
   for (const item of rows.filter(priceIsOne)) menus.set(item.business_user_id, [...(menus.get(item.business_user_id) || []), item]);
   const best = (shop) => Math.max(...menus.get(shop.id).map((item) => storefrontItems.textRank(item, words)));
@@ -148,20 +140,30 @@ async function matching(shops, words) {
 
 /** What one shop sells to eat, in its own order. */
 async function menuOf(shop) {
-  const query = sellable([shop.id], ITEM_COLUMNS);
+  const query = sellable(ITEM_COLUMNS).eq('business_user_id', shop.id);
   const { data, error } = await (shop.food ? query : query.eq('kind', 'menu_item')).order('sort_order').order('id').limit(MOST_ITEMS);
   if (error) throw new Error(`Things to order read failed: ${error.message}`);
   return (data || []).filter(priceIsOne);
 }
 
-/** Open shops with what they have for this ask: [{ item, shop }]. */
-async function offers(shops, words, now, until) {
-  if (words) {
-    const { menus, shops: having } = await matching(shops, words);
-    return (await openAmong(having, now, until)).flatMap((shop) => menus.get(shop.id).map((item) => ({ item, shop })));
-  }
-  const open = await openAmong(shops, now, until);
-  return (await Promise.all(open.map(async (shop) => (await menuOf(shop)).map((item) => ({ item, shop }))))).flat();
+/**
+ * The open shops with what they have for this ask, a few shops at a time: with words the best match first, else the nearest.
+ * `next()` answers [{ item, shop }], or null after the last. Running out of time is an error: "nothing" would not be true.
+ */
+async function offersOf(shops, words, now, until) {
+  const { menus, shops: having } = words ? await matching(shops, words) : { menus: null, shops };
+  let waiting = having;
+  return {
+    left: () => waiting.length > 0,
+    async next() {
+      if (!waiting.length) return null;
+      if (Date.now() > until) throw new Error('Out of time');
+      const batch = waiting.slice(0, AT_ONCE);
+      waiting = waiting.slice(AT_ONCE);
+      const open = (await Promise.all(batch.map((shop) => openPlaces(shop, now)))).filter((shop) => shop.places.length);
+      return (await Promise.all(open.map(async (shop) => (menus ? menus.get(shop.id) : await menuOf(shop)).map((item) => ({ item, shop }))))).flat();
+    },
+  };
 }
 
 /** Whether a thing mentions anything the person avoids: in its name, its description, its tags or its choices. */
@@ -220,8 +222,20 @@ function inOrder(found, words, now) {
 
 /** The latest pickup time the shop offers today that ends before `by`, or null. */
 async function slotBefore({ shop, place, prep }, { now, by }) {
-  const { days } = await pickupSlots.list({ businessUserId: shop.id, settings: shop.settings, location: { id: place.id, timezone: place.timezone }, days: 1, prepMinutes: prep, nowMs: now.toMillis() });
-  return days.flatMap((day) => day.slots).filter((slot) => slot.available && Date.parse(slot.end_at) <= by.toMillis()).pop() || null;
+  const { settings } = shop;
+  // One that the checkout still takes when the card has been looked at for a while.
+  const from = now.toMillis() + LOOKED_AT_MS + Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + prep) * MINUTE_MS;
+  const { days } = await pickupSlots.list({ businessUserId: shop.id, settings, location: { id: place.id, timezone: place.timezone }, days: 1, prepMinutes: prep, nowMs: now.toMillis() });
+  return days.flatMap((day) => day.slots).filter((slot) => slot.available && Date.parse(slot.start_at) >= from && Date.parse(slot.end_at) <= by.toMillis()).pop() || null;
+}
+
+/** Whose refusal it is. A shop with no way to pay that this person can use is out as a whole; a thing over its limit is only that. */
+function refusalOf({ warnings, payment_modes_available: ways }) {
+  if (warnings.some(({ code }) => WHOLE_SHOP.test(code))) return 'shop';
+  if (!warnings.some(({ code }) => code === 'BUSINESS_CANNOT_RECEIVE')) return 'thing';
+  const why = ways.pay_at_pickup_ineligible_reason;
+  if (why === 'unavailable') throw new Error('Paying at pickup could not be checked');
+  return why === 'over_cap' ? 'thing' : 'shop';
 }
 
 /**
@@ -248,7 +262,7 @@ async function priced(one, { user, now, by, mostCents }) {
     mode = 'pay_at_pickup';
     answer = await preview(mode);
   }
-  if (!answer.valid) return { refused: answer.warnings.some(({ code }) => WHOLE_SHOP.test(code)) ? 'shop' : 'thing' };
+  if (!answer.valid) return { refused: refusalOf(answer) };
   if ((mostCents && answer.total_cents > mostCents) || !stillInTime({ shop, place, slot }, { mode, prep: answer.estimated_prep_minutes }, { now, by })) return { refused: 'thing' };
   // Until when the shop answers an order for a later time today is the checkout's own rule too.
   const held = slot && await pickupSlots.check({
@@ -269,10 +283,10 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   const slotTimes = slot && [slot.start_at, slot.end_at].map((at) => inZone(at, now.zoneName));
   const ready = slot ? `Pickup ${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
   const atOnce = card && settings.auto_accept_prepaid;
+  // An order for a later time may give the shop longer: past midnight it is the next day's.
   const deadline = slot && inZone(answerBy, now.zoneName);
-  // An order for later today is answered in the shop's own time too, unless preparing must start before that.
-  const cutShort = slot && deadline < now.plus({ minutes: settings.accept_timeout_minutes - 1 });
-  const answers = cutShort ? `They answer by ${daysFrom(deadline, now) === 0 ? fullClock(deadline) : dayAndTime(deadline, now)}.` : `They answer within ${settings.accept_timeout_minutes} minutes.`;
+  const minutes = slot ? Math.round((deadline.toMillis() - now.toMillis()) / MINUTE_MS) : settings.accept_timeout_minutes;
+  const answers = minutes > 60 ? `They answer by ${daysFrom(deadline, now) === 0 ? fullClock(deadline) : dayAndTime(deadline, now)}.` : `They answer within ${minutes} minutes.`;
   // Until when the checkout still takes that pickup time.
   const slotGoes = slot && slotTimes[0].minus({ minutes: Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + answer.estimated_prep_minutes) });
   const at = `location=${place.id}`;
@@ -283,7 +297,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
     ? { kind: 'choose', label: 'Choose and check out', style: 'filled', link: `${page}&item=${item.id}&${at}&source=${WAY_IN}` }
     : { kind: 'checkout', label: `Check out · ${answer.total_text}`, style: 'filled', link: `${page}&bag=1&prefill=${prefill}&${at}${pickup}&seen=${answer.total_cents}&source=${WAY_IN}` };
   return {
-    id: `order:${item.id}`, kind: 'order', look: food ? 'food' : 'shop', title: item.name, line: `${shop.name}${whereWords(place, where)}`,
+    id: `order:${item.id}`, kind: 'order', look: item.kind === 'menu_item' || shop.looksFood ? 'food' : 'shop', title: item.name, line: `${shop.name}${whereWords(place, where)}`,
     facts: [`${total}${withTax}`, ready], source: { line: `Price and hours from ${shop.name}`, credit: null, url: null },
     starts_at: slot ? new Date(slot.start_at).toISOString() : null, hide_after: earliest(now.plus({ milliseconds: HOLDS_MS }), place.until, slotGoes), link: action.link,
     order: {
@@ -328,36 +342,46 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
   const by = timeToday(asked.by, now);
   if (by && by <= now) return { ...none, late: true };
   const already = new Set(shown);
-  const fitting = (await offers(await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS)).flatMap((one) => {
+  const id = ({ item }) => `order:${item.id}`;
+  /** What of these fits the ask, by what is known before it is priced. */
+  const fits = (one) => {
     if (mentions(one.item, asked.avoid)) return [];
     const choice = neededChoice(one.item);
     const cents = one.item.price_cents + choice.cents;
     if (asked.most_cents && cents + Math.round((cents * one.shop.settings.tax_rate_bps) / 10000) > asked.most_cents) return [];
     const found = placeFor({ ...one, choice }, { now, by });
     return found ? [{ ...one, ...found, choice }] : [];
-  });
-  const id = ({ item }) => `order:${item.id}`;
-  let left = inOrder(fitting, asked.words, now).filter((one) => !already.has(id(one)));
+  };
+  const offers = await offersOf(await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS);
+  let seen = false;
   let unread = null;
-  while (left.length) {
-    const batch = left.slice(0, PRICED);
-    // eslint-disable-next-line no-await-in-loop -- the next ones only when none of these can be ordered
-    const tried = await Promise.all(batch.map((one) => priced(one, { user, now, by, mostCents: asked.most_cents }).catch((err) => { unread = err; return { refused: 'thing' }; })));
-    // A shop that can't take this person's order at all is left out with everything it sells.
-    const shut = new Set(batch.filter((_, i) => tried[i].refused === 'shop').map(({ shop }) => shop.id));
-    left = left.slice(PRICED).filter(({ shop }) => !shut.has(shop.id));
-    const ideas = tried.filter((one) => !one.refused).map((one) => ideaOf(one, { where, now, by, avoid: asked.avoid }));
-    if (ideas.length) return { ...none, ideas, more: left.length > 0 };
-    if (Date.now() > until - ROUND_MS) break;
+  for (let some = await offers.next(); some; some = await offers.next()) { // eslint-disable-line no-await-in-loop -- farther shops only when these have nothing
+    const fitting = some.flatMap(fits);
+    seen ||= fitting.some((one) => already.has(id(one)));
+    let left = inOrder(fitting, asked.words, now).filter((one) => !already.has(id(one)));
+    while (left.length) {
+      if (Date.now() > until - ROUND_MS) throw unread || new Error('Out of time');
+      const batch = left.slice(0, PRICED);
+      // eslint-disable-next-line no-await-in-loop -- the next ones only when none of these can be ordered
+      const tried = await Promise.all(batch.map((one) => priced(one, { user, now, by, mostCents: asked.most_cents }).catch((err) => { unread = err; return { refused: 'thing' }; })));
+      // A shop that can't take this person's order at all is left out with everything it sells.
+      const shut = new Set(batch.filter((_, i) => tried[i].refused === 'shop').map(({ shop }) => shop.id));
+      left = left.slice(PRICED).filter(({ shop }) => !shut.has(shop.id));
+      const ideas = tried.filter((one) => !one.refused).map((one) => ideaOf(one, { where, now, by, avoid: asked.avoid }));
+      if (ideas.length) return { ...none, ideas, more: left.length > 0 || offers.left() };
+    }
   }
   if (unread) throw unread;
-  return { ...none, seen: fitting.some((one) => already.has(id(one))) };
+  return { ...none, seen };
 }
 
 /** Whether something to eat could really be suggested right now: the way in from "Something to eat" (contract, 4.4). */
 async function canOrderNear({ user, where, now, until }) {
-  const found = await offers(await shopsTakingOrders({ user, where, now }), null, now, until);
-  return found.some((one) => placeFor({ ...one, choice: neededChoice(one.item) }, { now, by: null }));
+  const offers = await offersOf(await shopsTakingOrders({ user, where, now }), null, now, until);
+  for (let some = await offers.next(); some; some = await offers.next()) { // eslint-disable-line no-await-in-loop -- until one is found
+    if (some.some((one) => placeFor({ ...one, choice: neededChoice(one.item) }, { now, by: null }))) return true;
+  }
+  return false;
 }
 
 module.exports = { ordersOn, toOrder, canOrderNear, SWITCH, WAY_IN };

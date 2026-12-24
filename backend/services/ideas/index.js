@@ -144,17 +144,16 @@ const CHOICES = {
     const { of, failed } = await readAll({ order: [PLACES_MS, () => toOrder(ask)] }, ask.until);
     if (failed.length) return { failed };
     const { ideas, more, seen, late } = of.order;
+    const nothing = () => (late ? say('That time has passed today', 'Try a later one.')
+      : say('Nothing we can order for you nearby', 'No shop near you takes orders on Pantopus for that right now.'));
+    const change = [button('change', 'Change my ask')];
     if (ideas.length) {
       // For a pickup time later today, the meal is that one's.
       const at = ideas[0].starts_at ? DateTime.fromISO(ideas[0].starts_at, { zone: ask.now.zoneName }) : ask.now;
-      return { ideas, more, failed: [], heading: ideas[0].look === 'shop' ? 'Something to pick up nearby' : mealHeading(at) };
+      return { ideas, more, failed: [], nothing, actions: change, heading: ideas[0].look === 'shop' ? 'Something to pick up nearby' : mealHeading(at) };
     }
     const place = seen ? null : await eat;
-    return {
-      ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: [button('change', 'Change my ask')],
-      nothing: () => (late ? say('That time has passed today', 'Try a later one.')
-        : say('Nothing we can order for you nearby', 'No shop near you takes orders on Pantopus for that right now.')),
-    };
+    return { ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: change, nothing };
   },
 
   async do(ask) {

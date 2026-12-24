@@ -7,27 +7,29 @@
  * cakes. It never makes a dish safe, and nothing may say so: a menu doesn't list everything. When in doubt it leaves out.
  */
 
-// What people call a family, and what its members are called on menus.
+// What people call a family, and what its members are called on menus ("hot_dog": two words).
 const FAMILIES = [
-  { called: ['shellfish', 'seafood', 'crustacean', 'mollusk'], has: 'shrimp prawn crab lobster clam oyster mussel scallop crawfish crayfish calamari squid octopus langoustine ceviche cioppino' },
-  { called: ['fish', 'seafood'], has: 'fish salmon tuna halibut trout tilapia anchovy sardine lox poke ahi mahi cod sashimi nigiri ceviche caviar' },
-  { called: ['nut', 'tree nut'], has: 'nut peanut almond walnut pecan cashew pistachio hazelnut macadamia praline nutella satay marzipan frangipane pesto baklava trail nougat gianduja granola' },
-  { called: ['peanut'], has: 'peanut satay nut trail' },
-  { called: ['dairy', 'lactose', 'milk'], has: 'milk cheese cream creamy butter buttery yogurt latte cappuccino macchiato cortado mocha mozzarella cheddar parmesan feta ricotta brie gouda paneer queso quesadilla custard ganache gelato alfredo pizza ranch whey ghee' },
-  { called: ['cheese'], has: 'cheese mozzarella cheddar parmesan feta ricotta brie gouda paneer queso quesadilla pizza lasagna' },
-  { called: ['gluten', 'wheat', 'bread', 'flour'], has: 'gluten wheat bread bun bagel toast pasta noodle sandwich burger pizza cake cookie croissant muffin flour ramen udon pancake waffle cereal barley rye seitan cracker pretzel dumpling pita pie pastry biscuit brownie donut doughnut panini couscous ziti spaghetti macaroni lasagna ravioli gnocchi penne linguine fettuccine scone tart baguette ciabatta focaccia wrap gyoza wonton crepe strudel malt beer' },
-  { called: ['meat'], has: 'meat beef pork chicken turkey ham bacon sausage lamb steak burger pepperoni salami prosciutto duck chorizo carnitas brisket pastrami veal ribs wings gyro carne bolognese pancetta hot-dog' },
-  { called: ['beef', 'red meat'], has: 'beef burger steak brisket meatball meatloaf pastrami carne bolognese' },
-  { called: ['pork'], has: 'pork ham bacon sausage pepperoni salami prosciutto chorizo carnitas pancetta ribs' },
-  { called: ['egg'], has: 'egg omelet omelette frittata quiche mayo mayonnaise aioli meringue benedict eggnog custard' },
-  { called: ['soy', 'soya'], has: 'soy tofu edamame miso tempeh tamari teriyaki' },
-  { called: ['sesame'], has: 'sesame tahini hummus halva' },
-  { called: ['alcohol'], has: 'alcohol wine beer cider cocktail whiskey bourbon vodka rum tequila sangria mimosa' },
-].map(({ called, has }) => ({ called, has: has.split(' ') }));
-// Said around it: "nut allergy", "allergic to nuts", "no dairy", "dairy free".
-const FILLERS = new Set(['allergy', 'allergies', 'allergic', 'to', 'no', 'free', 'any', 'anything', 'with', 'all', 'products', 'product', 'the', 'please', 'without', 'from']);
+  { called: 'shellfish seafood crustacean mollusk', has: 'shrimp prawn crab lobster clam oyster mussel scallop crawfish crayfish calamari squid octopus langoustine ceviche cioppino bisque gumbo scampi chowder' },
+  { called: 'shrimp prawn', has: 'scampi' },
+  { called: 'fish seafood', has: 'salmon tuna halibut trout tilapia anchovy sardine lox poke ahi mahi cod sashimi nigiri ceviche caviar mackerel bass snapper herring haddock swordfish pollock perch eel unagi roe branzino yellowtail hamachi chowder' },
+  { called: 'nut tree_nut', has: 'peanut almond walnut pecan cashew pistachio hazelnut macadamia praline nutella satay marzipan frangipane pesto baklava trail nougat gianduja granola amaretto pinenut pine_nut chestnut pb' },
+  { called: 'peanut', has: 'satay nut trail pb pad_thai' },
+  { called: 'dairy lactose milk', has: 'cheese cheesy cream creamy creme crema butter buttery yogurt latte cappuccino macchiato cortado mocha frappuccino mozzarella cheddar parmesan feta ricotta brie gouda paneer queso quesadilla swiss provolone burrata mascarpone havarti gruyere manchego asiago pecorino romano halloumi labneh tzatziki raita lassi kefir custard ganache gelato alfredo pizza ranch whey ghee tiramisu cannoli caesar pepper_jack half_and_half frappe' },
+  { called: 'cheese', has: 'cheesy mozzarella cheddar parmesan feta ricotta brie gouda paneer queso quesadilla swiss provolone burrata mascarpone havarti gruyere manchego asiago pecorino romano halloumi pizza lasagna caesar pepper_jack' },
+  { called: 'gluten wheat bread flour celiac coeliac', has: 'bun bagel toast pasta noodle sandwich burger pizza cake cookie croissant muffin ramen udon pancake waffle cereal barley rye seitan cracker pretzel dumpling pita pie pastry biscuit brownie donut doughnut panini couscous ziti spaghetti macaroni lasagna ravioli gnocchi penne linguine fettuccine scone tart baguette ciabatta focaccia wrap gyoza wonton crepe strudel malt beer sourdough naan brioche roll burrito calzone stromboli sub hoagie flatbread churro empanada pierogi shortbread tortilla crouton breaded battered potsticker pot_sticker chow_mein lo_mein corn_dog' },
+  { called: 'meat', has: 'beef pork chicken turkey ham bacon sausage lamb steak burger pepperoni salami prosciutto duck chorizo carnitas brisket pastrami veal ribs wings gyro carne bolognese pancetta blt bratwurst kielbasa goat bison venison jerky hot_dog hotdog corn_dog pulled barbacoa birria al_pastor shawarma sparerib' },
+  { called: 'red_meat', has: 'beef burger steak brisket meatball meatloaf pastrami carne bolognese lamb veal goat bison venison pork ham bacon sausage ribs barbacoa gyro hot_dog hotdog' },
+  { called: 'beef', has: 'burger steak brisket meatball meatloaf pastrami carne bolognese barbacoa hot_dog hotdog' },
+  { called: 'pork', has: 'ham bacon sausage pepperoni salami prosciutto chorizo carnitas pancetta ribs blt bratwurst kielbasa al_pastor hot_dog hotdog corn_dog sparerib' },
+  { called: 'egg', has: 'huevos hollandaise bearnaise omelet omelette frittata quiche mayo mayonnaise aioli meringue benedict eggnog custard' },
+  { called: 'soy soya', has: 'tofu edamame miso tempeh tamari teriyaki soybean soymilk' },
+  { called: 'sesame', has: 'tahini hummus halva' },
+  { called: 'alcohol', has: 'wine beer cider cocktail whiskey bourbon vodka rum tequila sangria mimosa margarita sake martini mojito spritz prosecco champagne gin liqueur ale lager stout ipa soju brandy cognac amaretto' },
+].map(({ called, has }) => ({ called: called.split(' '), has: `${called} ${has}`.split(' ') }));
+// Said around it: "nut allergy", "allergic to nuts", "dairy free", "lactose intolerant", "cow's milk".
+const FILLERS = new Set('allergy allergies allergic to no free any anything with all products product the please without from intolerant intolerance sensitive sensitivity cow cows s avoid avoiding not eat eating i m am is are my'.split(' '));
 // Short names that are also the start or the end of other words: "donut", "eggplant", "hamburger", "crumb".
-const WHOLE = new Set(['nut', 'egg', 'ham', 'rum', 'cod', 'bun', 'rye', 'ahi', 'lox', 'pie', 'soy', 'tart', 'trail', 'wrap', 'malt', 'hot', 'milk', 'ribs']);
+const WHOLE = new Set('nut egg ham rum cod bun rye ahi lox pie soy tart trail wrap malt milk ribs bass roe eel sub roll gin ale ipa sake blt goat swiss stout pb'.split(' '));
 // Menus write these as one word with something before or after them.
 const JOINED = { milk: ['milkshake', 'buttermilk'] };
 
@@ -55,24 +57,29 @@ function saysTyped(token, typed) {
   return same(token, typed) || (names.some((name) => WHOLE.has(name)) ? names.some((name) => WHOLE.has(name) && says(token, name)) : names.some((name) => says(token, name)));
 }
 
+/** Whether these words stand in a line one after the other. */
+const inRow = (lines, words) => lines.some((line) => line.some((_, i) => words.every((word, k) => line[i + k] !== undefined && same(line[i + k], word))));
+const familiesOf = (words) => FAMILIES.filter(({ called }) => called.some((name) => { const parts = name.split('_'); return parts.length === words.length && parts.every((part, i) => same(part, words[i])); }));
+
 /** Whether these texts mention anything of what the person avoids. */
 function mentionsAny(texts, avoid) {
   if (!avoid?.length) return false;
   const lines = texts.filter(Boolean).map(wordsIn);
   const tokens = lines.flat();
-  return avoid.some((typed) => {
+  const hasOf = (families) => families.some(({ has }) => has.some((name) => (name.includes('_') ? inRow(lines, name.split('_')) : tokens.some((token) => says(token, name)))));
+  // "Nuts and dairy" is two things.
+  const things = avoid.flatMap((typed) => String(typed || '').split(/[,;/&+]|\band\b|\bor\b/i));
+  return things.some((typed) => {
     const said = wordsIn(typed);
     const kept = said.filter((word) => !FILLERS.has(word));
     const thing = kept.length ? kept : said;
     if (!thing.length) return false;
     // Words without spaces between them can only be found inside the text.
     if (/[^\u0000-\u024f]/.test(thing.join(''))) return lines.some((line) => line.join(' ').includes(thing.join(' ')));
-    const phrase = thing.map((word) => [...forms(word)]);
-    const named = FAMILIES.filter(({ called }) => called.some((name) => { const parts = name.split(' '); return parts.length === phrase.length && parts.every((part, i) => phrase[i].includes(part)); }));
-    if (named.some(({ has }) => has.some((name) => tokens.some((token) => says(token, name))))) return true;
+    const families = familiesOf(thing);
     // The very words they said: one also as part of another ("corn" in "popcorn"), several one after the other.
-    if (thing.length === 1) return tokens.some((token) => saysTyped(token, thing[0]));
-    return lines.some((line) => line.some((_, i) => thing.every((word, k) => line[i + k] !== undefined && same(line[i + k], word))));
+    if (thing.length === 1) return hasOf(families) || tokens.some((token) => saysTyped(token, thing[0]));
+    return hasOf(families.length ? families : thing.flatMap((word) => familiesOf([word]))) || inRow(lines, thing);
   });
 }
 
