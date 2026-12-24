@@ -105,7 +105,10 @@ struct CardTableControls: View {
             Spacer(minLength: 0)
             if model.showsTopRight {
                 if let onShare {
-                    CardTableRoundButton(icon: .share, label: shareLabel, identifier: "cardTableShare", action: onShare)
+                    CardTableRoundButton(icon: .share, label: shareLabel, identifier: "cardTableShare") {
+                        model.menuOpen = false
+                        onShare()
+                    }
                 }
                 // Nothing to put in it: a letter has no menu (plan Part 10).
                 if !menuItems.isEmpty {
