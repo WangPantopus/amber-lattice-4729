@@ -21,6 +21,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const chatItems = require('../services/chatItems');
 const { cardsForChat } = require('../services/chatCards');
+const { say } = require('../services/chatItems/send');
 const { canReplyAsBusiness, actingBusinessInRoom } = require('../services/chatBusinessAccess');
 const { pattern } = require('../services/chatItems/shape');
 
@@ -123,20 +124,6 @@ async function isNewest(message) {
   return data?.[0]?.id === message.id;
 }
 
-/** Sends an answer's message as the person (or business) who gave it, delivered like any other. */
-async function say({ room, identity, actorUserId, reply, replyToId, io }) {
-  const { data: message, error } = await supabaseAdmin.from('ChatMessage').insert({
-    push_delivery_requested: true, room_id: room.id, user_id: identity, message: reply.text, type: reply.type || 'text', attachments: [],
-    metadata: reply.metadata || {}, reply_to_id: replyToId, ...(identity === String(actorUserId) ? {} : { actor_user_id: actorUserId }),
-  }).select('*').single();
-  if (error?.code === 'PT403') throw refuse(403, 'BLOCKED', 'Unable to message this user');
-  if (error) throw error;
-  const { deliverNewMessage } = require('./chats');
-  deliverNewMessage(io, { room, message, actorUserId, senderUserId: identity })
-    .catch((deliveryError) => logger.warn('chat_items.answer_delivery_failed', { roomId: room.id, error: deliveryError.message }));
-  return message.id;
-}
-
 router.post('/act', byPerson(30), answer(async (req) => {
   const { message_id: messageId, action, input } = req.body || {};
   if (!chatItems.isUuid(messageId) || typeof action !== 'string') throw refuse(400, 'BAD_REQUEST', "That didn't work. Please try again.");
@@ -145,7 +132,10 @@ router.post('/act', byPerson(30), answer(async (req) => {
   if (!message) throw refuse(404, 'NOT_FOUND', 'This message was deleted.');
   const { room, identity } = await roomFor(req, message.room_id);
   const { reply } = await chatItems.act({ message, action, input: input && typeof input === 'object' ? input : {}, identityUserId: identity, actorUserId: String(req.user.id) });
-  if (reply) await say({ room, identity, actorUserId: req.user.id, reply, replyToId: reply.alone || await isNewest(message) ? null : message.id, io: req.app.get('io') });
+  if (reply) {
+    await say({ room, userId: identity, actorUserId: req.user.id, text: reply.text, type: reply.type, metadata: reply.metadata,
+      replyToId: reply.alone || await isNewest(message) ? null : message.id, io: req.app.get('io') });
+  }
   const { data: now } = await supabaseAdmin.from('ChatMessage').select(MESSAGE_COLUMNS).eq('id', messageId).maybeSingle();
   const cards = now ? await cardsForChat([now], identity, req.user.id) : new Map();
   return { card: cards.get(messageId)?.item || null };
