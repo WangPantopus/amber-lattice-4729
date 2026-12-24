@@ -133,6 +133,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         </p>
       )}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
+      {order.returned_note && <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="returned-note">{order.returned_note}</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
       {order.external_sync && (
         <p className={`mt-2 text-xs ${order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`}>
@@ -140,7 +141,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         </p>
       )}
 
-      <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order, order.refund_ask?.id)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
+      <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order, order.refund_ask?.actions.find(({ kind }) => kind === 'refund')?.ask_id)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
 
       <div className="mt-auto pt-4">
         {may('accept') && (

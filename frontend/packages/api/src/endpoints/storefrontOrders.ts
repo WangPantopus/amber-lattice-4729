@@ -365,9 +365,16 @@ interface OrderCore {
   pickup_timezone?: string | null;
 }
 
+/** What became of a refund that the customer's bank sent back (contract 14, 6.1). Every amount and word is the server's; a line without an amount isn't there. */
+export interface ReturnedRefund {
+  /** `key`: "refunded" (it reached them, or is on its way), "again", "sent_back" or "settled". */
+  lines: { key: string; label: string; cents: number; text: string }[];
+  note: string | null;
+}
+
 /** "Something was wrong" (docs/product/autopilot-v2/14-ordering-contract.md, section 7). Every word is the server's; money that is on its way back is read before any request. */
 export interface OrderHelp {
-  /** "can_ask", "support", "tell_only", "asked", "agreed", "said_no", "no_answer", "coming_back", "part_back", "on_gift_card" or "sent_back". */
+  /** "can_ask", "support", "tell_only", "asked", "agreed", "said_no", "no_answer", "coming_back", "part_back", "on_gift_card", "sent_back", "settled" or "cant_refund". */
   state: string;
   title: string | null;
   line: string | null;
@@ -389,6 +396,8 @@ export interface BuyerOrder extends OrderCore {
   paid_with?: string | null;
   receipt_line?: string | null;
   help?: OrderHelp | null;
+  /** Only once a bank sent a refund back: these lines in place of the one "Refunded". */
+  refund?: ReturnedRefund | null;
 
   business: {
     id: string;
@@ -423,11 +432,11 @@ export interface QueueOrder extends OrderCore {
     past_orders_count: number;
   };
   can_refund: boolean;
+  /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
+  returned_note?: string | null;
   /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
   refund_ask?: {
-    /** This very request: another one after it was taken back has another. */
-    id?: string;
-    /** "asked", "agreed", "said_no", "no_answer" or "told". */
+    /** "asked", "agreed", "said_no", "no_answer", "cant_refund" or "told". */
     state: string;
     title: string;
     words: string | null;
@@ -435,8 +444,8 @@ export interface QueueOrder extends OrderCore {
     note_only: boolean;
     /** "A full refund cancels this order." */
     refund_note?: string | null;
-    /** While it waits for an answer: "refund" with its `amount_cents`, and "decline_refund". */
-    actions: { kind: string; label: string; style: string; amount_cents?: number }[];
+    /** While it waits for an answer: "refund" with its `amount_cents` and the request's `ask_id`, and "decline_refund". */
+    actions: { kind: string; label: string; style: string; amount_cents?: number; ask_id?: string }[];
   } | null;
   external_sync: { provider: string; external_order_id: string | null; error: string | null } | null;
   show_stripe_unlock_prompt: boolean;
@@ -624,8 +633,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   reason?: string;
   note?: string | null;
   client_request_id: string;
-  /** From the customer's request, and only then: 409 REFUND_ASK_GONE when it doesn't wait any more, and nothing is refunded. */
-  refund_ask_id?: string;
+  /** From the customer's request, as its button gave it, and only then. 409 ASK_GONE when it doesn't wait any more: nothing is refunded, and `confirm` is what to ask first. */
+  ask_id?: string;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**

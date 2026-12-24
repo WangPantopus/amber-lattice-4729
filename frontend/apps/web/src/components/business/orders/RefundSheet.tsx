@@ -16,7 +16,7 @@ export default function RefundSheet({ businessId, order, askId, onClose, onDone,
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   /** The request is gone: the server's question, asked before anything goes back. */
-  const [gone, setGone] = useState('');
+  const [gone, setGone] = useState<{ title: string; line: string | null; yes: string; no: string } | null>(null);
   // One id for each refund, kept for its retries: money never goes back twice.
   const pending = useRef<{ draft: string; id: string } | null>(null);
   const cents = part ? parseDollars(amount) : null;
@@ -30,14 +30,17 @@ export default function RefundSheet({ businessId, order, askId, onClose, onDone,
     setBusy(true);
     setProblem('');
     try {
-      const answer = await storefrontOrders.refundOrder(businessId, order.id, { ...body, client_request_id: pending.current.id, ...(answers ? { refund_ask_id: answers } : {}) });
+      const answer = await storefrontOrders.refundOrder(businessId, order.id, { ...body, client_request_id: pending.current.id, ...(answers ? { ask_id: answers } : {}) });
       const back = answer.refund.gift_card;
       const whole = Boolean(back) && back!.credited_cents >= answer.refund.amount_cents;
       toast.success(`Refunded ${answer.refund.amount_text}${whole ? ' to the gift card.' : `.${back?.credited_cents ? ` ${back.credited_text} of it went back to the gift card.` : ''} Their bank can take a few days.`}`);
       onDone(answer.order);
     } catch (error) {
       const refused = orderProblem(error);
-      if (refused.code === 'REFUND_ASK_GONE') { setGone(refused.text); onStale(); } else setProblem(refused.text);
+      const { confirm } = ((error as { data?: { confirm?: typeof gone } } | null)?.data ?? {});
+      if (refused.code === 'ASK_GONE' && confirm) setGone(confirm); else setProblem(refused.text);
+      // The order as it stands, for the lists behind this sheet.
+      if (refused.status === 409) onStale();
       // A refusal means nothing went back, so another try is another refund. Anything else may have gone through: the next
       // tap asks about this same one.
       if (refused.status && refused.status >= 400 && refused.status < 500) pending.current = null;
@@ -50,11 +53,11 @@ export default function RefundSheet({ businessId, order, askId, onClose, onDone,
       <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`Refund ${order.order_number}`}
         footer={(
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={onClose} className="min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">Don’t refund</button>
-            <button type="button" disabled={busy} onClick={() => void send(undefined)} data-testid="refund-anyway" className="min-h-[44px] flex-1 basis-32 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Refunding…' : 'Refund anyway'}</button>
+            <button type="button" disabled={busy} onClick={onClose} className="min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{gone.no}</button>
+            <button type="button" disabled={busy} onClick={() => void send(undefined)} data-testid="refund-anyway" className="min-h-[44px] flex-1 basis-32 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Refunding…' : gone.yes}</button>
           </div>
         )}>
-        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-ask-gone">{gone}</p>
+        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-ask-gone">{gone.title}{gone.line ? <span className="mt-1 block font-normal">{gone.line}</span> : null}</p>
         {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
       </BottomSheet>
     );
@@ -67,6 +70,7 @@ export default function RefundSheet({ businessId, order, askId, onClose, onDone,
         </button>
       )}>
       <div className="space-y-3">
+        {order.returned_note && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="refund-returned-note">{order.returned_note}</p>}
         <div role="radiogroup" aria-label="How much to refund" className="grid grid-cols-2 gap-2">
           {[false, true].map((isPart) => (
             <button key={String(isPart)} type="button" role="radio" aria-checked={part === isPart} onClick={() => setPart(isPart)}
