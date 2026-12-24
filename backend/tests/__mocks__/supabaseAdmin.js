@@ -306,6 +306,8 @@ const EMBEDDED_CHILDREN = {
   Home: { HomeOccupancy: 'home_id', HomeOwner: 'home_id', HomePermissionOverride: 'home_id', HomeQuorumAction: 'home_id',
     HomeOwnershipClaim: 'home_id' },
 };
+// To-one embeds, `alias:column(...)`: the row the column points at, or null.
+const EMBEDDED_PARENTS = { ChatRoom: { gig_id: 'Gig' } };
 const embeddedValue = (row, column) => {
   const [name, jsonKey] = column.split('->>');
   return jsonKey ? row[name]?.[jsonKey] : row[name];
@@ -327,6 +329,7 @@ function createQueryBuilder(tableName) {
   let selectFields = '*';
   const postShareEmbeds = new Map();
   const childEmbeds = new Map(); // alias → { table, column, filters, limit } (EMBEDDED_CHILDREN)
+  const parentEmbeds = new Map(); // alias → { table, column } (EMBEDDED_PARENTS)
   // A filter on `alias.column` of a child embed goes to that embed; null for any other field.
   const childFilter = (field, test) => {
     const dot = String(field).indexOf('.');
@@ -369,6 +372,10 @@ function createQueryBuilder(tableName) {
         for (const match of String(fields).matchAll(/(\w+):(\w+)\(/g)) {
           if (children[match[2]]) childEmbeds.set(match[1], { table: match[2], column: children[match[2]], filters: [], limit: null });
         }
+      }
+      for (const match of EMBEDDED_PARENTS[tableName] ? String(fields).matchAll(/(\w+):(\w+)\(/g) : []) {
+        const parent = EMBEDDED_PARENTS[tableName][match[2]];
+        if (parent) parentEmbeds.set(match[1], { table: parent, column: match[2] });
       }
       if (options?.count) isCountMode = true;
       if (options?.head) isHeadMode = true;
@@ -810,8 +817,12 @@ function createQueryBuilder(tableName) {
 
       // SELECT
       const withChildren = (row) => {
-        if (!childEmbeds.size) return row;
+        if (!childEmbeds.size && !parentEmbeds.size) return row;
         const out = { ...row };
+        for (const [alias, { table: parent, column }] of parentEmbeds) {
+          const found = getTable(parent).find((p) => row[column] && p.id === row[column]);
+          out[alias] = found ? { ...found } : null;
+        }
         for (const [alias, { table: child, column, filters: childFilters, limit: max }] of childEmbeds) {
           const rows = getTable(child).filter((c) => c[column] === row.id && childFilters.every((fn) => fn(c)));
           out[alias] = (max == null ? rows : rows.slice(0, max)).map((c) => ({ ...c }));

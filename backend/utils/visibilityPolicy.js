@@ -514,9 +514,14 @@ async function unpublishedBusinessIds(userIds) {
   ]);
   if (accounts.error) throw accounts.error;
   if (profiles.error) throw profiles.error;
-  const published = new Map((profiles.data || [])
+  return unpublishedAmong(accounts.data, profiles.data);
+}
+
+/** The same from rows already read: accounts (id, account_type) and business profiles (business_user_id, is_published). */
+function unpublishedAmong(accounts, profiles) {
+  const published = new Map((profiles || [])
     .map((row) => [String(row.business_user_id), row.is_published === true]));
-  return new Set((accounts.data || [])
+  return new Set((accounts || [])
     .filter((user) => (user.account_type === 'business'
       ? published.get(String(user.id)) !== true
       : published.has(String(user.id))))
@@ -556,5 +561,6 @@ module.exports = {
 
   // Draft and closed businesses
   unpublishedBusinessIds,
+  unpublishedAmong,
   isUnpublishedBusiness,
 };
