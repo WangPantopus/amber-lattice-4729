@@ -1,6 +1,8 @@
 # Build plan: the first part
 
-**Status:** a plan for the founder to read. Nothing is started, and nothing starts before the founder says so.
+**Status:** started by the founder on December 24, 2026. The server, iPhone, Android and web sessions run side by side. The check (session 5) comes last.
+
+**Changed the same day, by the founder:** the app sessions build **every designed screen**, not only the first part. The first part comes first and is connected to the server. The other screens are built for real but fed with made-up content that exists only in test builds. Nothing in the real app links to them, and a released app never contains them, until their server part is built. Section 9 is now the order in which the server catches up.
 
 The screens and their rules are in [07](./07-ui-design-spec.md), and the pictures in [08](./08-ui-sketches-all-devices.html). This page says what to build first, in which order, and what each session must do. File names, routes and jobs were checked against `dev` on December 24, 2026.
 
@@ -13,7 +15,7 @@ The screens and their rules are in [07](./07-ui-design-spec.md), and the picture
 
 All of it works with what Pantopus already does today: weekly plans it posts again, pickup reminders for someone else at home, "check back Thursday" follow-ups, and "tell me when there's a game near me". The two pictures named "What the first part shows" in [08](./08-ui-sketches-all-devices.html) use these, not coffee orders. Nothing in this part spends money, sends a new kind of message or contacts a business.
 
-**Not in this part:** the first visit's four choices, the pick in Around you, regular orders and refunds, Your week, asking a café, trips, links for neighbors, and the business Home. Their screens are drawn and wait their turn.
+**Not connected in this part** (their screens are built, see above): the first visit's four choices, the pick in Around you, regular orders and refunds, Your week, asking a café, trips, links for neighbors, and the business Home.
 
 ## 2. Why this part comes first
 
@@ -37,12 +39,12 @@ All of it works with what Pantopus already does today: weekly plans it posts aga
 | # | Session | Effort | Starts when | Ends with |
 |---|---|---|---|---|
 | 1 | **Server and database** | xhigh | You say so | The contract and two pull requests in `dev`, switched off |
-| 2 | **iPhone, Duo and iPad** | high | 1 is in `dev` | iPhone, Duo and iPad behind the switch |
-| 3 | **Android** | high | 1 is in `dev` | Android behind the switch |
-| 4 | **Web** | high | 1 is in `dev` | The website behind the switch |
+| 2 | **iPhone, Duo and iPad** | high | Now. Connects when the contract is on session 1's branch | iPhone, Duo and iPad behind the switch |
+| 3 | **Android** | high | Now, the same way | Android behind the switch |
+| 4 | **Web** | high | Now, the same way | The website behind the switch |
 | 5 | **Check it all** (a fresh session) | high | 2, 3 and 4 are in `dev` | A list of what works on each device, and fixes |
 
-Sessions 2, 3 and 4 can run at the same time: they share no files. Use medium effort for small fixes afterwards.
+Sessions 2, 3 and 4 can run at the same time: they share no files. They merge the first part only after both of session 1's pull requests are in `dev`. Use medium effort for small fixes afterwards.
 
 Each session works in its own worktree from `origin/dev` and opens its own pull request into `dev`. Because the switch is off, a finished piece can merge without anyone seeing it. That replaces the shared branch suggested earlier: Today's files change often, and a long-lived branch would drift.
 
@@ -200,7 +202,8 @@ Each block can be given to a new session as it stands.
 > 1. Go through the list on iPhone, Duo, iPad, Android and the web. Compare the words side by side.
 > 2. Try to break it: lose the connection in the middle of something, mark a task done on two devices, pause on the phone and look on the web, turn the switch off while the page is open, and open the last released iPhone and Android apps against the new server.
 > 3. Ask someone who hasn't seen it, or a fresh reader, two questions on each screen: "What happens if you do nothing?" and "Who will see this?"
-> 4. Fix what is small. Write down the rest.
+> 4. Open every other designed screen from each app's gallery and compare it with its picture in 08. Then make a release build of each app and a production build of the site, and check that no made-up content is in them.
+> 5. Fix what is small. Write down the rest.
 >
 > **Done means:** a short report for the founder with a picture of each screen on each device, what works, what doesn't, and what couldn't be checked here, such as a real Duo.
 
@@ -213,6 +216,7 @@ Each block can be given to a new session as it stands.
 
 | What could go wrong | What prevents it |
 |---|---|
+| Made-up content reaches a real person | It exists only in test builds, nothing links to it, and session 5 looks for it in release builds |
 | Something urgent is hidden behind "2 more" | The server ranks, the line shows the nearest deadline, and session 5 tests a day with twelve things |
 | Today gets slower | Every source has its limit, and the last answer shows at once. Session 1 compares the time before and after |
 | People miss the Pay button | Bills still come up in Needs you, and Pay & Wallet stays in the menu. Watch whether people still find it |
