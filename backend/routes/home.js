@@ -4996,18 +4996,22 @@ router.post('/:id/claim/:claimId/reject', verifyToken, validate(residencyRejecti
       // opens when that proof isn't for the home's address as it is now, so the notice says so only when there is one.
       const provedBefore = suspended && result.occupancy.verification_source === 'address';
       const postcards = require('../services/homePostcardVerificationService');
-      const inReview = provedBefore && !!(await postcards.openDispute(req.params.id, result.target_id).catch(() => null));
+      const inReview = provedBefore && await postcards.openDispute(req.params.id, result.target_id).then(Boolean, () => null);
       if (provedBefore) postcards.alertDispute(req.params.id, result.target_id);
+      // Mail isn't offered while a hold stops their postcards here, or while it isn't known what stands: their residency
+      // status says what they can do, and it doesn't say why.
+      const offerMail = inReview !== null
+        && !(await require('../services/addressValidation/addressReviewService').postcardReportOpen(req.params.id, result.target_id).catch(() => true));
+      const answer = probationEnded ? "Someone in the household said you don't live there, so your probation ended."
+        : suspended ? "Someone in the household said you don't live there, so your access ended." : 'The household declined your request.';
       try {
         await require('../services/notificationService').createNotification({
           userId: result.target_id, type: 'residency_rejected', title: probationEnded ? 'Your probation ended' : 'Verification update',
-          body: probationEnded
-            ? "Someone in the household said you don't live there, so your probation ended. If you do live there, verify your address by mail and Pantopus will review it."
-            : inReview
-              ? "Someone in the household said you don't live there. You proved the address by mail, so Pantopus is reviewing it. Your access stays off until then."
-              : provedBefore
-                ? "Someone in the household said you don't live there, so your access ended. Open your residency status to see what you can do next."
-                : "The household declined your request. If you live there, verify your address by mail and Pantopus will review it, or send your request again.",
+          body: inReview
+            ? "Someone in the household said you don't live there. You proved the address by mail, so Pantopus is reviewing it. Your access stays off until then."
+            : !offerMail ? `${answer} Open your residency status to see what you can do next.`
+              : suspended ? `${answer} If you do live there, verify your address by mail and Pantopus will review it.`
+                : `${answer} If you live there, verify your address by mail and Pantopus will review it, or send your request again.`,
           icon: '📬', link: `/homes/${req.params.id}/residency`,
           metadata: { home_id: req.params.id, claim_id: req.params.claimId },
         });
