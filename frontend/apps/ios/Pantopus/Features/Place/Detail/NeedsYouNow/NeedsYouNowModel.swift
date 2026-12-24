@@ -53,8 +53,11 @@ final class NeedsYouNowModel {
     /// "Can't make it" waits for its question to be answered.
     var leaving: Leaving? {
         // Its question closed: a second tap on its button must not land on what is behind it.
-        didSet { if oldValue != nil, leaving == nil { movedAt = Date() } }
+        didSet {
+            if oldValue != nil, leaving == nil { movedAt = Date() }
+        }
     }
+
     /// The home Today shows.
     @ObservationIgnored var homeId: String?
     /// A thing's time passed while Today was open: what shows is worked out again.

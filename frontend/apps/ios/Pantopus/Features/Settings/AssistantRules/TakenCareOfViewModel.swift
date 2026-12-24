@@ -28,10 +28,25 @@ final class TakenCareOfViewModel {
     private(set) var isTurning = false
     /// The button on its way, by what it is about.
     private(set) var busy: String?
-    var asking: Asking? { didSet { if oldValue != nil, asking == nil { closedAt = Date() } } }
-    var asksToPause = false { didSet { if oldValue, !asksToPause { closedAt = Date() } } }
+    var asking: Asking? {
+        didSet {
+            if oldValue != nil, asking == nil { closedAt = Date() }
+        }
+    }
+
+    var asksToPause = false {
+        didSet {
+            if oldValue, !asksToPause { closedAt = Date() }
+        }
+    }
+
     /// Something was turned on while everything is paused.
-    var asksToResume = false { didSet { if oldValue, !asksToResume { closedAt = Date() } } }
+    var asksToResume = false {
+        didSet {
+            if oldValue, !asksToResume { closedAt = Date() }
+        }
+    }
+
     var toast: ToastMessage?
 
     private(set) var earlier: [AITakenCareReceiptDTO] = []
