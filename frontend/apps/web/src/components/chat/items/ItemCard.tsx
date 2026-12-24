@@ -67,6 +67,7 @@ export default function ItemCard({ card, isMine, busy = null, problem = null, on
     );
   }
   const small = SMALL_PICTURE.has(card.kind);
+  const whole = card.kind === 'ask' ? 'block' : 'line-clamp-2';
   const body = (
     <>
       {card.image_url && !small && (
@@ -80,8 +81,9 @@ export default function ItemCard({ card, isMine, busy = null, problem = null, on
         <div className="mt-1.5 flex items-start gap-3">
           {small && card.image_url && <ItemThumb card={card} />}
           <div className="min-w-0 flex-1">
-            <span className="line-clamp-2 text-sm font-semibold text-app-text [overflow-wrap:anywhere]">{card.title}</span>
-            {card.detail && <span className="mt-0.5 line-clamp-2 text-xs text-app-text-secondary [overflow-wrap:anywhere]">{card.detail}</span>}
+            {/* A request is read whole: its time, and what happens without an answer, are at its end. */}
+            <span className={`${whole} text-sm font-semibold text-app-text [overflow-wrap:anywhere]`}>{card.title}</span>
+            {card.detail && <span className={`mt-0.5 ${whole} text-xs text-app-text-secondary [overflow-wrap:anywhere]`}>{card.detail}</span>}
           </div>
         </div>
         {card.starts_at && (

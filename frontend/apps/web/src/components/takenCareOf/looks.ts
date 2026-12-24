@@ -9,6 +9,7 @@ const LOOKS: Record<string, Look> = {
   weekly_plan: { icon: CalendarSync, tile: BLUE },
   repeating_plan: { icon: CalendarSync, tile: BLUE },
   pickup_reminder: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
+  home_ask: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
   check_back: { icon: CalendarClock, tile: BLUE },
   plan_alert: { icon: Flag, tile: 'bg-app-home-bg text-app-home' },
   card: { icon: Check, tile: VIOLET },
