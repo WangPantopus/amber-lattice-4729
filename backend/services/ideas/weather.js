@@ -15,9 +15,9 @@ const { sunMinutes, clock } = require('../plans/placeHours');
 const { square } = require('./where');
 const { HOUR_MS, MINUTE_MS } = require('./words');
 
-// "Dry for the next 2 hours" is read an hour further: Open-Meteo gives the chance of rain in the hour before each time,
-// Apple in the hour after it.
-const LOOK_AHEAD_MS = 3 * HOUR_MS;
+const LOOK_AHEAD_MS = 2 * HOUR_MS;
+// The hour a time in the forecast speaks for: Open-Meteo gives the chance of rain in the hour before it, Apple in the hour after.
+const HOUR_BEFORE = new Set(['OPEN_METEO']);
 const LIGHT_LEFT_MS = HOUR_MS;
 const WET_FROM_PCT = 40;
 const COLD_BELOW_F = 35;
@@ -68,12 +68,12 @@ async function outdoors(where, { now, takeNew = () => true }) {
   if (now < midnight.plus({ minutes: sun.sunrise }) || now >= until) return { fits: false, why: 'dark' };
   const { weather, alerts } = await (where.kept ? forecastOf(where.point) : forSquare(where.point, takeNew));
   if (alerts.alerts.some((alert) => ['severe', 'extreme'].includes(alert.severity) && !(Date.parse(alert.expires) <= now.toMillis()))) return { fits: false, why: 'alert' };
-  const from = now.toMillis();
+  const from = now.toMillis() + (HOUR_BEFORE.has(weather.provider) ? HOUR_MS : 0);
   const ahead = weather.hourly.filter((hour) => {
     const at = Date.parse(hour.datetime_utc);
     return at > from - HOUR_MS && at < from + LOOK_AHEAD_MS;
   });
-  if (ahead.length < 3 || ahead.some((hour) => hour.precip_chance_pct == null || hour.temp_f == null)) throw new Error('The forecast does not cover the next hours');
+  if (ahead.length < LOOK_AHEAD_MS / HOUR_MS || ahead.some((hour) => hour.precip_chance_pct == null || hour.temp_f == null)) throw new Error('The forecast does not cover the next hours');
   if (WET_SKY.test(weather.current?.condition_code || '') || ahead.some((hour) => hour.precip_chance_pct >= WET_FROM_PCT)) return { fits: false, why: 'wet' };
   if (ahead.some((hour) => hour.temp_f < COLD_BELOW_F)) return { fits: false, why: 'cold' };
   if (ahead.some((hour) => hour.temp_f > HOT_ABOVE_F)) return { fits: false, why: 'hot' };

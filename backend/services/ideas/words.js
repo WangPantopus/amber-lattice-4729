@@ -17,10 +17,17 @@ function earliest(...times) {
 /** A place in the day's order: the same all day, another one tomorrow. */
 const shuffle = (day, id) => crypto.createHash('sha256').update(`${day}:${id}`).digest('hex');
 
+/** What a read answers, or an error once its time is up. */
+function within(ms, promise) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 const article = (noun) => `${/^[aeiou]/i.test(noun) ? 'An' : 'A'} ${noun}`;
 
 const directions = (label, style, { name, address, latitude, longitude }) => ({
   kind: 'directions', label, style, name, address: address || null, latitude, longitude,
 });
 
-module.exports = { OSM, MINUTE_MS, HOUR_MS, earliest, shuffle, article, directions };
+module.exports = { OSM, MINUTE_MS, HOUR_MS, within, earliest, shuffle, article, directions };

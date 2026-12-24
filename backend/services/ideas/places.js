@@ -21,11 +21,11 @@ const { osmListingIdFromRef } = require('../businessMap/osmFallback');
 const exclusions = require('../businessMap/exclusions');
 const { placeAt, placeInfo } = require('../aroundYou/geoResolver');
 const { groupOf } = require('../businessCatalog/groups');
-const { zoneAt } = require('../businessMap/hours');
+const { timezoneFromCoordinates } = require('../../utils/timezone');
 const { viewerExclusions } = require('../businessDiscovery/publicItemSearch');
 const { loadBusinessHours, openWindows } = require('../scheduling/businessHours');
 const { gridBox, metersBetween, whereWords, MILE_M } = require('./where');
-const { OSM, MINUTE_MS, HOUR_MS, earliest, shuffle, article, directions } = require('./words');
+const { OSM, MINUTE_MS, HOUR_MS, within, earliest, shuffle, article, directions } = require('./words');
 
 /**
  * May a place be suggested by hours that only its public listing says? The one switch for it: off, places to eat come only
@@ -40,7 +40,11 @@ const LIST_DAYS = 90;
 // Hours nobody has touched for this long don't count, once the list says when that was (`@edited`).
 const HOURS_YEARS = 2;
 const CHECKED_AT_ONCE = 60;
-const MAX_BUSINESSES = 8;
+// Our own places to eat are read so many at a time, the nearest first, until enough are open.
+const BUSINESSES_AT_ONCE = 8;
+const MOST_BUSINESSES = 40;
+// How long ten miles may take when three already have something.
+const FARTHER_MS = 1500;
 const FOOD_GROUPS = new Set(['food_drink', 'coffee']);
 
 const NOUNS = { cafe: 'café', restaurant: 'restaurant', park: 'park', trail: 'trail', library: 'library' };
@@ -100,11 +104,29 @@ const notHidden = (places) => stillThere(places.map((place) => ({ ...place, cent
 
 const NOT_SURE = Object.freeze({ holiday: null, open: null, until: null, untilText: null, opensAt: null, opensText: null });
 
-/** What a place's listing says about now, by the clock where the place is and told by the person's. */
-function hoursOf(place, { now, timeZone }) {
+/**
+ * The time zone of each place around a point: the person's own nearly everywhere, and looked up one by one where a time zone
+ * line runs through the area. Found again for each answer, so that nothing remembers where somebody looked.
+ */
+function zonesAround(point, meters, timeZone) {
+  const dLat = meters / 111320;
+  const dLng = meters / (111320 * Math.max(Math.cos((point.latitude * Math.PI) / 180), 0.01));
+  const zoneOf = (latitude, longitude) => timezoneFromCoordinates(latitude, longitude, timeZone);
+  for (const reach of [1 / 3, 2 / 3, 1]) {
+    for (let turn = 0; turn < 8; turn += 1) {
+      const angle = (turn * Math.PI) / 4;
+      if (zoneOf(point.latitude + reach * dLat * Math.sin(angle), point.longitude + reach * dLng * Math.cos(angle)) !== timeZone) return (place) => zoneOf(place.latitude, place.longitude);
+    }
+  }
+  return () => timeZone;
+}
+
+const untouched = (place, now) => Boolean(place.edited) && now.diff(DateTime.fromISO(place.edited), 'years').years > HOURS_YEARS;
+
+/** What a place's listing says about now, by the clock where the place is (`its`) and told by the person's. */
+function hoursOf(place, { now, timeZone, its = timeZone }) {
   if (!BY_LISTED_HOURS) return null;
-  if (place.opening_hours && place.edited && now.diff(DateTime.fromISO(place.edited), 'years').years > HOURS_YEARS) return NOT_SURE;
-  const its = zoneAt(place.latitude, place.longitude) || timeZone;
+  if (place.opening_hours && untouched(place, now)) return NOT_SURE;
   const hours = listedHours(place.opening_hours, {
     at: now.toJSDate(), timezone: its, latitude: place.latitude, longitude: place.longitude, closesOnFederalHolidays: place.category === 'library',
   });
@@ -144,7 +166,7 @@ const hoursLine = (age) => ({ line: `Listed hours, as of ${age.day}. They may ha
  * not when it closed early today, and not when the person blocked it.
  * On a holiday only the ones that said what they do that day are open.
  */
-async function foodBusinesses(user, where, now, opens) {
+async function foodBusinesses(user, where, now, opens, enough) {
   const furthest = GROUPS_M[GROUPS_M.length - 1];
   const box = gridBox(where.point, furthest);
   const [{ data, error }, leaveOut] = await Promise.all([
@@ -158,14 +180,14 @@ async function foodBusinesses(user, where, now, opens) {
     .map((row) => ({ ...row, distance_m: metersBetween(where.point, row) }))
     .filter((row) => row.distance_m <= furthest)
     .sort((a, b) => a.distance_m - b.distance_m)
-    .slice(0, MAX_BUSINESSES);
+    .slice(0, MOST_BUSINESSES);
   if (!near.length) return { ideas: [], spoken };
   const { data: locations, error: unread } = await supabaseAdmin.from('BusinessLocation')
     .select('id, business_user_id, location_type, show_exact_location, address, city')
     .in('business_user_id', near.map((row) => row.business_user_id)).eq('is_primary', true).eq('is_active', true);
   if (unread) throw new Error(`Business locations read failed: ${unread.message}`);
   const at = new Map((locations || []).map((location) => [location.business_user_id, location]));
-  const ideas = await Promise.all(near.map(async (row) => {
+  const ideaOf = async (row) => {
     const location = at.get(row.business_user_id);
     if (!location || (HIDDEN_ADDRESS_TYPES.has(location.location_type) && location.show_exact_location !== true)) return null;
     const hours = await loadBusinessHours(row.business_user_id, location.id);
@@ -193,8 +215,12 @@ async function foodBusinesses(user, where, now, opens) {
         ],
       },
     };
-  }));
-  return { ideas: ideas.filter(Boolean), spoken };
+  };
+  const ideas = [];
+  for (let i = 0; i < near.length && ideas.length < enough; i += BUSINESSES_AT_ONCE) {
+    ideas.push(...(await Promise.all(near.slice(i, i + BUSINESSES_AT_ONCE).map(ideaOf))).filter(Boolean));
+  }
+  return { ideas, spoken };
 }
 
 /** The stretch a business is open now, by its own hours: { until }, null in `until` for around the clock; or null. */
@@ -224,22 +250,44 @@ function openStretch(hours, now) {
 const groupAt = (meters) => GROUPS_M.findIndex((most) => meters <= most);
 
 /**
- * Listed places that are open now and for a while yet: within three miles, or ten where three don't have `enough`.
+ * What three miles have, or ten where three have less than `enough`. When ten can't be read, or not in time, what three had
+ * stands, and `unread` says that there may be more.
+ * @param {(meters: number) => Promise<{ fitting: object[] }>} read
+ * @param {number} until  When the answer must be on its way.
+ */
+async function reaching(enough, read, until = Infinity) {
+  const near = await read(GROUPS_M[1]);
+  if (near.fitting.length >= enough) return { ...near, unread: false };
+  if (!near.fitting.length) return { ...(await read(GROUPS_M[2])), unread: false };
+  try {
+    return { ...(await within(Math.max(0, Math.min(FARTHER_MS, until - Date.now() - 300)), read(GROUPS_M[2]))), unread: false };
+  } catch {
+    return { ...near, unread: true };
+  }
+}
+
+/** Places of a kind the list has within `meters`, each with what its listing says about now. */
+async function withHours(where, now, meters, wanted) {
+  const zoneOf = zonesAround(where.point, meters, where.timeZone);
+  return (await listed(where.point, meters, wanted)).map((place) => ({ ...place, hours: hoursOf(place, { now, timeZone: where.timeZone, its: zoneOf(place) }) }));
+}
+
+/**
+ * Listed places that are open now and for a while yet.
  * @param {(places: object[]) => object[]} ours  leaves out the places that are businesses of ours, which speak for themselves
  */
-async function listedToEat(where, now, enough, ours) {
-  if (!BY_LISTED_HOURS) return { age: { day: null }, places: ours(await listed(where.point, GROUPS_M[2], WANTED.eat)), fitting: [] };
+async function listedToEat(where, now, enough, ours, until) {
+  if (!BY_LISTED_HOURS) return { age: { day: null }, places: ours(await listed(where.point, GROUPS_M[2], WANTED.eat)), fitting: [], unread: false };
   const age = await listAge(now);
   // Hours from a list this old say nothing about today.
   if (age.stale) throw new Error('The places list is too old');
-  let places = [];
-  let fitting = [];
-  for (const meters of [GROUPS_M[1], GROUPS_M[2]]) {
-    places = ours(await listed(where.point, meters, WANTED.eat)).map((place) => ({ ...place, hours: hoursOf(place, { now, timeZone: where.timeZone }) }));
-    fitting = await notHidden(places.filter((place) => place.hours?.open && longEnough(place.hours.until, now)).slice(0, CHECKED_AT_ONCE));
-    if (fitting.length >= enough) break;
-  }
-  return { age, places, fitting };
+  return {
+    age,
+    ...(await reaching(enough, async (meters) => {
+      const places = ours(await withHours(where, now, meters, WANTED.eat));
+      return { places, fitting: await notHidden(places.filter((place) => place.hours?.open && longEnough(place.hours.until, now)).slice(0, CHECKED_AT_ONCE)) };
+    }, until)),
+  };
 }
 
 /** Leaves out the listed places that are one of these businesses: the same name in the same spot, or claimed by one. */
@@ -254,16 +302,15 @@ function besides(spoken, claimed) {
  *
  * @returns {Promise<{ ideas: object[], nearest: { idea: object, why: string }|null, known: boolean, unread: boolean }>}
  *   `nearest`: what comes closest when nothing fits. `known`: false when we know no place to eat around there.
- *   `unread`: the list couldn't be read, so finding nothing would say nothing.
+ *   `unread`: the list, or its farther part, couldn't be read, so finding nothing more would say nothing.
  * @throws when our own businesses can't be read: which listings are theirs, and whom the person blocked, isn't known then
  */
-async function toEat({ user, where, now, opens = null, shown = [] }) {
-  const [{ ideas: businesses, spoken }, ex] = await Promise.all([foodBusinesses(user, where, now, opens), exclusions.current()]);
-  let unread = false;
-  const { age, places, fitting } = await listedToEat(where, now, shown.length + 2, besides(spoken, ex.claimed)).catch((err) => {
+async function toEat({ user, where, now, opens = null, shown = [], until }) {
+  const enough = shown.length + 2;
+  const [{ ideas: businesses, spoken }, ex] = await Promise.all([foodBusinesses(user, where, now, opens, enough), exclusions.current()]);
+  const { age, places, fitting, unread } = await listedToEat(where, now, enough, besides(spoken, ex.claimed), until).catch((err) => {
     if (!businesses.length) throw err;
-    unread = true;
-    return { age: { day: null }, places: [], fitting: [] };
+    return { age: { day: null }, places: [], fitting: [], unread: true };
   });
   const day = now.toISODate();
   const ideas = [
@@ -307,37 +354,34 @@ async function nearestToEat(places, { where, now, age }) {
 
 // ─── Outdoors, and a library ───────────────────────────────────────────────
 
-/** Parks and trails, in the same order, for weather that fits (weather.js). */
-async function toWalk({ where, now, weather, shown = [] }) {
+/** Parks and trails, in the same order, for weather that fits (weather.js): { ideas, unread } as toEat's. */
+async function toWalk({ where, now, weather, shown = [], until }) {
   const age = await listAge(now);
   const day = now.toISODate();
-  let ideas = [];
-  for (const meters of [GROUPS_M[1], GROUPS_M[2]]) {
-    const places = await notHidden((await listed(where.point, meters, WANTED.park)).map((place) => ({ ...place, hours: hoursOf(place, { now, timeZone: where.timeZone }) }))
-      // Most parks list no hours and are there in daylight; one that lists them must be open.
-      .filter((place) => !place.hours || (place.hours.open && longEnough(place.hours.until, now))).slice(0, CHECKED_AT_ONCE));
-    ideas = places.map((place) => {
-      const { facts } = factsFor(place, 'outdoors', null, where.timeZone);
-      return {
-        group: groupAt(place.distance_m), more: facts.length > 0,
-        idea: placeIdea(place, {
-          where, now, age, facts: [weather.lightText, weather.dryText, ...facts],
-          source: { line: `${age.day ? `Listed as of ${age.day}. ` : ''}Weather read at ${weather.readAt}.`, credit: `${OSM.credit}. Weather: ${weather.credit}`, url: OSM.url },
-          hideAfter: earliest(now.plus({ hours: 1 }), weather.until, beforeClosing(place.hours?.until)),
-        }),
-      };
-    }).sort((a, b) => a.group - b.group || Number(b.more) - Number(a.more) || shuffle(day, a.idea.id).localeCompare(shuffle(day, b.idea.id)))
-      .map(({ idea }) => idea);
-    if (ideas.length >= shown.length + 2) break;
-  }
-  return ideas;
+  const { fitting, unread } = await reaching(shown.length + 2, async (meters) => ({
+    // Most parks list no hours and are there in daylight; one that does must be open, unless nobody has touched them in years.
+    fitting: await notHidden((await withHours(where, now, meters, WANTED.park))
+      .filter((place) => !place.hours || untouched(place, now) || (place.hours.open && longEnough(place.hours.until, now))).slice(0, CHECKED_AT_ONCE)),
+  }), until);
+  const ideas = fitting.map((place) => {
+    const { facts } = factsFor(place, 'outdoors', null, where.timeZone);
+    return {
+      group: groupAt(place.distance_m), more: facts.length > 0,
+      idea: placeIdea(place, {
+        where, now, age, facts: [weather.lightText, weather.dryText, ...facts],
+        source: { line: `${age.day ? `Listed as of ${age.day}. ` : ''}Weather read at ${weather.readAt}.`, credit: `${OSM.credit}. Weather: ${weather.credit}`, url: OSM.url },
+        hideAfter: earliest(now.plus({ hours: 1 }), weather.until, beforeClosing(place.hours?.until)),
+      }),
+    };
+  }).sort((a, b) => a.group - b.group || Number(b.more) - Number(a.more) || shuffle(day, a.idea.id).localeCompare(shuffle(day, b.idea.id)));
+  return { ideas: ideas.map(({ idea }) => idea), unread };
 }
 
 async function toRead({ where, now }) {
   if (!BY_LISTED_HOURS) return [];
   const age = await listAge(now);
   if (age.stale) return [];
-  const open = (await listed(where.point, GROUPS_M[2], WANTED.library)).map((place) => ({ ...place, hours: hoursOf(place, { now, timeZone: where.timeZone }) }))
+  const open = (await withHours(where, now, GROUPS_M[2], WANTED.library))
     .filter((place) => place.hours?.open && longEnough(place.hours.until, now)).slice(0, 5);
   return (await notHidden(open)).map((place) => placeIdea(place, {
     where, now, age, source: hoursLine(age), facts: [place.hours.untilText, ...factsFor(place, 'study_group', null, where.timeZone).facts],

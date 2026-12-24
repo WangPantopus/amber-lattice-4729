@@ -103,9 +103,8 @@ function listedHours(spec, { at, timezone, latitude, longitude, closesOnFederalH
   if (spans.some((span) => span.to == null && span.from <= m && span.from > m - DAY_MINUTES / 2)) return nothing;
   const covering = spans.find((span) => span.to != null && span.from <= m && span.to > m);
   if (covering) {
-    // Still open from last night: if that was a holiday, those are the holiday's hours.
-    const lastNight = covering.from < 0 ? counts(midnight.minus({ days: 1 })) : null;
-    if (lastNight) return { ...nothing, holiday: lastNight };
+    // Still open from last night (not: always open): if that was a holiday, those are the holiday's hours, and unknown.
+    if (covering.from < 0 && covering.to - covering.from < DAY_MINUTES && counts(midnight.minus({ days: 1 }))) return nothing;
     if (covering.to >= m + DAY_MINUTES) return { ...nothing, open: true, untilText: 'Open 24 hours' };
     return { ...nothing, open: true, until: onTheClock(covering.to), untilText: `Open until ${clock(covering.to)}` };
   }

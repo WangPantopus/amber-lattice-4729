@@ -13,6 +13,7 @@ const metrics = require('../../utils/metrics');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { zoneFor } = require('../ai/plainTimes');
 const { placeFor } = require('./where');
+const { within } = require('./words');
 const { toEat, toWalk, toRead } = require('./places');
 const { outdoors } = require('./weather');
 const { upcomingEvents } = require('./events');
@@ -37,12 +38,6 @@ const NIGHT_TO = 5;
 
 /** Is Finding things on? For someone signed out only when it is on for everyone. */
 const ideasOn = (user) => isFeatureEnabled(SWITCH, user ? { id: user.id, role: user.role } : null);
-
-function within(ms, promise) {
-  let timer;
-  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
-}
 
 const minutesOf = (now) => now.hour * 60 + now.minute;
 const isNight = (now) => now.hour >= NIGHT_FROM || now.hour < NIGHT_TO;
@@ -91,7 +86,7 @@ async function readAll(sources, until) {
 const timed = (read, from, to) => (read || []).filter(({ at }) => at >= from && at <= to);
 
 function thingsOn({ user, where, now, opens }) {
-  const read = { user, where, now, from: now.plus(STARTS_FROM), to: now.plus(NEXT_WITHIN), opens };
+  const read = { user, where, now, from: now, to: now.plus(NEXT_WITHIN), opens };
   const canOpenPlans = !opens || opens.has('plan');
   return {
     plans: [SOURCE_MS, () => (canOpenPlans ? plansToJoin(read) : [])],
@@ -99,11 +94,13 @@ function thingsOn({ user, where, now, opens }) {
   };
 }
 
-/** What starts within the next hours, and the first thing after that. At night that is all there is to say. */
+/** What there is time to get to in the next hours, and the first other thing. At night that is all there is to say. */
 function onNow({ plans, events }, now) {
   const all = [...(plans || []), ...(events || [])].sort((a, b) => a.at - b.at);
-  const to = isNight(now) ? now : now.plus(STARTS_TO);
-  return { plans: timed(plans, now, to), events: timed(events, now, to), next: all.find(({ at }) => at > to) || null };
+  const from = now.plus(STARTS_FROM);
+  const to = now.plus(STARTS_TO);
+  const fits = ({ at }) => !isNight(now) && at >= from && at <= to;
+  return { plans: (plans || []).filter(fits), events: (events || []).filter(fits), next: all.find((one) => one.at > now && !fits(one)) || null };
 }
 
 const nextLine = (next, now) => `The next thing nearby is ${next.idea.title}, ${next.at.hasSame(now, 'day') ? 'today' : next.at.hasSame(now.plus({ days: 1 }), 'day') ? 'tomorrow' : next.at.toFormat('cccc')} at ${next.at.toFormat('h:mm a')}.`;
@@ -137,13 +134,14 @@ const CHOICES = {
       // Weather first: without it nobody is sent outdoors.
       walk: [WEATHER_MS + PLACES_MS, async () => {
         const weather = await within(WEATHER_MS, outdoors(ask.where, { now: ask.now, takeNew: ask.takeNew }));
-        return weather.fits ? { ideas: await toWalk({ where: ask.where, now: ask.now, weather, shown: ask.shown }) } : { ideas: [], why: weather.why };
+        return weather.fits ? toWalk({ where: ask.where, now: ask.now, weather, shown: ask.shown, until: ask.until }) : { ideas: [], why: weather.why };
       }],
       ...(night ? {} : { read: [PLACES_MS, () => toRead(ask)] }),
     }, ask.until);
     const { plans, events, next } = onNow(of, ask.now);
     const ideas = [...plans, ...events].map(({ idea }) => idea);
     if (!night) ideas.push(...(of.walk?.ideas || []), ...(of.read || []));
+    if (of.walk?.unread) failed.push('walk');
     const line = () => {
       if (next) return nextLine(next, ask.now);
       if (night) return null;
@@ -186,13 +184,13 @@ const CHOICES = {
       ...(isMealtime(ask.now) ? { eat: [PLACES_MS, () => toEat(ask)] } : {}),
       walk: [WEATHER_MS + PLACES_MS, async () => {
         const weather = await within(WEATHER_MS, outdoors(ask.where, { now: ask.now, takeNew: ask.takeNew }));
-        return weather.fits ? toWalk({ where: ask.where, now: ask.now, weather, shown: ask.shown }) : [];
+        return weather.fits ? toWalk({ where: ask.where, now: ask.now, weather, shown: ask.shown, until: ask.until }) : { ideas: [] };
       }],
     }, ask.until);
     const { plans, events } = onNow(of, ask.now);
     if (of.eat?.unread) failed.push('eat');
     return {
-      ideas: [...[...plans, ...events].sort((a, b) => a.at - b.at).map(({ idea }) => idea), ...(of.eat?.ideas || []), ...(of.walk || [])],
+      ideas: [...[...plans, ...events].sort((a, b) => a.at - b.at).map(({ idea }) => idea), ...(of.eat?.ideas || []), ...(of.walk?.ideas || [])],
       failed, nothing: () => say('Nothing fits right now'), actions: [],
     };
   },
