@@ -45,10 +45,12 @@ export function WhereAreYou({ headingId, title = 'Where are you?', line = 'So we
   trouble?: ReactNode;
 }) {
   const place = typed ?? '';
-  const submit = (event: FormEvent) => { event.preventDefault(); if (place.trim() && !busy) onPlace(place.trim()); };
+  const ready = place.trim().length >= 2;
+  const submit = (event: FormEvent) => { event.preventDefault(); if (ready && !busy) onPlace(place.trim()); };
   return (
     <div className="space-y-4" data-testid="whereAreYou">
-      <div>
+      {/* Read out when it changes in place ("We couldn't find that town"). */}
+      <div aria-live="polite">
         <h2 id={headingId} tabIndex={-1} className="pr-10 outline-none text-[21px] font-bold leading-7 text-app-text">{title}</h2>
         {line ? <p className="mt-0.5 text-[15px] text-app-text-secondary">{line}</p> : null}
       </div>
@@ -61,7 +63,7 @@ export function WhereAreYou({ headingId, title = 'Where are you?', line = 'So we
             {/* It opens because the person asked to type. */}
             <input autoFocus value={place} onChange={(event) => onType(event.target.value)} placeholder={field} autoComplete="off" maxLength={80}
               className={`min-h-[52px] w-full rounded-xl border border-app-border-strong bg-app-surface px-4 text-[16px] text-app-text placeholder:text-app-text-muted ${FOCUS}`} /></label>
-          <button type="submit" disabled={!place.trim() || busy} className={`min-h-[52px] ${QUIET_BUTTON}`}>Find something</button>
+          <button type="submit" disabled={!ready || busy} className={`min-h-[52px] ${QUIET_BUTTON}`}>Find something</button>
         </form>
       ) : <button type="button" onClick={() => onType('')} disabled={busy} className={`min-h-[52px] w-full text-[17px] ${QUIET_BUTTON}`}>{type}</button>}
       {note ? <p className="text-center text-[14px] text-app-text-secondary">{note}</p> : null}

@@ -22,7 +22,7 @@ const KINDS: Record<string, { icon: LucideIcon; colors: typeof TABLE }> = {
 export function KindPicture({ look }: { look: string }) {
   const { icon: Icon, colors } = KINDS[look] ?? { icon: MapPin, colors: HALL };
   return (
-    <div aria-hidden className="relative flex min-h-[150px] items-center justify-center overflow-hidden sm:min-h-[220px]" style={{ background: colors.sky }}>
+    <div aria-hidden className="relative flex min-h-[150px] items-center justify-center overflow-hidden dark:brightness-75 sm:min-h-[220px]" style={{ background: colors.sky }}>
       <svg viewBox="0 0 400 220" preserveAspectRatio="xMidYMax slice" className="absolute inset-0 h-full w-full"><path fill={colors.far} d="M0 160c80-24 170-6 250-20s110-4 150 2v78H0z" /><path fill={colors.near} d="M0 190c100-16 200 6 400-10v40H0z" /></svg>
       <span className="relative flex h-20 w-20 items-center justify-center rounded-full bg-white shadow-sm" style={{ color: colors.ink }}><Icon className="h-9 w-9" strokeWidth={1.9} /></span>
     </div>
