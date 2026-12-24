@@ -112,22 +112,24 @@ async function businessFileAlerts({ now = new Date() } = {}) {
     const horizon = isoDay(new Date(now.getTime() + WINDOW_DAYS * DAY_MS));
     const kept = (await readState(JOB)) || {};
     const rows = await db.read('file_alerts_linked', `
-      SELECT id, source, kind, business_user_id, identifiers, status, valid_until::text AS valid_until,
+      SELECT id, source, kind, business_user_id, identifiers, status, valid_until::text AS valid_until, gone_at,
              facts->'licence' AS licence, facts->'bond' AS bond, facts->'insurance' AS insurance
         FROM public."PublicBusinessRecord"
-       WHERE business_user_id IS NOT NULL AND gone_at IS NULL`);
+       WHERE business_user_id IS NOT NULL`);
     const changes = await records.changesSince(kept.cursor || null);
     const notices = [
-      ...endingNotices(rows, today, horizon),
+      // One the registry no longer lists has nothing left to end; that it is gone is one of the changes.
+      ...endingNotices(rows.filter((row) => !row.gone_at), today, horizon),
       ...changeNotices(changes, new Map(rows.map((row) => [row.id, row]))),
     ];
 
     let sent = 0;
     if (notices.length) {
       const businessIds = [...new Set(notices.map((notice) => notice.row.business_user_id))];
-      const { data: businesses, error } = await supabaseAdmin
-        .from('User').select('id, name, account_type').in('id', businessIds);
-      if (error) throw new Error(`businesses unavailable: ${error.message}`);
+      // A hundred ids at a time: hundreds in one address are refused, and then nobody would be told anything.
+      const { readByIds } = require('../services/businessMoney/shared');
+      const businesses = await readByIds(businessIds, (ids) => supabaseAdmin.from('User').select('id, name, account_type').in('id', ids))
+        .catch((error) => { throw new Error(`businesses unavailable: ${error.message}`); });
       const names = new Map((businesses || []).filter((b) => b.account_type === 'business').map((b) => [b.id, b.name]));
       const owners = new Map();
       for (const notice of notices) {
