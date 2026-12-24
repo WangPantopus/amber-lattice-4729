@@ -48,20 +48,25 @@ sealed interface SuggestedStep {
 /** The ids of the things [this] is about. */
 internal fun StorefrontOpening.wantedIds(): List<String> = if (prefill == null) listOfNotNull(itemId) else StorefrontPrefill.ids(prefill)
 
-internal fun StorefrontContent.suggestedStep(opening: StorefrontOpening): SuggestedStep {
+internal fun StorefrontContent.suggestedStep(opening: StorefrontOpening): SuggestedStep =
+    if (opening.prefill == null) stepForOne(opening) else stepForBag(opening)
+
+private fun StorefrontContent.named(id: String): StorefrontItem? = items.firstOrNull { it.id.equals(id, ignoreCase = true) }
+
+private fun StorefrontContent.stepForOne(opening: StorefrontOpening): SuggestedStep {
+    val wanted = opening.wantedIds().firstOrNull() ?: return SuggestedStep.Menu(null)
+    val item = named(wanted)
+    return if (item?.canAdd == true) SuggestedStep.Choose(item) else SuggestedStep.Menu(notAvailable(item))
+}
+
+private fun StorefrontContent.stepForBag(opening: StorefrontOpening): SuggestedStep {
     val wanted = opening.wantedIds()
-    val named = { id: String -> items.firstOrNull { it.id.equals(id, ignoreCase = true) } }
-    if (opening.prefill == null) {
-        val item = wanted.firstOrNull()?.let(named)
-        if (item?.canAdd == true) return SuggestedStep.Choose(item)
-        return SuggestedStep.Menu(if (wanted.isEmpty()) null else notAvailable(item))
-    }
     val lines = StorefrontPrefill.lines(opening.prefill, items)
     val gone = wanted.filter { id -> lines.none { it.itemId.equals(id, ignoreCase = true) } }
-    val lost = gone.singleOrNull()?.let(named)
+    val lost = gone.singleOrNull()?.let(::named)
     // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
     val otherChoices = lost?.canAdd == true
-    if (lines.isEmpty() && lost != null && otherChoices && lost.choices.isNotEmpty()) return SuggestedStep.Choose(lost)
+    if (lines.isEmpty() && lost?.canAdd == true && lost.choices.isNotEmpty()) return SuggestedStep.Choose(lost)
     val missing =
         when {
             gone.isEmpty() && lines.isNotEmpty() -> null
