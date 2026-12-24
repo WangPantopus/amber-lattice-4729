@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { HandHelping, LayoutGrid, type LucideIcon } from 'lucide-react';
 import type { UseChatMessagesReturn } from '../../../hooks/useChatMessages';
 import AskFor from './AskFor';
 import SendItem from './SendItem';
@@ -23,9 +24,10 @@ export interface ChatAttachDialogProps {
 
 export interface ChatAttachItem {
   key: string;
-  icon: string;
-  label: string;
-  color: string;
+  icon: LucideIcon;
+  label: (otherName?: string) => string;
+  /** A second line: what is behind it. */
+  hint: string;
   Dialog: ComponentType<ChatAttachDialogProps>;
 }
 
@@ -34,6 +36,6 @@ export interface ChatAttachItem {
  * these two: the server lists it (backend/services/chatItems), so a new kind needs no entry here.
  */
 export const CHAT_ATTACH_ITEMS: ChatAttachItem[] = [
-  { key: 'pantopus', icon: '🏡', label: 'From Pantopus', color: 'bg-purple-50 text-purple-700', Dialog: SendItem },
-  { key: 'ask', icon: '🙋', label: 'Ask for something', color: 'bg-amber-50 text-amber-700', Dialog: AskFor },
+  { key: 'pantopus', icon: LayoutGrid, label: () => 'Send from Pantopus', hint: 'Plans, posts, businesses…', Dialog: SendItem },
+  { key: 'ask', icon: HandHelping, label: (name) => (name ? `Ask ${name} for something` : 'Ask for something'), hint: 'A time, help, an address…', Dialog: AskFor },
 ];
