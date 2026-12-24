@@ -78,14 +78,15 @@ class ChatItemsViewModel
             }
         }
 
+        /** The second of two quick taps on "I'll do it" isn't an answer to what has taken that button's place. */
+        fun justAnswered(messageId: String): Boolean = answeredAt[messageId]?.let { SystemClock.uptimeMillis() - it < REST_MS } == true
+
         fun answer(
             item: ChatItemBubble,
             action: ChatItemActionDto,
             input: Map<String, Any> = emptyMap(),
             onDone: () -> Unit = {},
         ) {
-            // The second of two quick taps on "I'll do it" isn't an answer to what has taken that button's place.
-            if (SystemClock.uptimeMillis() - (answeredAt[item.messageId] ?: -REST_MS) < REST_MS) return
             note(item.messageId, ChatItemAnswering(item.messageId, actionId = action.id))
             viewModelScope.launch {
                 when (val result = repo.act(item.messageId, action.id, input, item.card)) {

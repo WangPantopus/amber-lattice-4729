@@ -10,15 +10,18 @@ import app.pantopus.android.data.api.models.week.WeekQuestionDto
 import app.pantopus.android.data.api.models.week.WeekRowDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.data.takencare.YourWeekFeature
 import app.pantopus.android.data.week.YourWeekRepository
 import app.pantopus.android.ui.screens.place.today.NeedsNow
+import app.pantopus.android.ui.screens.place.today.primaryHomeId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import javax.inject.Inject
@@ -39,7 +43,17 @@ data class WeekProblem(
     /** The question it was said to, which may be gone once the page has been read again. */
     val about: WeekQuestionDto? = null,
     /** The tap it is about, while nobody knows whether it went through: the next page that comes tells. */
-    val unknown: String? = null,
+    val unknown: WeekTap? = null,
+)
+
+/** One tap, and what was so when it was made: compared with the page after it when no answer came. */
+class WeekTap(
+    /** "add", "undo", or a question's button. */
+    val name: String,
+    val at: WeekPlace,
+    val about: WeekQuestionDto? = null,
+    /** The rows it added, or was to take away again. */
+    val rows: Set<String> = emptySet(),
 )
 
 data class YourWeekState(
@@ -84,7 +98,8 @@ data class YourWeekState(
     val step: List<Any?>
         get() {
             val added = week?.house?.added
-            return listOf(week?.state, added?.id, added?.line, open.map { it.id }, question?.id, question?.title, asking, asked, over)
+            val asks = question?.let { listOf(it.id, it.title, personFor(it)?.userId) }
+            return listOf(week?.state, added?.id, added?.line, open.map { it.id }, asks, asking, asked, over)
         }
 }
 
@@ -106,13 +121,14 @@ class YourWeekViewModel
         private val repo: YourWeekRepository,
         private val plans: PlansRepository,
         private val feature: YourWeekFeature,
-        needs: NeedsNow,
+        private val needs: NeedsNow,
+        private val homes: HomesRepository,
         network: NetworkMonitor,
     ) : ViewModel() {
         val online: StateFlow<Boolean> = network.isOnline
 
-        /** The home Today shows; null before Today has said, and the server then takes the person's own first one. */
-        private val homeId: String? = needs.shownHome
+        /** The home Today shows; opened by a link before Today has said, the one it will show ([load]). */
+        private var homeId: String? = needs.shownHome
 
         private val _state = MutableStateFlow(YourWeekState())
         val state: StateFlow<YourWeekState> = _state.asStateFlow()
@@ -156,9 +172,14 @@ class YourWeekViewModel
                         // Asked for again: it was taken back, or refused, since.
                         asked = old.asked.takeIf { page.data?.questions.orEmpty().none { it.type == ASK_HOME } },
                     )
-                val open = old.problem?.takeIf { newer && old.busy == null && page.data != null }
-                val tap = open?.unknown
-                if (tap == null) next else next.copy(problem = next.problemFor(Refused(FAILED, unclear = true), open.at, open.about, tap))
+                val said = old.problem?.takeIf { newer && old.busy == null && page.data != null }
+                val tap = said?.unknown
+                if (tap == null) {
+                    next
+                } else {
+                    val words = if (said.words == UNKNOWN) FAILED else said.words
+                    next.copy(problem = next.problemFor(Refused(words, unclear = true), tap))
+                }
             }
             watchTheClock()
         }
@@ -174,6 +195,7 @@ class YourWeekViewModel
                     false -> change { it.copy(off = true) }
                     null -> change { it.copy(unread = true) }
                     true -> {
+                        if (homeId == null) homeId = needs.shownHome ?: homes.myHomesStored().data?.let(::primaryHomeId)
                         change { it.copy(unread = false) }
                         if (_state.value.busy == null) read(force = true)
                     }
@@ -183,7 +205,10 @@ class YourWeekViewModel
 
         /** Something changed while it is on show. During a tap the tap's own answer says how it is. */
         fun recheck() {
-            if (_state.value.busy == null && !_state.value.unread) viewModelScope.launch { read(force = false) }
+            when {
+                _state.value.unread -> load()
+                _state.value.busy == null -> viewModelScope.launch { read(force = false) }
+            }
         }
 
         private suspend fun read(force: Boolean): Boolean {
@@ -242,19 +267,21 @@ class YourWeekViewModel
             question: String,
             person: String,
         ) {
-            if (_state.value.busy == null) change { it.copy(chosen = it.chosen + (question to person)) }
+            // Not a change that came by itself: "Ask Dana" can be pressed at once.
+            if (_state.value.busy == null) _state.update { it.copy(chosen = it.chosen + (question to person)) }
         }
 
         fun add() {
             val week = _state.value.week?.id ?: return
             val rows = _state.value.picked.toList().ifEmpty { return }
-            tap("add", WeekPlace.House) { repo.add(homeId, week, rows).toAnswer() }
+            tap(WeekTap("add", WeekPlace.House, rows = rows.toSet())) { repo.add(homeId, week, rows).toAnswer() }
         }
 
         fun undo() {
             val week = _state.value.week?.id ?: return
             val added = _state.value.week?.house?.added?.id ?: return
-            tap("undo", WeekPlace.Added) { repo.undo(homeId, week, added).toAnswer() }
+            val rows = _state.value.rows.filter { it.state == "added" }.map { it.id }.toSet()
+            tap(WeekTap("undo", WeekPlace.Added, rows = rows)) { repo.undo(homeId, week, added).toAnswer() }
         }
 
         /** A button on [question], as both were on the screen. */
@@ -263,20 +290,20 @@ class YourWeekViewModel
             action: WeekActionDto,
         ) {
             val week = _state.value.week?.id
-            val name = busyKey(question, action)
+            val pressed = WeekTap(busyKey(question, action), WeekPlace.Question, question)
             when (action.kind) {
                 ASK -> {
                     val person = _state.value.personFor(question) ?: return
                     week ?: return
-                    tap(name, WeekPlace.Question, question, asks = person.name) {
+                    tap(pressed, asks = person.name) {
                         repo.ask(homeId, week, question.id, person.userId).toAnswer()
                     }
                 }
                 MINE -> {
                     week ?: return
-                    tap(name, WeekPlace.Question, question) { repo.mine(homeId, week, question.id).toAnswer() }
+                    tap(pressed) { repo.mine(homeId, week, question.id).toAnswer() }
                 }
-                ACCEPT, DECLINE -> tap(name, WeekPlace.Question, question) { answerPlan(action) }
+                ACCEPT, DECLINE -> tap(pressed) { answerPlan(action) }
             }
         }
 
@@ -291,8 +318,10 @@ class YourWeekViewModel
                         plans.decline(plan, request)
                     }
                 if (result is NetworkResult.Failure) {
-                    if (through == 0) return Answer(refused = result.error.refused())
-                    return Answer(refused = Refused("$through of ${action.requestIds.size} answers went through. Try again for the rest."))
+                    val why = result.error.refused()
+                    if (through == 0) return Answer(refused = why)
+                    val some = "$through of ${action.requestIds.size} answers went through. Try again for the rest."
+                    return Answer(refused = Refused(some, why.unclear))
                 }
             }
             return Answer()
@@ -323,16 +352,16 @@ class YourWeekViewModel
         }
 
         private fun tap(
-            name: String,
-            at: WeekPlace,
-            about: WeekQuestionDto? = null,
+            tap: WeekTap,
+            /** Whom it asks. */
             asks: String? = null,
             send: suspend () -> Answer,
         ) {
             if (_state.value.busy != null || !online.value || justChanged()) return
-            change { it.copy(busy = name, problem = null, partly = null, asked = null) }
+            change { it.copy(busy = tap.name, problem = null, partly = null, asked = null) }
             viewModelScope.launch {
-                val answer = send()
+                // Once pressed it is sent, also when the page is left meanwhile: never half of it.
+                val answer = withContext(NonCancellable) { send() }
                 val refused = answer.refused
                 val page = answer.page
                 when {
@@ -342,9 +371,9 @@ class YourWeekViewModel
                         change {
                             val problem =
                                 if (refused.unclear && !known) {
-                                    WeekProblem(at, UNKNOWN, about, unknown = name)
+                                    WeekProblem(tap.at, UNKNOWN, tap.about, unknown = tap)
                                 } else {
-                                    it.problemFor(refused, at, about, name)
+                                    it.problemFor(refused, tap)
                                 }
                             it.copy(busy = null, problem = problem)
                         }
@@ -361,9 +390,9 @@ class YourWeekViewModel
                             )
                         }
                     else -> {
-                        val known = read(force = true)
+                        val known = withTimeoutOrNull(LOOK_AGAIN_MS) { read(force = true) } == true
                         // Not read again: what was answered is at least not asked twice.
-                        val done = setOfNotNull(about?.id.takeUnless { known })
+                        val done = setOfNotNull(tap.about?.id.takeUnless { known })
                         change { it.copy(busy = null, asking = null, answered = it.answered + done) }
                     }
                 }
@@ -373,23 +402,21 @@ class YourWeekViewModel
 
         private fun YourWeekState.problemFor(
             refused: Refused,
-            at: WeekPlace,
-            about: WeekQuestionDto?,
-            name: String,
+            tap: WeekTap,
         ): WeekProblem? {
-            val added = week?.house?.added?.line != null
-            // The connection went, but the page shows that it worked after all.
+            // No answer came, but the page shows that it worked after all.
             val worked =
                 refused.unclear &&
-                    when (at) {
-                        WeekPlace.House -> added
-                        WeekPlace.Added -> !added
-                        WeekPlace.Question -> about != null && questions.none { it.id == about.id }
+                    when (tap.at) {
+                        WeekPlace.House -> rows.none { it.id in tap.rows && it.state == "open" }
+                        WeekPlace.Added -> rows.any { it.id in tap.rows && it.state == "open" }
+                        WeekPlace.Question -> questions.none { it.id == tap.about?.id }
                     }
             return when {
-                !worked -> WeekProblem(at, refused.words, about)
-                at != WeekPlace.Question || name.endsWith(MINE) -> null
-                else -> WeekProblem(at, MAYBE, about)
+                // Without an answer it may still be on its way: a later page can show that it worked.
+                !worked -> WeekProblem(tap.at, refused.words, tap.about, unknown = tap.takeIf { refused.unclear })
+                tap.at != WeekPlace.Question || tap.name.endsWith(MINE) -> null
+                else -> WeekProblem(tap.at, MAYBE, tap.about)
             }
         }
 

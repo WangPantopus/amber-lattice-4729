@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.autopilot.week
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,8 +82,7 @@ fun YourWeekScreen(
     LaunchedEffect(state.off) { if (state.off) routes.onBack() }
     var pulled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.page.refreshing) { if (!state.page.refreshing) pulled = false }
-    val scroll = rememberScrollState()
-    LaunchedEffect(state.toTop) { if (state.toTop > 0) scroll.animateScrollTo(0) }
+    val scroll = rememberScrollToTop(state.toTop)
 
     BoxWithConstraints(Modifier.fillMaxSize().restsAfterAChange(viewModel, viewModel::justChanged).testTag("week.page")) {
         val shape = WeekShape.of(state, wide = maxWidth >= BESIDE_FROM && !largestText)
@@ -119,6 +120,20 @@ fun YourWeekScreen(
             }
         }
     }
+}
+
+/** The page goes to its top once each time [toTop] moves: not again after a turn, or on the way back from a plan. */
+@Composable
+private fun rememberScrollToTop(toTop: Int): ScrollState {
+    val scroll = rememberScrollState()
+    var seen by rememberSaveable { mutableIntStateOf(toTop) }
+    LaunchedEffect(toTop) {
+        if (toTop != seen) {
+            seen = toTop
+            scroll.animateScrollTo(0)
+        }
+    }
+    return scroll
 }
 
 /** How the page is laid out just now. */
