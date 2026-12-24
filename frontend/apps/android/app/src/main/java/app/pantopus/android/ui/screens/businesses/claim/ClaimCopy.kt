@@ -81,10 +81,10 @@ internal object ClaimCopy {
             ClaimProof.Document, null -> null
         }
 
-    /** K4's banner line: how the proof matched, then "<name> is yours." */
     /** Over the state's lines. The public page gets them only once a proof links the record: skipped, they wait for it. */
     fun officialTitle(verified: Boolean): String = if (verified) "Shown on your page" else "Shown once you prove it's yours"
 
+    /** K4's banner line: how the proof matched, then "<name> is yours." */
     fun verifiedText(
         proof: ClaimProof?,
         name: String,
