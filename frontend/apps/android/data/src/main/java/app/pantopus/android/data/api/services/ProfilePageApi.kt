@@ -10,13 +10,16 @@ import app.pantopus.android.data.api.models.profile.ProfileShareDto
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkCreateBody
 import app.pantopus.android.data.api.models.profile.ProfileShareLinkDto
 import app.pantopus.android.data.api.models.profile.ProfileShareUpdateBody
+import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -248,8 +251,20 @@ interface ProfilePageApi {
     ): Map<String, Any?>
 
     /**
+     * The picture at the top of the signed-in person's profile: the whole picture (part `file`, an image) and the part
+     * of it that shows there (part `frame`, JSON). It takes the place of the one before it. Route
+     * `backend/routes/upload.js` `POST /profile-cover`.
+     */
+    @Multipart
+    @POST("api/upload/profile-cover")
+    suspend fun uploadProfileCover(
+        @Part file: MultipartBody.Part,
+        @Part("frame") frame: RequestBody,
+    ): ProfileCoverAnswerDto
+
+    /**
      * `PUT /me/cover`: another part of the picture at the top of your page (a new one is
-     * `UploadApi.uploadProfileCover`). 404 `COVER_NOT_FOUND` when there is none. The rules are in
+     * [uploadProfileCover]). 404 `COVER_NOT_FOUND` when there is none. The rules are in
      * `backend/services/profilePage/cover.js`.
      */
     @PUT("api/profile-page/me/cover")

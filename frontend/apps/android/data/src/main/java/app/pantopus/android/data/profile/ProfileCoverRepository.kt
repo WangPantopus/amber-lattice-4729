@@ -6,7 +6,6 @@ import app.pantopus.android.data.api.models.profile.ProfileCoverMoveBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ProfilePageApi
-import app.pantopus.android.data.api.services.UploadApi
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreTopics
 import app.pantopus.android.ui.screens.profile.sources.ProfileCover
@@ -27,7 +26,6 @@ import javax.inject.Singleton
 class ProfileCoverRepository
     @Inject
     constructor(
-        private val uploads: UploadApi,
         private val api: ProfilePageApi,
         private val store: ScreenStore,
     ) {
@@ -43,7 +41,7 @@ class ProfileCoverRepository
                     .put("y", part.y.toDouble())
                     .put("width", part.width.toDouble())
                     .put("height", part.height.toDouble())
-            return answer { uploads.uploadProfileCover(file, frame.toString().toRequestBody("text/plain".toMediaType())) }
+            return answer { api.uploadProfileCover(file, frame.toString().toRequestBody("text/plain".toMediaType())) }
         }
 
         /** Another part of the picture that is there. */

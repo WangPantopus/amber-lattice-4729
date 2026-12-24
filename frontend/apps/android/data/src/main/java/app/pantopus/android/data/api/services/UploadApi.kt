@@ -9,7 +9,6 @@ import app.pantopus.android.data.api.models.chats.ChatMediaUploadResponse
 import app.pantopus.android.data.api.models.identity.OwnLocalProfileResponse
 import app.pantopus.android.data.api.models.listings.ListingMediaUploadResponse
 import app.pantopus.android.data.api.models.posts.PostMediaUploadResponse
-import app.pantopus.android.data.api.models.profile.ProfileCoverAnswerDto
 import app.pantopus.android.data.api.models.users.ProfilePictureUploadResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -84,18 +83,6 @@ interface UploadApi {
     suspend fun uploadProfilePicture(
         @Part file: MultipartBody.Part,
     ): ProfilePictureUploadResponse
-
-    /**
-     * The picture at the top of the signed-in person's profile: the whole picture (part `file`, an image) and the part
-     * of it that shows there (part `frame`, JSON). It takes the place of the one before it. Route
-     * `backend/routes/upload.js` `POST /profile-cover`.
-     */
-    @Multipart
-    @POST("api/upload/profile-cover")
-    suspend fun uploadProfileCover(
-        @Part file: MultipartBody.Part,
-        @Part("frame") frame: RequestBody,
-    ): ProfileCoverAnswerDto
 
     /**
      * Set the photo neighbors see (How neighbors see you). Single part named `file`; it goes on the Local Profile
