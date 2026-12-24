@@ -464,7 +464,7 @@ module.exports = (io) => {
         if (!socket.connected) return;
         const entries = page.entries;
         const { data: previews, error: previewError } = entries.length
-          ? await supabaseAdmin.rpc('get_room_previews', { p_room_ids: entries.map((entry) => entry.id) })
+          ? await supabaseAdmin.rpc('get_room_previews', { p_room_ids: entries.map((entry) => entry.id), p_user_id: userId })
           : { data: [] };
         if (previewError) throw chatAccessUnavailable();
         const previewByRoom = new Map((previews || []).map((preview) => [String(preview.room_id), preview]));
@@ -657,10 +657,12 @@ module.exports = (io) => {
 
         logger.info('User joined room', { sessionId, userId, roomId, forBusiness: Boolean(actingFor) });
         
+        // Someone added to a group later reads from then on.
+        const fromJoining = (query) => (participant?.history_from ? query.gte('created_at', participant.history_from) : query);
         // Clients recovering through canonical REST can skip unused legacy
         // backfill. Omission preserves the existing ACK contract for older apps.
         const { data: messages, error: historyError } = includeBackfill === false
-          ? { data: [], error: null } : await supabaseAdmin
+          ? { data: [], error: null } : await fromJoining(supabaseAdmin
           .from('ChatMessage')
           .select(`
             *,
@@ -675,7 +677,7 @@ module.exports = (io) => {
           .eq('deleted', false)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
-          .limit(50);
+          .limit(50));
         if (historyError) throw chatAccessUnavailable();
         const backfill = (messages || []).reverse();
         const [reactionMap, people] = await Promise.all([
