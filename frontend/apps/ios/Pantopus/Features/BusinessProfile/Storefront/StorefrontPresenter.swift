@@ -19,6 +19,8 @@ final class StorefrontPresenter {
     @ObservationIgnored private var opensBagNext: StorefrontCheckoutTarget?
     /// What Pantopus suggested, while the person's own bag holds something else.
     var replacing: SuggestedBag?
+    /// When this page was opened (`StorefrontOpening.take`).
+    @ObservationIgnored private let openedAt = Date()
     /// The page was opened by a suggestion: a bag begun on this visit says so.
     @ObservationIgnored var isSuggested = false
     @ObservationIgnored var suggested: Suggested?
@@ -73,7 +75,7 @@ final class StorefrontPresenter {
     /// What was asked for before the page was here: the bag, one item, or what a link named.
     func openWanted(on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         guard !page.viewerOnTeam,
-              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle]) else { return }
+              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
         switch wanted {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page)
