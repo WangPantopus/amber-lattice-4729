@@ -25,6 +25,7 @@ public struct FindHomeView: View {
 
     private let onBack: @MainActor () -> Void
     private let onOpenClaimOwnership: @MainActor (String) -> Void
+    private let onOpenHome: @MainActor (String) -> Void
     /// With the address typed here, empty when none was.
     private let onOpenAddHome: @MainActor (String) -> Void
 
@@ -32,11 +33,13 @@ public struct FindHomeView: View {
         api: APIClient = .shared,
         onBack: @escaping @MainActor () -> Void,
         onOpenClaimOwnership: @escaping @MainActor (String) -> Void,
+        onOpenHome: @escaping @MainActor (String) -> Void,
         onOpenAddHome: @escaping @MainActor (String) -> Void
     ) {
         _viewModel = State(initialValue: FindHomeViewModel(api: api))
         self.onBack = onBack
         self.onOpenClaimOwnership = onOpenClaimOwnership
+        self.onOpenHome = onOpenHome
         self.onOpenAddHome = onOpenAddHome
     }
 
@@ -484,6 +487,7 @@ public struct FindHomeView: View {
         guard let event else { return }
         switch event {
         case let .openClaimOwnership(homeId): onOpenClaimOwnership(homeId)
+        case let .openHome(homeId): onOpenHome(homeId)
         case let .openAddHome(typed): onOpenAddHome(typed)
         case let .openInviteToken(token):
             presentedInviteToken = FindHomeInviteToken(token: token)

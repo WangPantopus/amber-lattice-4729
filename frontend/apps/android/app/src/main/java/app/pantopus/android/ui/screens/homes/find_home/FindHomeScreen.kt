@@ -66,6 +66,7 @@ const val FIND_HOME_SCREEN_TAG: String = "findHome"
 fun FindHomeScreen(
     onBack: () -> Unit,
     onOpenClaimOwnership: (String) -> Unit,
+    onOpenHome: (String) -> Unit,
     onOpenAddHome: () -> Unit,
     onOpenInviteToken: (String) -> Unit,
     viewModel: FindHomeViewModel = hiltViewModel(),
@@ -84,6 +85,10 @@ fun FindHomeScreen(
             is FindHomeOutboundEvent.OpenClaimOwnership -> {
                 viewModel.acknowledgeEvent()
                 onOpenClaimOwnership(event.homeId)
+            }
+            is FindHomeOutboundEvent.OpenHome -> {
+                viewModel.acknowledgeEvent()
+                onOpenHome(event.homeId)
             }
             FindHomeOutboundEvent.OpenAddHome -> {
                 viewModel.acknowledgeEvent()

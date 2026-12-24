@@ -1282,6 +1282,7 @@ public struct YouTabRoot: View {
                 onOpenClaimOwnership: { homeId in
                     Task { @MainActor in path.append(.claimOwnership(homeId: homeId)) }
                 },
+                onOpenHome: { homeId in Task { @MainActor in path.append(.homeDashboard(homeId: homeId)) } },
                 onOpenAddHome: { typed in
                     Task { @MainActor in path.append(typed.isEmpty ? .addHome : .addHomeAt(address: typed)) }
                 }

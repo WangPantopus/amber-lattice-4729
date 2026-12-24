@@ -4836,6 +4836,7 @@ public struct HubTabRoot: View {
                 onOpenClaimOwnership: { homeId in
                     Task { @MainActor in push(.claimOwnership(homeId: homeId)) }
                 },
+                onOpenHome: { homeId in Task { @MainActor in push(.homeDashboard(homeId: homeId)) } },
                 onOpenAddHome: { typed in
                     Task { @MainActor in push(typed.isEmpty ? .addHome : .addHomeAt(address: typed)) }
                 }

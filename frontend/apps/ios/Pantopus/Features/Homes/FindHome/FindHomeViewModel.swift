@@ -29,6 +29,8 @@ public enum FindHomeState: Sendable, Equatable {
 public enum FindHomeOutboundEvent: Sendable, Equatable {
     /// Tapping a discovered home starts the ownership-claim wizard.
     case openClaimOwnership(homeId: String)
+    /// A home the person already lives in opens.
+    case openHome(homeId: String)
     /// Empty-state / "add manually" CTA → the Add Home wizard, with the
     /// address typed here already searched.
     case openAddHome(typed: String)
@@ -161,7 +163,7 @@ final class FindHomeViewModel {
     // MARK: - Intents
 
     func selectHome(_ home: DiscoveredHomeDTO) {
-        pendingEvent = .openClaimOwnership(homeId: home.id)
+        pendingEvent = home.isMember ? .openHome(homeId: home.id) : .openClaimOwnership(homeId: home.id)
     }
 
     func addMissingHome() {
