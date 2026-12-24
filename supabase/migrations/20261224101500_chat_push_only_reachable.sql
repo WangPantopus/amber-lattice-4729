@@ -76,4 +76,8 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.capture_chat_push_delivery() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.claim_chat_push_delivery(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_chat_push_delivery(integer) TO service_role;
+
 COMMIT;
