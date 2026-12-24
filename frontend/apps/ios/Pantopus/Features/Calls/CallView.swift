@@ -30,6 +30,9 @@ struct CallView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.2), value: center.isSmall)
+        .onChange(of: center.showing.map(CallStatus.words)) { _, words in
+            if let words, !words.isEmpty { AccessibilityNotification.Announcement(words).post() }
+        }
     }
 }
 
@@ -43,16 +46,17 @@ private struct CallStatus: View {
                 .monospacedDigit()
                 .accessibilityIdentifier("callStatus")
         } else {
-            Text(words).accessibilityIdentifier("callStatus")
+            Text(Self.words(showing)).accessibilityIdentifier("callStatus")
         }
     }
 
-    private var words: String {
+    /// Also what VoiceOver says as it changes.
+    static func words(_ showing: CallCenter.Showing) -> String {
         switch showing.phase {
-        case .incoming: "Incoming voice call"
+        case .incoming: showing.isBusy ? "Connecting…" : "Incoming voice call"
         case .calling: showing.isRinging ? "Ringing…" : "Calling…"
         case .connecting: "Connecting…"
-        case .connected: ""
+        case .connected: "Connected"
         case .reconnecting: "Reconnecting…"
         case .over: showing.note ?? ""
         }
@@ -149,6 +153,8 @@ private struct CallScreen: View {
                     }
                     GhostButton(title: "Not now") { CallCenter.shared.dismiss() }
                 }
+            } else if showing.stays {
+                GhostButton(title: "Close") { CallCenter.shared.dismiss() }
             }
         default:
             HStack(alignment: .top, spacing: Spacing.s8) {
@@ -205,6 +211,7 @@ private struct CallOutput: View {
     var body: some View {
         if audio.hasOtherRoutes {
             CallControl(icon: .volume2, label: "Sound", isOn: false, id: "callSpeaker") {}
+                .accessibilityHidden(true)
                 .overlay(alignment: .top) { RoutePicker().frame(width: 64, height: 64) }
         } else if audio.hasEarpiece {
             CallControl(icon: .volume2, label: "Speaker", isOn: audio.isOnSpeaker, id: "callSpeaker") { audio.toggleSpeaker() }
@@ -220,6 +227,7 @@ private struct RoutePicker: UIViewRepresentable {
         view.tintColor = .clear
         view.activeTintColor = .clear
         view.prioritizesVideoDevices = false
+        view.accessibilityLabel = "Speaker or headset"
         return view
     }
 
@@ -252,11 +260,12 @@ private struct CallBar: View {
             .accessibilityIdentifier("callBar")
             if showing.phase != .over {
                 Button { CallCenter.shared.hangUp() } label: {
-                    Icon(.phoneOff, size: 18, color: Theme.Color.appTextInverse)
-                        .frame(width: 44, height: 36)
-                        .background(Theme.Color.errorSolid)
+                    Icon(.phoneOff, size: 18, color: Theme.Color.errorSolid)
+                        .frame(width: 52, height: 36)
+                        .background(Theme.Color.appSurface)
                         .clipShape(Capsule())
                         .pointerLift()
+                        .hitArea(horizontal: 4, vertical: 4)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Hang up")

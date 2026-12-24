@@ -24,6 +24,7 @@ final class CallAudio {
     private(set) var hasOtherRoutes = false
 
     @ObservationIgnored private var didChoose = false
+    @ObservationIgnored private var isWatchingEar = false
     @ObservationIgnored private var tone: AVAudioPlayer?
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
 
@@ -72,7 +73,7 @@ final class CallAudio {
 
     func stop(byItself: Bool) {
         stopTone()
-        UIDevice.current.isProximityMonitoringEnabled = false
+        watchesEar(false)
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         guard byItself else { return }
@@ -93,8 +94,9 @@ final class CallAudio {
     }
 
     /// The screen goes dark against the ear, only while the sound is in the earpiece.
-    func watchesEar(_ isTalking: Bool) {
-        UIDevice.current.isProximityMonitoringEnabled = isTalking && !isOnSpeaker && hasEarpiece
+    func watchesEar(_ isOnCall: Bool) {
+        isWatchingEar = isOnCall
+        UIDevice.current.isProximityMonitoringEnabled = isOnCall && !isOnSpeaker && hasEarpiece
     }
 
     private func readRoute() {
@@ -105,6 +107,7 @@ final class CallAudio {
         if outputs.contains(.builtInReceiver) { hasEarpiece = true } else if isOnSpeaker, !didChoose { hasEarpiece = false }
         hasOtherRoutes = (session.availableInputs ?? []).contains { $0.portType != .builtInMic }
             || outputs.contains { $0 != .builtInSpeaker && $0 != .builtInReceiver }
+        watchesEar(isWatchingEar)
     }
 
     // MARK: - Tones

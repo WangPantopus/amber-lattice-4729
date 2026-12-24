@@ -31,6 +31,8 @@ final class CallCenter {
         var since: Date?
         /// Why it ended or didn't start, in words.
         var note: String?
+        /// The note says what to do, so it stays until the person closes it.
+        var stays = false
         /// The microphone was refused: the way out is the Settings app.
         var needsMicrophone = false
         /// Answering: waiting for the server.
@@ -141,8 +143,8 @@ final class CallCenter {
         }
     }
 
-    /// Puts everything of the call away. `note` stays for a moment; without one the screen goes at once.
-    func finish(note: String?, _ reason: CXCallEndedReason = .remoteEnded, tellsSystem: Bool = true) {
+    /// Puts everything of the call away. `note` stays for a moment, or until it is closed; without one the screen goes at once.
+    func finish(note: String?, stays: Bool = false, _ reason: CXCallEndedReason = .remoteEnded, tellsSystem: Bool = true) {
         turn += 1
         deadline?.cancel()
         asking?.cancel()
@@ -161,10 +163,15 @@ final class CallCenter {
         showing?.phase = .over
         showing?.note = note
         showing?.isBusy = false
+        showing?.stays = stays
+        if stays {
+            isSmall = false
+            return
+        }
         let mine = turn
         Task { [weak self] in
             try? await Task.sleep(for: Self.noteStays)
-            guard let self, mine == turn, showing?.needsMicrophone != true else { return }
+            guard let self, mine == turn else { return }
             showing = nil
         }
     }

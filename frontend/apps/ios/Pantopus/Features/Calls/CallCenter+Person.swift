@@ -10,6 +10,8 @@ import AVFAudio
 import Foundation
 
 extension CallCenter {
+    private static let refusedByPhone = "The phone couldn't start the call. End any other call and try again."
+
     func startCall(to person: CallPersonDTO) {
         guard showing == nil || showing?.phase == .over else { return }
         let mine = nextTurn()
@@ -25,7 +27,7 @@ extension CallCenter {
                     system.start(systemId, name: person.name) { done.resume(returning: $0) }
                 }
                 guard mine == turn else { return }
-                guard isStarted else { return finish(note: "The phone couldn't start the call. End any other call and try again.") }
+                guard isStarted else { return finish(note: Self.refusedByPhone, stays: true) }
             } else {
                 audio.prepare()
             }
@@ -54,13 +56,15 @@ extension CallCenter {
                 return
             }
             relay = started.relay
+            // Held to the ear to hear it ring.
+            audio.watchesEar(true)
             showing?.isBusy = false
             showing?.person = started.call.other
             // The server ends it when nobody answers; this is for when that word doesn't arrive.
             wait(.seconds(started.call.ringSecondsLeft + 10)) { [weak self] in self?.hangUp() }
             await attach()
         } catch {
-            if mine == turn { finish(note: error.localizedDescription, .failed) }
+            if mine == turn { finish(note: error.localizedDescription, stays: true, .failed) }
         }
     }
 
@@ -101,7 +105,7 @@ extension CallCenter {
             await attach()
             return true
         } catch {
-            if mine == turn { finish(note: error.localizedDescription, .failed) }
+            if mine == turn { finish(note: error.localizedDescription, stays: true, .failed) }
             // Without a refusal the server may have given this device the call: then nobody is on it.
             if !Self.isRefusal(error) { tellEnded(id, endpoint, failed: true) }
             return false
@@ -157,7 +161,7 @@ extension CallCenter {
         guard mine == turn else { return false }
         guard !isAllowed else { return true }
         // Another device of this person may still answer, so the call isn't declined.
-        finish(note: "Allow the microphone for Pantopus in Settings to make calls.", .failed)
+        finish(note: "Allow the microphone for Pantopus in Settings to make calls.", stays: true, .failed)
         showing?.needsMicrophone = true
         return false
     }

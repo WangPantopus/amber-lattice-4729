@@ -71,7 +71,7 @@ struct ChatCallLine: Hashable {
         switch (state, outcome) {
         case ("ringing", _): isMine ? "Calling…" : "Calling you…"
         case ("active", _): "Voice call, going on now"
-        case (_, "answered"): "Voice call, \(Self.length(seconds))"
+        case (_, "answered"): seconds < 1 ? "Voice call" : "Voice call, \(Self.length(seconds))"
         case (_, "failed"): "Voice call, couldn't connect"
         case (_, "declined"): isMine ? "Voice call, declined" : "You declined a voice call"
         case (_, "busy"): isMine ? "Voice call, they were on another call" : "Missed voice call"
@@ -92,7 +92,8 @@ struct ChatCallLine: Hashable {
     }
 }
 
-/// A call's line in the chat. A tap calls them back, where the two may still call each other, or returns to the call.
+/// A call's line in the chat. "Call back" calls them, where the two may still call each other; the rest of it does nothing, so
+/// a stray tap rings nobody.
 struct ChatCallLineView: View {
     let id: String
     let line: ChatCallLine
@@ -102,13 +103,7 @@ struct ChatCallLineView: View {
 
     var body: some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: Spacing.s1) {
-            if let next {
-                Button(action: act) { card(next: next) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("chatCallLine")
-            } else {
-                card(next: nil).accessibilityElement(children: .combine).accessibilityIdentifier("chatCallLine")
-            }
+            card.accessibilityElement(children: .contain).accessibilityIdentifier("chatCallLine")
             if let time {
                 Text(time)
                     .font(.system(size: 11))
@@ -128,7 +123,7 @@ struct ChatCallLineView: View {
         CallCenter.shared.showing != nil && CallCenter.shared.call?.id == id
     }
 
-    /// What a tap does, in words.
+    /// What can be done about it, in words.
     private var next: String? {
         if line.state != "ended" { return isHere ? "Return to call" : nil }
         return person == nil ? nil : isMine ? "Call again" : "Call back"
@@ -138,7 +133,7 @@ struct ChatCallLineView: View {
         if isHere { CallCenter.shared.isSmall = false } else if let person { CallCenter.shared.startCall(to: person) }
     }
 
-    private func card(next: String?) -> some View {
+    private var card: some View {
         let isMissed = line.isMissed(isMine: isMine)
         return HStack(spacing: Spacing.s3) {
             Icon(icon(isMissed: isMissed), size: 16, color: isMissed ? Theme.Color.error : Theme.Color.appTextSecondary)
@@ -150,9 +145,15 @@ struct ChatCallLineView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(isMissed ? Theme.Color.error : Theme.Color.appText)
                 if let next {
-                    Text(next)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    Button(action: act) {
+                        Text(next)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.Color.primary600)
+                            .hitArea(horizontal: 10, vertical: 12)
+                    }
+                    .buttonStyle(.plain)
+                    .pointerHighlightsWords()
+                    .accessibilityIdentifier("chatCallBack")
                 }
             }
         }
@@ -162,7 +163,6 @@ struct ChatCallLineView: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .contentShape(Rectangle())
     }
 
     private func icon(isMissed: Bool) -> PantopusIcon {
