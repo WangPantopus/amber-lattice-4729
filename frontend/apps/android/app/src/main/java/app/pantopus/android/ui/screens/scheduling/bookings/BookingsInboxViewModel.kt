@@ -24,8 +24,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * E1 Bookings inbox. One owner-polymorphic lifecycle inbox: the scope pills
@@ -87,6 +90,12 @@ class BookingsInboxViewModel
 
         private val _state = MutableStateFlow<BookingsInboxUiState>(BookingsInboxUiState.Loading)
         val state: StateFlow<BookingsInboxUiState> = _state.asStateFlow()
+
+        /** The request being turned down, asked about before it is. */
+        private val _decline = MutableStateFlow<ApproveDeclineSheetState?>(null)
+        val decline: StateFlow<ApproveDeclineSheetState?> = _decline.asStateFlow()
+        private var decliningId: String? = null
+        private var approvedAt: TimeSource.Monotonic.ValueTimeMark? = null
 
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
@@ -443,13 +452,50 @@ class BookingsInboxViewModel
 
         // ─── Quick approve / decline (optimistic) ────────────────────────────
 
-        fun approve(id: String) = act(id, approve = true)
+        fun approve(id: String) {
+            // The row goes at once and the next one's Approve moves up under the finger: the rest of a double tap,
+            // however long it goes on, would approve that person, and take their payment.
+            val tappedBefore = approvedAt
+            approvedAt = TimeSource.Monotonic.markNow()
+            if (tappedBefore != null && tappedBefore.elapsedNow() < DOUBLE_TAP) return
+            act(id, approve = true, reason = null)
+        }
 
-        fun decline(id: String) = act(id, approve = false)
+        /** Asks first, with the sheet of the booking's own page: a request turned down can't be taken back. */
+        fun openDecline(id: String) {
+            val (booking, context) = currentRows.firstOrNull { it.first.id == id } ?: return
+            val row = booking.toRowUi(context)
+            decliningId = id
+            _decline.value =
+                ApproveDeclineSheetState(
+                    pillar = context.pillar,
+                    requesterName = row.inviteeName,
+                    requesterInitials = row.initials,
+                    requesterSub = row.eventName,
+                    slotLabel = rangeLabel(booking.startAt, booking.endAt),
+                    intakeCount = 0,
+                    declineExpanded = true,
+                )
+        }
+
+        fun selectDeclineReason(reason: String) = _decline.update { it?.copy(selectedReason = reason) }
+
+        fun setDeclineNote(note: String) = _decline.update { it?.copy(note = note) }
+
+        fun dismissDecline() {
+            _decline.value = null
+        }
+
+        fun confirmDecline() {
+            val sheet = _decline.value ?: return
+            _decline.value = null
+            decliningId?.let { act(it, approve = false, reason = sheet.note.ifBlank { sheet.selectedReason }) }
+        }
 
         private fun act(
             id: String,
             approve: Boolean,
+            reason: String?,
         ) {
             val target = currentRows.firstOrNull { it.first.id == id } ?: return
             val owner = target.second.owner
@@ -466,11 +512,13 @@ class BookingsInboxViewModel
                             id,
                         )
                     } else {
-                        repo.declineBooking(owner, id)
+                        repo.declineBooking(owner, id, reason)
                     }
                 answering -= id
                 if (result is NetworkResult.Failure) {
-                    _toast.value = if (approve) "Couldn't approve. Pulling the latest." else "Couldn't decline. Pulling the latest."
+                    // Its row comes back and pushes the others down: a tap on its way would land on someone else's.
+                    approvedAt = TimeSource.Monotonic.markNow()
+                    _toast.value = answerErrorMessage(result.error, approve)
                 }
                 refresh()
             }
@@ -487,5 +535,6 @@ class BookingsInboxViewModel
         private companion object {
             const val SEARCH_DEBOUNCE_MS = 300L
             const val BOOKINGS_MANAGE = "bookings.manage"
+            val DOUBLE_TAP = 600.milliseconds
         }
     }

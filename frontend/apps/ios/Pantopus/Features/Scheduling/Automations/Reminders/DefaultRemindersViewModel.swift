@@ -111,15 +111,15 @@ final class DefaultRemindersViewModel {
         Task { await refreshPushState() }
         do {
             let result: BookingPageResponse = try await client.request(SchedulingEndpoints.getBookingPage(owner: owner))
-            let saved = result.page.reminderMinutes ?? []
-            if saved.isEmpty {
-                firstOpen = true
-                reminderMinutes = ReminderPreset.smartDefault.sorted(by: >)
-                lastSaved = [] // dirty so first Save persists the smart default
-            } else {
+            if let saved = result.page.reminderMinutes {
+                // An empty list is an answer too: this person wants no reminders.
                 firstOpen = false
                 reminderMinutes = saved.sorted(by: >)
                 lastSaved = reminderMinutes
+            } else {
+                firstOpen = true
+                reminderMinutes = ReminderPreset.smartDefault.sorted(by: >)
+                lastSaved = [] // dirty so first Save persists the smart default
             }
             phase = .loaded
         } catch let error as SchedulingError {

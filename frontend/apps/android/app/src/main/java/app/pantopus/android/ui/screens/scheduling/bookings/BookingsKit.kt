@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
@@ -162,6 +163,15 @@ fun rowWhenLabel(startUtc: String?): String {
         }
     return "$datePart · ${zoned.format(TIME_FMT)} · ${tzAbbrev()}"
 }
+
+/** Why a request wasn't answered: the server's own sentence where it refused (its time has passed, somebody else was quicker). */
+internal fun answerErrorMessage(
+    error: NetworkError,
+    approve: Boolean,
+): String =
+    (error as? NetworkError.ClientError)?.takeIf { it.code == 409 || it.code == 402 }?.let {
+        NetworkError.ClientError.friendlyClientMessage(it.body)
+    } ?: if (approve) "Couldn't approve. Try again." else "Couldn't decline. Try again."
 
 /** Detail header range: "Thu, Jun 18 · 2:00–2:30 PM · PST". */
 fun rangeLabel(
