@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +40,7 @@ import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.screens.settings.rules.CarePage
+import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -77,8 +77,6 @@ fun NeedsYouScreen(
     SendDoneOnLeaving(needs)
     RefreshOnStoreChange { needs.recheck() }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    var pulled by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.refreshing) { if (!state.refreshing) pulled = false }
 
     Box(modifier = Modifier.fillMaxSize().restsAfterAChange(needs).testTag("needsYou.page")) {
         CarePage(
@@ -86,11 +84,7 @@ fun NeedsYouScreen(
             onBack = onBack,
             // The server's own count, until this app has taken something off its list.
             subtitle = state.answer?.pageLine?.takeUnless { state.tookAway },
-            refreshing = pulled && state.refreshing,
-            onRefresh = {
-                pulled = true
-                needs.pull()
-            },
+            pull = rememberCarePull(state.refreshing, needs::pull),
         ) {
             val answer = state.answer
             pageAgeWords(state.refreshing, state.fetchedAt, online)?.let { UpdatingLine(it, turning = online) }

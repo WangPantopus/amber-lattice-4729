@@ -95,9 +95,15 @@ extension ChatBubbleRow {
             if content.side == .outgoing, content.deliveryState == .read {
                 ChatReadReceipt(timestamp: raw)
             } else {
-                Text(stampString(raw))
-                    .font(.system(size: 10, weight: .regular))
-                    .foregroundStyle(Theme.Color.appTextMuted)
+                Group {
+                    if content.deliveryState == .sending {
+                        ChatSendingLabel(messageId: content.id)
+                    } else {
+                        Text(stampString(raw))
+                    }
+                }
+                .font(.system(size: 10, weight: .regular))
+                .foregroundStyle(Theme.Color.appTextMuted)
                 if content.side == .outgoing {
                     switch content.deliveryState {
                     case .read:
@@ -142,6 +148,20 @@ extension ChatBubbleRow {
         case .failed: "Failed to send"
         case .refused: "Not sent"
         case .none: raw
+        }
+    }
+}
+
+/// "Sending..." and, while a photo, video or file goes out, how far it is.
+struct ChatSendingLabel: View {
+    let messageId: String
+
+    var body: some View {
+        let id = messageId.replacingOccurrences(of: "client_", with: "")
+        if let fraction = ChatOutbox.shared.uploadProgress.fractions[id], fraction < 1 {
+            Text("Sending... \(Int((fraction * 100).rounded()))%").monospacedDigit()
+        } else {
+            Text("Sending...")
         }
     }
 }

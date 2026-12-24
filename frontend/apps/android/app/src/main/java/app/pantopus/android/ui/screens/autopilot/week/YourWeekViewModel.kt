@@ -42,8 +42,8 @@ data class WeekProblem(
     val words: String,
     /** The question it was said to, which may be gone once the page has been read again. */
     val about: WeekQuestionDto? = null,
-    /** The tap it is about, while nobody knows whether it went through: the next page that comes tells. */
-    val unknown: WeekTap? = null,
+    /** The tap, when no answer came to it: it may still have been on its way, and a later page can show that it worked. */
+    val late: WeekTap? = null,
 )
 
 /** One tap, and what was so when it was made: compared with the page after it when no answer came. */
@@ -54,6 +54,8 @@ class WeekTap(
     val about: WeekQuestionDto? = null,
     /** The rows it added, or was to take away again. */
     val rows: Set<String> = emptySet(),
+    /** Whom it asked. */
+    val asks: String? = null,
 )
 
 data class YourWeekState(
@@ -67,6 +69,12 @@ data class YourWeekState(
     val asked: String? = null,
     /** What only partly worked. The server says it once, in the answer to the tap: kept until the next one. */
     val partly: String? = null,
+    /** Nobody knows whether this one went through: nothing else is pressed until a page tells ("Check again"). */
+    val unsure: WeekTap? = null,
+    /** Somebody else at home had added them first. */
+    val others: Boolean = false,
+    /** Passed over with "Skip for now": asked after the rest. Nobody is told. */
+    val skipped: Set<String> = emptySet(),
     /** The question opened from the list, on a phone. */
     val asking: String? = null,
     /** Whom to ask, by question. */
@@ -89,7 +97,14 @@ data class YourWeekState(
     val open: List<WeekRowDto> get() = rows.filter { it.state == "open" }
     val picked: Set<String> get() = open.filter { changed[it.id] ?: it.ticked }.map { it.id }.toSet()
     val questions: List<WeekQuestionDto> get() = week?.questions.orEmpty().filterNot { it.id in answered }
-    val question: WeekQuestionDto? get() = questions.firstOrNull { it.id == asking } ?: questions.firstOrNull()
+    val question: WeekQuestionDto?
+        get() =
+            questions.firstOrNull { it.id == asking }
+                ?: questions.firstOrNull { it.id !in skipped }
+                ?: questions.firstOrNull()
+
+    /** Something is being sent, or may have been: no other tap counts. */
+    val holds: Boolean get() = busy != null || unsure != null
 
     fun personFor(question: WeekQuestionDto): WeekPersonDto? =
         question.people.firstOrNull { it.userId == chosen[question.id] } ?: question.people.firstOrNull()
@@ -99,7 +114,7 @@ data class YourWeekState(
         get() {
             val added = week?.house?.added
             val asks = question?.let { listOf(it.id, it.title, personFor(it)?.userId) }
-            return listOf(week?.state, added?.id, added?.line, open.map { it.id }, asks, asking, asked, over)
+            return listOf(week?.state, added?.id, added?.line, open.map { it.id }, asks, asking, asked, over, unsure, others)
         }
 }
 
@@ -137,6 +152,7 @@ class YourWeekViewModel
         private val looks = MutableStateFlow(0)
         private var changedAt = 0L
         private var closing: Job? = null
+        private var lookedFor: WeekTap? = null
 
         /** The closing time the page was read again for. */
         private var readAfter: String? = null
@@ -172,16 +188,23 @@ class YourWeekViewModel
                         // Asked for again: it was taken back, or refused, since.
                         asked = old.asked.takeIf { page.data?.questions.orEmpty().none { it.type == ASK_HOME } },
                     )
-                val said = old.problem?.takeIf { newer && old.busy == null && page.data != null }
-                val tap = said?.unknown
-                if (tap == null) {
-                    next
-                } else {
-                    val words = if (said.words == UNKNOWN) FAILED else said.words
-                    next.copy(problem = next.problemFor(Refused(words, unclear = true), tap))
-                }
+                // A tap no answer came to: this page shows whether it went through.
+                val open = (old.unsure ?: old.problem?.late)?.takeIf { newer && old.busy == null }
+                if (open == null || page.data == null) next else next.settled(open, old.problem?.words ?: FAILED)
             }
             watchTheClock()
+            lookOnceMore()
+        }
+
+        /** "That didn't go through" after a lost answer: it may only have been late, so the page is read once more. */
+        private fun lookOnceMore() {
+            val tap = _state.value.problem?.late ?: return
+            if (tap === lookedFor) return
+            lookedFor = tap
+            viewModelScope.launch {
+                delay(LATE_MS)
+                if (!_state.value.holds) read(force = true)
+            }
         }
 
         // ---- reading ----
@@ -252,12 +275,35 @@ class YourWeekViewModel
 
         fun tick(id: String) {
             val now = _state.value
-            if (now.busy == null && now.open.any { it.id == id }) change { it.copy(changed = it.changed + (id to (id !in it.picked))) }
+            if (!now.holds && now.open.any { it.id == id }) change { it.copy(changed = it.changed + (id to (id !in it.picked))) }
         }
 
         /** A question from the list, in its place. */
         fun openQuestion(id: String) {
-            if (_state.value.busy == null && !justChanged()) change { it.copy(asking = id, problem = null) }
+            if (!_state.value.holds && !justChanged()) change { it.copy(asking = id, problem = null) }
+        }
+
+        /** "Skip for now": the next question, and this one after the rest. Nobody is told. */
+        fun skip() {
+            val from = _state.value.question?.id ?: return
+            if (_state.value.holds || justChanged()) return
+            change { old ->
+                val passed = old.skipped + from
+                // All of them passed over: round again, from the one after this.
+                val left = if (old.questions.all { it.id in passed }) setOf(from) else passed
+                val next = old.questions.firstOrNull { it.id !in left }?.id
+                old.copy(skipped = left, asking = next.takeIf { old.asking != null }, problem = null)
+            }
+        }
+
+        /** "Check again": did the last tap go through? Only asked, never sent again. */
+        fun checkAgain() {
+            if (_state.value.unsure == null || _state.value.busy != null) return
+            change { it.copy(busy = CHECK) }
+            viewModelScope.launch {
+                val known = read(force = true)
+                change { old -> old.copy(busy = null).run { unsure?.takeIf { known }?.let { settled(it) } ?: this } }
+            }
         }
 
         /** Back from a question to the list. */
@@ -268,13 +314,13 @@ class YourWeekViewModel
             person: String,
         ) {
             // Not a change that came by itself: "Ask Dana" can be pressed at once.
-            if (_state.value.busy == null) _state.update { it.copy(chosen = it.chosen + (question to person)) }
+            if (!_state.value.holds) _state.update { it.copy(chosen = it.chosen + (question to person)) }
         }
 
         fun add() {
             val week = _state.value.week?.id ?: return
             val rows = _state.value.picked.toList().ifEmpty { return }
-            tap(WeekTap("add", WeekPlace.House, rows = rows.toSet())) { repo.add(homeId, week, rows).toAnswer() }
+            tap(WeekTap(ADD, WeekPlace.House, rows = rows.toSet())) { repo.add(homeId, week, rows).toAnswer() }
         }
 
         fun undo() {
@@ -295,7 +341,7 @@ class YourWeekViewModel
                 ASK -> {
                     val person = _state.value.personFor(question) ?: return
                     week ?: return
-                    tap(pressed, asks = person.name) {
+                    tap(WeekTap(pressed.name, pressed.at, question, asks = person.name)) {
                         repo.ask(homeId, week, question.id, person.userId).toAnswer()
                     }
                 }
@@ -353,12 +399,10 @@ class YourWeekViewModel
 
         private fun tap(
             tap: WeekTap,
-            /** Whom it asks. */
-            asks: String? = null,
             send: suspend () -> Answer,
         ) {
-            if (_state.value.busy != null || !online.value || justChanged()) return
-            change { it.copy(busy = tap.name, problem = null, partly = null, asked = null) }
+            if (_state.value.holds || !online.value || justChanged()) return
+            change { it.copy(busy = tap.name, problem = null, partly = null, asked = null, others = false) }
             viewModelScope.launch {
                 // Once pressed it is sent, also when the page is left meanwhile: never half of it.
                 val answer = withContext(NonCancellable) { send() }
@@ -366,16 +410,16 @@ class YourWeekViewModel
                 val page = answer.page
                 when {
                     refused != null -> {
-                        // It changed since, or part of it went through: the page as it is now.
+                        // It changed since, or only the answer was lost: what the page says now decides, before a word
+                        // about failing.
                         val known = withTimeoutOrNull(LOOK_AGAIN_MS) { read(force = true) } == true
-                        change {
-                            val problem =
-                                if (refused.unclear && !known) {
-                                    WeekProblem(tap.at, UNKNOWN, tap.about, unknown = tap)
-                                } else {
-                                    it.problemFor(refused, tap)
-                                }
-                            it.copy(busy = null, problem = problem)
+                        change { old ->
+                            val now = old.copy(busy = null)
+                            when {
+                                !refused.unclear -> now.copy(problem = WeekProblem(tap.at, refused.words, tap.about))
+                                known -> now.settled(tap, refused.words)
+                                else -> now.copy(unsure = tap)
+                            }
                         }
                     }
                     page != null ->
@@ -384,7 +428,8 @@ class YourWeekViewModel
                                 busy = null,
                                 page = Stored(page, fetchedAt = System.currentTimeMillis()),
                                 partly = page.house?.added?.problem,
-                                asked = asks,
+                                asked = tap.asks,
+                                others = tap.name == ADD && page.addedByOthers(tap.rows),
                                 asking = null,
                                 toTop = it.toTop + 1,
                             )
@@ -397,28 +442,35 @@ class YourWeekViewModel
                     }
                 }
                 watchTheClock()
+                lookOnceMore()
             }
         }
 
-        private fun YourWeekState.problemFor(
-            refused: Refused,
+        /** No answer came to [tap], and this page is newer: it shows whether it went through. */
+        private fun YourWeekState.settled(
             tap: WeekTap,
-        ): WeekProblem? {
-            // No answer came, but the page shows that it worked after all.
+            words: String = FAILED,
+        ): YourWeekState {
             val worked =
-                refused.unclear &&
-                    when (tap.at) {
-                        WeekPlace.House -> rows.none { it.id in tap.rows && it.state == "open" }
-                        WeekPlace.Added -> rows.any { it.id in tap.rows && it.state == "open" }
-                        WeekPlace.Question -> questions.none { it.id == tap.about?.id }
-                    }
-            return when {
-                // Without an answer it may still be on its way: a later page can show that it worked.
-                !worked -> WeekProblem(tap.at, refused.words, tap.about, unknown = tap.takeIf { refused.unclear })
-                tap.at != WeekPlace.Question || tap.name.endsWith(MINE) -> null
-                else -> WeekProblem(tap.at, MAYBE, tap.about)
-            }
+                when (tap.at) {
+                    WeekPlace.House -> rows.none { it.id in tap.rows && it.state == "open" }
+                    WeekPlace.Added -> rows.any { it.id in tap.rows && it.state == "open" }
+                    WeekPlace.Question -> questions.none { it.id == tap.about?.id }
+                }
+            if (!worked) return copy(unsure = null, problem = WeekProblem(tap.at, words, tap.about, late = tap))
+            return copy(
+                unsure = null,
+                problem = null,
+                asked = tap.asks,
+                others = tap.name == ADD && week?.addedByOthers(tap.rows) == true,
+                asking = null,
+                toTop = toTop + 1,
+            )
         }
+
+        /** Nothing was left to add: somebody else at home had just added every one of [ids]. */
+        private fun WeekDto.addedByOthers(ids: Set<String>): Boolean =
+            house?.added == null && house?.rows.orEmpty().none { it.id in ids && it.state == "open" }
 
         companion object {
             const val ASK = "week_ask"
@@ -435,17 +487,15 @@ class YourWeekViewModel
                 action: WeekActionDto,
             ): String = "${question.id}|${action.kind}"
 
-            private const val FAILED = "That didn't work. Please try again."
+            private const val FAILED = "That didn't go through. Please try again."
 
-            /** No answer came, and the page can't be read either. Trying again never adds or asks twice. */
-            private const val UNKNOWN = "We don't know if that went through. You can try again."
-
-            /** Said when the answer to a tap was lost and its question is gone. */
-            private const val MAYBE = "The connection went, but this may have gone through."
+            private const val ADD = "add"
+            const val CHECK = "check"
             private val REFUSALS = 400..499
             private const val CLOCK_STEP_MS = 30_000L
 
             /** How long a button stays at work for the page after its answer was lost. */
             private const val LOOK_AGAIN_MS = 10_000L
+            private const val LATE_MS = 4_000L
         }
     }

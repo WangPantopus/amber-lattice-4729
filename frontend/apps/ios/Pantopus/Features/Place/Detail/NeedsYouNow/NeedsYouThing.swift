@@ -51,6 +51,8 @@ struct NeedsYouAct: Identifiable, Equatable {
         case markDone(NeedsYouThing.TaskRef)
         case stillComing(planId: String, coming: Bool)
         case showPickupDays
+        /// "Not now" to "Your week is ready": it doesn't come back this week.
+        case weekNotNow(weekId: String)
     }
 
     let kind: Kind
@@ -65,7 +67,7 @@ struct NeedsYouAct: Identifiable, Equatable {
     /// It tells the server something, so it waits for a connection.
     var sends: Bool {
         switch kind {
-        case .markDone, .stillComing: true
+        case .markDone, .stillComing, .weekNotNow: true
         case .open, .showPickupDays: false
         }
     }
@@ -77,6 +79,7 @@ struct NeedsYouAct: Identifiable, Equatable {
         case .markDone: "done"
         case let .stillComing(_, coming): coming ? "coming" : "notComing"
         case .showPickupDays: "pickupDays"
+        case .weekNotNow: "notNow"
         }
     }
 }
@@ -102,6 +105,8 @@ struct NeedsYouAnswer: Equatable {
     var things: [NeedsYouThing]
     /// "2 more, next by 7:40".
     var moreLine: String?
+    /// The same with another thing kept first than this answer's: it counts and names what this one leads with, too.
+    var moreLineKept: String?
     /// "3 before 8:00. The rest can wait."
     var pageLine: String?
     var quiet: Words?
@@ -152,6 +157,9 @@ extension NeedsYouAct {
             kind = .stillComing(planId: planId, coming: coming)
         case "pickup_days":
             kind = .showPickupDays
+        case "week_not_now":
+            guard let weekId = action.weekId else { return nil }
+            kind = .weekNotNow(weekId: weekId)
         default:
             return nil
         }
@@ -174,6 +182,7 @@ extension NeedsYouAnswer {
         default: .items
         }
         moreLine = response.moreLine
+        moreLineKept = response.moreLineKept
         pageLine = response.pageLine
         quiet = response.quiet.map { Words(title: $0.title, line: $0.line) }
         idea = response.state == "quiet" ? response.idea : nil
@@ -239,6 +248,9 @@ struct NeedsYouLook: Equatable {
         "plan_requests": sky(.users),
         "weekly_plan": sky(.users),
         "repeating_plan": sky(.users),
+        "your_week": home(.calendarCheck),
+        "home_ask_back": home(.trash),
+        "home_ask": home(.trash),
         "home_invite": home(.home),
         "household_request": home(.home),
         "connection_request": sky(.userPlus),

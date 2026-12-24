@@ -64,6 +64,11 @@ final class TakenCareOfFlags {
         if inFlight == task { inFlight = nil }
     }
 
+    /// Waits for the server's first answer of this session, when it hasn't come yet.
+    func askedOnce() async {
+        if lastChecked == nil, let account { await refresh(account: account) }
+    }
+
     /// Sign-out: off at once, and nothing of the last account's answer is left for the next.
     func signedOut() {
         inFlight?.cancel()
@@ -72,7 +77,9 @@ final class TakenCareOfFlags {
         lastChecked = nil
         apply(false)
         TakenCareOfCount.shared.reset()
-        FindingThingsFlags.shared.signedOut()
+        TodaySwitch.all.forEach { $0.signedOut() }
+        IdeaPause.reset()
+        YourWeekModel.forgetKept()
     }
 
     /// A route of the page answered 404 (the switch went off for this account): read it again now.

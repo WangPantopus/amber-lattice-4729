@@ -16,6 +16,15 @@ enum TodayNowPage: Hashable {
     case takenCareOf(String?)
     /// A household task, as "Coming up at home" opens one.
     case task(NeedsYouThing.TaskRef)
+    /// "Your week".
+    case week
+
+    /// `pantopus://week`: the page opens here, over Today or over the list, so Back comes back to it.
+    @MainActor
+    init?(link: String) {
+        guard YourWeekFlags.shared.isOn, link == "pantopus://week" || link == "/app/today/week" else { return nil }
+        self = .week
+    }
 }
 
 @MainActor
@@ -48,7 +57,7 @@ struct TodayNowExtras {
         if let task = thing.task {
             page = .task(task)
         } else if let link = thing.link, !link.isEmpty {
-            tabs.openLink(link)
+            openLink(link)
         } else if let first = thing.acts.first {
             // Nothing to open (tomorrow's pickup): its own button.
             act(thing, first)
@@ -66,7 +75,7 @@ struct TodayNowExtras {
         guard !model.hasJustChanged else { return }
         switch act.kind {
         case let .open(link):
-            if let task = thing.task, link == thing.link { page = .task(task) } else { tabs.openLink(link) }
+            if let task = thing.task, link == thing.link { page = .task(task) } else { openLink(link) }
         case let .markDone(task):
             model.markDone(thing, task)
         case let .stillComing(planId, coming):
@@ -81,7 +90,13 @@ struct TodayNowExtras {
             page = nil
             onShowToday()
             tabs.todayPickupLitHomeId = homeId
+        case let .weekNotNow(weekId):
+            Task { await model.leaveWeek(thing, act, weekId: weekId) }
         }
+    }
+
+    private func openLink(_ link: String) {
+        if let own = TodayNowPage(link: link) { page = own } else { tabs.openLink(link) }
     }
 }
 
@@ -136,7 +151,20 @@ struct TodayNowUpdates: ViewModifier {
 
     /// Read again when Today shows, for another account or home, and when the switch goes on.
     private var showing: String {
-        "\(tabs.selected == .today)|\(isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
+        "\(tabs.selected == .today)|\(isOn)|\(YourWeekFlags.shared.isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
+    }
+
+    private var opensWeek: Bool {
+        tabs.todayOpensWeek && isKnown && tabs.selected == .today
+    }
+
+    /// A link to "Your week", also one that came before Today knew its home or the switch.
+    private func openWeek() async {
+        guard opensWeek else { return }
+        let isSure = await YourWeekFlags.shared.isSureOn(for: account)
+        guard !Task.isCancelled else { return }
+        if isSure { page = .week }
+        tabs.todayOpensWeek = false
     }
 
     func body(content: Content) -> some View {
@@ -160,12 +188,16 @@ struct TodayNowUpdates: ViewModifier {
             .onChange(of: page) { before, after in
                 model.settle()
                 guard isOn, before != nil, after == nil else { return }
+                // Jobs may have been added to the house, or taken off again.
+                if before == .week { model.homeChanged() }
                 Task { await model.load(.shown) }
             }
+            .task(id: opensWeek) { await openWeek() }
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .active { model.lookAtClock() }
                 switch phase {
                 case .background: model.settle()
                 // Coming back; not the app's first moment, when the list is being read already.
@@ -204,9 +236,11 @@ private struct TodayNowDestination: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $over) { page in
                     if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
+                    if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
                 }
                 .onChange(of: over) { before, after in
                     model.settle()
+                    if before == .week, after == nil { model.homeChanged() }
                     if before != nil, after == nil { Task { await model.load(.shown) } }
                 }
                 .onDisappear { model.settle() }
@@ -216,6 +250,8 @@ private struct TodayNowDestination: View {
                 .toolbar(.hidden, for: .navigationBar)
         case let .task(task):
             TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
+        case .week:
+            YourWeekPage(homeId: homeId, onBack: onBack)
         }
     }
 }

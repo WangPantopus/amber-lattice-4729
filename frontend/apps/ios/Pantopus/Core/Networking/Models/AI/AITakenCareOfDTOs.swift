@@ -82,6 +82,8 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case deleteRule = "delete_rule"
             case cancelCheckBack = "cancel_check_back"
             case deleteAlert = "delete_alert"
+            /// What was asked of someone at home, before they answer: `targetId` is the message.
+            case takeBackAsk = "take_back_ask"
             case open
         }
 
@@ -114,7 +116,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public let id: String
-    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back` or `plan_alert`.
+    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert` or `home_ask`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.

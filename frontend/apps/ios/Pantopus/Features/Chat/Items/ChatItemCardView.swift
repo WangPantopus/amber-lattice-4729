@@ -92,6 +92,11 @@ struct ChatItemCardView: View {
         .accessibilityIdentifier("chatItemCard_\(card.kind)")
     }
 
+    /// A request says what happens without an answer: all its words show. Other cards open what they are about.
+    private var mostLines: Int? {
+        card.kind == "ask" ? nil : 2
+    }
+
     private var face: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let picture { picture }
@@ -109,15 +114,16 @@ struct ChatItemCardView: View {
                         Text(card.title)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(2)
+                            .lineLimit(mostLines)
                         if let detail = card.detail {
                             Text(detail)
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(2)
+                                .lineLimit(mostLines)
                         }
                     }
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: mostLines == nil)
                 }
                 if let time = card.startsAt.flatMap(ChatItemTime.label) {
                     HStack(spacing: 6) {
@@ -160,7 +166,8 @@ struct ChatItemCardView: View {
                     .foregroundStyle(noteInk)
                     .padding(.horizontal, Spacing.s2)
                     .padding(.vertical, 3)
-                    .background(noteFill, in: Capsule())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(noteFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             Spacer(minLength: Spacing.s0)
             if let label = card.actionLabel, card.href != nil {
