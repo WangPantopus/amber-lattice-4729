@@ -363,7 +363,8 @@ public struct ChatConversationView: View {
             run: { [weak viewModel] cardId, itemId, actionId in
                 Task { await viewModel?.runAIAction(cardId: cardId, itemId: itemId, actionId: actionId) }
             },
-            dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) }
+            dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) },
+            changeAsk: { [weak viewModel] words in viewModel?.changeAsk(words) }
         ))
         .task { await viewModel.load() }
         .onChange(of: hasLoadedContent, initial: true) { _, loaded in

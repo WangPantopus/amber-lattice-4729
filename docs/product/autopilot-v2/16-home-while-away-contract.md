@@ -1,0 +1,268 @@
+# Home while you're away
+
+**For:** the sessions that build part 5 of section 9 in [the build plan](./09-build-plan-first-part.md).
+**Status:** agreed on December 24, 2026, with the defaults of section 14. Not built yet; it comes after contract 15, behind a switch that is off everywhere. [What the next parts need](./13-what-the-next-parts-need.md) says what was left out and why.
+**The screens:** the lower half of "trip", and "away", in the drawings (08), under section 9 of 07. **The trip itself, with its flight, hotel and dinners, is not in this part.** It needs a table of its own, and so the founder's yes.
+
+## Changes
+
+Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
+
+---
+
+## 1. What we can do today, and what we can't
+
+Read from the code in `dev` on December 24, 2026. How many people give their travel dates is not known from here.
+
+### What there is
+
+| What | How it works today | Use it? |
+|---|---|---|
+| **Travel dates** | In Mail, under "Hold my mail": one home, the day they leave and the day they're back. Their own Pantopus letters wait until that morning. No notice goes to anyone. The postal service isn't stopped. | **Yes.** The only place where someone says they are away. |
+| **Household tasks** | With a day, and with a person or for anyone. One can be given to somebody at home, who gets the usual notice. Some come back every day, week or month, and the next one is made only when the last is due. | **Yes** |
+| **Pickup days** | Set by the household | **Yes** |
+| **Asking someone at home to take the bins** | Built with Your week, for an evening when the person has a plan | **Yes,** with a change for both (section 5) |
+| **Their plans** | Those they host or are in | **Yes** |
+| **What Pantopus does by itself** | The rows of Taken care of, with their next time | **Yes** |
+| **Pets and packages** | Lists of the household, switched off for launch. Nobody can be given either. | **No.** A task does it: "Feed Biscuit", for Sam, one for each day. |
+
+### What is drawn and has no source
+
+| Drawn | Why not | Instead |
+|---|---|---|
+| "Denver", "Fly at 2:10 PM · $284", "Dinner with the team" | No trip and no flight anywhere, and we read no bookings | "Away March 9 to 12" |
+| "Biscuit: Sam is feeding and walking" | Nobody can be given a pet | "Feed Biscuit, Tuesday to Friday: Sam", when those tasks exist |
+| "Packages: Priya next door is picking up" | A neighbor isn't in the household, so can't be given a task or asked here | Not in this part. The person can ask in a chat, in their own words. |
+| "Home is covered" | We know the household's list, not the house | "Everything on the list has someone" (section 7) |
+| "Weekday coffee: off until Monday the 15th" | No regular orders, and Pause has no end date | What Pantopus goes on doing, with "Pause" (section 6) |
+| "Union Station, Denver", "You're free until 9:45", "a 12-minute walk" | We don't follow where someone is, know their calendar, or know walking times | Nothing |
+
+---
+
+## 2. The rules
+
+1. **That a home is empty is never told to anyone.** Nobody else at home, nobody who is asked, no business, no neighbor and nobody who writes to them learns that the person is away, from when, until when, or why they ask.
+2. **What is missing tells as much as what is said.** So a request made from here has exactly the words, the deadline and the data of one made from anywhere else (section 5).
+3. **Someone who is asked learns the job and its day,** as with any task. Four tasks on four days do say something, so the page tells the person before they give them: "Sam sees which days these are."
+4. **If Sam gave travel dates too, the page doesn't say so,** and doesn't leave Sam out. Sam can say no.
+5. **It never leaves the app's own screens.** No notification, no widget, no Lock Screen card, no answer from Siri, no email. Items here carry `private: true`, and go only to apps that say they know `away`.
+6. **The assistant doesn't get it.** The dates and this page go into no conversation and to no language model.
+7. **Nothing is sent before a tap,** with the exact words shown, one person at a time.
+8. **"Sam has them" only after Sam's yes,** or when a task is Sam's.
+9. **Pantopus promises nothing about the house.** It says what is on the household's list, and that it knows no more than that.
+10. **Nothing stops by itself.** The person pauses what they want paused.
+
+---
+
+## 3. The switch
+
+`home_while_away`, a row in `FeatureFlag`, off everywhere. The part shows only when `taken_care_of` is on too, and where the Mailbox is on, since the dates live there.
+
+**Off stops only what is new.** Nothing can be asked, hidden or paused from here any more, and the page is gone: `404 AWAY_OFF`. Two things go on until they are done: requests already sent can be answered and end on time, and what was paused from this page still comes up as "Turn these back on?" (section 6).
+
+**Pause all changes nothing here:** nothing on this page happens by itself.
+
+---
+
+## 4. The page
+
+`GET /api/ai/away?device_time_zone={zone}`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
+
+It is opened from the travel dates ("See what's happening at home while you're away"), from the item in Needs you, and from the line on Today.
+
+| Field | Type | What it is |
+|---|---|---|
+| `state` | `"none"`, `"ahead"` or `"away"` | No dates · not left yet · away now |
+| `id` | string | Sent back with every action |
+| `title`, `line` | string | "Away March 9 to 12" · "Only you can see this page." |
+| `home` | `{ id, name }` | |
+| `rows` | Row[] | What falls in those days at home, by day |
+| `asked_line` | string | "You haven't asked anyone." · "You asked Sam about the bins. We didn't say why." |
+| `mail_line` | string | "Your letters wait until the morning of March 12." |
+| `plans` | `{ title, line, link }[]` | "Saturday walk" · "You host it on March 11. Change or cancel it?" |
+| `goes_on` | Row of Taken care of [] | What Pantopus would do by itself in those days (section 6) |
+| `turn_on` | `{ title, rows }` or `null` | What to turn back on after a trip (section 6). At the top of the page, whatever `state` is: the next trip may have begun. |
+| `nothing_line` | string or `null` | "Nothing is on the household's list for those days." |
+| `problem` | `{ title, line }` or `null` | "We couldn't check everything" · "Try again in a while." |
+| `actions` | Action[] | "Change the dates" (`open`), "Add something" (`open`, the home's tasks) |
+
+With `none`, only `title` ("Going away?"), `line` ("Give the days, and see what falls in them at home.") and "Give the dates".
+
+**Row**
+
+| Field | Example |
+|---|---|
+| `id`, `kind` | `bins` or `task` |
+| `title` | "The bins" · "Water the plants" |
+| `day` | "Wednesday, March 10" · "Every day" |
+| `who` | "Sam has them" · "Yours" · "Nobody's yet" · "Waiting for Sam" |
+| `state` | `covered`, `waiting`, `open` or `hidden`. "Yours" is `open`: they won't be there. |
+| `actions` | Below |
+
+**What is in `rows`:**
+
+- **Tasks** with a day in the window: the person's, nobody's, and those others have, as far as this person may see them. A task without a day isn't there.
+- **A task that comes back** counts on each day it falls on, also where the next one hasn't been made yet. It is one row, and as good as its worst day: if one of those days is nobody's, the row is `open`.
+- **The bins** for each evening before a pickup on which the person is away, only where the household set its days. A pickup on the morning after they leave counts by the evening before.
+
+| Button | On | What it does |
+|---|---|---|
+| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, from six days before that evening. Until then the row says "You can ask from March 4". | Section 5 |
+| "Give it to Sam" (`task_give`, with `home_id`, `task_id` and `people`) | a task, `open`, that doesn't come back, and only when this person may change it | First says "Sam gets a notice: you gave them ‘Water the plants’, due Wednesday." Then the request the apps have: `PUT /api/homes/{home}/tasks/{task}` with `assigned_to`. |
+| "Open the task" (`open`) | a task that comes back, or that this person may not change | For one that comes back the page says first: "If you give this one to Sam, the ones after it stop. Better: add a task for each day." That is what happens today when such a task changes hands. |
+| "It can wait" (`away_hide`) | any `open` row | `POST /api/ai/away/hide`. The row moves to the end, as "You said it can wait". The task stays as it is. |
+| "Take it back" (`take_back_ask`) | `waiting` | As in Your week |
+
+**Someone who lives alone** has no "Ask" and no "Give". The page says: "Nobody else is in your household on Pantopus. You can ask someone you know in a chat." with "Open Messages".
+
+---
+
+## 5. Asking for the bins
+
+The request of [Your week](./12-your-week-contract.md), section 7: the same person's rule, the same chat, the same yes that makes a task. **It must look the same from both places,** or its words would tell Sam that Maya is away. Today they would: "or Maya will do it" is untrue for someone who is away, and leaving it out says so.
+
+So both get the same changes. The code of Your week and contract 12 change together, when this part is built:
+
+| | Today | For every request, from either place |
+|---|---|---|
+| **The words** | "Just this once. Please answer by 6:00 PM that day, or Maya will do it." | "Just this once. Please answer by Tuesday at 6:00 PM. After that it's back with Maya." |
+| **The time to answer** | 6 PM on the evening of the bins | 6 PM two days after asking, or 6 PM on the evening of the bins if that is sooner |
+| **The card once it has closed** | "This request has closed. Maya will do it." | "This request has closed. It's back with Maya." |
+
+- **From six days before that evening,** from both places. The words name only a weekday, so an earlier request could mean the wrong week, and would stand out.
+- As today, it can't be asked after 4 PM on that evening, nor when Sam wouldn't have two waking hours to answer. Then the row has no "Ask".
+- **Where it was asked from is kept only in the server's own row.** Never in the message or its data, which Sam's app can read.
+- **`POST /api/ai/away/ask`** with `{ "id", "row_id", "user_id" }`. It looks at everything again before it sends, as `POST /api/ai/week/ask` does.
+- **No answer:** the row is `open` again, "Sam didn't answer", and she can ask someone else. In Your week, the notice "The bins are yours tonight" goes out on the evening itself, as today, and not when the time to answer ends. So the server's row stays `waiting` until that evening, and sends nothing if somebody else has said yes by then. Someone who is away gets none.
+- **"I can't after all"** and a deleted task open the row again, and Needs you says so, also while she is away.
+- **Two pickups in one trip** are two rows and two requests.
+- **Requests are found by the day of the job,** not by when they were sent. Today the server looks at those of the last ten days.
+- A household that asked in Your week for the same pickup sees that answer here, and the other way round. It doesn't need the switch `your_week`.
+
+---
+
+## 6. What goes on without them
+
+`goes_on` lists what has a time in the window: a weekly plan that posts again, a plan set to repeat, a check-back, a pickup reminder for someone at home. Each as on Taken care of.
+
+**"Pause" here is `POST /api/ai/away/pause`** with `{ "id", "rule_id" }`. It does what the control on Taken care of does, and remembers that it was done from this page. The page says first: "It stays paused until you turn it on again. We'll remind you when you're back." What has no pause of its own, such as a plan set to repeat, opens its page.
+
+**When they're back, or as soon as the travel dates are canceled,** Needs you has one item for three days: "Turn these back on?" · "Saturday walk, and 1 more" · "Take a look". It opens the page, whose `turn_on` has a "Turn on" for each thing paused from this page that is still off and still exists. "Leave them off" (`POST /api/ai/away/done`) ends it, and so does turning on the last one.
+
+An end date for a pause would replace this. It needs one new column, and is question 9 in [the overview](./13-what-the-next-parts-need.md).
+
+---
+
+## 7. On Today
+
+`GET /api/ai/needs-you?view=today` gets two more fields, both `null` most of the time.
+
+**`away`,** while away and only for apps that send `away` in `opens`: `{ "title": "At home", "line", "link": "pantopus://away", "private": true }`. The line is the first of these that is true for the days that are left:
+
+| When | Line |
+|---|---|
+| A part couldn't be read | `away` is `null`. Nothing is said. |
+| A row is `open` | "2 things on the list have nobody yet" |
+| A row is `waiting` | "Waiting for Sam's answer about the bins" |
+| Every row is `covered`, or the person said it can wait | "Everything on the list has someone" · with some that can wait: "Everything has someone, or can wait" |
+| No rows | "Nothing is on the list until Friday" |
+
+**`home_clock`,** whenever the phone's time zone tells another time than home's, with or without travel dates: `{ "time_zone": "America/Los_Angeles", "label": "at home", "times_line": "Times here are the time at home." }`. The clock runs in the app: "7:02 AM at home". The server writes its times for home, so `times_line` belongs beside Needs you when the zones differ. Today nothing says so.
+
+**In Needs you,** two items, both optional (step 5), after everything else, `private: true`, link `pantopus://away`, name `away` in `opens`. They are never counted in `elsewhere`: an app that doesn't know them is told nothing.
+
+| `type` | When | Words |
+|---|---|---|
+| `away_ready` | From two days ahead until they leave, while a row is `open` | "Before you go" · "2 things on the list at home have nobody yet" · "Take a look" |
+| `away_back` | Section 6 | "Turn these back on?" |
+
+**Around you and Finding things** keep showing home. "Use my location" in Finding things works anywhere, for one answer, as today.
+
+**Offline:** the pages the phone has stay, with "You're offline. This is from 8:02 AM". **With the day when it isn't today:** "This is from Tuesday, 8:02 AM." Android does that already. The iPhone and the web show only the time. Nothing can be asked, given or paused offline.
+
+---
+
+## 8. When it can't answer
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | |
+| 404 | `AWAY_OFF` | The switch is off |
+| 404 | `AWAY_GONE` | The travel dates were canceled or are over, and it isn't about `turn_on`. Read the page again. |
+| 409 | `CANT_ASK_NOW` | Something changed since the page was read. Nothing went out. Read it again. |
+| 409 | `RULE_GONE` | What should be paused doesn't exist any more. Read it again. |
+| 429 | `RATE_LIMITED` | |
+| 503 | `AWAY_UNAVAILABLE` | "We couldn't check what's happening at home." with "Try again" |
+
+---
+
+## 9. What is new in the database
+
+**No new table and no new column.** One migration with the switch.
+
+What was hidden, asked and paused from this page is kept in one `AgentRequest` row for each trip: `origin` `nudge`, `kind` `away`, `status` `done`, its id made from the travel dates' own id. It holds no dates and no place. It is deleted 30 days after they're back, or when "Turn these back on?" is over for a trip that was canceled, and with the account. The daily clean-up has to read the travel dates for that. Requests already sent stay: somebody said yes to them.
+
+---
+
+## 10. What it costs, and limits
+
+Nothing per use: no new service, no language model. 60 reads and 30 taps a minute for each person, as for Your week. The page answers within 1.5 seconds, each part with its own limit. A part that is late gives `problem`.
+
+---
+
+## 11. The sentences the apps hold
+
+| Where | Words |
+|---|---|
+| The door to it, under the travel dates | See what's happening at home while you're away |
+| Headings | At home · Your plans · Pantopus goes on with |
+| Buttons | It can wait · Give the dates · Leave them off |
+| It didn't go through | That didn't save. Try again. |
+
+Everything else comes from the server.
+
+---
+
+## 12. Checked before it counts as done
+
+- With the switch off, Mail, Needs you, Today and Taken care of are as before.
+- **Nothing anyone else can read tells of the dates.** Every answer of the server is compared before and after they are given, for someone at home, a connection, a business and a stranger: tasks, home, chat, notifications, plans, mail, activity. Whatever differs is repaired before this part comes on for anyone.
+- A request from here and one from Your week are the same, field by field, in the message, its data, the closed card and the notices.
+- Nothing of this page shows on a widget, the Lock Screen, in Siri's answer, or in what the assistant is given.
+- "Everything on the list has someone" never shows when a part couldn't be read, when a yes was taken back a second ago, or when a day of a task that comes back is nobody's.
+- A task that comes back still comes back after everything this page can do.
+- Travel dates that are changed, shortened, canceled after something was paused, or run into a second trip within three days.
+- The switch turned off while something is paused, or while Sam hasn't answered.
+- A trip across a change of the clocks, and one in another time zone: every time says whose it is.
+- Someone who lives alone, someone in two homes, two people who go together, and a member who may not change tasks.
+
+## 13. An example
+
+**Two days before leaving** (`GET /api/ai/away`)
+
+```json
+{
+  "state": "ahead", "id": "3e8b…", "title": "Away March 9 to 12", "line": "Only you can see this page.",
+  "home": { "id": "5d0c…", "name": "Alder Lane" },
+  "rows": [
+    { "id": "task:7d5f…", "kind": "task", "title": "Water the plants", "day": "Tuesday, March 9", "who": "Sam has them", "state": "covered", "actions": [] },
+    { "id": "bins:2027-03-11", "kind": "bins", "title": "The bins", "day": "Wednesday, March 10", "who": "Nobody's yet", "state": "open",
+      "actions": [
+        { "kind": "away_ask", "label": "Ask Sam", "style": "filled", "people": [{ "user_id": "b1c2…", "name": "Sam", "picture_url": null }] },
+        { "kind": "away_hide", "label": "It can wait", "style": "plain" }
+      ] }
+  ],
+  "asked_line": "You haven't asked anyone.",
+  "mail_line": "Your letters wait until the morning of March 12.",
+  "plans": [], "goes_on": [], "turn_on": null, "nothing_line": null, "problem": null,
+  "actions": [{ "kind": "open", "label": "Change the dates", "style": "plain", "link": "pantopus://mailbox/vacation" },
+    { "kind": "open", "label": "Add something", "style": "plain", "link": "pantopus://homes/5d0c…/tasks" }]
+}
+```
+
+## 14. Questions for the founder
+
+None holds up the building. Each has a default until you answer.
+
+1. **Is Mail the right place to say "I'm away"?** The dates also hold their Pantopus letters. Default: yes, since nothing new has to be stored. A place of its own comes with trips.
+2. **The words to Sam change from "or Maya will do it" to "After that it's back with Maya",** in Your week too. Default: yes, because one sentence has to be true whether or not she is away.

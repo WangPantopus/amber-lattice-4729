@@ -437,11 +437,12 @@ function tellsPayer(payment, request) {
 /**
  * The customer hears of each refund of their payment that went through, once: a guest by email, anyone else by a notice.
  * The refund's own row says someone is telling them, by one update only one caller can win, and then that they were
- * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run.
+ * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run; one the bank has
+ * sent back since (paymentRefundService) isn't told.
  */
 async function tellPayer(payment) {
   const { data: rows, error } = await supabaseAdmin.from('Refund').select('id, stripe_refund_id, amount, metadata').eq('payment_id', payment.id)
-    .eq('refund_status', 'succeeded').is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
+    .eq('refund_status', 'succeeded').is('metadata->>returned', null).is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
   if (error) throw new Error(error.message);
   if (!rows?.length) return;
   const ids = rows.map((r) => r.metadata?.refund_request_id).filter(Boolean);
@@ -457,7 +458,7 @@ async function tellPayer(payment) {
     const { payer_telling_at: _cutOff, ...metadata } = refund.metadata || {};
     const { data: mine, error: unmarked } = await supabaseAdmin.from('Refund')
       .update({ metadata: { ...metadata, payer_telling_at: new Date().toISOString() } })
-      .eq('id', refund.id).is('metadata->>payer_told_at', null)
+      .eq('id', refund.id).is('metadata->>returned', null).is('metadata->>payer_told_at', null)
       .or(`metadata->>payer_telling_at.is.null,metadata->>payer_telling_at.lt.${new Date(Date.now() - TELLING_MS).toISOString()}`)
       .select('id');
     if (unmarked) throw new Error(unmarked.message);
@@ -467,7 +468,7 @@ async function tellPayer(payment) {
       : payment.payer_id ? await noticeRefund(payment, refund, { businessId, name })
       : await require('../guestCheckout').tellGuestRefunded(payment, { businessName: name, amount: refund.amount });
     const { error: unsaved } = await supabaseAdmin.from('Refund')
-      .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id);
+      .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id).is('metadata->>returned', null);
     if (unsaved) logger.warn('businessRefunds.told_not_saved', { paymentId: payment.id, refundId: refund.id, told, error: unsaved.message });
   }
 }
