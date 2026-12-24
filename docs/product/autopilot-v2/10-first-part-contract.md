@@ -7,6 +7,9 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, two sentences, noticed on a phone. No field changed:**
+  - **A pickup that needs its date** is said by its evening: "Wednesday evening, December 30", not "The evening before Thursday, December 31's pickup". Within a week it is still "The evening before Saturday's pickup".
+  - **From 10 PM until 4 AM** the quiet card says "Have a good night." It said "Enjoy your evening." at 3 AM.
 - **December 24, after a review of the server. No field changed; groups and words did:**
   - **New orders** are under "Before …" only when they close within three hours. One that can wait until this evening is under "Today", until tomorrow under "Later". Before, all of them were under "Before …".
   - **Past midnight** the time is said, not "tomorrow", for anything within three hours: "Answer by 12:10 AM", "By 12:10 AM", "It starts at 12:10 AM", and the heading "Before 1:00 AM". A task due that soon is listed even when "Coming up at home" has it, so hide it there as usual.
@@ -403,7 +406,7 @@ A repeating plan is changed or stopped on the plan's own page, as today.
 | `kind` | `title` | `line` |
 |---|---|---|
 | `weekly_plan` | the plan's title | Posts again Saturday at 10:30 AM · Its last week. It ends Saturday |
-| `pickup_reminder` | Pickup reminder for Sam | The evening before Wednesday's pickup · The evening before each pickup day (no date known) |
+| `pickup_reminder` | Pickup reminder for Sam | The evening before Wednesday's pickup · Wednesday evening, December 30 (more than a week away) · The evening before each pickup day (no date known) |
 | `repeating_plan` | the plan's title | Next: Tuesday at 6:00 PM |
 | `check_back` | Check back: the gutter quote | Thursday at 9:00 AM |
 | `plan_alert` | Pickup games near you | Whenever one is posted |

@@ -382,7 +382,10 @@ const view = ({ id, type, group, title, subtitle, line, deadline, hideAfter, lin
   id, type, group, title, subtitle, line, deadline: deadline ? iso(deadline.toMillis()) : null, hide_after: hideAfter ? iso(hideAfter.toMillis()) : null, link, subject, actions,
 });
 
-const quietWords = (now) => ({ title: "You're all set.", line: `Enjoy your ${now.hour >= 4 && now.hour < 12 ? 'morning' : now.hour >= 12 && now.hour < 17 ? 'afternoon' : 'evening'}.` });
+const quietWords = (now) => ({
+  title: "You're all set.",
+  line: now.hour >= 22 || now.hour < 4 ? 'Have a good night.' : `Enjoy your ${now.hour < 12 ? 'morning' : now.hour < 17 ? 'afternoon' : 'evening'}.`,
+});
 
 /** The names an app sent in `opens`, or null when it sent none (then nothing is left out). */
 function openNames(opens) {
