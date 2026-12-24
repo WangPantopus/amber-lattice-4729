@@ -18,7 +18,7 @@ import { CloudOff, RefreshCw } from 'lucide-react';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { useHydrated } from '@/hooks/useHydrated';
 import Chip, { type ChipVariant } from '../primitives/Chip';
-import { Chevron, IconTile, StatusDot, Sparkline, TextButton, cardButtonProps, type StatusDotTone } from './primitives';
+import { Chevron, IconTile, StatusDot, TextButton, cardButtonProps, type StatusDotTone } from './primitives';
 
 export type PlaceSectionState = 'loaded' | 'stale' | 'empty' | 'unavailable' | 'error' | 'loading';
 
@@ -49,8 +49,6 @@ export interface SectionCardProps {
   chip?: PlaceSectionCardChip;
   /** Small semantic dot before the inline value. */
   statusDot?: StatusDotTone;
-  /** Render a qualitative value trend (home-value). */
-  sparkline?: boolean;
   /** A verbs-first sky action used in place of the value. */
   action?: PlaceSectionCardAction;
   /** Error-state retry. */
@@ -64,6 +62,16 @@ export interface SectionCardProps {
   className?: string;
 }
 
+/** A reading past its freshness window, with the time it was taken. */
+function StaleMark({ asOf, className = '' }: { asOf: string; className?: string }) {
+  return (
+    <div className={`flex items-center gap-1.5 text-xs whitespace-nowrap text-app-warning ${className}`}>
+      <RefreshCw size={13} strokeWidth={2} aria-hidden />
+      <span>{asOf}</span>
+    </div>
+  );
+}
+
 export default function SectionCard({
   icon,
   title,
@@ -74,7 +82,6 @@ export default function SectionCard({
   unavailableTitle,
   chip,
   statusDot,
-  sparkline,
   action,
   onRetry,
   onClick,
@@ -97,18 +104,22 @@ export default function SectionCard({
         className={`bg-app-surface border border-app-border rounded-2xl shadow-sm px-3.5 py-3 flex items-center gap-3 ${onClick ? 'cursor-pointer' : ''} ${className}`}
       >
         <IconTile icon={icon} tone={tone} size={32} />
-        <div className="text-[15px] font-semibold text-app-text shrink-0 -tracking-[0.01em]">{title}</div>
-        <div className="flex-1 min-w-0 flex items-center justify-end gap-2">
+        {/* The reading sits to the right of the title while both fit on one line; a longer one goes under it and reads
+            from the left. */}
+        <div className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <div className="text-[15px] font-semibold text-app-text -tracking-[0.01em]">{title}</div>
           {chip ? (
             <Chip label={chip.label} variant={chip.variant ?? 'neutral'} icon={chip.icon} />
           ) : action ? (
             <span className="text-sm font-semibold text-primary-600 whitespace-nowrap">{action.label}</span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-[15px] font-medium text-app-text text-right leading-tight">
-              {statusDot ? <StatusDot tone={statusDot} /> : null}
-              {value}
+            <span className="inline-flex min-w-0 items-start gap-1.5 text-[15px] font-medium text-app-text leading-tight">
+              {statusDot ? <span className="flex h-[1.25em] items-center"><StatusDot tone={statusDot} /></span> : null}
+              <span className="min-w-0">{value}</span>
             </span>
           )}
+          {state === 'stale' && asOf && hydrated ? <StaleMark asOf={asOf} className="w-full" /> : null}
+          {caption ? <div className="w-full text-[12.5px] leading-[17px] text-app-text-muted">{caption}</div> : null}
         </div>
         {onClick ? <Chevron /> : null}
       </div>
@@ -160,21 +171,18 @@ export default function SectionCard({
   } else {
     // loaded / stale (block)
     body = (
-      <div className={`flex gap-3 ${sparkline ? 'items-end' : 'items-start'}`}>
-        <div className="flex-1 min-w-0">
-          {action ? (
-            <TextButton onClick={action.onClick}>{action.label}</TextButton>
-          ) : (
-            <div className="text-[15px] font-medium text-app-text leading-[21px]">{value}</div>
-          )}
-          {chip ? (
-            <div className="mt-2">
-              <Chip label={chip.label} variant={chip.variant ?? 'neutral'} icon={chip.icon} />
-            </div>
-          ) : null}
-          {caption ? <div className="text-[12.5px] text-app-text-muted mt-1.5">{caption}</div> : null}
-        </div>
-        {sparkline ? <Sparkline /> : null}
+      <div>
+        {action ? (
+          <TextButton onClick={action.onClick}>{action.label}</TextButton>
+        ) : (
+          <div className="text-[15px] font-medium text-app-text leading-[21px]">{value}</div>
+        )}
+        {chip ? (
+          <div className="mt-2">
+            <Chip label={chip.label} variant={chip.variant ?? 'neutral'} icon={chip.icon} />
+          </div>
+        ) : null}
+        {caption ? <div className="text-[12.5px] text-app-text-muted mt-1.5">{caption}</div> : null}
       </div>
     );
   }
@@ -194,14 +202,7 @@ export default function SectionCard({
           <div className="text-[15px] font-semibold text-app-text -tracking-[0.01em]">{title}</div>
         </div>
         {asOf && !loading && hydrated ? (
-          <div
-            className={`flex items-center gap-1.5 text-xs whitespace-nowrap ${
-              state === 'stale' ? 'text-app-warning' : 'text-app-text-muted'
-            }`}
-          >
-            {state === 'stale' ? <RefreshCw size={13} strokeWidth={2} /> : null}
-            <span>{asOf}</span>
-          </div>
+          state === 'stale' ? <StaleMark asOf={asOf} /> : <div className="text-xs whitespace-nowrap text-app-text-muted">{asOf}</div>
         ) : null}
         {onClick && !loading ? <Chevron /> : null}
       </div>

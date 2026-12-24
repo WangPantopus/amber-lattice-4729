@@ -47,9 +47,7 @@ import type {
   PlaceIntelligence,
   PlaceSection,
   PlaceSectionId,
-  PlaceSectionStatus,
   PlaceBand,
-  PlaceBlockDensityData,
   PlaceAirQualityData,
   AirQualityCategory,
   PlaceWeatherData,
@@ -60,7 +58,6 @@ import type {
   PlaceHeatColdData,
   PlaceHomeSystemsData,
   PlaceFloodData,
-  FloodRiskLevel,
   PlaceSeismicData,
   PlaceWildfireData,
   PlaceLeadRadonData,
@@ -86,27 +83,10 @@ import {
 } from '@/components/archetypes/place';
 import type { HeroVariant } from '@/components/archetypes/place';
 import { launchFeatures } from '@/lib/featureFlags';
+import { FLOOD_CHIP, fmtMonthYear, fmtTime, statusToState, usd } from './detail/format';
+import { findPlaceSection, sectionReading } from './detail/sections';
 
 // ── formatting helpers ──────────────────────────────────────
-function money(n: number | null | undefined): string | null {
-  if (n == null || !Number.isFinite(n)) return null;
-  return `$${Math.round(n).toLocaleString('en-US')}`;
-}
-
-function fmtTime(iso: string | null): string | undefined {
-  if (!iso) return undefined;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return undefined;
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-
-function fmtMonthYear(iso: string | null): string | undefined {
-  if (!iso) return undefined;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return undefined;
-  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-}
-
 // "6:42a" — the compact sun clock used in the Today row.
 function fmtSunClock(iso: string): string {
   const d = new Date(iso);
@@ -128,12 +108,6 @@ const AQI_DOT: Record<AirQualityCategory, StatusDotTone> = {
   hazardous: 'error',
 };
 
-const FLOOD_CHIP: Record<FloodRiskLevel, PlaceSectionCardChip> = {
-  minimal: { label: 'Minimal risk', variant: 'success' },
-  moderate: { label: 'Moderate risk', variant: 'warning' },
-  high: { label: 'High risk', variant: 'error' },
-};
-
 // ── per-section presentation config ─────────────────────────
 interface SectionFormatted {
   value?: ReactNode;
@@ -146,10 +120,9 @@ interface SectionConfig {
   icon: LucideIcon;
   title: string;
   inline?: boolean;
-  sparkline?: boolean;
   /** Build the reading from a ready/stale envelope's data. */
   format?: (data: unknown, env: PlaceSection) => SectionFormatted;
-  /** Optional freshness caption from the envelope. */
+  /** Optional freshness caption from the envelope (an inline row draws it only once the reading is stale). */
   asOf?: (env: PlaceSection) => string | undefined;
   /** The reading is a clock time in this browser's time zone: shown once hydrated. */
   clock?: boolean;
@@ -171,6 +144,7 @@ const SECTION_CONFIG: Record<PlaceSectionId, SectionConfig> = {
     icon: Wind,
     title: 'Air quality',
     inline: true,
+    asOf: (env) => fmtTime(env.as_of),
     format: (data) => {
       const d = data as PlaceAirQualityData;
       return { value: `${d.category_label} (${d.index})`, statusDot: AQI_DOT[d.category] ?? 'neutral' };
@@ -241,7 +215,7 @@ const SECTION_CONFIG: Record<PlaceSectionId, SectionConfig> = {
       const parts: string[] = [];
       if (d.year_built) parts.push(`Built ${d.year_built}`);
       if (d.sqft) parts.push(`${d.sqft.toLocaleString('en-US')} sqft`);
-      const val = money(d.estimated_value);
+      const val = usd(d.estimated_value);
       if (d.value_card?.summary) parts.push(d.value_card.summary);
       else if (val) parts.push(`est. value ${val}`);
       // A home with only an estimate has nothing on file: the estimate says what it is.
@@ -373,8 +347,8 @@ const SECTION_CONFIG: Record<PlaceSectionId, SectionConfig> = {
     title: 'Rent band',
     format: (data) => {
       const d = data as PlaceRentBandData;
-      const lo = money(d.band_low);
-      const hi = money(d.band_high);
+      const lo = usd(d.band_low);
+      const hi = usd(d.band_high);
       return { value: `${d.bedrooms}BR market band ${lo}–${hi}` };
     },
   },
@@ -446,14 +420,6 @@ export function isUnavailableSection(env: PlaceSection): boolean {
   return statusToState(env.status) === 'unavailable';
 }
 
-// ── envelope status → SectionCard state ─────────────────────
-function statusToState(status: PlaceSectionStatus): PlaceSectionState {
-  if (status === 'ready' || status === 'partial') return 'loaded';
-  if (status === 'stale') return 'stale';
-  if (status === 'error') return 'error';
-  return 'unavailable';
-}
-
 // ── lock reason / CTA, by band (rare on the authed dashboard) ─
 // Someone who already set the Home up verifies by mail next, so every lock
 // is that step, never another claim.
@@ -493,6 +459,8 @@ export interface PlaceSectionRenderOptions extends PlaceSectionHandlers {
   onRetry?: () => void;
   /** A re-read is in flight; a failed section shows loading until it lands. */
   retrying?: boolean;
+  /** The viewer's household sets this Home's pickup day, so the calendar may ask for it. */
+  setsPickupDay?: boolean;
 }
 
 function cardState(env: PlaceSection, opts?: PlaceSectionRenderOptions): PlaceSectionState {
@@ -517,9 +485,9 @@ export function renderSection(env: PlaceSection, opts?: PlaceSectionRenderOption
         />
       );
     }
-    const hasData = env.data && (env.status === 'ready' || env.status === 'partial' || env.status === 'stale');
-    if (hasData) {
-      return <DensityCard bucket={(env.data as PlaceBlockDensityData).bucket} showCta={false} onClick={onOpen} />;
+    const density = sectionReading(env);
+    if (density) {
+      return <DensityCard bucket={density.bucket} showCta={false} onClick={onOpen} />;
     }
     return (
       <SectionCard
@@ -558,12 +526,12 @@ export function renderSection(env: PlaceSection, opts?: PlaceSectionRenderOption
       unavailableTitle={ownGap}
       state={state}
       inline={cfg.inline}
-      sparkline={cfg.sparkline && (state === 'loaded' || state === 'stale')}
       asOf={state === 'loaded' || state === 'stale' ? cfg.asOf?.(env) : undefined}
       value={cfg.clock && reading.value != null ? <AfterHydration>{reading.value}</AfterHydration> : reading.value}
       chip={reading.chip}
       statusDot={reading.statusDot}
-      caption={state === 'unavailable' ? env.unavailable_reason ?? undefined : reading.caption}
+      caption={state === 'unavailable' ? env.unavailable_reason ?? undefined
+        : env.id === 'address_calendar' && !opts?.setsPickupDay ? undefined : reading.caption}
       onRetry={opts?.onRetry}
       onClick={onOpen}
     />
@@ -579,13 +547,6 @@ export interface DerivedPulse {
   nudge?: { icon?: LucideIcon; text: string };
 }
 
-function findSection(intel: PlaceIntelligence, id: PlaceSectionId): PlaceSection | undefined {
-  for (const g of intel.groups) {
-    for (const s of g.sections) if (s.id === id) return s;
-  }
-  return undefined;
-}
-
 const BAD_AQI = new Set<AirQualityCategory>([
   'unhealthy_sensitive',
   'unhealthy',
@@ -594,9 +555,9 @@ const BAD_AQI = new Set<AirQualityCategory>([
 ]);
 
 export function derivePulse(intel: PlaceIntelligence): DerivedPulse {
-  const aqi = findSection(intel, 'air_quality');
-  const alerts = findSection(intel, 'alerts');
-  const bill = findSection(intel, 'bill_benchmark');
+  const aqi = findPlaceSection(intel, 'air_quality');
+  const alerts = findPlaceSection(intel, 'alerts');
+  const bill = findPlaceSection(intel, 'bill_benchmark');
 
   // 1) An active weather alert outranks everything.
   const active =
@@ -674,13 +635,13 @@ export function derivePulse(intel: PlaceIntelligence): DerivedPulse {
 // unlock as their own pillars (Inbox / Identity), so this group shows
 // only while the resident is claimed-but-unverified.
 // ════════════════════════════════════════════════════════════
-export interface VerifyLockedItem {
+interface VerifyLockedItem {
   icon: LucideIcon;
   title: string;
   reason: string;
 }
 
-export const VERIFY_LOCKED_SECTIONS: VerifyLockedItem[] = [
+const VERIFY_LOCKED_SECTIONS: VerifyLockedItem[] = [
   { icon: MessageCircle, title: 'Messages between homes', reason: 'Verify your address to message homes near you.' },
   { icon: BadgeCheck, title: 'Verified badge', reason: 'Verify your address to get your verified badge.' },
   // Launch cut #10 (Mailbox): the mailbox isn't something verifying opens.

@@ -21,17 +21,27 @@
 import { useRouter } from 'next/navigation';
 import { BadgeCheck, FileText, Check, Lock, ArrowRight } from 'lucide-react';
 import type { VerifyOptions } from '@pantopus/api';
-import { Group, SectionCard } from '@/components/archetypes/place';
+import { Group, HIT_AREA, SectionCard, placeHomeQuery } from '@/components/archetypes/place';
 import Chip from '@/components/archetypes/primitives/Chip';
 import { launchFeatures } from '@/lib/featureFlags';
 import { FAST_VERIFY_WORDS, verifiedByFromOptions } from './fastVerify/fastVerifyWords';
 
-export function IdentityGroup({ homeId, verifyOptions = null }: { homeId?: string; verifyOptions?: VerifyOptions | null } = {}) {
+export function IdentityGroup({ homeId, linkHomeId = null, verifyOptions = null, offersLetter = true }: {
+  homeId?: string;
+  /** The home for links; null when it is the primary one. */
+  linkHomeId?: string | null;
+  verifyOptions?: VerifyOptions | null;
+  /** False for a guest or service provider: the server gives them no residency letter. */
+  offersLetter?: boolean;
+} = {}) {
   const router = useRouter();
   // Launch cut #2 (Personas): the Identity Center is hidden; Place's own Identity section (badge, residency letters) stays.
-  const goIdentity = () => router.push(launchFeatures.personas ? '/app/identity' : '/app/place/identity');
+  const placeIdentity = `/app/place/identity${placeHomeQuery(linkHomeId)}`;
+  const goIdentity = () => router.push(launchFeatures.personas ? '/app/identity' : placeIdentity);
+  // Letters are made on Place's own Identity page, whatever the Identity Center shows.
+  const goLetter = () => router.push(placeIdentity);
   const byLine = verifiedByFromOptions(verifyOptions);
-  if (verifyOptions?.level === 'fast' && homeId) return <FastIdentityGroup homeId={homeId} byLine={byLine} />;
+  if (verifyOptions?.level === 'fast' && homeId) return <FastIdentityGroup homeId={homeId} linkHomeId={linkHomeId} byLine={byLine} />;
   return (
     <Group label="Identity">
       {verifyOptions?.level === 'proven' && byLine ? (
@@ -55,17 +65,19 @@ export function IdentityGroup({ homeId, verifyOptions = null }: { homeId?: strin
           onClick={goIdentity}
         />
       )}
-      <SectionCard
-        icon={FileText}
-        title="Residency letter"
-        action={{ label: 'Generate a residency letter', onClick: goIdentity }}
-        onClick={goIdentity}
-      />
+      {offersLetter ? (
+        <SectionCard
+          icon={FileText}
+          title="Residency letter"
+          action={{ label: 'Generate a residency letter', onClick: goLetter }}
+          onClick={goLetter}
+        />
+      ) : null}
     </Group>
   );
 }
 
-function FastIdentityGroup({ homeId, byLine }: { homeId: string; byLine: string | null }) {
+function FastIdentityGroup({ homeId, linkHomeId, byLine }: { homeId: string; linkHomeId: string | null; byLine: string | null }) {
   const router = useRouter();
   return (
     <Group label="Identity">
@@ -76,8 +88,8 @@ function FastIdentityGroup({ homeId, byLine }: { homeId: string; byLine: string 
         </div>
         <button
           type="button"
-          onClick={() => router.push('/app/place/neighbor-message')}
-          className="mt-3 inline-flex items-center gap-1 text-[15px] font-semibold text-app-text hover:text-primary-600 dark:hover:text-primary-300"
+          onClick={() => router.push(`/app/place/neighbor-message${placeHomeQuery(linkHomeId)}`)}
+          className={`mt-3 inline-flex items-center gap-1 text-[15px] font-semibold text-app-text hover:text-primary-600 dark:hover:text-primary-300 ${HIT_AREA.text}`}
         >
           {FAST_VERIFY_WORDS.messageHomes}
           <ArrowRight size={15} strokeWidth={2.25} aria-hidden />

@@ -17,6 +17,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { VerifyOptions } from '@pantopus/api';
 import type { LucideIcon } from 'lucide-react';
@@ -37,8 +38,10 @@ import {
   Smartphone,
 } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
-import { IconTile } from '@/components/archetypes/place';
+import { HIT_AREA, IconTile } from '@/components/archetypes/place';
+import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { launchFeatures } from '@/lib/featureFlags';
+import { myClaimsQuery } from '@/lib/myHomes';
 import { FAST_VERIFY_ROWS, FAST_VERIFY_WORDS } from './fastVerify/fastVerifyWords';
 
 export interface VerifyPromptSheetProps {
@@ -128,13 +131,15 @@ function Radio({ selected }: { selected: boolean }) {
 
 export default function VerifyPromptSheet({ open, onClose, homeId, address, verifyOptions = null }: VerifyPromptSheetProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   // Mail leads: a postcard finishes on its own, while documents wait for a person to review them.
   const [selected, setSelected] = useState<MethodId>('mail');
-  // A landlord request can only be answered by a verified landlord, so that
-  // door joins once the Home has one (or the person already has a request).
-  const [landlordHomeId, setLandlordHomeId] = useState<string | null>(null);
-  const [mailHomeId, setMailHomeId] = useState<string | null>(null);
-  const methods = METHODS.filter(m => (m.id !== 'landlord' || landlordHomeId === homeId) && (m.id !== 'mail' || mailHomeId === homeId));
+  // What this home can offer besides a document, once the server says. Mail needs a printer, and a landlord request
+  // can only be answered by a verified landlord, so that door joins once the Home has one (or the person already has
+  // a request). Until then the list is held: a first choice drawn early would be swapped under the person's finger.
+  const [offers, setOffers] = useState<{ homeId: string; mail: boolean; landlord: boolean } | null>(null);
+  const known = offers?.homeId === homeId ? offers : null;
+  const methods = known ? METHODS.filter(m => (m.id !== 'landlord' || known.landlord) && (m.id !== 'mail' || known.mail)) : [];
   // A residency document the person sent that waits on a reviewer: the document
   // door says so (and links to its status) instead of offering another upload.
   const [documentHomeId, setDocumentHomeId] = useState<string | null>(null);
@@ -153,7 +158,7 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
     let canceled = false;
     (async () => {
       try {
-        const { claims } = await api.homeOwnership.getMyOwnershipClaims();
+        const { claims } = await queryClient.fetchQuery(myClaimsQuery());
         if (canceled) return;
         const inReview = (claims ?? []).some((c) => c.home_id?.toLowerCase() === homeId.toLowerCase()
           && c.claim_type === 'resident' && c.status === 'under_review' && c.has_evidence !== false);
@@ -163,7 +168,7 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
       }
     })();
     return () => { canceled = true; };
-  }, [open, homeId]);
+  }, [open, homeId, queryClient]);
 
   useEffect(() => {
     if (!open) return;
@@ -171,12 +176,16 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
     (async () => {
       try {
         const status = await api.tenant.getTenantHomeStatus(homeId);
-        if (canceled || status?.home_id !== homeId) return;
-        const offers = status.landlord?.has_landlord === true || (status.lease?.state ?? 'none') !== 'none';
-        setLandlordHomeId(offers ? homeId : null);
-        setMailHomeId(status.mail_available === true ? homeId : null);
+        if (canceled) return;
+        const own = status?.home_id === homeId;
+        setOffers({
+          homeId,
+          mail: own && status.mail_available === true,
+          landlord: own && (status.landlord?.has_landlord === true || (status.lease?.state ?? 'none') !== 'none'),
+        });
       } catch {
-        if (!canceled) { setMailHomeId(null); setLandlordHomeId(null); }
+        // Unread: the document door, which every home has.
+        if (!canceled) setOffers({ homeId, mail: false, landlord: false });
       }
     })();
     return () => { canceled = true; };
@@ -216,7 +225,7 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
       type="button"
       disabled={choices.length === 0}
       onClick={handleStart}
-      className="w-full h-[52px] rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-base -tracking-[0.01em] flex items-center justify-center gap-2 shadow-sm transition-colors"
+      className="w-full h-[52px] rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-base -tracking-[0.01em] flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60"
     >
       <ShieldCheck size={17} strokeWidth={2.25} />
       Start verification
@@ -224,12 +233,12 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
   );
 
   return (
-    <BottomSheet open={open} onClose={onClose} footer={footer}>
+    <BottomSheet open={open} onClose={onClose} footer={footer} labelledBy="verify-address-title">
       {/* header */}
       <div className="flex items-center gap-3 mb-5">
         <IconTile icon={ShieldCheck} tone="home" size={38} />
         <div className="flex-1 min-w-0">
-          <h2 className="text-lg font-bold text-app-text -tracking-[0.02em] leading-[22px]">
+          <h2 id="verify-address-title" className="text-lg font-bold text-app-text -tracking-[0.02em] leading-[22px]">
             Verify your address
           </h2>
           <p className="text-[13px] text-app-text-secondary mt-0.5 truncate">{address}</p>
@@ -238,7 +247,7 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="w-[30px] h-[30px] shrink-0 rounded-full bg-app-surface-sunken text-app-text-secondary hover:bg-app-hover flex items-center justify-center transition-colors"
+          className={`w-[30px] h-[30px] shrink-0 rounded-full bg-app-surface-sunken text-app-text-secondary hover:bg-app-hover flex items-center justify-center transition-colors ${HIT_AREA.s30}`}
         >
           <X size={16} strokeWidth={2.5} />
         </button>
@@ -267,6 +276,12 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
       <div className="mb-4">
         <Overline>Choose how</Overline>
         <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm overflow-hidden">
+          {known ? null : [0, 1].map((i) => (
+            <div key={i} aria-hidden className={`flex items-center gap-3 px-3.5 py-3 ${i > 0 ? 'border-t border-app-border-subtle' : ''}`}>
+              <ShimmerBlock className="h-[34px] w-[34px] rounded-[9px]" />
+              <div className="flex flex-1 flex-col gap-2"><ShimmerBlock className="h-3.5 w-2/5" /><ShimmerBlock className="h-3 w-4/5" /></div>
+            </div>
+          ))}
           {methods.map((m, i) => {
             if (m.id === 'document' && documentInReview) {
               return (
@@ -441,7 +456,7 @@ function FastVerifySheet({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="w-[30px] h-[30px] shrink-0 rounded-full bg-app-surface-sunken text-app-text-secondary hover:bg-app-hover flex items-center justify-center transition-colors"
+          className={`w-[30px] h-[30px] shrink-0 rounded-full bg-app-surface-sunken text-app-text-secondary hover:bg-app-hover flex items-center justify-center transition-colors ${HIT_AREA.s30}`}
         >
           <X size={16} strokeWidth={2.5} />
         </button>
