@@ -55,11 +55,13 @@ private struct PlansListSwipeAway: ViewModifier {
     let onChange: @MainActor (CGFloat) -> Void
     let onEnd: @MainActor (Bool) -> Void
 
+    /// Picked by the device, which never changes: a fold, a turn or putting the list away switches the swipe on and off
+    /// and builds no screen again, so an open sheet and what is typed stay.
     func body(content: Content) -> some View {
-        if !enabled {
+        if !WideLayout.mayBeBigScreen {
             content
         } else if #available(iOS 18, *) {
-            content.gesture(PlansListLeftSwipe(onChange: onChange, onEnd: onEnd))
+            content.gesture(PlansListLeftSwipe(isOn: enabled, onChange: onChange, onEnd: onEnd))
         } else {
             content.simultaneousGesture(
                 DragGesture(minimumDistance: 20)
@@ -73,7 +75,8 @@ private struct PlansListSwipeAway: ViewModifier {
                             translation: value.translation.width,
                             predicted: value.predictedEndTranslation.width
                         ))
-                    }
+                    },
+                including: enabled ? .all : .subviews
             )
         }
     }
@@ -83,6 +86,7 @@ private struct PlansListSwipeAway: ViewModifier {
 /// something that scrolls sideways itself; the list's own scrolling goes on beside it.
 @available(iOS 18, *)
 private struct PlansListLeftSwipe: UIGestureRecognizerRepresentable {
+    let isOn: Bool
     let onChange: @MainActor (CGFloat) -> Void
     let onEnd: @MainActor (Bool) -> Void
 
@@ -94,18 +98,24 @@ private struct PlansListLeftSwipe: UIGestureRecognizerRepresentable {
         let recognizer = UIPanGestureRecognizer()
         recognizer.maximumNumberOfTouches = 1
         recognizer.delegate = context.coordinator
+        context.coordinator.isOn = isOn
         return recognizer
+    }
+
+    func updateUIGestureRecognizer(_: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.isOn = isOn
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context _: Context) {
         let moved = recognizer.translation(in: recognizer.view).x
         switch recognizer.state {
         case .began, .changed:
-            onChange(max(0, -moved))
+            // Folded in the middle of a swipe: the column has the whole screen, and nothing moves.
+            onChange(isOn ? max(0, -moved) : 0)
         case .ended:
             let velocity = recognizer.velocity(in: recognizer.view).x
             // About where a flick would carry it: a quarter second at the speed it was let go.
-            onEnd(moved < 0 && PlansListStow.completes(translation: moved, predicted: moved + velocity * 0.25))
+            onEnd(isOn && moved < 0 && PlansListStow.completes(translation: moved, predicted: moved + velocity * 0.25))
         case .cancelled, .failed:
             onEnd(false)
         default:
@@ -114,8 +124,10 @@ private struct PlansListLeftSwipe: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isOn = false
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
+            guard isOn, let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
             let velocity = pan.velocity(in: view)
             guard velocity.x < 0, abs(velocity.x) > abs(velocity.y) * 1.5 else { return false }
             return !startsOnSidewaysScroller(pan.location(in: view), in: view)
@@ -191,6 +203,7 @@ struct PlansListStowedControls: View {
                 .background(Capsule().fill(.regularMaterial))
                 .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Brings the list of plans back beside the map")

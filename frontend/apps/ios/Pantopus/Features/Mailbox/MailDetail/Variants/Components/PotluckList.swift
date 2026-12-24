@@ -105,12 +105,15 @@ struct PotluckList: View {
                             .stroke(Theme.Color.categoryParty.opacity(0.45), lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 9)
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("partyPotluckList_claim_\(index)")
         } else if isYou {
             Button(action: { onRelease(index) }, label: {
                 Icon(.checkCircle, size: 18, color: Theme.Color.categoryParty)
+                    .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel("You're bringing this. Tap to release.")

@@ -112,6 +112,9 @@ struct PlacePulseView: View {
             }
             // Like the other Place pages: the pulse stays while it reads again.
             .refreshable { await viewModel.refresh() }
+            // Its tiers in two columns where two fit, as the section pages: the window's width from there. The one
+            // "No new signals" card keeps the reading column.
+            .placeColumnsWiden(!pulse.signals.isEmpty)
         case let .error(message):
             ErrorState(message: message) { await viewModel.refresh() }
         }
@@ -151,16 +154,21 @@ struct PlacePulseView: View {
             ("Around you", sorted.filter { Self.tier($0) == 2 }),
             ("When you have a minute", sorted.filter { Self.tier($0) == 3 })
         ]
-        return VStack(alignment: .leading, spacing: 0) {
-            ForEach(buckets, id: \.0) { title, signals in
-                if !signals.isEmpty {
-                    PlaceDetailSectionLabel(text: title)
-                    VStack(spacing: 8) {
-                        ForEach(Array(signals.enumerated()), id: \.offset) { _, signal in
-                            SignalCard(signal: signal)
+        // One column on a phone; where two fit, the tiers side by side, each whole, in the shorter column so far
+        // (`PlaceColumns(balanced:)`), Urgent first.
+        return PlaceColumns(balanced: true) {
+            ForEach(Array(buckets.enumerated()), id: \.element.0) { index, bucket in
+                VStack(alignment: .leading, spacing: 0) {
+                    if !bucket.1.isEmpty {
+                        PlaceDetailSectionLabel(text: bucket.0)
+                        VStack(spacing: 8) {
+                            ForEach(Array(bucket.1.enumerated()), id: \.offset) { _, signal in
+                                SignalCard(signal: signal)
+                            }
                         }
                     }
                 }
+                .placeColumn(.leading, order: index)
             }
         }
     }

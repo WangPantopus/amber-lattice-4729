@@ -100,6 +100,8 @@ struct UnreviewedItem: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.22), radius: 6, x: 0, y: 3)
+                .pointerLift(cornerRadius: Radii.md)
+                .mailTapReach(vertical: 6)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Route to \(routeFirstName)")
@@ -121,6 +123,8 @@ struct UnreviewedItem: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
+                .mailTapReach(vertical: 6)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(item.secondaryLabel)

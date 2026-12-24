@@ -59,7 +59,8 @@ private extension ReinventedEndpoints {
     }
 }
 
-/// What the map was asked, and the pins it lit.
+/// What a map was asked, and the pins it lit. Each window's map answers for itself (`ReinventedLivingMap.ask`): with Pulse in
+/// two windows, a question in one dims nothing in the other.
 @Observable
 @MainActor
 final class ReinventedMapAsk {
@@ -76,16 +77,22 @@ final class ReinventedMapAsk {
         let fallbackCount: Int
     }
 
-    static let shared = ReinventedMapAsk()
+    /// The one of the app's first window.
+    static var shared: ReinventedMapAsk {
+        ReinventedLivingMap.shared.ask
+    }
 
-    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next (another window's
+    /// goes with its map, `ReinventedLivingMap.signedOut`).
     func signedOut() {
         clear()
-        ReinventedSearchedPlace.shared.signedOut() // the place searched in the lens goes too
+        ReinventedSearchedPlace.signedOut() // the places searched in the lens go too
         ReinventedPulseSuggestModel.signedOut() // and the words asked lately
     }
 
     private(set) var lit: Lit?
+    /// Goes up with every answer that has a card: two questions can come back under the same headline.
+    private(set) var answers = 0
     private(set) var asking = false
     private(set) var error: String?
     /// The When the last question was asked for, answered or on its way.
@@ -130,7 +137,7 @@ final class ReinventedMapAsk {
             if !q.isEmpty { error = "Ask with at least two letters." }
             return
         }
-        guard let region = ReinventedLivingMap.shared.region else {
+        guard let region = map.inWindow.living.region else {
             error = "The map is still loading. Try again in a moment."
             return
         }
@@ -162,6 +169,7 @@ final class ReinventedMapAsk {
                     fallbackTime: answer.fallbackTime,
                     fallbackCount: answer.fallbackCount
                 )
+                if answer.answer != nil { answers += 1 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.error = await Self.words(for: error)
@@ -217,9 +225,12 @@ final class ReinventedMapAsk {
 /// The bar under the time row at the Map height: "Ask the map", and what it lit.
 struct ReinventedAskBar: View {
     let map: ReinventedMapModel
-    private let ask = ReinventedMapAsk.shared
     @State private var text = ""
     @FocusState private var typing: Bool
+
+    private var ask: ReinventedMapAsk {
+        map.ask
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -243,6 +254,7 @@ struct ReinventedAskBar: View {
                         Icon(.x, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear and show every pin")
@@ -291,9 +303,10 @@ extension View {
 private struct ReinventedLitPin: ViewModifier {
     let id: String
     @Environment(\.reinventedFlat) private var flat
-    private let ask = ReinventedMapAsk.shared
+    @Environment(\.reinventedLiving) private var living
 
     func body(content: Content) -> some View {
+        let ask = (living ?? .shared).ask
         if flat || ask.lit == nil {
             content
         } else if let words = ask.words(id) {

@@ -61,10 +61,14 @@ struct PlanPaySpotSheet: View {
             .padding(.bottom, Spacing.s6)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
+        // While the payment runs, a tap beside it on a big screen doesn't close it either.
+        .keepsTypedWords(isPaying)
         .task(id: "\(partySize) \(forLink) \(linkSpots)") { await requote() }
         .onChange(of: forLink) { _, link in if link { linkSpots = max(partySize, 2) } }
         .accessibilityElement(children: .contain)
@@ -91,10 +95,13 @@ struct PlanPaySpotSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            // Not while the payment runs: its answer would never be seen.
+            .closesOnEscape(enabled: !isPaying) { dismiss() }
         }
     }
 

@@ -12,6 +12,8 @@ import { useQuery } from '@tanstack/react-query';
 import { myClaimsQuery } from '@/lib/myHomes';
 import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
+import { useResidencyProgress } from '@/components/homes/useResidencyProgress';
+import { residencyNextStep } from '@/components/homes/residencyGuidance';
 import { removalLink } from '@/components/home/member-removals/removalModel';
 import ErrorState from '@/components/ui/ErrorState';
 
@@ -50,6 +52,7 @@ function WaitingRoomContent() {
   const { id: homeId } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const { access, loading, error, denied, needsVerification, reload } = useHomeAccess(homeId);
+  const residency = useResidencyProgress(homeId);
 
   // The Place verify flow routes here with ?return=place; the param is
   // preserved across the method pages so the verified resident lands back
@@ -76,7 +79,10 @@ function WaitingRoomContent() {
     router.push(removalLink(homeId, 'self'));
   }, [homeId, router]);
 
-  if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
+  const status = (access as any)?.verification_status || 'unverified';
+  // The access answer still says "pending approval" after the household said no; the residency answer knows.
+  const waitingForAnswer = !error && status === 'pending_approval';
+  if (loading || (waitingForAnswer && residency.loading)) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
   if (error) {
     return (
       <div className="max-w-lg mx-auto px-4 py-6">
@@ -92,8 +98,12 @@ function WaitingRoomContent() {
     );
   }
 
-  const status = (access as any)?.verification_status || 'unverified';
-  const config = getStatusConfig(status, access);
+  const progress = waitingForAnswer ? residency.progress : null;
+  const turnedDown = progress && (progress.next_step === 'resubmit' || ['review', 'ended', 'declined'].includes(progress.probation || ''))
+    ? residencyNextStep(progress, homeId) : null;
+  const config: StatusConfig = turnedDown
+    ? { icon: AlertCircle, iconColor: '#f59e0b', iconBg: 'bg-amber-100', title: turnedDown.title, body: turnedDown.body }
+    : getStatusConfig(status, access);
   const StatusIcon = config.icon;
 
   return (
@@ -148,13 +158,13 @@ function WaitingRoomContent() {
               onClick={() => router.push(`/app/homes/${homeId}/verify-residency${returnQuery}`)} />
           )}
 
-          {(status === 'pending_approval' || status === 'unverified' || status === 'provisional') && (
+          {!turnedDown && (status === 'pending_approval' || status === 'unverified' || status === 'provisional') && (
             <ActionCard icon={ShieldCheck} label="Landlord verification"
               desc={status === 'pending_approval' ? 'Check your approval status' : 'Request landlord approval'}
               onClick={() => router.push(`/app/homes/${homeId}/verify-landlord${returnQuery}`)} />
           )}
 
-          {status === 'suspended_challenged' && (
+          {(status === 'suspended_challenged' || turnedDown) && (
             <ActionCard icon={Clock} label="Residency status" desc="See what happens next"
               onClick={() => router.push(`/app/homes/${homeId}/residency`)} />
           )}
@@ -176,7 +186,7 @@ function WaitingRoomContent() {
           <button onClick={() => router.push('/app/place')} className="w-full py-3 border border-app-border rounded-xl text-sm font-semibold text-app-text-secondary hover:bg-app-hover transition">
             Done
           </button>
-          <button onClick={reload} className="w-full py-2 text-xs text-emerald-600 font-medium hover:text-emerald-700">
+          <button onClick={() => { void reload(); void residency.refresh(); }} className="w-full py-2 text-xs text-emerald-600 font-medium hover:text-emerald-700">
             Refresh status
           </button>
         </div>

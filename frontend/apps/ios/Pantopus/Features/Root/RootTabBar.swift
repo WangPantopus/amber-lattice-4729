@@ -27,6 +27,8 @@ import SwiftUI
 /// The selected tab was tapped again: its stack goes back to its root.
 struct RootTabReselection: Equatable {
     let tab: RootTab
+    /// "Discard changes?" was asked for this tap, and the answer was yes: nothing else asks again.
+    var agreed = false
     let id = UUID()
 }
 
@@ -67,6 +69,13 @@ struct RootTabBar: View {
     static let columnEdgeInset: CGFloat = 24
     /// How far the bar slides down when it steps aside: past the screen's edge.
     static let awayDistance: CGFloat = 120
+
+    /// The floating capsule's widest on a big screen, 96 points a tab: stretched across an iPad window its few tabs would
+    /// sit far apart. Nil on phones and the closed Duo, where it runs the screen's width.
+    @MainActor
+    static func capsuleMaxWidth(tabs: Int) -> CGFloat? {
+        WideLayout.isBigScreen ? CGFloat(max(tabs, 3)) * 96 : nil
+    }
 
     /// The room this bar takes.
     static var space: RootTabBarSpace {
@@ -156,6 +165,7 @@ struct RootTabBar: View {
     private var floatingBar: some View {
         RootTabFloatingRow(tabs: tabs, selected: selected, badges: badges, christmasMail: christmasMail, onSelect: onSelect)
             .frame(height: Self.capsuleHeight)
+            .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
             .glassEffect(.regular.interactive(), in: Capsule())
             .padding(.horizontal, Self.edgeInset)
             .padding(.bottom, Self.edgeInset)
@@ -177,6 +187,8 @@ struct RootTabBar: View {
         .id(tabs.count)
         .padding(.horizontal, 2)
         .padding(.top, 6)
+        // On a wide screen the tabs keep together in its middle, as the floating bar's do.
+        .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
         .frame(maxWidth: .infinity)
         .frame(height: Self.height, alignment: .top)
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
@@ -401,6 +413,7 @@ private struct RootTabBarItem: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)

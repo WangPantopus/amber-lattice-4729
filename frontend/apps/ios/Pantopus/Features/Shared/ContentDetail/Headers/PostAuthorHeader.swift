@@ -208,6 +208,7 @@ public struct PostAuthorHeader: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("About \(displayName), made-up name")
@@ -225,7 +226,7 @@ public struct PostAuthorHeader: View {
     @ViewBuilder private var avatarTile: some View {
         if let onAvatarTap {
             Button(action: { onAvatarTap() }) {
-                avatarStack
+                avatarStack.pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)

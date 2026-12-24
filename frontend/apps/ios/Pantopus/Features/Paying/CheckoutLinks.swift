@@ -36,23 +36,47 @@ enum CheckoutLinks {
         OpenURLAction { open($0) ? .handled : .systemAction }
     }
 
-    static func present(_ destination: DeepLinkRouter.Destination, onClosed: (@MainActor () -> Void)? = nil) {
+    /// Opens over the window `sceneID` (`\.appSceneID`), or the one in use, and stays there.
+    static func present(
+        _ destination: DeepLinkRouter.Destination,
+        in sceneID: String? = nil,
+        onClosed: (@MainActor () -> Void)? = nil
+    ) {
+        let checkout = CheckoutWindow.shared.checkout(in: sceneID)
         let shown = Shown()
-        let close: @MainActor () -> Void = {
-            if let controller = shown.controller { CheckoutWindow.shared.close(controller) }
+        let close: @MainActor () -> Void = { [weak checkout] in
+            if let controller = shown.controller { checkout?.close(controller) }
+            shown.releaseCoupon()
             onClosed?()
         }
-        guard let screen = screen(for: destination, onClose: close) else { return }
+        guard let screen = screen(for: destination, shown: shown, onClose: close) else { return }
         // A payment is never swiped away half done; each of these has its own Close.
-        let controller = UIHostingController(rootView: screen.dismissesKeyboardOnTapOutside())
+        let controller = UIHostingController(
+            rootView: screen.dismissesKeyboardOnTapOutside().environment(\.appSceneID, checkout?.sceneID)
+        )
         shown.controller = controller
-        if !CheckoutWindow.shared.show(controller, leave: close) { onClosed?() }
+        if checkout?.show(controller, leave: close) != true { close() }
     }
 
-    /// The screen a Close belongs to.
+    /// The screen a Close belongs to, and the coupon riding along with its booking.
     @MainActor
     private final class Shown {
         weak var controller: UIViewController?
+        var coupon: BookingCoupon.Attached?
+
+        /// The booking closed, by its own Close or to make way for a tapped notification: the coupon stops riding along,
+        /// and one a checkout still holds is let go. A used one stays used; the server knows which.
+        func releaseCoupon() {
+            guard let coupon else { return }
+            self.coupon = nil
+            BookingCoupon.shared.clear(coupon)
+            Task {
+                _ = try? await APIClient.shared.request(
+                    MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
+                    as: OfferReleaseResponse.self
+                )
+            }
+        }
     }
 
     /// The same page on the web, for a link into a feature this build doesn't have. From inside the app the system opens
@@ -78,18 +102,19 @@ enum CheckoutLinks {
 
     private static func screen(
         for destination: DeepLinkRouter.Destination,
+        shown: Shown,
         onClose: @escaping @MainActor () -> Void
     ) -> AnyView? {
         switch destination {
         case let .payLink(token, coupon, stopsEmails):
-            return AnyView(PayLinkCheckoutView(token: token, coupon: coupon, stopsEmails: stopsEmails, onClose: onClose).readableColumn())
+            return AnyView(PayLinkCheckoutView(token: token, coupon: coupon, stopsEmails: stopsEmails, onClose: onClose))
         case let .counterPay(username, coupon):
-            return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose).readableColumn())
+            return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose))
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, slot):
             if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
-            if let coupon {
+            shown.coupon = coupon.map { coupon in
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,
                     eventTypeSlug: service,
@@ -99,30 +124,15 @@ enum CheckoutLinks {
                 ))
             }
             let start = ServiceBookingStart.service(BusinessServiceBooking(pageSlug: slug, eventTypeSlug: service, payText: nil))
-            return AnyView(ServiceBookingFlow(start: start) {
-                onClose()
-                if let coupon { releaseCoupon(coupon) }
-            })
+            return AnyView(ServiceBookingFlow(start: start, onClose: onClose))
         case let .bookOnce(token):
             return AnyView(ServiceBookingFlow(start: .once(token: token), onClose: onClose))
         case let .manageBooking(token):
             return AnyView(ServiceBookingFlow(start: .booked(token: token), onClose: onClose))
         case let .claimReceipt(token):
-            return AnyView(ClaimReceiptView(token: token, onClose: onClose).readableColumn())
+            return AnyView(ClaimReceiptView(token: token, onClose: onClose))
         default:
             return nil
-        }
-    }
-
-    /// The booking flow closed: the coupon stops riding along, and one a checkout still holds is let go. A used one
-    /// stays used; the server knows which.
-    private static func releaseCoupon(_ coupon: DeepLinkRouter.LinkCoupon) {
-        BookingCoupon.shared.clear()
-        Task {
-            _ = try? await APIClient.shared.request(
-                MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
-                as: OfferReleaseResponse.self
-            )
         }
     }
 
@@ -160,17 +170,14 @@ struct CounterPayDoor: View {
                             subcopy: problem,
                             cta: EmptyState.CTA(title: "Try again") { await read() }
                         )
-                        .frame(maxHeight: .infinity)
+                        .centeredClearOfFold()
+                        .background(Theme.Color.appBg)
+                        // Inside the stack, where it reaches the page: Cancel stays in the window's corner.
+                        .readableColumn()
                     } else {
-                        VStack(spacing: Spacing.s4) {
-                            Shimmer(height: 56, cornerRadius: Radii.lg)
-                            Shimmer(height: 140, cornerRadius: Radii.lg)
-                            Spacer()
-                        }
-                        .padding(Spacing.s4)
+                        PayingPage(hasTwoSides: true) { CounterPayLoading() }
                     }
                 }
-                .background(Theme.Color.appBg)
                 .navigationTitle("Pay")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -240,9 +247,7 @@ enum PaymentProblemChat {
 
     /// The receipt is closed by now, so this is said over whatever is on screen.
     private static func sayItDidNotOpen(_ message: String, problem: PaidScreenDTO.Problem) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
-        guard var top = window?.rootViewController else { return }
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let next = top.presentedViewController, !next.isBeingDismissed {
             top = next
         }

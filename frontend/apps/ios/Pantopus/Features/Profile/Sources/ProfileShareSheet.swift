@@ -14,6 +14,8 @@
 import Observation
 import SwiftUI
 
+// swiftlint:disable file_length
+
 @Observable
 @MainActor
 final class ProfileShareModel {
@@ -225,7 +227,7 @@ struct ProfileShareSheet: View {
     /// The City track's "Change it": Edit profile, where this app keeps "Who sees your city".
     var onChangeCity: (() -> Void)?
 
-    @State private var sendItems: [Any]?
+    @State private var isSending = false
     /// Who sees what (board 15), pushed over the sheet.
     @State private var whoSeesWhat = false
     @State private var showCode = false
@@ -240,8 +242,14 @@ struct ProfileShareSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 120, cornerRadius: 20)
-                        Shimmer(height: 260, cornerRadius: 20)
+                        // In the loaded page's columns, so nothing moves when it arrives.
+                        PadSectionStack {
+                            Shimmer(height: 120, cornerRadius: 20)
+                                .padSectionColumn(.leading, order: 0)
+                            Shimmer(height: 260, cornerRadius: 20)
+                                .padding(.top, Spacing.s3)
+                                .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                        }
                     case .failed:
                         EmptyState(
                             icon: .alertCircle,
@@ -250,35 +258,19 @@ struct ProfileShareSheet: View {
                             cta: EmptyState.CTA(title: "Try again") { await model.load() }
                         )
                     case let .loaded(share):
-                        linkCard(share)
-                        ProfileShareCardRow(share: share)
-                        Text(Self.partsNote)
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(Spacing.s3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        if share.parts.contains(where: { $0.choices != nil }) {
-                            ProfileShareWhoSeesWhatRow { whoSeesWhat = true }
-                        }
-                        parts(share)
-                        ProfileShareLinksSection(model: model, share: share) { link in
-                            editing = ProfileShareLinkEditing(link: link)
-                        }
-                        Button(action: onSeeAsVisitor) {
-                            ProfileActionButton(title: "See it as a visitor", icon: .eye, style: .secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.top, Spacing.s2)
-                        .accessibilityIdentifier("profileShareSeeAsVisitor")
+                        loaded(share)
                     }
                 }
                 .padding(Spacing.s4)
             }
+            // A page-sized sheet on an iPad: the link and card beside the parts and links where they fit, else the
+            // profile's column.
+            .padSectionScreen()
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationDestination(isPresented: $whoSeesWhat) {
                 ProfileWhoSeesWhat(model: model, onPreviewAs: onPreviewAs, onChangeCity: onChangeCity)
+                    .profileColumn()
             }
             .navigationTitle("Share your profile")
             .navigationBarTitleDisplayMode(.inline)
@@ -290,6 +282,7 @@ struct ProfileShareSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .closesOnEscape(enabled: model.saving.isEmpty, perform: onClose)
         }
         .task { await model.load() }
         .overlay(alignment: .bottom) {
@@ -298,9 +291,6 @@ struct ProfileShareSheet: View {
                     .padding(.bottom, Spacing.s10)
                     .dismissToast(after: toast, minimum: 2) { model.toast = nil }
             }
-        }
-        .sheet(isPresented: Binding(get: { sendItems != nil }, set: { if !$0 { sendItems = nil } })) {
-            if let sendItems { SystemShareSheet(items: sendItems) }
         }
         .sheet(item: $editing) { item in
             if let share = model.share {
@@ -314,6 +304,48 @@ struct ProfileShareSheet: View {
     }
 
     // MARK: - The link
+
+    /// The link, its code and card, then the parts and links. On a wide iPad the link, card and "See it as a visitor"
+    /// on the left and the parts and links beside them; a phone and the iPhone Duo keep the one stack, 12 pt apart.
+    private func loaded(_ share: ProfileShareDTO) -> some View {
+        PadSectionStack {
+            linkCard(share)
+                .padSectionColumn(.leading, order: 0)
+            ProfileShareCardRow(share: share)
+                .padding(.top, Spacing.s3)
+                .padSectionColumn(.leading, order: 1, trimsTop: Spacing.s3)
+            Text(Self.partsNote)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(Spacing.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.top, Spacing.s3)
+                .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+            if share.parts.contains(where: { $0.choices != nil }) {
+                ProfileShareWhoSeesWhatRow { whoSeesWhat = true }
+                    .padding(.top, Spacing.s3)
+                    .padSectionColumn(.trailing, order: 3, trimsTop: Spacing.s3)
+            }
+            parts(share)
+                .padding(.top, Spacing.s3)
+                .padSectionColumn(.trailing, order: 4, trimsTop: Spacing.s3)
+            ProfileShareLinksSection(model: model, share: share) { link in
+                editing = ProfileShareLinkEditing(link: link)
+            }
+            .padding(.top, Spacing.s3)
+            .padSectionColumn(.trailing, order: 5, trimsTop: Spacing.s3)
+            Button(action: onSeeAsVisitor) {
+                ProfileActionButton(title: "See it as a visitor", icon: .eye, style: .secondary)
+            }
+            .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
+            .padding(.top, Spacing.s3 + Spacing.s2)
+            .accessibilityIdentifier("profileShareSeeAsVisitor")
+            .padSectionColumn(.leading, order: 6, trimsTop: Spacing.s3)
+        }
+    }
 
     private func linkCard(_ share: ProfileShareDTO) -> some View {
         let appURL = Self.appURL(share)
@@ -341,6 +373,7 @@ struct ProfileShareSheet: View {
                         ProfileActionButton(title: "Pick a username", icon: .atSign)
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileSharePickUsername")
                 } else if let url = appURL {
                     let layout = typeSize.isAccessibilitySize
@@ -358,8 +391,9 @@ struct ProfileShareSheet: View {
                             }
                             .accessibilityIdentifier("profileShareCopy")
                         ProfileActionButton(title: "Send", icon: nil, style: .secondary)
-                            .button { sendItems = [url] }
+                            .button { isSending = true }
                             .accessibilityIdentifier("profileShareSend")
+                            .systemShareSheet(isPresented: $isSending) { [url] }
                         ProfileActionButton(title: "Show code", icon: nil, style: .secondary)
                             .button(spoken: "Show a code for your link") { showCode = true }
                             .accessibilityIdentifier("profileShareCode")

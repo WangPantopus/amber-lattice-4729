@@ -108,6 +108,7 @@ struct PayoutMethodCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("walletReverifyButton")
         } else {
             Button(action: onManage) {
@@ -118,6 +119,7 @@ struct PayoutMethodCard: View {
                     .frame(minHeight: 30)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             // Block 3C — "Manage" opens the seller's Stripe Express dashboard.
             .accessibilityIdentifier("wallet.openDashboardBtn")
         }

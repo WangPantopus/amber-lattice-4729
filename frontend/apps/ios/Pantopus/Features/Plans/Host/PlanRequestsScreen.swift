@@ -20,8 +20,13 @@ final class PlanRequestsViewModel {
     private(set) var loadFailed = false
     private(set) var loadError: String?
     private var isLoading = false
+    /// Set once a person's profile has been open beside the list: from then on the list stays in view while it is read
+    /// again, instead of going blank next to the profile.
+    @ObservationIgnored var keepsList = false
     private(set) var working: Set<String> = []
     var error: String?
+    /// The request whose answer `error` is about.
+    private(set) var failed: String?
     /// "Accepted. They're in." after an answer (as Android's toast).
     var toast: String?
     private let api: APIClient
@@ -35,14 +40,21 @@ final class PlanRequestsViewModel {
         plan?.card.placeKind == .home
     }
 
+    /// The list in view is being read again: nobody on it can be answered until it is in.
+    var isRechecking: Bool {
+        isLoading && requests != nil
+    }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         // Requests are sensitive and actionable: never leave an old roster
         // available while access and current availability are being rechecked.
-        plan = nil
-        requests = nil
+        if !keepsList {
+            plan = nil
+            requests = nil
+        }
         loadFailed = false
         loadError = nil
         do {
@@ -52,12 +64,14 @@ final class PlanRequestsViewModel {
             plan = loadedPlan
             requests = loadedRequests
         } catch {
+            plan = nil
+            requests = nil
             loadFailed = true
             loadError = PlanErrors.sentence(for: error)
         }
     }
 
-    func accept(_ request: PlanRequestViewDTO, confirmedSharing: Bool) async {
+    func accept(_ request: PlanRequestViewDTO, confirmedSharing: Bool) async -> Bool {
         let accepted = await act(request.id) {
             _ = try await api.request(
                 PlansEndpoints.accept(planId: planId, requestId: request.id, confirmSharesAddress: isAtHome ? confirmedSharing : nil),
@@ -65,13 +79,15 @@ final class PlanRequestsViewModel {
             )
         }
         if accepted { toast = "Accepted. They're in." }
+        return accepted
     }
 
-    func decline(_ request: PlanRequestViewDTO) async {
+    func decline(_ request: PlanRequestViewDTO) async -> Bool {
         let declined = await act(request.id) {
             _ = try await api.request(PlansEndpoints.decline(planId: planId, requestId: request.id), as: EmptyResponse.self)
         }
         if declined { toast = "Declined. They won't see who said no." }
+        return declined
     }
 
     /// "Let in people you've hosted".
@@ -89,6 +105,7 @@ final class PlanRequestsViewModel {
     private func act(_ key: String, _ work: () async throws -> Void) async -> Bool {
         working.insert(key)
         error = nil
+        failed = nil
         defer { working.remove(key) }
         do {
             try await work()
@@ -96,6 +113,7 @@ final class PlanRequestsViewModel {
             await load()
             return true
         } catch {
+            failed = key
             // Android's words for the two answers the server can refuse.
             if case let APIError.clientError(status, body) = error, status == 409, PlanErrors.code(in: body) == "full" {
                 self.error = "Their party doesn't fit the spots left. Make room first, or decline."
@@ -114,22 +132,43 @@ struct PlanRequestsScreen: View {
     let onBack: () -> Void
     /// A requester's profile, from their card.
     let onOpenProfile: (String) -> Void
+    /// A person was answered: the next one's profile takes the place of theirs, if it is open beside the list.
+    let onPersonLeft: (_ person: String, _ next: String?) -> Void
+    /// The person whose profile is open beside the list.
+    @Environment(\.planPersonBeside) private var personBeside
+    @Environment(\.planPersonFitsBeside) private var fitsBeside
+    /// The first person asking was opened by itself, or the host opened somebody.
+    @State private var hasOpenedOne = false
     @State private var pendingAccept: PlanRequestViewDTO?
+    /// How many cards fit across: two or three on a big screen, one on a phone.
+    @State private var columns = 1
 
-    init(planId: String, onOpenProfile: @escaping (String) -> Void = { _ in }, onBack: @escaping () -> Void) {
+    init(
+        planId: String,
+        onOpenProfile: @escaping (String) -> Void,
+        onPersonLeft: @escaping (_ person: String, _ next: String?) -> Void,
+        onBack: @escaping () -> Void
+    ) {
         _viewModel = State(initialValue: PlanRequestsViewModel(planId: planId))
         self.onOpenProfile = onOpenProfile
+        self.onPersonLeft = onPersonLeft
         self.onBack = onBack
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Requests", leading: .back, onLeading: onBack)
+            PlanNavBar(title: "Requests", plan: viewModel.plan?.card.title, leading: .back, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let card = viewModel.plan?.card { summary(card) }
-                    // A business's plan lets everyone in or approves each person; it has no "people you've hosted" rule.
-                    if let plan = viewModel.plan, plan.card.kind != .playdate, !plan.card.isBusiness { hostedSwitch(plan) }
+                    if let plan = viewModel.plan {
+                        // A business's plan lets everyone in or approves each person; it has no "people you've hosted"
+                        // rule.
+                        let hasSwitch = plan.card.kind != .playdate && !plan.card.isBusiness
+                        PlanGridLayout(columns: hasSwitch ? min(columns, 2) : 1, spacing: Spacing.s4) {
+                            summary(plan.card)
+                            if hasSwitch { hostedSwitch(plan) }
+                        }
+                    }
                     if let error = viewModel.error {
                         Text(error).planFont(.small).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
                     }
@@ -149,8 +188,10 @@ struct PlanRequestsScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
+            .keepsOpenPersonInView(columns: columns, people: peopleInLines, card: cardId, open: openPerson)
             .refreshable { await viewModel.load() }
         }
+        .readsPlanPageColumns($columns)
         .background(Theme.Color.appBg)
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -170,6 +211,15 @@ struct PlanRequestsScreen: View {
             await viewModel.load()
         }
         .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: { await viewModel.load() })
+        .onChange(of: personBeside) { _, person in
+            // Read again once their profile is closed, as on the way back from a pushed one.
+            if person == nil { Task { await viewModel.load() } } else { viewModel.keepsList = true }
+        }
+        .onChange(of: firstToOpen, initial: true) { _, first in
+            // A list of people to answer starts with the first of them, where their profile fits beside it.
+            if let first { openPerson(first) }
+        }
+        .preference(key: PlanPersonAnswer.Key.self, value: answerBeside)
         .alert(
             // The brief's words (section 6), as on Android.
             "Accepting shares your address with them",
@@ -178,7 +228,7 @@ struct PlanRequestsScreen: View {
         ) { request in
             Button("Accept and share") {
                 PlanHomeSharing.markConfirmed(viewModel.planId)
-                Task { await viewModel.accept(request, confirmedSharing: true) }
+                answer(request) { await viewModel.accept(request, confirmedSharing: true) }
             }
             Button("Not now", role: .cancel) {}
         } message: { request in
@@ -232,18 +282,8 @@ struct PlanRequestsScreen: View {
                 Text("No requests right now. We'll tell you when someone asks.")
                     .planFont(.small)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            ForEach(pending) { request in
-                PlanRequestCard(
-                    request: request,
-                    kind: viewModel.plan?.card.kind ?? .watchParty,
-                    isWorking: viewModel.working.contains(request.id),
-                    onDecline: { Task { await viewModel.decline(request) } },
-                    onAccept: { accept(request) },
-                    // A business's team sees a guest's first name only: no profile, no derived facts.
-                    onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
-                    isBusiness: viewModel.plan?.card.isBusiness == true
-                )
+            } else {
+                cards(pending, spacing: Spacing.s4)
             }
         } else if viewModel.loadFailed {
             Text(viewModel.loadError ?? "Couldn't load requests. Try again.")
@@ -252,7 +292,9 @@ struct PlanRequestsScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button("Try again") { Task { await viewModel.load() } }.planButton(.secondary, size: .small)
         } else {
-            Shimmer(width: nil, height: 140, cornerRadius: Radii.xl2)
+            PlanGridLayout(columns: columns) {
+                ForEach(0..<columns, id: \.self) { _ in Shimmer(width: nil, height: 140, cornerRadius: Radii.xl2) }
+            }
         }
     }
 
@@ -262,136 +304,100 @@ struct PlanRequestsScreen: View {
         } else if let waiting = viewModel.requests?.waitlisted {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Text.planOverline("Waitlist")
-                ForEach(waiting) { request in
-                    PlanRequestCard(
-                        request: request,
-                        kind: viewModel.plan?.card.kind ?? .watchParty,
-                        isWorking: viewModel.working.contains(request.id),
-                        onDecline: { Task { await viewModel.decline(request) } },
-                        onAccept: { accept(request) },
-                        onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
-                        isBusiness: viewModel.plan?.card.isBusiness == true
-                    )
-                }
+                cards(waiting, spacing: Spacing.s3)
             }
         }
+    }
+
+    private func cards(_ requests: [PlanRequestViewDTO], spacing: CGFloat) -> some View {
+        PlanGridLayout(
+            columns: PlanPageWidth.columns(columns, for: requests.count),
+            spacing: columns > 1 ? Spacing.s4 : spacing
+        ) {
+            ForEach(requests) { request in
+                PlanRequestCard(
+                    request: request,
+                    kind: viewModel.plan?.card.kind ?? .watchParty,
+                    isWorking: viewModel.working.contains(request.id),
+                    onDecline: { answer(request) { await viewModel.decline(request) } },
+                    onAccept: { accept(request) },
+                    // A business's team sees a guest's first name only: no profile, no derived facts.
+                    onOpenProfile: opensProfiles,
+                    isBusiness: viewModel.plan?.card.isBusiness == true
+                )
+                // Cards beside each other are read one person at a time.
+                .accessibilityElement(children: .contain)
+                .id(request.id)
+            }
+        }
+        .allowsHitTesting(!viewModel.isRechecking)
+    }
+
+    /// Sends an answer. With the person's profile open beside the list, the next one waiting opens in its place.
+    private func answer(_ request: PlanRequestViewDTO, send: @escaping @MainActor () async -> Bool) {
+        guard !viewModel.isRechecking else { return }
+        let later = (viewModel.requests?.pending ?? []).drop { $0.id != request.id }.dropFirst().map(\.id)
+        Task {
+            guard await send(), let person = request.user.userId else { return }
+            // The answered one can still be in it, while the list is being read again.
+            let pending = (viewModel.requests?.pending ?? []).filter { $0.id != request.id }
+            onPersonLeft(person, (pending.first { later.contains($0.id) } ?? pending.first)?.user.userId)
+        }
+    }
+
+    private func cardId(of person: String) -> String? {
+        request(of: person)?.id
+    }
+
+    private func request(of person: String) -> PlanRequestViewDTO? {
+        guard let requests = viewModel.requests else { return nil }
+        return (requests.pending + requests.waitlisted).first { $0.user.userId == person }
+    }
+
+    private var opensProfiles: ((String) -> Void)? {
+        if viewModel.plan?.card.isBusiness == true { return nil }
+        return { openPerson($0) }
+    }
+
+    private func openPerson(_ person: String) {
+        hasOpenedOne = true
+        onOpenProfile(person)
+    }
+
+    /// Who opens by themselves. A business's team sees no profiles.
+    private var firstToOpen: String? {
+        guard fitsBeside, !hasOpenedOne, viewModel.plan?.card.isBusiness == false else { return nil }
+        return viewModel.requests?.pending.first?.user.userId
+    }
+
+    /// The people with a profile, as their cards lie on the page.
+    private var peopleInLines: [[String]] {
+        guard let requests = viewModel.requests, viewModel.plan?.card.isBusiness == false else { return [] }
+        return [requests.pending, requests.waitlisted].flatMap { part in
+            part.inLines(of: PlanPageWidth.columns(columns, for: part.count)).map { $0.compactMap(\.user.userId) }
+        }
+    }
+
+    /// Decline and Accept at the foot of the profile that is open.
+    private var answerBeside: PlanPersonAnswer? {
+        guard let personBeside, let request = request(of: personBeside) else { return nil }
+        return PlanPersonAnswer(
+            person: personBeside,
+            name: PlanCardLines.firstName(request.user.displayName),
+            isWorking: viewModel.working.contains(request.id),
+            isResting: viewModel.isRechecking,
+            error: viewModel.failed == request.id ? viewModel.error : nil,
+            decline: { answer(request) { await viewModel.decline(request) } },
+            accept: { accept(request) }
+        )
     }
 
     private func accept(_ request: PlanRequestViewDTO) {
         if viewModel.isAtHome, !PlanHomeSharing.isConfirmed(viewModel.planId) {
             pendingAccept = request
         } else {
-            Task { await viewModel.accept(request, confirmedSharing: true) }
+            answer(request) { await viewModel.accept(request, confirmedSharing: true) }
         }
-    }
-}
-
-/// One request: who, how far, their party and hello, Decline and Accept.
-struct PlanRequestCard: View {
-    let request: PlanRequestViewDTO
-    let kind: PlanKind
-    let isWorking: Bool
-    let onDecline: () -> Void
-    let onAccept: () -> Void
-    /// The requester's profile, from their photo and name; nil leaves them plain.
-    var onOpenProfile: ((String) -> Void)?
-    /// A business's plan: the team sees what the server sends and nothing derived from it.
-    var isBusiness = false
-
-    var body: some View {
-        PlanCardBox(padding: Spacing.s4) {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                if let userId = request.user.userId, let onOpenProfile {
-                    Button { onOpenProfile(userId) } label: {
-                        who.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens their profile")
-                    .accessibilityIdentifier("planRequestPerson")
-                } else {
-                    who
-                }
-                // A forwarded email invitation: the host sees whose address it went to before saying yes.
-                if let address = request.openedInviteTo {
-                    PlanFactRow(icon: .mail, text: "Opened your invitation to \(address)", strong: false)
-                        .accessibilityIdentifier("planRequestInvite")
-                } else if request.invited {
-                    PlanFactRow(icon: .userPlus, text: "You invited them", strong: false)
-                        .accessibilityIdentifier("planRequestInvite")
-                }
-                if let note = request.note, !note.isEmpty {
-                    Text("\u{201C}\(note)\u{201D}")
-                        .planFont(.body)
-                        .italic()
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 10) {
-                    Button("Decline", action: onDecline)
-                        .planButton(.secondary, size: .small)
-                        .accessibilityLabel("Decline \(PlanCardLines.firstName(request.user.displayName))")
-                    Button(action: onAccept) {
-                        PlanButtonLabel(title: "Accept", kind: .primary, isLoading: isWorking)
-                    }
-                    .planButton(.primary, size: .small)
-                    .accessibilityLabel("Accept \(PlanCardLines.firstName(request.user.displayName))")
-                    .accessibilityIdentifier("planAccept.\(request.id)")
-                }
-                .disabled(isWorking)
-            }
-        }
-    }
-
-    /// "About 1 mi away · joined 2 plans · 1 mutual connection".
-    /// Who is asking: photo, name, verified, the facts and their party.
-    private var who: some View {
-        HStack(spacing: Spacing.s3) {
-            PlanAvatar(name: request.user.displayName, url: request.user.avatarUrl)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Spacing.s2) {
-                    Text(request.user.displayName).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                    if request.user.verifiedAddress { PlanVerifiedLabel(text: "Verified") }
-                }
-                Text(facts)
-                    .planFont(.small)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // The word carries the state (board P2); VoiceOver hears just the word.
-            StatusChip(party, variant: .neutral).accessibilityLabel(party)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var facts: String {
-        var parts: [String] = []
-        if let distance = PlanFormat.distance(request.user.distanceBand) {
-            parts.append(distance.prefix(1).uppercased() + distance.dropFirst() + " away")
-        }
-        if request.user.hostedBefore { parts.append("you hosted them before") }
-        if let joined = request.user.plansJoined, joined > 0 {
-            parts.append("joined \(joined) plan\(joined == 1 ? "" : "s")")
-        }
-        if let mutual = request.user.mutualConnections, mutual > 0 {
-            parts.append("\(mutual) mutual connection\(mutual == 1 ? "" : "s")")
-        }
-        // Only when nothing else speaks for them (as on Android); never to a business's team.
-        if !isBusiness, (request.user.plansJoined ?? 0) == 0, (request.user.mutualConnections ?? 0) == 0, !request.user.hostedBefore {
-            parts.append("new to Pantopus")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    /// "Just Priya", "Priya + 1" (as the host's push says it); for a playdate "2 kids · ages 2–5".
-    private var party: String {
-        if kind == .playdate {
-            let kids = request.kidsCount ?? 1
-            let ages = PlanRowModel.ages(request.kidsAgeBands).map { " · \($0)" } ?? ""
-            return "\(kids) kid\(kids == 1 ? "" : "s")\(ages)"
-        }
-        let name = PlanCardLines.firstName(request.user.displayName)
-        return request.partySize <= 1 ? "Just \(name)" : "\(name) + \(request.partySize - 1)"
     }
 }
 

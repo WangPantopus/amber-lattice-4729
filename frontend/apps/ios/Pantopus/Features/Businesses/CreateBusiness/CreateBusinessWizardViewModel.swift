@@ -73,6 +73,8 @@ final class CreateBusinessWizardViewModel: WizardModel {
     // Logo (step 3, uploaded after create — the route needs a business id).
     private(set) var logoPick: CreateBusinessLogoPick?
     private(set) var logoSkipped: Bool = false
+    /// A logo dropped in is on its way here: Continue waits for it.
+    var isLoadingLogo = false
     /// Acknowledged before leaving the wizard when creation only partly succeeds.
     private(set) var logoUploadWarning: String?
     private(set) var publishWarning: String?
@@ -324,6 +326,16 @@ final class CreateBusinessWizardViewModel: WizardModel {
         logoUploadWarning = nil
     }
 
+    /// A logo picked or dropped in, under a made-up name: the library's `IMG_xxxx` never reaches S3 / access logs.
+    func takeLogo(_ data: Data, mimeType: String) {
+        let ext = mimeType == "image/png" ? "png" : "jpg"
+        setLogoPick(CreateBusinessLogoPick(
+            data: data,
+            fileName: "business-logo-\(UUID().uuidString.prefix(8)).\(ext)",
+            mimeType: mimeType
+        ))
+    }
+
     func clearLogoPick() {
         logoPick = nil
     }
@@ -448,7 +460,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         case .legalInfo:
             isBasicInfoValid && !isCreating
         case .profile:
-            !isCreating
+            !isCreating && !isLoadingLogo
         case .confirm:
             isBasicInfoValid && !isCreating
         }

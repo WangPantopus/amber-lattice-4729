@@ -29,16 +29,21 @@ public struct BusinessPageBlockTypePicker: View {
         self.onClose = onClose
     }
 
+    /// The iPad card's height for the twelve kinds, three across, at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 590
+
+    /// Two across on a phone, as many as fit on a big screen (three in an iPad's card).
+    private var columns: [GridItem] {
+        guard dynamicTypeSize.isAccessibilitySize else {
+            return WideLayout.gridColumns(phone: 2, minimum: 140, spacing: Spacing.s3)
+        }
+        return Array(repeating: GridItem(spacing: Spacing.s3), count: horizontalSizeClass != .regular ? 1 : 2)
+    }
+
     public var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(
-                    columns: Array(
-                        repeating: GridItem(spacing: Spacing.s3),
-                        count: dynamicTypeSize.isAccessibilitySize && horizontalSizeClass != .regular ? 1 : 2
-                    ),
-                    spacing: Spacing.s3
-                ) {
+                LazyVGrid(columns: columns, spacing: Spacing.s3) {
                     ForEach(BusinessPageBlockKind.pickable, id: \.rawValue) { kind in
                         let entry = BusinessPageBlockRegistry.entry(for: kind)
                         Button {
@@ -64,6 +69,7 @@ public struct BusinessPageBlockTypePicker: View {
                                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                             }
+                            .pointerCardHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessPageBlocks.pick.\(kind.rawValue)")
@@ -82,18 +88,24 @@ public struct BusinessPageBlockTypePicker: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.picker")
+        .closesOnEscape("Cancel", perform: onClose)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }
 
 // MARK: - Block editor
 
 /// Field editor for one block. Edits a local copy and hands it back on Done,
-/// matching RN's modal semantics (Cancel discards).
+/// matching RN's modal semantics (Cancel discards). In a sheet wide enough
+/// for two columns the block shows beside its fields as it is typed.
 @MainActor
 public struct BusinessPageBlockEditorSheet: View {
     @State private var draft: BusinessPageBlock
     @State private var showsSettings = false
 
+    /// The block as it opened.
+    private let first: BusinessPageBlock
     private let onSave: @MainActor (BusinessPageBlock) -> Void
     private let onClose: @MainActor () -> Void
 
@@ -103,6 +115,7 @@ public struct BusinessPageBlockEditorSheet: View {
         onClose: @escaping @MainActor () -> Void
     ) {
         _draft = State(initialValue: block)
+        first = block
         self.onSave = onSave
         self.onClose = onClose
     }
@@ -114,10 +127,15 @@ public struct BusinessPageBlockEditorSheet: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    typeBadge
-                    fields
-                    settingsSection
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        typeBadge
+                        fields
+                        settingsSection
+                    }
+                    .placeColumn(.leading, order: 0)
+                    BlockDraftPreview(block: draft)
+                        .placeColumn(.trailing, order: 1)
                 }
                 .padding(Spacing.s4)
             }
@@ -137,6 +155,11 @@ public struct BusinessPageBlockEditorSheet: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.editor")
+        // Cancel drops the changes without asking, so Esc is Cancel only while there are none.
+        .closesOnEscape("Cancel", enabled: draft == first, perform: onClose)
+        .keepsTypedWords(draft != first)
+        .sendsOnCommandReturn("Done") { onSave(draft) }
+        .presentationSizingPageOnIPad()
     }
 
     private var typeBadge: some View {
@@ -215,6 +238,7 @@ public struct BusinessPageBlockEditorSheet: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessPageBlocks.editor.settingsToggle")
@@ -307,6 +331,7 @@ public struct BusinessPageBlockEditorSheet: View {
                                         : Theme.Color.appSurface
                                 )
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -503,6 +528,7 @@ public struct BusinessPageBlockEditorSheet: View {
             Icon(.xCircle, size: 20, color: Theme.Color.error)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s5)
@@ -524,6 +550,7 @@ public struct BusinessPageBlockEditorSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -545,5 +572,44 @@ public struct BusinessPageBlockEditorSheet: View {
 
     private func setStats(_ stats: [BusinessPageBlockStat]) {
         draft.data["stats"] = .array(stats.map(\.json))
+    }
+}
+
+/// The block as visitors would get it, following its fields. Beside them only: on a phone the page's own preview shows it.
+@MainActor
+private struct BlockDraftPreview: View {
+    let block: BusinessPageBlock
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    /// It is still being typed, so never "on your page".
+    private var words: String {
+        if !block.isVisible { return "Hidden from visitors" }
+        return block.showsToVisitors ? "How it will look" : "Visitors don't see this block"
+    }
+
+    var body: some View {
+        if isBeside {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                HStack(spacing: Spacing.s2) {
+                    Icon(block.isVisible && block.showsToVisitors ? .eye : .eyeOff, size: 16, color: Theme.Color.appTextSecondary)
+                    Text(words)
+                        .scaledFont(12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .accessibilityElement(children: .combine)
+                BusinessPageBlockPreview(block: block)
+                    .opacity(block.isVisible ? 1 : 0.5)
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("businessPageBlocks.editor.preview")
+        }
     }
 }

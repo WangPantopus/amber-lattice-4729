@@ -464,7 +464,18 @@ public struct YouTabRoot: View {
     @Environment(\.openURL) private var openURL
     /// The tab bar under this cover (RootTabView passes it in).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var path = RouteStack<YouRoute>()
+    /// The stack's routes; everything here reads and changes them through `path`.
+    @State private var stack = RouteStack<YouRoute>()
+    /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
+    private var besidePlace: BesidePlace<YouRoute>?
+    /// The screens open beside a list now.
+    @State private var besidePlaces = BesidePlaces<YouRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
+    private var path: RouteStack<YouRoute> {
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
+    }
+
     @State private var showsSignOutConfirm = false
     @State private var showsEditProfile = false
     /// P6.6 — share system sheet driven by "Share train".
@@ -533,6 +544,7 @@ public struct YouTabRoot: View {
                 .navigationDestination(for: YouRoute.self) { route in
                     launchScopedDestination(for: route)
                         .readableColumn()
+                        .environment(\.openBeside, openBeside(from: route))
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
                 .confirmationDialog(
@@ -553,7 +565,7 @@ public struct YouTabRoot: View {
                         path.append(.myHomes)
                     }
                 }
-                .sheet(item: $systemSheet) { request in request.makeView() }
+                .systemSheet($systemSheet)
                 .findPeopleSheet(isPresented: $showFindPeople)
                 .overlay(alignment: .topLeading) { debugTapTarget }
             #if DEBUG
@@ -687,6 +699,26 @@ public struct YouTabRoot: View {
         }
     }
 
+    /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
+    /// of this root whose `path` has it right after its list.
+    private func openBeside(from list: YouRoute?) -> OpenBeside {
+        OpenBeside { key in
+            guard let route = key.base as? YouRoute, route.opensBesideList else { return nil }
+            return AnyView(
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
+                    wired(at: place).launchScopedDestination(for: place.route)
+                }
+                .id(route)
+            )
+        }
+    }
+
+    private func wired(at place: BesidePlace<YouRoute>) -> Self {
+        var root = self
+        root.besidePlace = place
+        return root
+    }
+
     /// Pushed screens that draw their own header (a Back or Close of their
     /// own). The stack's system bar is hidden on them so each shows exactly
     /// one Back. Every other route keeps the system bar, which is its only
@@ -771,8 +803,8 @@ public struct YouTabRoot: View {
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -835,9 +867,15 @@ public struct YouTabRoot: View {
         }
     }
 
+    /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
+    /// screen open beside its list closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
     }
 
     /// A closed business has no screens left: back to My businesses (which
@@ -1146,11 +1184,11 @@ public struct YouTabRoot: View {
                         path.append(.ceremonialMailOpen(mailId: ceremonialId))
                     }
                 },
-                onCreateTask: {
+                onCreateTask: { mailSubject, mailSender in
                     // A17.12 — RN's "Create Task" in the detail MORE row
                     // (`src/app/mailbox/detail.tsx:221-227`).
                     Task { @MainActor in
-                        path.append(.mailTaskList(mailId: mailId, mailSubject: nil, mailSender: nil))
+                        path.append(.mailTaskList(mailId: mailId, mailSubject: mailSubject, mailSender: mailSender))
                     }
                 },
                 onOpenUnboxing: {
@@ -1796,7 +1834,7 @@ public struct YouTabRoot: View {
                 onDeleted: {
                     Task { @MainActor in
                         pop()
-                        if path.last == .supportTrainDetail(supportTrainId: trainId) { pop() }
+                        if path.last == .supportTrainDetail(supportTrainId: trainId) { path.removeLast() }
                     }
                 },
                 // Someone who isn't an organizer gets the train's own page, as on the web.
@@ -2594,7 +2632,8 @@ public struct YouTabRoot: View {
                     onOpenTask: { taskId in path.append(.householdTaskDetail(homeId: homeId, taskId: taskId)) },
                     onAddTask: { path.append(.addHouseholdTask(homeId: homeId)) }
                 ),
-                isActive: path.last == route
+                // Still on top with a task open beside it.
+                isActive: (besidePlace == nil ? stack.last : path.last) == route
             )
         case let .householdTaskDetail(homeId, taskId):
             HouseholdTaskDetailView(homeId: homeId, taskId: taskId) {
@@ -2779,6 +2818,13 @@ public struct YouTabRoot: View {
                     // Bounce the owner to the live profile they're editing.
                     Task { @MainActor in
                         if !path.isEmpty { path.removeLast() }
+                        // On a big screen the page stands beside the editor and the button opens it: in the editor's place,
+                        // unless it was under the editor.
+                        switch path.last {
+                        case .businessProfile?: break
+                        default:
+                            if WideLayout.isBigScreen { path.append(.businessProfile(businessId: businessId)) }
+                        }
                     }
                 },
                 onClosed: { Task { @MainActor in showMyBusinesses(afterClosing: businessId) } }
@@ -3130,6 +3176,12 @@ extension YouRoute {
 /// First-launch scope (`LaunchFeatures`): the screens of features hidden for
 /// the first launch. A screen serving two cut features needs both switched on.
 extension YouRoute {
+    /// Whether a list may show it beside itself: not a screen that leaves with `dismiss()`, which would take the list.
+    fileprivate var opensBesideList: Bool {
+        if case .scheduling = self { return false }
+        return isAvailableAtLaunch
+    }
+
     var isAvailableAtLaunch: Bool {
         switch self {
         // Launch cut #1 (Beacon): audience, Beacon feeds, broadcasts, memberships.

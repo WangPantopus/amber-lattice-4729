@@ -141,7 +141,7 @@ final class DocumentsViewModel: ListOfRowsDataSource {
     /// without a re-fetch.
     private var documents: [HomeDocumentDTO]?
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let onOpenDocument: @Sendable (HomeDocumentDTO) -> Void
     private let onUpload: @Sendable () -> Void
@@ -342,7 +342,9 @@ final class DocumentsViewModel: ListOfRowsDataSource {
             chips: chips(for: projection) + extraChips,
             metaTail: projection.sharedWithCount > 0
                 ? "Shared \(projection.sharedWithCount)"
-                : projection.sizeLabel
+                : projection.sizeLabel,
+            // The kebab is View today, on the list and in search.
+            secondaryOpensRow: true
         )
     }
 

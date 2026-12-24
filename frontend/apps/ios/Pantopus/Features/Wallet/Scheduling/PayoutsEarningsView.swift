@@ -51,9 +51,14 @@ struct PayoutsEarningsView: View {
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("scheduling.payoutsEarnings")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .confirmationDialog(
+        .dialogsOpenFromScreen { withdrawDialog($0, at: .screen) }
+    }
+
+    /// Asked before the money goes: from the screen on a phone, at Withdraw on a big screen.
+    private func withdrawDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Withdraw $\(model.availableDisplay) to your bank?",
-            isPresented: $showWithdrawConfirm,
+            isPresented: place.isPresented($showWithdrawConfirm),
             titleVisibility: .visible
         ) {
             Button("Withdraw $\(model.availableDisplay)") { Task { await model.withdraw() } }
@@ -86,43 +91,67 @@ extension PayoutsEarningsView {
 
     private var scroll: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s0) {
-                if model.payoutState == .onHold {
-                    HoldBanner(
-                        headline: "Your bank needs re-verifying",
-                        bodyText: "A 2-minute check unlocks payouts. Earnings keep landing — they're safe."
-                    )
-                    .padding(.bottom, Spacing.s3)
+            Group {
+                if WideLayout.mayBeBigScreen {
+                    WideColumns { sections }
+                        .wideColumnsMargins(Spacing.s4)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: Spacing.s0) { sections }
+                        .padding(.horizontal, Spacing.s4)
                 }
-
-                hero
-                    .padding(.bottom, Spacing.s3)
-
-                filterRow
-                    .padding(.bottom, Spacing.s2)
-
-                sectionOverline(
-                    model.source == .all ? "Recent activity" : model.source.label,
-                    action: model.isEmpty ? nil : "See all"
-                )
-                if model.isEmpty { emptyEarnings } else { earningsList }
-
-                sectionOverline("Payout method").padding(.top, Spacing.s4)
-                payoutSection
-
-                if model.payoutState == .enabled, !model.isEmpty {
-                    sectionOverline("Taxes").padding(.top, Spacing.s4)
-                    TaxDocsRow(
-                        docs: WalletTaxDocs(ready: false, bodyText: "Documents are issued in mid-January.")
-                    ) { Task { await model.openDashboard() } }
-                }
-
-                Color.clear.frame(height: 112)
             }
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
+            // Room for the Withdraw bar.
+            .padding(.bottom, 112)
         }
+        .padSectionScreen()
         .refreshable { await model.refresh() }
+    }
+
+    /// In the written order down one column; where two fit, the balance, payout method and taxes on the left and the
+    /// earnings beside them.
+    @ViewBuilder private var sections: some View {
+        if model.payoutState == .onHold {
+            HoldBanner(
+                headline: "Your bank needs re-verifying",
+                bodyText: "A 2-minute check unlocks payouts. Earnings keep landing — they're safe."
+            )
+            .padding(.bottom, Spacing.s3)
+            .padSectionColumn(.leading, order: 0)
+        }
+
+        hero
+            .padding(.bottom, Spacing.s3)
+            .padSectionColumn(.leading, order: 1)
+
+        filterRow
+            .padding(.bottom, Spacing.s2)
+            .padSectionColumn(.trailing, order: 2)
+
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            sectionOverline(
+                model.source == .all ? "Recent activity" : model.source.label,
+                action: model.isEmpty ? nil : "See all"
+            )
+            if model.isEmpty { emptyEarnings } else { earningsList }
+        }
+        .padSectionColumn(.trailing, order: 3)
+
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            sectionOverline("Payout method").padding(.top, Spacing.s4)
+            payoutSection
+        }
+        .padSectionColumn(.leading, order: 4)
+
+        if model.payoutState == .enabled, !model.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                sectionOverline("Taxes").padding(.top, Spacing.s4)
+                TaxDocsRow(
+                    docs: WalletTaxDocs(ready: false, bodyText: "Documents are issued in mid-January.")
+                ) { Task { await model.openDashboard() } }
+            }
+            .padSectionColumn(.leading, order: 5)
+        }
     }
 
     private var hero: some View {
@@ -185,6 +214,7 @@ extension PayoutsEarningsView {
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityIdentifier("scheduling.payoutsEarnings.filter.\(option.rawValue)")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
@@ -281,6 +311,7 @@ extension PayoutsEarningsView {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.xl)
             .accessibilityIdentifier("scheduling.payoutsEarnings.connectTile")
         case .onHold:
             PayoutMethodCard(
@@ -324,6 +355,7 @@ extension PayoutsEarningsView {
             VStack(spacing: 6) {
                 if model.canWithdraw {
                     PayoutsWithdrawButton(amount: model.availableDisplay) { showWithdrawConfirm = true }
+                        .dialogsOpenHere { withdrawDialog($0, at: .itsButton) }
                 } else {
                     PayoutsWithdrawLocked(amount: model.availableDisplay)
                     Text(lockedFootnote)
@@ -334,6 +366,8 @@ extension PayoutsEarningsView {
                         .accessibilityIdentifier("scheduling.payoutsEarnings.withdrawFootnote")
                 }
             }
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s5)
@@ -353,15 +387,23 @@ extension PayoutsEarningsView {
 
     private var loadingShell: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            PadSectionStack {
                 Shimmer(height: 188, cornerRadius: Radii.xl2)
+                    .padSectionColumn(.leading, order: 0)
                 Shimmer(height: 30, cornerRadius: Radii.pill)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 Shimmer(height: 200, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 2)
                 Shimmer(height: 66, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.leading, order: 3)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("scheduling.payoutsEarnings.loading")
     }
 
@@ -522,6 +564,7 @@ private struct PayoutsWithdrawButton: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.xl)
         .accessibilityLabel("Withdraw $\(amount)")
         .accessibilityIdentifier("scheduling.payoutsEarnings.withdrawButton")
     }

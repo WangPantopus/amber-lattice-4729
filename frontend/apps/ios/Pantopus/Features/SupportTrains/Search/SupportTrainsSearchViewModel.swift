@@ -32,6 +32,8 @@ public final class SupportTrainsSearchViewModel {
     private var corpus: [SupportTrainListItemDTO] = []
     private var loadedOnce = false
     private var isFetching = false
+    /// The newest read: the answer to an older one is dropped.
+    @ObservationIgnored private var latestRead = 0
 
     private let api: APIClient
     private let onOpenTrain: @MainActor (String) -> Void
@@ -57,27 +59,50 @@ public final class SupportTrainsSearchViewModel {
         return corpus.filter { Self.searchableText(for: $0).contains(needle) }
     }
 
+    /// No word typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Every train, in the list's order: what a big screen shows before a word is typed.
+    var allTrains: [SupportTrainListItemDTO] {
+        corpus
+    }
+
     // MARK: - Lifecycle
 
     public func load() async {
         guard !isFetching else { return }
+        await reload()
+    }
+
+    /// Reads the trains and returns once they are read, for a change on the train open beside the results: also while
+    /// another read runs, which may have begun before the change and gives way to this one.
+    func reload() async {
+        latestRead += 1
+        let read = latestRead
         isFetching = true
         errorMessage = nil
         // After the first load, each appearance re-reads quietly, so a train
         // deleted from its detail or Manage screen drops out of the results.
         if !loadedOnce { isLoading = true }
         defer {
-            isLoading = false
-            isFetching = false
+            if read == latestRead {
+                isLoading = false
+                isFetching = false
+            }
         }
         do {
-            corpus = try await SupportTrainsEndpoints.allMine { endpoint in
+            let trains = try await SupportTrainsEndpoints.allMine { endpoint in
                 try await api.request(endpoint)
             }
+            guard read == latestRead else { return }
+            corpus = trains
             loadedOnce = true
         } catch is CancellationError {
             return
         } catch {
+            guard read == latestRead else { return }
             if !loadedOnce || ScreenStore.isRefusal(error) {
                 corpus = []
                 loadedOnce = false

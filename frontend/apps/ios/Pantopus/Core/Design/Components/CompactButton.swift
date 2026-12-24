@@ -77,6 +77,7 @@ public struct CompactButton: View {
             .background(background)
             .overlay(border)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .pointerLift(cornerRadius: cornerRadius)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

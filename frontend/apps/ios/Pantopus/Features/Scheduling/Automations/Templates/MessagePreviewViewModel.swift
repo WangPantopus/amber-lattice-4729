@@ -107,12 +107,10 @@ final class MessagePreviewViewModel {
         }
     }
 
+    /// Fills `{{name}}` as the server's preview does: with spaces inside the braces or single braces too, and one it
+    /// doesn't know stays as it is typed.
     static func interpolate(_ template: String, with values: [String: String]) -> String {
-        var result = template
-        for (key, value) in values {
-            result = result.replacingOccurrences(of: "{{\(key)}}", with: value)
-        }
-        return result
+        template.replacing(#/\{\{?\s*([\w.]+)\s*\}?\}/#) { values[String($0.1)] ?? String($0.0) }
     }
 
     // MARK: Actions

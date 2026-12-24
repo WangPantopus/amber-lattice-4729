@@ -45,7 +45,7 @@ final class ReinventedPulseModel {
     /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list (`goToPart`).
     var box: ReinventedMapBox?
     /// Without a place (CONTRACT 11b): opened from the row at Around me's end, they follow the placed ones for the visit.
-    private(set) var noPlace = false
+    var noPlace = false
     /// Around me's first page (2026-11-29): how many of the reader's people's posts and Moments have no place, for that row.
     private(set) var noPlaceCount = 0
     private(set) var noPlaceCountMore = false
@@ -68,7 +68,12 @@ final class ReinventedPulseModel {
     var landings = 0
     /// Where the list stands on the screen, and where it goes with other rows (`ReinventedPulseOpening.swift`).
     @ObservationIgnored let place = ReinventedListPlace()
+    /// "Follow a place" is open, and its search. Kept here, not in the row that opens it: a fold or a narrower window
+    /// draws the list again, and the search goes on there with what was typed.
+    var followsPlace = false
+    @ObservationIgnored var followSearch: ReinventedPlaceSearch?
     let cards: ProfilePostCardsModel
+    let over = ReinventedPulseOver()
 
     /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.
     @ObservationIgnored private(set) var items: [ReinventedListItemDTO] = []
@@ -92,10 +97,6 @@ final class ReinventedPulseModel {
         var viewer: String?
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
         cards = ProfilePostCardsModel(viewerId: viewer, client: api, store: ScreenStore.store(for: api))
-    }
-
-    var hasMore: Bool {
-        cursor != nil
     }
 
     // MARK: - Reading
@@ -242,7 +243,8 @@ final class ReinventedPulseModel {
 
     func pick(reach: String, miles: Int, circle: ReinventedCirclePick? = nil, first: ReinventedOwnFirst? = nil) async {
         guard reach != self.reach || miles != self.miles || circle != self.circle else { return }
-        place.first = first
+        // "Follow a place" doesn't outlive Explore's list.
+        (place.first, followsPlace) = (first, false)
         // What the map shows is the same however far Around me goes: its rows stay.
         let stays = reach == self.reach && box != nil
         if reach != self.reach { place.wholeShown = false }
@@ -446,14 +448,8 @@ extension ReinventedPulseModel {
         cards.show(posts, readRevision: revision)
     }
 
-    /// Without a place opened (the row at Around me's end) or closed.
-    func show(noPlace: Bool) async {
-        guard noPlace != self.noPlace else { return }
-        self.noPlace = noPlace
-        // Opened from the row at the list's end: the new list keeps its "Without a place" band (the server's `no_place`) in
-        // view when its first page holds it. Sent to its top like any other new list, what the tap opened was out of sight.
-        if noPlace { place.sought = .init(rows: ["band-no_place"], pages: 0) }
-        await refresh()
+    var hasMore: Bool {
+        cursor != nil
     }
 
     /// A first page's read starts: the count dims; if no answer comes within 2 seconds the rows stop being dimmed and

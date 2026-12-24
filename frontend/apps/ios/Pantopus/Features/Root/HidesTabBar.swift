@@ -14,19 +14,28 @@ extension View {
     /// the drawn bar while the Mailbox is on (`RootTabBar`). A screen pushed over
     /// this one has the bar again. With `hides` false the bar stays, for a
     /// screen that hides it only where it is the whole screen: a chat keeps it
-    /// beside the list on a wide screen.
+    /// beside the list on a wide screen (any screen opened beside its list does).
     func hidesTabBar(_ hides: Bool = true) -> some View {
         modifier(HidesTabBar(hides: hides))
     }
 }
 
 private struct HidesTabBar: ViewModifier {
-    let hides: Bool
+    private let hidesAlone: Bool
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var token = UUID()
     /// Another screen is pushed over this one, or another tab is picked. The
     /// system bar would otherwise stay hidden for every screen above this one.
     @State private var isCovered = false
+
+    init(hides: Bool) {
+        hidesAlone = hides
+    }
+
+    private var hides: Bool {
+        hidesAlone && !isOpenedBesideList
+    }
 
     func body(content: Content) -> some View {
         content

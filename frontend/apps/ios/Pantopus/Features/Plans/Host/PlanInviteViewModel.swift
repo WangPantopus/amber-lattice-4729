@@ -279,3 +279,61 @@ enum PlanInviteEmail {
         return !text.contains { $0.isWhitespace || "<>()[]\\,;:\"".contains($0) }
     }
 }
+
+/// The invitation words the host sees (the same on Android).
+enum PlanInviteLines {
+    /// Why someone is in the people list.
+    static func reason(_ reason: String?) -> String {
+        switch reason {
+        case "came_before": "Came to your plans"
+        case "both": "Connection · came to your plans"
+        default: "Connection"
+        }
+    }
+
+    /// Someone who can't be chosen again.
+    static func candidateState(_ state: String) -> String {
+        switch state {
+        case "in": "In"
+        case "asked": "Asked"
+        default: "Invited"
+        }
+    }
+
+    /// How the host sent it.
+    static func how(_ channel: PlanInviteChannel) -> String {
+        switch channel {
+        case .email: "By email"
+        case .link: "By text"
+        case .account: "On Pantopus"
+        case .openLink: "From your link"
+        }
+    }
+
+    /// Where one invitation stands.
+    static func state(_ row: PlanInviteRowDTO) -> String {
+        let how = how(row.channel)
+        switch row.state {
+        case .invited:
+            return row.emailFailed ? "Couldn't email this address" : "\(how) · Hasn't answered yet"
+        case .opened: return "Opened your text invite · Hasn't answered yet"
+        case .isIn: return "Said yes · In"
+        case .waitlisted: return "Said yes · On the waitlist"
+        case .asked: return "Opened your email invitation from another address · Waiting for your yes in Requests"
+        case .cantMakeIt: return "Can't make it"
+        case .left: return "Said yes, then left"
+        case .maybe: return "\(how) · Maybe"
+        case .waitingOk: return "\(how) · Waiting for your yes"
+        }
+    }
+
+    /// "Invited · 3 waiting · 2 in".
+    static func sentTitle(_ counts: PlanInviteCountsDTO?) -> String {
+        guard let counts else { return "Invited" }
+        var parts: [String] = []
+        if counts.invited > 0 { parts.append("\(counts.invited) waiting") }
+        if counts.isIn > 0 { parts.append("\(counts.isIn) in") }
+        if counts.cantMakeIt > 0 { parts.append("\(counts.cantMakeIt) can't make it") }
+        return parts.isEmpty ? "Invited" : "Invited · " + parts.joined(separator: " · ")
+    }
+}

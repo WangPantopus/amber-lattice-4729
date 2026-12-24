@@ -20,9 +20,11 @@ import SwiftUI
 /// wizard and routes to the new gig's detail via `onOpenGigDetail`.
 public struct GigComposeWizardView: View {
     @State private var viewModel: GigComposeViewModel
-    // V2 — the A12.8 4-step form shape; stale 6-step V1 snapshots fail
-    // decoding and are discarded.
+    /// V2 — the A12.8 4-step form shape; stale 6-step V1 snapshots fail
+    /// decoding and are discarded.
     @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
+    /// Whose form it is: the next person to sign in here starts with an empty one.
+    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
     @State private var hasRestored = false
     @Environment(\.dismiss) private var dismiss
 
@@ -67,6 +69,8 @@ public struct GigComposeWizardView: View {
                 GigComposeErrorBanner(message: error)
             }
         }
+        // On a big screen wide enough, the task as helpers will see it, beside the step.
+        .livePreview { draftPreview }
         .onAppear {
             restoreIfNeeded()
             if let stepNumber = viewModel.currentStep.stepNumber {
@@ -84,9 +88,34 @@ public struct GigComposeWizardView: View {
         // persona switching (silent no-op for business-less users).
         .task { await viewModel.loadIdentitiesIfNeeded() }
         .accessibilityIdentifier("composeGigWizard")
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $bindable.isLoadingDrop) { photos in
+            for photo in photos {
+                viewModel.addPhotoData(photo.data)
+            }
+        }
         .sheet(item: $bindable.activePickerSheet) { sheet in
             GigPickerSheetHost(sheet: sheet, viewModel: viewModel)
         }
+    }
+
+    /// How many more photos the step takes, dropped from another app: only the steps that show the photos take any.
+    private var photoRoom: Int {
+        let showsPhotos = switch viewModel.currentStep {
+        case .describe: viewModel.form.composeMode == .magic
+        case .fillGaps: true
+        case .budget, .review, .success: false
+        }
+        return showsPhotos ? max(0, GigComposeLimits.maxPhotos - viewModel.attachments.count) : 0
+    }
+
+    private var draftPreview: some View {
+        let isDescribing = viewModel.currentStep == .describe && viewModel.form.composeMode == .magic
+        return GigComposeDraftPreview(
+            form: viewModel.form,
+            isDescribing: isDescribing,
+            readTitle: isDescribing ? viewModel.magicDraft?.title : nil,
+            isPosted: viewModel.currentStep == .success
+        )
     }
 
     @ViewBuilder
@@ -115,8 +144,10 @@ public struct GigComposeWizardView: View {
             viewModel.setDescribeText(words)
             return
         }
-        if let data = storedForm.data(using: .utf8),
-           let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+        if storedFormOwner != ScreenStore.accountKey {
+            storedForm = ""
+        } else if let data = storedForm.data(using: .utf8),
+                  let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
             viewModel.restore(from: snapshot)
         }
         // Apply the route's preselected category last — `restore(from:)`
@@ -135,6 +166,7 @@ public struct GigComposeWizardView: View {
               let json = String(data: data, encoding: .utf8)
         else { return }
         storedForm = json
+        storedFormOwner = ScreenStore.accountKey
     }
 
     private func handle(_ event: GigComposeOutboundEvent?) {
@@ -206,12 +238,14 @@ private struct FillGapsStep: View {
 
     private func handlePicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty {
                     viewModel.addPhotoData(data)
                 }
             }
+            viewModel.picksLoading -= 1
             pickerItems = []
         }
     }
@@ -365,7 +399,7 @@ struct YourAddressStatus: View {
                 Text(error)
                     .pantopusTextStyle(.small)
                     .accessibilityIdentifier("composeGig_home_error")
-                Button("Try again", action: viewModel.loadHomeAddress)
+                Button(action: viewModel.loadHomeAddress) { Text("Try again").pointerHighlight(outset: Spacing.s2) }
             }
         }
         .task {
@@ -386,7 +420,7 @@ struct PlaceSuggestions: View {
         }
         if let error = viewModel.placeSearchError {
             Text(error).pantopusTextStyle(.small)
-            Button("Try search again", action: viewModel.retryPlaceSearch)
+            Button(action: viewModel.retryPlaceSearch) { Text("Try search again").pointerHighlight(outset: Spacing.s2) }
         }
         ForEach(viewModel.placeSuggestions) { suggestion in
             Button { viewModel.selectPlaceSuggestion(suggestion) } label: {
@@ -395,6 +429,7 @@ struct PlaceSuggestions: View {
                     Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .pointerRowHover(outset: Spacing.s2)
             }
             .disabled(viewModel.isFindingPlace)
             .accessibilityIdentifier("composeGig_place_suggestion_\(suggestion.suggestionId)")
@@ -929,6 +964,8 @@ private struct ItemsModuleFields: View {
                                 RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerClickArea()
+                            .pointerHighlight(cornerRadius: Radii.sm)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, Spacing.s5)
@@ -945,6 +982,7 @@ private struct ItemsModuleFields: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigCompose.module.itemAdd")
@@ -1051,6 +1089,7 @@ private struct ModuleChipsRow: View {
                                         lineWidth: 1
                                     )
                                 )
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("\(identifierPrefix)_\(option)")
@@ -1209,6 +1248,8 @@ private struct PhotoSlotsRow: View {
                             .stroke(Theme.Color.appBorder, style: StrokeStyle(lineWidth: 1, dash: [4]))
                             .frame(width: 64, height: 64)
                             .overlay(Icon(.plus, size: 22, color: Theme.Color.appTextSecondary))
+                            .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("composeGig_addPhoto")
@@ -1249,6 +1290,7 @@ private struct GigPhotoTile: View {
                 Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                     .frame(width: 18, height: 18)
                     .background(Circle().fill(Color.black.opacity(0.55)))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(2)
@@ -1288,6 +1330,7 @@ private struct GigPhotoTile: View {
                                 .foregroundStyle(Theme.Color.error)
                         }
                     )
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("composeGig_retryPhoto_\(index)")
@@ -1490,6 +1533,7 @@ private struct OptionFieldRow: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(value == nil ? Theme.Color.appBorder : Theme.Color.primary600, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
         }
         .buttonStyle(.plain)
@@ -1540,6 +1584,7 @@ private struct SuccessStep: View {
                 .padding(.vertical, Spacing.s2)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
@@ -1594,6 +1639,7 @@ struct GigRadioRow: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

@@ -84,6 +84,7 @@ struct CardTravelTownSheet: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(MailPaper.cardLink)
                         .frame(minHeight: 44)
+                        .mailWordHighlight()
                         .accessibilityIdentifier("cardTownCancel")
                 }
                 field
@@ -123,6 +124,7 @@ struct CardTravelTownSheet: View {
         .background(MailPaper.letter.ignoresSafeArea())
         .environment(\.colorScheme, .light)
         .task(id: typed) { await look() }
+        .mailClosesOnEscape("Cancel", perform: onCancel)
         .accessibilityIdentifier("cardTownSheet")
     }
 
@@ -168,6 +170,7 @@ struct CardTravelTownSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(saving != nil)

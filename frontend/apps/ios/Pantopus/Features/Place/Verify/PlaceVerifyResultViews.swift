@@ -36,25 +36,31 @@ struct FastCheckVerifiedView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: Spacing.s5) {
-                    seal
-                    VStack(spacing: Spacing.s2) {
-                        Text("You're verified")
-                            .scaledFont(28, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
-                        let sentence = kind.matchSentence
-                        (Text(sentence.lead) + Text(address).bold() + Text(sentence.tail))
-                            .scaledFont(16)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
+                // What happened on the left, what opens now and what still needs mail on the right where two columns fit
+                // (each on its own side of the Duo's fold); one column in this order everywhere else.
+                WideColumns {
+                    VStack(spacing: Spacing.s5) {
+                        seal
+                        VStack(spacing: Spacing.s2) {
+                            Text("You're verified")
+                                .scaledFont(28, weight: .bold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
+                            let sentence = kind.matchSentence
+                            (Text(sentence.lead) + Text(address).bold() + Text(sentence.tail))
+                                .scaledFont(16)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    openNow
-                    needsMail
+                    .frame(maxWidth: .infinity)
+                    .placeColumn(.leading, order: 0)
+                    openNow.placeSection(.trailing, order: 1, gapAbove: Spacing.s5)
+                    needsMail.placeSection(.trailing, order: 2, gapAbove: Spacing.s5)
                 }
-                .padding(.horizontal, Spacing.s4)
+                .placeWideSections()
                 .padding(.top, Spacing.s10)
                 .padding(.bottom, Spacing.s5)
             }
@@ -139,33 +145,34 @@ struct PhoneCheckNoMatchView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text("We couldn't match that number")
-                        .scaledFont(28, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    (Text("The phone company's records don't show ") + Text(address).bold()
-                        + Text(" for \(number). That's common with family plans, prepaid phones and a recent move."))
-                        .scaledFont(16)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !rows.isEmpty {
-                        Text("Try another way", style: .overline)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                        FastCheckRowList(rows: rows, onStart: onStart)
+                if rows.isEmpty {
+                    // Nothing else to offer: the note alone, as before. Half folded like a book, the iPhone Duo's
+                    // larger page, not across the fold.
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        explanation
+                        nothingChanged
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                        Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
-                            .accessibilityHidden(true)
-                        Text("Nothing changed. Your home tools still work.")
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s3)
+                    .padding(.bottom, Spacing.s5)
+                    .readableColumnBesideFold()
+                } else {
+                    // What happened on the left, the other ways and "Nothing changed" beside it on an iPad window that
+                    // holds two columns; one column in this order everywhere else.
+                    WideColumns {
+                        explanation.placeColumn(.leading, order: 0)
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            Text("Try another way", style: .overline)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                            FastCheckRowList(rows: rows, onStart: onStart)
+                        }
+                        .placeSection(.trailing, order: 1)
+                        nothingChanged.placeSection(.trailing, order: 2)
                     }
+                    .placeWideSections()
+                    .padding(.top, Spacing.s3)
+                    .padding(.bottom, Spacing.s5)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
-                .padding(.bottom, Spacing.s5)
             }
             FastCheckDock {
                 Button(action: onNotNow) {
@@ -174,6 +181,7 @@ struct PhoneCheckNoMatchView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("fastCheck.notNow")
@@ -182,9 +190,75 @@ struct PhoneCheckNoMatchView: View {
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("fastCheck.noMatch")
     }
+
+    private var explanation: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text("We couldn't match that number")
+                .scaledFont(28, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            (Text("The phone company's records don't show ") + Text(address).bold()
+                + Text(" for \(number). That's common with family plans, prepaid phones and a recent move."))
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var nothingChanged: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text("Nothing changed. Your home tools still work.")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+    }
 }
 
 // MARK: - Shared pieces
+
+/// A fast-check screen's tinted note: what is sent, what happens next.
+struct FastCheckNote: View {
+    let icon: PantopusIcon
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            Icon(icon, size: 16, color: Theme.Color.primary700)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.primary700)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.infoBg))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// A part of a screen in `WideColumns` after its first: the gap above it that the one-column stack had, left out
+    /// where it starts a column (an iPad window that holds two).
+    func placeSection(_ column: PlaceColumn, order: Int, gapAbove: CGFloat = Spacing.s4) -> some View {
+        padding(.top, gapAbove)
+            .placeColumn(column, order: order, trimsTop: gapAbove)
+    }
+
+    /// A screen's sections in `WideColumns` with its one-column side margins, the reading column leaving it the
+    /// window's width where it holds two (an iPad), and one VoiceOver container, so the sections' reading order
+    /// (`placeColumn(_:order:)`) stays among themselves and the bar or dock around them keeps its place. Half folded
+    /// like a book, the iPhone Duo has one column on each side of its fold.
+    func placeWideSections() -> some View {
+        wideColumnsMargins()
+            .modifier(PlaceSectionsReadTogether())
+            .wideColumnsScreen()
+            .placeKeepsBesideFoldInOneColumn()
+    }
+}
 
 /// "Try another way": the other ways the server offers, with the drawing's short words.
 struct FastCheckRowList: View {
@@ -212,6 +286,7 @@ struct FastCheckRowList: View {
                         }
                         .padding(14)
                         .contentShape(Rectangle())
+                        .pointerRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
@@ -252,6 +327,10 @@ struct FastCheckDock<Content: View>: View {
         VStack(spacing: Spacing.s2) { content }
             // At the largest text sizes the bar would take half the screen; the page above it scrolls instead.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // A button's width on an iPad, centered in the bar, not the reading column's.
+            .padBottomActionWidth()
+            // Off the crease of a Duo half folded like a book.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)

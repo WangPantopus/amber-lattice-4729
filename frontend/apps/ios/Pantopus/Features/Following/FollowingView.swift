@@ -15,6 +15,10 @@ import SwiftUI
 
 public struct FollowingView: View {
     @State private var viewModel: FollowingViewModel
+    /// The tab root's screens, for a Beacon opened beside the list on a big screen.
+    @Environment(\.openBeside) private var openBeside
+    /// The handle of the Beacon open beside the list.
+    @State private var openedHandle: String?
 
     public init(viewModel: FollowingViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -24,11 +28,24 @@ public struct FollowingView: View {
         @Bindable var bindable = viewModel
         return VStack(spacing: 0) {
             topBar
-            content
+            if let openBeside {
+                // Around every state, so the open Beacon stays while the list is sorted or read again.
+                ListBesideDetail(
+                    opened: $openedHandle,
+                    hasRows: hasRows,
+                    onItemChanged: { Task { await viewModel.refresh() } },
+                    list: { beside in content(beside: beside) },
+                    detail: { handle in beaconBeside(handle, from: openBeside) },
+                    placeholder: { besidePlaceholder }
+                )
+            } else {
+                content(beside: false)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurfaceMuted)
         .navigationBarHidden(true)
+        .closesOnEscape("Cancel", enabled: viewModel.isSelecting) { viewModel.exitSelection() }
         .accessibilityIdentifier("followingScreen")
         .task { await viewModel.load() }
         .sheet(item: $bindable.actionTarget) { target in
@@ -38,31 +55,43 @@ public struct FollowingView: View {
                 target: viewModel.actionTarget ?? target,
                 onMarkSeen: { Task { await viewModel.markSeen(target) } },
                 onMute: { days in Task { await viewModel.mute(target, days: days) } },
-                onUnfollow: { Task { await viewModel.unfollow(target) } },
+                onUnfollow: {
+                    Task {
+                        await viewModel.unfollow(target)
+                        closeOpenedOnceUnfollowed()
+                    }
+                },
                 onNotificationLevel: { level in
                     Task { await viewModel.setNotificationLevel(target, level: level) }
                 },
                 onCancel: { viewModel.closeActions() }
             )
         }
-        .confirmationDialog(
-            bindable.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",
-            isPresented: Binding(
-                get: { bindable.pendingBulkUnfollow != nil },
-                set: { if !$0 { viewModel.cancelBulkUnfollow() } }
-            ),
+        .dialogsOpenFromScreen { bulkUnfollowDialog($0, at: .screen) }
+        .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    /// Asked before the picked Beacons are unfollowed: from the screen on a phone, at Unfollow on a big screen.
+    private func bulkUnfollowDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            viewModel.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",
+            isPresented: place.isPresented(viewModel.pendingBulkUnfollow == nil ? nil : "unfollow") {
+                viewModel.cancelBulkUnfollow()
+            },
             titleVisibility: .visible,
-            presenting: bindable.pendingBulkUnfollow
+            presenting: viewModel.pendingBulkUnfollow
         ) { request in
             Button("Unfollow", role: .destructive) {
-                Task { await viewModel.confirmBulkUnfollow(request) }
+                Task {
+                    await viewModel.confirmBulkUnfollow(request)
+                    closeOpenedOnceUnfollowed()
+                }
             }
             .accessibilityIdentifier("followingBulkUnfollow.confirm")
             Button("Cancel", role: .cancel) { viewModel.cancelBulkUnfollow() }
         } message: { request in
             Text(request.message)
         }
-        .overlay(alignment: .bottom) { toastOverlay }
     }
 
     // MARK: - Top bar
@@ -87,6 +116,7 @@ public struct FollowingView: View {
                     .frame(height: 40)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("followingSelect.cancel")
             Spacer()
             Text("\(viewModel.selectedRowIDs.count) selected")
@@ -104,7 +134,9 @@ public struct FollowingView: View {
                     .frame(height: 40)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(viewModel.selectedRowIDs.isEmpty)
+            .dialogsOpenHere { bulkUnfollowDialog($0, at: .button("unfollow")) }
             .accessibilityIdentifier("followingSelect.unfollow")
         }
         .frame(height: 54)
@@ -126,6 +158,7 @@ public struct FollowingView: View {
                         .frame(width: 40, height: 40)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("followingBack")
                 Spacer()
@@ -164,9 +197,63 @@ public struct FollowingView: View {
         }
     }
 
+    // MARK: - Beside the list
+
+    /// The Beacon's page as the tab root pushes it.
+    private func beaconBeside(_ handle: String, from openBeside: OpenBeside) -> AnyView? {
+        openBeside(HubRoute.beaconProfile(handle: handle), YouRoute.beaconProfile(handle: handle))
+    }
+
+    /// The Beacon beside the list goes with its row once it is unfollowed from the list: its page would still say
+    /// Following. One the server kept, or another one, stays open.
+    private func closeOpenedOnceUnfollowed() {
+        guard let openedHandle else { return }
+        switch viewModel.state {
+        case let .loaded(sections, _, _):
+            if !sections.contains(where: { $0.rows.contains { $0.handle == openedHandle } }) { self.openedHandle = nil }
+        case .empty:
+            self.openedHandle = nil
+        case .loading, .error:
+            break
+        }
+    }
+
+    private var hasRows: Bool {
+        switch viewModel.state {
+        case .loading, .loaded: true
+        case .empty, .error: false
+        }
+    }
+
+    /// The two numbers of the line under the title.
+    private var besideCounts: [BesideListNote.Count] {
+        guard case let .loaded(_, total, unread) = viewModel.state, total > 0 else { return [] }
+        let beacons = BesideListNote.Count(label: total == 1 ? "Beacon" : "Beacons", value: total)
+        return unread > 0 ? [beacons, .init(label: "With updates", value: unread)] : [beacons]
+    }
+
+    private var besidePlaceholder: some View {
+        BesideListNote(
+            icon: .radio,
+            title: "Following",
+            line: "Pick a Beacon to see its page here.",
+            counts: besideCounts,
+            identifier: "followingBesidePlaceholder"
+        )
+    }
+
+    private func open(_ row: FollowingRow, beside: Bool) {
+        if beside, let openBeside, beaconBeside(row.handle, from: openBeside) != nil {
+            openedHandle = row.handle
+        } else {
+            viewModel.openPersona(handle: row.handle)
+        }
+    }
+
     // MARK: - Content
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder
+    private func content(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             VStack(spacing: 0) {
@@ -176,7 +263,7 @@ public struct FollowingView: View {
         case let .loaded(sections, _, _):
             VStack(spacing: 0) {
                 sortControl
-                loadedList(sections)
+                loadedList(sections, beside: beside)
             }
         case .empty:
             emptyState
@@ -204,6 +291,7 @@ public struct FollowingView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityIdentifier("followingSort.\(sort.rawValue)")
             }
         }
@@ -220,18 +308,36 @@ public struct FollowingView: View {
 
     // MARK: - Loaded list
 
-    private func loadedList(_ sections: [FollowingSection]) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                ForEach(sections) { section in
-                    sectionHeader(section)
-                    rowGroup(section.rows)
-                        .padding(.horizontal, Spacing.s3)
+    private func loadedList(_ sections: [FollowingSection], beside: Bool) -> some View {
+        let rows = sections.flatMap(\.rows)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
+                    ForEach(sections) { section in
+                        sectionHeader(section)
+                        rowGroup(section.rows, beside: beside)
+                            .padding(.horizontal, Spacing.s3)
+                    }
                 }
+                .padding(.bottom, Spacing.s5)
             }
-            .padding(.bottom, Spacing.s5)
+            .refreshable { await viewModel.refresh() }
+            .listArrowKeys(
+                rows.map(\.id),
+                openRow: beside && !viewModel.isSelecting ? rows.first { $0.handle == openedHandle }?.id : nil,
+                proxy: proxy
+            ) { id in
+                if let row = rows.first(where: { $0.id == id }) { tap(row, beside: beside) }
+            }
         }
-        .refreshable { await viewModel.refresh() }
+    }
+
+    private func tap(_ row: FollowingRow, beside: Bool) {
+        if viewModel.isSelecting {
+            viewModel.toggleSelection(row)
+        } else {
+            open(row, beside: beside)
+        }
     }
 
     private func sectionHeader(_ section: FollowingSection) -> some View {
@@ -255,7 +361,7 @@ public struct FollowingView: View {
         .accessibilityIdentifier(section.kind.accessibilityID)
     }
 
-    private func rowGroup(_ rows: [FollowingRow]) -> some View {
+    private func rowGroup(_ rows: [FollowingRow], beside: Bool) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 {
@@ -265,13 +371,8 @@ public struct FollowingView: View {
                     row: row,
                     isSelecting: viewModel.isSelecting,
                     isSelected: viewModel.isSelected(row),
-                    onTap: {
-                        if viewModel.isSelecting {
-                            viewModel.toggleSelection(row)
-                        } else {
-                            viewModel.openPersona(handle: row.handle)
-                        }
-                    },
+                    isOpenBeside: beside && !viewModel.isSelecting && row.handle == openedHandle,
+                    onTap: { tap(row, beside: beside) },
                     onLongPress: { viewModel.beginSelection(row) },
                     onBell: { Task { await viewModel.cycleNotificationLevel(row) } },
                     onOverflow: { viewModel.openActions(for: row) },
@@ -279,6 +380,8 @@ public struct FollowingView: View {
                 )
             }
         }
+        // The open row's tint, and the one under the pointer, end with the card's corners.
+        .clipShape(RoundedRectangle(cornerRadius: WideLayout.mayBeBigScreen ? Radii.xl : 0, style: .continuous))
         .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
@@ -334,6 +437,7 @@ public struct FollowingView: View {
                 .background(Capsule().fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .padding(.top, Spacing.s1)
             .accessibilityIdentifier("followingEmpty.discoverBtn")
         }
@@ -365,6 +469,7 @@ public struct FollowingView: View {
                     .background(Capsule().fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("followingError.retry")
         }
         .padding(Spacing.s5)
@@ -394,6 +499,8 @@ struct FollowingRowView: View {
     let row: FollowingRow
     var isSelecting: Bool = false
     var isSelected: Bool = false
+    /// Its Beacon is open beside the list.
+    var isOpenBeside: Bool = false
     let onTap: @MainActor () -> Void
     var onLongPress: @MainActor () -> Void = {}
     var onBell: @MainActor () -> Void = {}
@@ -421,6 +528,7 @@ struct FollowingRowView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0.35).onEnded { _ in onLongPress() }
                 )
@@ -429,6 +537,7 @@ struct FollowingRowView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("followingRead.\(postId)")
                 }
             }
@@ -444,7 +553,8 @@ struct FollowingRowView: View {
         .padding(.trailing, Spacing.s3)
         .padding(.vertical, 11)
         .opacity(row.isPaused ? 0.62 : 1)
-        .background(isSelected ? Theme.Color.primary50 : Color.clear)
+        .listRowEffects(id: row.id)
+        .background(isSelected || isOpenBeside ? Theme.Color.primary50 : Color.clear)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("followingRow.\(row.id)")
     }
@@ -483,6 +593,7 @@ struct FollowingRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.sm)
         .disabled(row.isPaused)
         .accessibilityLabel("Notifications: \(row.isMuted ? "Muted" : row.notificationLevel.label)")
         .accessibilityIdentifier("followingRow.bell")
@@ -558,6 +669,7 @@ struct FollowingRowView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .accessibilityLabel("More")
         .accessibilityIdentifier("followingRow.overflow")
     }

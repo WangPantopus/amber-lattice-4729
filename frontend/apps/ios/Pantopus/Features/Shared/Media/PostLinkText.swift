@@ -1,10 +1,12 @@
-import SafariServices
 import SwiftUI
 
 /// Uses the same URL detector as chat; user text is never interpreted as markup.
 struct PostLinkText: View {
     let text: String
-    @State private var openedLink: BrowserLink?
+    @State private var openedLink: PostTextLink?
+    /// A screen above that presents the browser sheet itself, so it stays while this text is made anew
+    /// (`PostPresentationHost`).
+    @Environment(\.postPresentationHost) private var host
 
     init(_ text: String) {
         self.text = text
@@ -18,13 +20,16 @@ struct PostLinkText: View {
                 // Our own pay and booking links open in the app.
                 if CheckoutLinks.open(url) { return .handled }
                 // A Pantopus story opens in Today's Story Reader.
-                if TodayStoryLinks.openInApp(url, other: { openedLink = BrowserLink(url: $0) }) { return .handled }
-                openedLink = BrowserLink(url: url)
+                if TodayStoryLinks.openInApp(url, other: { show($0) }) { return .handled }
+                show(url)
                 return .handled
             })
-            .sheet(item: $openedLink) { link in
-                PostLinkBrowser(url: link.url).ignoresSafeArea()
-            }
+            .postLinkBrowser($openedLink)
+    }
+
+    private func show(_ url: URL) {
+        let link = PostTextLink(url: url)
+        if let host { host.link = link } else { openedLink = link }
     }
 
     private var linkedText: AttributedString {
@@ -36,20 +41,22 @@ struct PostLinkText: View {
         }
         return result
     }
+}
 
-    private struct BrowserLink: Identifiable {
-        let url: URL
-        var id: String {
-            url.absoluteString
-        }
+/// A link tapped in a post's words, open in the app's own browser sheet.
+struct PostTextLink: Identifiable {
+    let url: URL
+    var id: String {
+        url.absoluteString
     }
 }
 
-private struct PostLinkBrowser: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+extension View {
+    /// The browser sheet a link in a post's words opens.
+    func postLinkBrowser(_ opened: Binding<PostTextLink?>) -> some View {
+        sheet(item: opened) { link in
+            // Page-sized on an iPad, so a web page isn't phone-sized there.
+            SafariPage(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
+        }
     }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

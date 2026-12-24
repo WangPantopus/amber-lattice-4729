@@ -12,6 +12,8 @@
 //  larger part beside it instead, when the content fits there. Open flat,
 //  closed and on every other iPhone, it centers as before.
 //
+//  Also compiled into the share extension (`project.yml`): SwiftUI only, nothing of the app's own.
+//
 
 import SwiftUI
 
@@ -35,41 +37,75 @@ public extension View {
     /// For a bar's button that stays put while the screen scrolls (a form's bottom button, a wizard's Continue):
     /// while the iPhone Duo is half folded like a book with the fold down through it, the button takes the larger
     /// side beside the fold, at that side's width, instead of running across the fold. Everywhere else it keeps the
-    /// width offered.
-    func besideFold() -> some View {
-        modifier(BesideFold())
+    /// width offered. `isOn` false keeps the width offered there too, and the view its state.
+    func besideFold(_ isOn: Bool = true) -> some View {
+        modifier(BesideFold(keepsSize: false, isOn: isOn))
+    }
+}
+
+extension View {
+    /// `besideFold()` for a view that keeps its own size (a toast's banner, centred by what holds it): where the half-folded
+    /// Duo's fold runs down through it, it takes the width offered and keeps to the larger side; everywhere else it
+    /// lays out exactly as it would without this. Only for a view that fills what holds it up to a phone's width or so,
+    /// as a toast does: a small one near the fold's edge would go back and forth between its two layouts.
+    func besideFoldKeepingSize() -> some View {
+        modifier(BesideFold(keepsSize: true))
+    }
+
+    /// `besideFold()` for a page of a pager: `fold` as the pager reads it (`readsActiveFold`), which stays put while its
+    /// pages move. A page that reads it itself sees it pass by, and changes sides as it comes to rest.
+    func besideFold(_ isOn: Bool = true, at fold: CGRect?) -> some View {
+        FoldSideLayout(fold: isOn ? fold : nil) { self }
     }
 }
 
 private struct BesideFold: ViewModifier {
+    let keepsSize: Bool
+    var isOn = true
     @State private var fold: CGRect?
 
     func body(content: Content) -> some View {
-        FoldSideLayout(fold: fold) { content }
+        FoldSideLayout(fold: isOn ? fold : nil, keepsSize: keepsSize) { content }
             .readsActiveFold($fold)
     }
 }
 
 /// Lays its one subview out across the width offered, or, where a fold runs down through it, in the larger side
-/// beside the fold (the leading one when they match) at that side's width.
+/// beside the fold (the leading one when they match) at that side's width. `keepsSize`: with no fold through it, the
+/// subview keeps its own size, as if this weren't there.
 private struct FoldSideLayout: Layout {
     let fold: CGRect?
+    var keepsSize = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
+        if keepsSize, !crossesFold(proposal: proposal) {
+            return content.sizeThatFits(proposal)
+        }
         let width = proposal.width ?? content.sizeThatFits(proposal).width
         let side = side(in: CGRect(x: 0, y: 0, width: width, height: proposal.height ?? 0))?.width ?? width
         return CGSize(width: width, height: content.sizeThatFits(ProposedViewSize(width: side, height: proposal.height)).height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let content = subviews.first else { return }
+        if keepsSize, side(in: bounds) == nil {
+            content.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: proposal)
+            return
+        }
         let area = side(in: bounds) ?? bounds
         content.place(
             at: CGPoint(x: area.midX, y: bounds.midY),
             anchor: .center,
-            proposal: ProposedViewSize(width: area.width, height: bounds.height)
+            // As it was measured: the measured height itself would be shared out again and cut a text short.
+            proposal: ProposedViewSize(width: area.width, height: proposal.height)
         )
+    }
+
+    /// A fold runs down through the width offered.
+    private func crossesFold(proposal: ProposedViewSize) -> Bool {
+        guard let width = proposal.width, width.isFinite else { return false }
+        return side(in: CGRect(x: 0, y: 0, width: width, height: proposal.height ?? 0)) != nil
     }
 
     /// The larger side of `bounds` beside a fold that runs down through it; nil for no fold or one across it.
@@ -122,7 +158,18 @@ private struct FoldClearCentering: Layout {
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let content = subviews.first else { return }
         let area = clearArea(in: bounds, for: content) ?? bounds
-        content.place(at: CGPoint(x: area.midX, y: area.midY), anchor: .center, proposal: ProposedViewSize(area.size))
+        content.place(at: CGPoint(x: area.midX, y: area.midY), anchor: .center, proposal: proposal(for: content, in: area))
+    }
+
+    /// The area's size for content that fills it or doesn't fit in it; its width alone for content that has a height of its
+    /// own. Given that height as a limit, a stack shares it out among its parts, and a text over a few lines came out
+    /// one line short, with "…" for its last words.
+    private func proposal(for content: LayoutSubview, in area: CGRect) -> ProposedViewSize {
+        let ownHeight = ProposedViewSize(width: area.width, height: nil)
+        let natural = content.sizeThatFits(ownHeight).height
+        guard natural <= area.height + 0.5 else { return ProposedViewSize(area.size) }
+        let filling = content.sizeThatFits(ProposedViewSize(area.size)).height
+        return filling > natural + 0.5 ? ProposedViewSize(area.size) : ownHeight
     }
 
     /// The larger part of `bounds` beside the fold (the top or leading one when they match), if the fold runs across
@@ -169,7 +216,7 @@ extension View {
 
 #if compiler(>=6.4)
 /// The hinge is a division region. Lying open it is inactive (and left out here); half folded it is active. Its
-/// margins are the room Apple asks to keep clear beside it.
+/// frame takes in its margins, the room Apple asks to keep clear beside it.
 @available(iOS 27.1, *)
 private struct ActiveFoldReader: ViewModifier {
     @Binding var fold: CGRect?
@@ -177,16 +224,8 @@ private struct ActiveFoldReader: ViewModifier {
     func body(content: Content) -> some View {
         content.onGeometryChange(for: CGRect?.self) { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
-            guard let region = proxy.reservedRegions(kind: .division)
-                .first(where: { $0.isActive && $0.frame.intersects(bounds) }) else { return nil }
-            let frame = region.frame
-            let margins = region.margins
-            return CGRect(
-                x: frame.minX - margins.leading,
-                y: frame.minY - margins.top,
-                width: frame.width + margins.leading + margins.trailing,
-                height: frame.height + margins.top + margins.bottom
-            )
+            return proxy.reservedRegions(kind: .division)
+                .first { $0.isActive && $0.frame.intersects(bounds) }?.frame
         } action: { fold = $0 }
     }
 }

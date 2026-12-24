@@ -195,6 +195,7 @@ struct NeighborhoodView: View {
             .frame(height: 48)
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("nearbyInvite")
     }
@@ -247,6 +248,7 @@ struct NeighborhoodView: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                     .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
+                    .pointerCardHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("nearbySurface.\(surface.destination.rawValue)")

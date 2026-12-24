@@ -8,6 +8,7 @@
 //  whoever answers customers), Mark sold out (Catalog · Items & stock), Send invoice or quote (Money) or Quotes
 //  (Orders · Quotes), and Post a Moment (where the business may post one). The dashboard's own cards follow, as they
 //  were: the action queue, this week's numbers with Insights, the profile strength steps, and every section below.
+//  On a big screen it runs over both columns under it: what waits side by side, and the actions in one row.
 //
 
 import SwiftUI
@@ -32,6 +33,9 @@ struct BusinessCommandCenter: View {
     let onPostMoment: (@MainActor () -> Void)?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    /// The open Duo's fold where it runs down the rows: each keeps to its own side of it.
+    @State private var hinge: PlaceHinge?
 
     private struct Waiting: Identifiable {
         let words: String
@@ -112,19 +116,55 @@ struct BusinessCommandCenter: View {
         return tiles
     }
 
-    /// Two a row, the two of a row starting level; one a row at the accessibility sizes.
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 2)
+    /// The columns of `count` things in a row, starting level: `phone` of them on a phone and one at the accessibility
+    /// sizes. On a big screen all of them side by side where each keeps `minimum`, else two; on the open Duo held
+    /// sideways as many each side of the fold as fit there.
+    private func columns(for count: Int, phone: Int, minimum: CGFloat) -> [GridItem] {
+        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize else {
+            return Self.equal(typeSize.isAccessibilitySize ? 1 : phone)
+        }
+        if hinge != nil, let sides = WideLayout.columns(width: width, hinge: hinge) {
+            let leading = min((count + 1) / 2, Self.fitting(sides.leadingWidth, minimum: minimum))
+            let trailing = min(count - leading, Self.fitting(sides.trailingWidth, minimum: minimum))
+            return Self.fixed(leading, in: sides.leadingWidth, then: sides.trailingX - sides.leadingWidth)
+                + Self.fixed(trailing, in: sides.trailingWidth, then: nil)
+        }
+        let fitting = Self.fitting(width, minimum: minimum)
+        return Self.equal(max(phone, fitting >= count ? count : min(2, fitting)))
+    }
+
+    private static func fitting(_ width: CGFloat, minimum: CGFloat) -> Int {
+        max(1, Int((width + Spacing.s2) / (minimum + Spacing.s2)))
+    }
+
+    private static func equal(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: count)
+    }
+
+    /// `count` columns filling `width`, with `gap` after the last of them.
+    private static func fixed(_ count: Int, in width: CGFloat, then gap: CGFloat?) -> [GridItem] {
+        guard count > 0 else { return [] }
+        let column = (width - CGFloat(count - 1) * Spacing.s2) / CGFloat(count)
+        return (1...count).map { GridItem(.fixed(column), spacing: $0 == count ? gap : Spacing.s2, alignment: .top) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(waiting) { row in waitingRow(row) }
-            LazyVGrid(columns: columns, spacing: Spacing.s2) {
+            let rows = waiting
+            if !rows.isEmpty {
+                let across = columns(for: rows.count, phone: 1, minimum: 280)
+                LazyVGrid(columns: across, alignment: .leading, spacing: Spacing.s2) {
+                    ForEach(rows) { row in waitingRow(row, isLong: isLong(across)) }
+                }
+            }
+            LazyVGrid(columns: columns(for: tiles.count, phone: 2, minimum: 150), alignment: .leading, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
         }
         .padding(.top, 14)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.commandCenter")
         // What else waits: read once this is on screen, and again on every return.
@@ -138,7 +178,14 @@ struct BusinessCommandCenter: View {
         }
     }
 
-    private func waitingRow(_ row: Waiting) -> some View {
+    /// A line too long to read across: "Open" then follows its words instead of standing at the far end. Not at the
+    /// accessibility sizes, where the words need the whole line and wrap.
+    private func isLong(_ columns: [GridItem]) -> Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && hinge == nil
+            && width / CGFloat(max(1, columns.count)) > 568
+    }
+
+    private func waitingRow(_ row: Waiting, isLong: Bool) -> some View {
         Button(action: row.open) {
             HStack(spacing: Spacing.s2) {
                 Circle().fill(row.isUrgent ? Theme.Color.errorSolid : Theme.Color.warningSolid).frame(width: 9, height: 9)
@@ -150,12 +197,14 @@ struct BusinessCommandCenter: View {
                     .scaledFont(13.5, weight: .bold)
                     .foregroundStyle(row.isUrgent ? Theme.Color.error : Theme.Color.warning)
             }
+            .fixedSize(horizontal: isLong, vertical: false)
             .padding(.horizontal, Spacing.s3)
-            .frame(minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(
                 row.isUrgent ? Theme.Color.errorBg : Theme.Color.warningBg,
                 in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -182,6 +231,7 @@ struct BusinessCommandCenter: View {
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

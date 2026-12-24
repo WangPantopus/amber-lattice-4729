@@ -64,6 +64,7 @@ struct MailEarnWalletCard: View {
             // White words on the dark hero in either appearance.
             .environment(\.colorScheme, .light)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -136,7 +137,11 @@ final class MailEarnWalletViewModel {
 struct MailEarnWalletView: View {
     @State private var viewModel: MailEarnWalletViewModel
     @State private var showsWallet = false
+    /// The page's width: the balance goes beside the history where it holds two columns.
+    @State private var pageWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.mailHingeMargin) private var hingeMargin
 
     init(seed: MailEarnSummaryDTO?) {
         _viewModel = State(initialValue: MailEarnWalletViewModel(seed: seed))
@@ -147,6 +152,8 @@ struct MailEarnWalletView: View {
             topBar
             content
         }
+        // Measured in every state, so the loaded page is laid out at its width from the start.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -156,6 +163,9 @@ struct MailEarnWalletView: View {
             // swiftlint:disable:next trailing_closure
             WalletView(onBack: { showsWallet = false })
                 .toolbar(.hidden, for: .navigationBar)
+                // Its two columns (`wideColumnsScreen`) are laid out inside a reading column, which a push doesn't carry.
+                .readableColumn()
+                .safeAreaPadding(.leading, hingeMargin)
         }
         .onChange(of: showsWallet) { _, showing in
             if !showing { Task { await viewModel.load() } }
@@ -170,6 +180,7 @@ struct MailEarnWalletView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -190,16 +201,33 @@ struct MailEarnWalletView: View {
         .topBarSpansWindow()
     }
 
+    /// The page holds two columns.
+    private var splits: Bool {
+        WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// A form's width in one column; wider in two.
+    private var columnsWidth: CGFloat {
+        splits ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth
+    }
+
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s4) {
-                Shimmer(height: 170, cornerRadius: 18)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
-                Shimmer(height: 120, cornerRadius: Radii.lg)
-                Spacer()
+            WideColumns {
+                VStack(spacing: Spacing.s4) {
+                    Shimmer(height: 170, cornerRadius: 18)
+                    Shimmer(height: 56, cornerRadius: Radii.lg)
+                }
+                .placeColumn(.leading, order: 0)
+                Shimmer(height: splits ? 242 : 120, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
             .padding(Spacing.s4)
+            .mailPadFormWidth(columnsWidth)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .wideColumnsScreen()
         case .unavailable:
             VStack {
                 EmptyState(
@@ -221,75 +249,132 @@ struct MailEarnWalletView: View {
             ScrollView {
                 loaded(summary)
                     .padding(Spacing.s4)
-                    .mailPadFormWidth()
+                    .mailPadFormWidth(columnsWidth)
             }
             .refreshable { await viewModel.load() }
+            .wideColumnsScreen()
         }
     }
 
+    /// The balance, cashing out, the tax bar and the choice to earn in one column, and the clearing and paid history in
+    /// the other where the page holds two (`WideColumns`); one column in this order elsewhere. Until something was earned,
+    /// how earning works stands in the history's place, with the tax bar under it.
     private func loaded(_ summary: MailEarnSummaryDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            BalanceHero(
-                overline: "Available to cash out",
-                amount: summary.wallet.availableText,
-                currencyCode: "USD",
-                split: [
-                    .init(icon: .clock, overline: "Clearing (\(summary.clearing.hours)h)", value: summary.clearing.totalText),
-                    .init(icon: .calendar, overline: "This month", value: summary.thisMonthText),
-                    .init(icon: .trendingUp, overline: "Lifetime", value: summary.lifetimeText)
-                ],
-                tone: summary.wallet.frozen ? .holdTone : .default,
-                holdHeadline: summary.wallet.frozen ? "Cash-out is paused" : nil,
-                holdBody: summary.wallet.frozen ? "Your Wallet is on hold. Open your Wallet for the details." : nil
-            )
-            .accessibilityIdentifier("mailEarn.hero")
-            PrimaryButton(title: "Cash out to bank", isEnabled: summary.wallet.canCashOut) { showsWallet = true }
-                .accessibilityIdentifier("mailEarn.cashOut")
-            Text(cashOutNote(summary))
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.Color.appTextMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            taxStrip(summary.tax)
-            if let optedIn = viewModel.optedIn {
-                Toggle(isOn: Binding(get: { optedIn }, set: { on in Task { await viewModel.setOptedIn(on) } })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Earn from verified local mailers")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                        Text("Off, you still get offers and coupons; reading them just isn't paid.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .tint(Theme.Color.primarySolid)
-                .disabled(viewModel.isSavingPreference)
-                .padding(14)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .accessibilityIdentifier("mailEarn.optIn")
+        let explains = splits && summary.clearing.items.isEmpty && summary.recent.isEmpty
+        return WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                balance(summary)
+                if !explains { taxStrip(summary.tax) }
+                optIn
             }
-            if !summary.clearing.items.isEmpty {
-                section("Clearing", rows: summary.clearing.items) { item in
-                    MailDates.parse(item.clearsAt).map { "Clears \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Clearing"
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                if explains {
+                    howYouEarn(summary)
+                    taxStrip(summary.tax)
+                } else {
+                    history(summary)
                 }
             }
-            if !summary.recent.isEmpty {
-                section("Paid to your Wallet", rows: summary.recent) { item in
-                    MailDates.parse(item.paidAt).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Paid"
-                }
-            }
-            Text(
-                "You earn when your home is the first to read a local mailer, once per home per mailer. "
-                    + "Earnings can only be cashed out to your bank; they can't be spent or topped up."
-            )
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+        }
+    }
+
+    @ViewBuilder
+    private func balance(_ summary: MailEarnSummaryDTO) -> some View {
+        BalanceHero(
+            overline: "Available to cash out",
+            // The card draws its own "$", large beside the amount.
+            amount: String(summary.wallet.availableText.trimmingPrefix("$")),
+            currencyCode: "USD",
+            split: [
+                .init(icon: .clock, overline: "Clearing (\(summary.clearing.hours)h)", value: summary.clearing.totalText),
+                .init(icon: .calendar, overline: "This month", value: summary.thisMonthText),
+                .init(icon: .trendingUp, overline: "Lifetime", value: summary.lifetimeText)
+            ],
+            tone: summary.wallet.frozen ? .holdTone : .default,
+            holdHeadline: summary.wallet.frozen ? "Cash-out is paused" : nil,
+            holdBody: summary.wallet.frozen ? "Your Wallet is on hold. Open your Wallet for the details." : nil
+        )
+        .accessibilityIdentifier("mailEarn.hero")
+        PrimaryButton(title: "Cash out to bank", isEnabled: summary.wallet.canCashOut) { showsWallet = true }
+            .accessibilityIdentifier("mailEarn.cashOut")
+        Text(cashOutNote(summary))
             .font(.system(size: 12))
             .foregroundStyle(Theme.Color.appTextMuted)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var optIn: some View {
+        if let optedIn = viewModel.optedIn {
+            Toggle(isOn: Binding(get: { optedIn }, set: { on in Task { await viewModel.setOptedIn(on) } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Earn from verified local mailers")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Off, you still get offers and coupons; reading them just isn't paid.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Theme.Color.primarySolid)
+            .disabled(viewModel.isSavingPreference)
+            .padding(14)
+            .mailEarnCard()
+            .accessibilityIdentifier("mailEarn.optIn")
+        }
+    }
+
+    @ViewBuilder
+    private func history(_ summary: MailEarnSummaryDTO) -> some View {
+        if !summary.clearing.items.isEmpty {
+            section("Clearing", rows: summary.clearing.items) { item in
+                MailDates.parse(item.clearsAt).map { "Clears \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Clearing"
+            }
+        }
+        if !summary.recent.isEmpty {
+            section("Paid to your Wallet", rows: summary.recent) { item in
+                MailDates.parse(item.paidAt).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Paid"
+            }
+        }
+        Text("\(Self.whatEarns) \(Self.whatItIsFor)")
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static let whatEarns = "You earn when your home is the first to read a local mailer, once per home per mailer."
+    private static let whatItIsFor = "Earnings can only be cashed out to your bank; they can't be spent or topped up."
+
+    /// What earns and what becomes of it, large in the column beside the balance until there is a history to list.
+    private func howYouEarn(_ summary: MailEarnSummaryDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            sectionTitle("How you earn")
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                point(.mailOpen, Self.whatEarns)
+                point(.clock, "What you earn clears in \(summary.clearing.hours) hours.")
+                point(.landmark, Self.whatItIsFor)
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .mailEarnCard()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("mailEarn.how")
+        }
+    }
+
+    private func point(_ icon: PantopusIcon, _ text: String) -> some View {
+        HStack(spacing: Spacing.s3) {
+            Icon(icon, size: 18, color: Theme.Color.primaryInk)
+                .frame(width: 36, height: 36)
+                .background(Theme.Color.primary50)
+                .clipShape(Circle())
+            Text(text)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -333,12 +418,7 @@ struct MailEarnWalletView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .mailEarnCard()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("mailEarn.tax")
     }
@@ -349,10 +429,7 @@ struct MailEarnWalletView: View {
         note: @escaping (MailEarnSummaryDTO.Item) -> String
     ) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(title.uppercased())
-                .font(.system(size: 10.5, weight: .bold))
-                .tracking(0.6)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+            sectionTitle(title)
             VStack(spacing: Spacing.s0) {
                 ForEach(rows) { item in
                     HStack {
@@ -360,7 +437,7 @@ struct MailEarnWalletView: View {
                             Text(item.businessName)
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             Text(note(item))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -372,16 +449,31 @@ struct MailEarnWalletView: View {
                             .foregroundStyle(Theme.Color.success)
                     }
                     .padding(.horizontal, 14)
+                    .padding(.vertical, Spacing.s1)
                     .frame(minHeight: 52)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .background(Theme.Color.appSurface)
+            .mailEarnCard()
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 10.5, weight: .bold))
+            .tracking(0.6)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+    }
+}
+
+private extension View {
+    /// The page's cards.
+    func mailEarnCard() -> some View {
+        background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
-        }
     }
 }

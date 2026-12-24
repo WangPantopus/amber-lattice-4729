@@ -31,10 +31,31 @@ struct NavigationDrawerView: View {
     /// "Live page" under a business's name: its public page.
     var onOpenLivePage: (@MainActor () -> Void)?
 
+    /// The menu as a sidebar beside the tabs (`RootSideMenuHost`): always open, with no scrim, and a pick opens its screen
+    /// beside it instead of closing it.
+    var pinned = false
+    /// The row whose screen is on view, lit in the sidebar.
+    var litRow: NavigationDrawerDestination?
+    /// The sidebar's sub-tabs of the Business Mode tab on screen, and a pick of one.
+    var onBusinessSubTab: (@MainActor (BusinessSubTab) -> Void)?
+    var businessSubTabs: BusinessSidebarSection?
+    /// Picks that take screens off a stack go through here, in the sidebar and in the menu that slides over: a form
+    /// there may hold something unfinished, and the person is asked first. Nil runs them at once.
+    var onClearing: (@MainActor (NavigationDrawerClearing, @escaping @MainActor () -> Void) -> Void)?
+
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
     private static let maxPanelWidth: CGFloat = 400
 
     var body: some View {
+        if pinned {
+            sidebar
+        } else {
+            drawer
+        }
+    }
+
+    /// The menu sliding over the screen, on its scrim.
+    private var drawer: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 if isPresented {
@@ -42,6 +63,7 @@ struct NavigationDrawerView: View {
                     panel(bottomInset: geo.safeAreaInsets.bottom)
                         .frame(width: min(geo.size.width * 0.82, Self.maxPanelWidth))
                         .frame(maxHeight: .infinity, alignment: .top)
+                        .menuSwipesAway { dismiss() }
                         .transition(.move(edge: .leading))
                         // Each opening, and each Home or Business picked: what
                         // the person may open there decides its rows.
@@ -57,6 +79,9 @@ struct NavigationDrawerView: View {
         // Hub's scroll view and breaks XCUITest's scroll-to-visible actions.
         .accessibilityHidden(!isPresented)
         .accessibilityIdentifier("navDrawer")
+        .closesOnEscape("Close menu", enabled: isPresented) { dismiss() }
+        // Every way out folds the pill's drop-down, a tab picked with the keyboard too.
+        .onChange(of: isPresented) { _, open in if !open { viewModel.isSwitcherOpen = false } }
     }
 
     // MARK: Scrim
@@ -77,6 +102,22 @@ struct NavigationDrawerView: View {
     /// screen edge; the scroll content adds it back so the last row can
     /// scroll clear of the tab bar.
     private func panel(bottomInset: CGFloat) -> some View {
+        menu(bottomInset: bottomInset)
+            .background(Theme.Color.appSurface)
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0,
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: Radii.xl2,
+                    topTrailingRadius: Radii.xl2
+                )
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 20, x: 8, y: 0)
+            .ignoresSafeArea(edges: .bottom)
+    }
+
+    /// The pill over its rows.
+    func menu(bottomInset: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             contextPill
             ScrollView {
@@ -92,6 +133,7 @@ struct NavigationDrawerView: View {
                         // Business Mode's way out, first under the pill (spec 3.3).
                         if case .business = viewModel.context {
                             backToPersonal
+                            if let businessSubTabs { businessSubTabRows(businessSubTabs) }
                         }
                         ForEach(viewModel.sections) { section in
                             sectionView(section)
@@ -112,17 +154,6 @@ struct NavigationDrawerView: View {
             }
             .accessibilityIdentifier("navDrawer.scroll")
         }
-        .background(Theme.Color.appSurface)
-        .clipShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: Radii.xl2,
-                topTrailingRadius: Radii.xl2
-            )
-        )
-        .shadow(color: Color.black.opacity(0.28), radius: 20, x: 8, y: 0)
-        .ignoresSafeArea(edges: .bottom)
     }
 
     // MARK: Context pill
@@ -158,6 +189,7 @@ struct NavigationDrawerView: View {
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("navDrawer.contextPill")
@@ -173,7 +205,8 @@ struct NavigationDrawerView: View {
                 .stroke(open ? pillar.tint : Color.clear, lineWidth: 1)
         }
         .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s12)
+        // The menu that slides over clears the status bar here; the sidebar starts under it.
+        .padding(.top, pinned ? Spacing.s2 : Spacing.s12)
         .padding(.bottom, Spacing.s3)
     }
 
@@ -249,23 +282,26 @@ struct NavigationDrawerView: View {
     }
 
     func rowView(_ item: NavigationDrawerItem) -> some View {
-        Button {
-            dismiss()
-            onSelect(item.destination)
+        let isLit = pinned ? item.destination == litRow : item.isActive
+        return Button {
+            clearing(NavigationDrawerClearing(row: item.destination, in: viewModel.context)) {
+                dismiss()
+                onSelect(item.destination)
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Icon(
                     item.icon,
                     size: 20,
                     strokeWidth: 2,
-                    color: item.isActive ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
+                    color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
                 )
                 Text(item.label)
-                    .font(.system(size: 14.5, weight: item.isActive ? .bold : .medium))
-                    .foregroundStyle(item.isActive ? Theme.Color.primaryInkStrong : Theme.Color.appText)
+                    .font(.system(size: 14.5, weight: isLit ? .bold : .medium))
+                    .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                 Spacer(minLength: Spacing.s2)
                 NavigationDrawerCountPill(number: item.count ?? 0, slug: item.slug)
-                if item.isActive {
+                if isLit {
                     Circle()
                         .fill(Theme.Color.primary600)
                         .frame(width: 6, height: 6)
@@ -274,16 +310,20 @@ struct NavigationDrawerView: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 46)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(item.isActive ? Theme.Color.primary50 : Color.clear)
+            .background(isLit ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerRowHover(cornerRadius: Radii.md)
             .padding(.horizontal, Spacing.s2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("navDrawer.item.\(item.slug)")
         .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
+        .accessibilityAddTraits(pinned && isLit ? .isSelected : [])
     }
+}
 
+extension NavigationDrawerView {
     // MARK: Back to Hub
 
     private var backToHub: some View {
@@ -293,8 +333,10 @@ struct NavigationDrawerView: View {
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
             Button {
-                dismiss()
-                onBackToHub()
+                clearing(.place) {
+                    dismiss()
+                    onBackToHub()
+                }
             } label: {
                 HStack(spacing: Spacing.s3) {
                     Circle()
@@ -321,6 +363,7 @@ struct NavigationDrawerView: View {
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("navDrawer.backToHub")
@@ -333,6 +376,7 @@ struct NavigationDrawerView: View {
 
     func dismiss() {
         isPresented = false
+        // The sidebar stays where it is, so its own drop-down folds here.
         viewModel.isSwitcherOpen = false
     }
 }
@@ -351,6 +395,7 @@ private extension NavigationDrawerView {
                 Icon(.x, size: 14, strokeWidth: 2.4, color: MailPaper.cardTextSoft)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Hide until next season")
@@ -364,8 +409,10 @@ private extension NavigationDrawerView {
 
     func christmasCardButton(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
-            action()
+            clearing(.mail) {
+                dismiss()
+                action()
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 ChristmasMailIcon(size: 20)
@@ -386,6 +433,7 @@ private extension NavigationDrawerView {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

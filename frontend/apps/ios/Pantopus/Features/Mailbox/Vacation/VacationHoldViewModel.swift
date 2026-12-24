@@ -47,6 +47,11 @@ public final class VacationHoldViewModel {
     public private(set) var dateError: String?
     public private(set) var isLoading = false
     public private(set) var loadError: String?
+    /// The From / To row whose date picker is open, and "End the hold?": kept here, for the Mail tab draws this page anew
+    /// when the Duo is turned or folded.
+    var pickingDate: VacationDateField?
+    var showsEndHoldConfirm = false
+    private var didLoad = false
 
     /// `nil` in the preview / test seam — that path flips `mode` locally.
     private let api: APIClient?
@@ -113,12 +118,17 @@ public final class VacationHoldViewModel {
 
     // MARK: - Lifecycle
 
+    /// The page's first read. Drawn anew by a turn or a fold it keeps the dates picked so far.
+    func loadIfNeeded() async {
+        guard !didLoad else { return }
+        await load()
+    }
+
     /// Load current or scheduled dates; a failed read blocks mutations until retry.
     public func load() async {
         guard let api else { return }
         isLoading = true
         loadError = nil
-        defer { isLoading = false }
         do {
             let response: VacationStatusResponse = try await api.request(
                 MailboxP3Endpoints.vacationStatus()
@@ -134,9 +144,13 @@ public final class VacationHoldViewModel {
                 editingHoldId = nil
                 mode = .scheduling(VacationScheduleDraft.liveDefault())
             }
+            didLoad = true
         } catch {
+            // The page was drawn anew meanwhile: that one reads.
+            if Task.isCancelled { return }
             loadError = (error as? APIError)?.errorDescription ?? "Couldn't load your travel dates."
         }
+        isLoading = false
     }
 
     public func refresh() async {

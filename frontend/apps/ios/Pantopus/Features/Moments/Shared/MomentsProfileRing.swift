@@ -131,7 +131,10 @@ struct MomentsProfileRing: ViewModifier {
 
     private func playButton(_ ring: MomentRingDTO, outside: CGFloat) -> some View {
         Button { play(ring) } label: {
-            Circle().fill(Color.clear).contentShape(Circle())
+            Circle()
+                .fill(Color.clear)
+                .contentShape(Circle())
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(-(gap + lineWidth + outside))
@@ -180,8 +183,7 @@ final class MomentsRingStage {
 
     var canShow: Bool {
         guard isTabs else { return true }
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        return windows.first(where: \.isKeyWindow)?.rootViewController?.presentedViewController == nil
+        return AppScenes.currentWindow?.rootViewController?.presentedViewController == nil
     }
 
     func play(_ ring: MomentRingDTO, scheme: ColorScheme) {

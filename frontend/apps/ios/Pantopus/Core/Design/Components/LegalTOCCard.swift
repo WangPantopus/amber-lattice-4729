@@ -74,6 +74,7 @@ public struct LegalTOCCard: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("legalTOCCard_toggle")
@@ -123,6 +124,7 @@ public struct LegalTOCCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .contentShape(Rectangle())
+        .pointerRowHover()
     }
 
     private var hairline: some View {

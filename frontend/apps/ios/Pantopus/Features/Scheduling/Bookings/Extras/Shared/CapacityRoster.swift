@@ -135,6 +135,8 @@ struct RosterRow: View {
                 if let onKebab {
                     Button(action: onKebab) {
                         Icon(.moreVertical, size: 16, color: Theme.Color.appTextMuted)
+                            .iconPointer()
+                            .hitAreaOnBigScreens(horizontal: 14, vertical: 14)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Row actions")
@@ -186,6 +188,8 @@ struct RosterRow: View {
                 .frame(height: 34)
                 .background(promote.isEnabled ? accentBackground : Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .disabled(!promote.isEnabled)

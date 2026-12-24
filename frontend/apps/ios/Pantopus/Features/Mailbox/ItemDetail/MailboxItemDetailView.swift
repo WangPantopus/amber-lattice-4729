@@ -69,6 +69,8 @@ struct MailboxItemDetailView: View {
                     .background(Theme.Color.errorSolid.opacity(0.95))
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
                     .padding(.bottom, 100)
+                    // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                    .besideFoldKeepingSize()
                     .task {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
                         viewModel.ctaFlags.errorToast = nil

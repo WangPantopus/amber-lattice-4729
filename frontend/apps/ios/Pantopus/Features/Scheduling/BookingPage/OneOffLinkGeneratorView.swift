@@ -16,6 +16,8 @@ public struct OneOffLinkGeneratorView: View {
     @State private var viewModel: OneOffLinkGeneratorViewModel
     @State private var showCopied = false
     @State private var copiedInline = false
+    /// The system's share, opened from the Share tile on a big screen.
+    @State private var sharing = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -35,13 +37,14 @@ public struct OneOffLinkGeneratorView: View {
             header
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         // The design has no Back here, so a swipe from the edge doesn't leave either.
         .swipeBackDisabled()
         .task { await viewModel.load() }
         .overlay(alignment: .top) {
-            if showCopied { OneOffCopiedToast().padding(.top, Spacing.s12) }
+            if showCopied { OneOffCopiedToast().padding(.top, Spacing.s12).besideFold() }
         }
         .accessibilityIdentifier("oneOffLinkGenerator.screen")
     }
@@ -63,7 +66,7 @@ public struct OneOffLinkGeneratorView: View {
             PillarHeaderChip(theme: viewModel.theme)
                 .padding(.top, 2)
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins()
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
     }
@@ -85,7 +88,9 @@ public struct OneOffLinkGeneratorView: View {
 
     private var configuringForm: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
+            // Where the screen holds two phone-wide columns: the event type and its availability on the left, the
+            // expiry and options on the right; elsewhere one column in this order.
+            WideColumns {
                 if viewModel.eventTypeOptions.isEmpty {
                     BookingCard {
                         InlineNote(
@@ -97,27 +102,33 @@ public struct OneOffLinkGeneratorView: View {
                             viewModel.createService()
                         }
                     }
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s5)
                 } else {
                     OneOffSection(label: "Event type") {
                         OneOffEventTypeCard(viewModel: viewModel)
                     }
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s5)
                     if let error = viewModel.generateError {
                         OneOffGenerateErrorNote(message: error) {
                             await viewModel.generate()
                         }
+                        .schedulingSection(.leading, order: 1, spacing: Spacing.s5)
                     }
                     OneOffSection(label: "Availability") {
                         OneOffAvailabilityCard(viewModel: viewModel)
                     }
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s5)
                     OneOffSection(label: "Link expires") {
                         OneOffExpiryChips(viewModel: viewModel)
                     }
+                    .schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
                     OneOffSection(label: "Options") {
                         OneOffOptionsCard(viewModel: viewModel)
                     }
+                    .schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
             .padding(.bottom, Spacing.s4)
         }
@@ -131,7 +142,8 @@ public struct OneOffLinkGeneratorView: View {
             isLoading: viewModel.state == .generating,
             isEnabled: viewModel.canGenerate
         ) { await viewModel.generate() }
-            .padding(.horizontal, Spacing.s4)
+            // Under the last of the choices: the options, on the right where the form is in two columns.
+            .dockedAction(margin: Spacing.s4, underTrailingColumn: !viewModel.eventTypeOptions.isEmpty)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s5)
             .background(alignment: .top) {
@@ -143,6 +155,7 @@ public struct OneOffLinkGeneratorView: View {
                         .fill(.ultraThinMaterial)
                 }
                 .background(Theme.Color.appSurface.opacity(0.6))
+                .topBarSpansWindow()
             }
             .accessibilityIdentifier("oneOffLinkGenerator.generate")
     }
@@ -151,8 +164,10 @@ public struct OneOffLinkGeneratorView: View {
 
     private func generatedCard(_ link: OneOffGeneratedLink) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                OneOffResultHero()
+            // Where the screen holds two phone-wide columns: the new link on the left, the ways to send it on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                OneOffResultHero().schedulingSection(.leading, order: 0, spacing: Spacing.s4)
                 OneOffResultURL(
                     displayURL: link.displayURL,
                     copied: copiedInline
@@ -161,12 +176,15 @@ public struct OneOffLinkGeneratorView: View {
                     SensitivePasteboard.copy(link.shareURL)
                     flashCopied()
                 }
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s4)
                 OneOffMetaPill(expiryText: link.expiryText, singleUse: link.singleUse)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s4)
                 OneOffSection(label: "Send via") {
                     HStack(spacing: Spacing.s3) {
                         OneOffShareTile(icon: .share, title: "Share") {
-                            BookingLinkActions.presentShare([link.shareURL])
+                            if WideLayout.isBigScreen { sharing = true } else { BookingLinkActions.presentShare([link.shareURL]) }
                         }
+                        .systemShareSheet(isPresented: $sharing) { [link.shareURL] }
                         OneOffShareTile(icon: .messageCircle, title: "Messages") {
                             BookingLinkActions.openMessages(with: link.shareURL, openURL: openURL)
                         }
@@ -174,12 +192,16 @@ public struct OneOffLinkGeneratorView: View {
                             BookingLinkActions.openEmail(with: link.shareURL, openURL: openURL)
                         }
                     }
+                    // Three tiles of a phone's size on a big screen, not three as wide as the column allows.
+                    .frame(maxWidth: WideLayout.isBigScreen ? 380 : .infinity)
                 }
+                .schedulingSection(.trailing, order: 3, spacing: Spacing.s4)
                 OneOffCreateAnotherButton { viewModel.reset() }
                     .frame(maxWidth: .infinity)
                     .padding(.top, Spacing.s1)
+                    .schedulingSection(.trailing, order: 4, spacing: Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
             .padding(.bottom, Spacing.s5)
         }
@@ -229,6 +251,7 @@ private struct OneOffEventTypeCard: View {
                     }
                 } label: {
                     eventRow
+                        .pointerRowHover()
                 }
                 .accessibilityIdentifier("oneOffLinkGenerator.eventTypePicker")
             }
@@ -372,8 +395,9 @@ private struct OneOffAvailabilityCard: View {
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? 44 : nil, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .accessibilityIdentifier("oneOffLinkGenerator.addTime")
         }
@@ -407,6 +431,8 @@ private struct OneOffSlotRow: View {
                 Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("oneOffLinkGenerator.removeSlot")
@@ -517,6 +543,7 @@ private struct OneOffGenerateButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .bookingShadow(isEnabled ? .primary : nil)
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -577,6 +604,8 @@ private struct OneOffResultURL: View {
                 .padding(.vertical, Spacing.s2)
                 .background(copied ? Theme.Color.successSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 6)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("oneOffLinkGenerator.copy")
@@ -649,6 +678,8 @@ private struct OneOffShareTile: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .frame(maxWidth: .infinity)
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("oneOffLinkGenerator.shareTarget.\(title)")
@@ -669,6 +700,8 @@ private struct OneOffCreateAnotherButton: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("oneOffLinkGenerator.createAnother")
@@ -705,6 +738,8 @@ private struct OneOffGenerateErrorNote: View {
                     }
                     .padding(.top, Spacing.s1)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("oneOffLinkGenerator.retryGenerate")
@@ -747,14 +782,19 @@ private struct OneOffCopiedToast: View {
 // MARK: - Loading / load-error states
 
 private struct OneOffLoadingView: View {
+    /// In the form's columns: the event type and availability on the left, the expiry on the right.
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(height: 60, cornerRadius: Radii.lg)
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 60, cornerRadius: Radii.lg)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: index)
+                }
             }
             Spacer()
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .accessibilityIdentifier("oneOffLinkGenerator.loading")
     }
 }
@@ -774,7 +814,7 @@ private struct OneOffErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("oneOffLinkGenerator.error")
     }
 }

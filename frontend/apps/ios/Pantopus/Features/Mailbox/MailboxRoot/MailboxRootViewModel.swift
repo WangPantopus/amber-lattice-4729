@@ -20,6 +20,20 @@ public extension Notification.Name {
     static let mailboxShowOffers = Notification.Name("mailboxShowOffers")
 }
 
+/// The window whose Mailbox is asked to show something (Sent, the offers) once it is up. Another window's Mailbox never
+/// takes it, also when the one asked closed first.
+struct MailboxAsk {
+    /// The window's `\.appSceneID`.
+    let sceneID: String?
+
+    /// A window that has just opened may not know its id yet: with one window it is the one asked.
+    @MainActor
+    func isFor(_ sceneID: String?) -> Bool {
+        guard self.sceneID != nil, sceneID != nil else { return AppScenes.windowScenes.count < 2 }
+        return self.sceneID == sceneID
+    }
+}
+
 /// The four mailbox drawers. `business` carries the "Biz" short label
 /// per the design; `earn` (B.1) is new.
 public enum MailboxDrawer: String, CaseIterable, Hashable, Sendable, Identifiable {
@@ -251,6 +265,9 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// How far the Mailbox is scrolled, for the Mailbox a new layout draws
     /// (folding, unfolding or turning the open Duo). Not drawn from here.
     @ObservationIgnored var keptScrollOffset: CGFloat = 0
+    /// The mail from the first piece in view on, when the person last scrolled there, for a layout with other columns.
+    /// The next one has the place of a piece that has left the list since.
+    @ObservationIgnored var keptPieceIds: [String] = []
 
     /// The vacation hold in effect or coming (the banner on the Mailbox).
     private(set) var vacationHold: DrawerListResponse.MailVacationHold?
@@ -304,6 +321,25 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         }
     }
 
+    /// The Counter's soonest pieces, for the side beside the Mailbox while nothing is open there (`MailWaitingTray`).
+    let waiting = MailWaitingOnYou()
+
+    /// They lie beside Incoming: the Counter lists them itself, and the Vault, Sent and a closed Home keep the note.
+    var showsWaiting: Bool {
+        isLive && !showsSent && currentTab == .incoming && closedHome == nil
+            && waiting.drawer == selectedDrawer && !waiting.mail.isEmpty
+    }
+
+    var waitingItems: [MailCounterItem] {
+        waiting.mail.map { MailCounterItem.make(piece: piece(for: $0, drawer: waiting.drawer ?? .me), mail: $0, clock: .current) }
+    }
+
+    /// Asked for by that side only.
+    func readWaiting() async {
+        guard isLive, seededState == nil else { return }
+        await waiting.read(selectedDrawer, from: api)
+    }
+
     /// The Counter's button for one piece: Pay opens the invoice, the rest the letter.
     func act(on item: MailCounterItem) {
         switch item.action {
@@ -327,6 +363,11 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// The Home drawer is a closed box: every Home here waits for proof.
     var showsClosedHome: Bool {
         selectedDrawer == .home && !homes.isEmpty && homes.allSatisfy { !$0.isOpen }
+    }
+
+    /// The Home whose proof the closed box asks for, while it stands where the mail would be.
+    var closedHome: DrawerListResponse.MailboxHome? {
+        isLive && !showsSent && showsClosedHome ? homesWaitingForProof.first : nil
     }
 
     public var mailTabs: [MailboxTab] {
@@ -573,7 +614,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     public func openMail(_ mailId: String) {
         // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy. A
         // receipt for an order paid with one is a letter of its own.
-        if let saved = loadedMail.first(where: { $0.id == mailId }), let deliveryId = Self.savedCouponDelivery(saved) {
+        if let saved = (loadedMail + waiting.mail).first(where: { $0.id == mailId }), let deliveryId = Self.savedCouponDelivery(saved) {
             openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: saved.item.recipientHomeId, savedMailId: mailId)
             return
         }
@@ -777,6 +818,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         } else {
             await reloadActiveCombo(keepingRows: true)
         }
+        if waiting.drawer != nil { await readWaiting() }
         await fetchChristmasCards()
     }
 
@@ -804,6 +846,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     }
 
     public func dropLoadedMail(_ mailId: String) {
+        waiting.drop(mailId)
         guard sampleProvider == nil, loadedMail.contains(where: { $0.id == mailId }) else { return }
         loadedMail.removeAll { $0.id == mailId }
         offset = loadedMail.count
@@ -866,23 +909,29 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
 
     /// Set when a card notice opens a card's page over a Mailbox that may not
     /// be open yet, so Back lands on Sent.
-    static var pendingShowSent = false
+    static var pendingShowSent: MailboxAsk?
 
     /// Sent, once, for a card notice: this Mailbox was open or opens now.
-    func showSentIfPending() {
-        guard Self.pendingShowSent else { return }
-        Self.pendingShowSent = false
+    func showSentIfPending(in sceneID: String?) {
+        guard let ask = Self.pendingShowSent, ask.isFor(sceneID) else { return }
+        Self.pendingShowSent = nil
         openedCardFlow = false
         if LaunchFeatures.mailbox { selectSent() }
     }
 
     /// Set when a coupon opens a Mailbox that may not be open yet.
-    static var pendingShowOffers = false
+    static var pendingShowOffers: MailboxAsk?
+
+    /// Signed out: the next person's Mailbox opens as it is.
+    static func signedOut() {
+        pendingShowSent = nil
+        pendingShowOffers = nil
+    }
 
     /// The incoming mail of the Home drawer, once, with the offers under it.
-    func showOffersIfPending() {
-        guard Self.pendingShowOffers else { return }
-        Self.pendingShowOffers = false
+    func showOffersIfPending(in sceneID: String?) {
+        guard let ask = Self.pendingShowOffers, ask.isFor(sceneID) else { return }
+        Self.pendingShowOffers = nil
         guard LaunchFeatures.mailbox else { return }
         selectDrawer(.home)
         selectTab(.incoming)
@@ -1038,10 +1087,11 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         if case let .signedIn(user) = AuthManager.shared.state { HolidayCardDoors.shared.note(response, account: user.id) }
     }
 
-    /// On an iPad with the round's switch on (cards on big screens, founder 2026-11-29), the mantel, the welcome strip and
-    /// the card block lie in the pane beside the Mailbox while nothing is open there, instead of at the top of its list.
+    /// On a big screen (an iPad, the open Duo held sideways) with the round's switch on (cards on big screens, founder
+    /// 2026-11-29), the mantel, the welcome strip and the card block lie in the pane beside the Mailbox while nothing is
+    /// open there, instead of at the top of its list. Where the Mailbox stands alone they stay in its list.
     var cardsLieInPane: Bool {
-        guard WideLayout.isPad, christmasCards?.improved == true else { return false }
+        guard WideLayout.isBigScreen, christmasCards?.improved == true else { return false }
         return !mantelCards.isEmpty || cardWelcome != nil || showsChristmasCardRow || cardStamps != nil
     }
 

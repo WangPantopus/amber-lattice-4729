@@ -16,7 +16,7 @@ extension PlaceVerifySheet {
         let fastRows = Self.fastRows(options, documentInReview: documentInReview)
         let mailRows = Self.mailRows(options, documentInReview: documentInReview)
         return VStack(spacing: 0) {
-            Capsule().fill(Theme.Color.appBorderStrong).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 12)
+            PlaceVerifyGrabber()
             header(title: "Verify you live here")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -46,6 +46,7 @@ extension PlaceVerifySheet {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.verifySheet.notNow")
@@ -183,6 +184,7 @@ extension PlaceVerifySheet {
             Button { onStart(method) } label: {
                 row(icon: item.icon, label: item.label, sub: item.sub, tone: item.tone, trailing: AnyView(PlaceChevron()))
                     .contentShape(Rectangle())
+                    .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

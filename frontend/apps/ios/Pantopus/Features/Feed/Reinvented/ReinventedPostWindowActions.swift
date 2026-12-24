@@ -16,22 +16,25 @@ import SwiftUI
 /// Repost and "Pass it on" under a post in the window.
 struct ReinventedPostWindowActions: View {
     let postId: String
+    let pulse: ReinventedPulseModel
+
     /// The list's cards: their Repost chooser, repost and quote.
-    @Bindable var cards: ProfilePostCardsModel
-    /// The post's travel in the list (CONTRACT 11e), when the list holds it: "Pass it on" needs it.
-    let travel: ReinventedTravelDTO?
-    let viewer: String?
+    private var cards: ProfilePostCardsModel {
+        pulse.cards
+    }
 
     var body: some View {
         let card = cards.cards.first { $0.id == postId }
-        let passes = travel?.mayPass(viewer: viewer) == true
+        // The post's travel in the list (CONTRACT 11e), when the list holds it: "Pass it on" needs it.
+        let travel = pulse.travel(of: postId)
+        let passes = travel?.mayPass(viewer: pulse.viewer) == true
         if card != nil || passes {
             HStack(spacing: Spacing.s2) {
                 if let card {
                     repost(reposted: card.actions.isReposted)
                 }
                 if let travel, passes {
-                    ReinventedPassItOn(postId: postId, travel: travel, viewer: viewer)
+                    ReinventedPassItOn(postId: postId, travel: travel, pulse: pulse)
                 }
                 Spacer(minLength: 0)
             }
@@ -40,14 +43,6 @@ struct ReinventedPostWindowActions: View {
             .background(Theme.Color.appSurface)
             .overlay(alignment: .top) {
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-            }
-            .fullScreenCover(item: $cards.quoteDraft) { quote in
-                PulseComposeFlowView(
-                    quoting: quote,
-                    onCancel: { cards.quoteDraft = nil },
-                    onPosted: { _ in cards.quoteDraft = nil }
-                )
-                .readableColumn()
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("reinventedPulse.window.actions")
@@ -67,6 +62,7 @@ struct ReinventedPostWindowActions: View {
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .pulseRepostChooser(

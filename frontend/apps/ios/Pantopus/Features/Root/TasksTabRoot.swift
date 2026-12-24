@@ -5,6 +5,10 @@
 //  Tasks tab — neighbour gigs feed with map drill-down. Mirrors the
 //  React Native Tasks tab (formerly the Nearby tab).
 //
+//  It has no place in the bar: a link opens it over a tab, in a sheet or, on
+//  an iPad and the open Duo, in the whole window (`PresentedSurface`). There
+//  its lists open their items beside them, as in the tabs' own stacks.
+//
 
 // swiftlint:disable file_length
 
@@ -45,13 +49,24 @@ public enum TasksRoute: Hashable {
 /// NavigationStack wrapper for the Tasks tab.
 public struct TasksTabRoot: View {
     @Environment(AuthManager.self) private var auth
-    /// Leaving Pulse for another tab closes this sheet (`PulseTabRoot`).
+    /// Leaving Pulse for another tab closes this surface (`PulseTabRoot`).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var path = RouteStack<TasksRoute>()
+    /// The stack's routes; everything here reads and changes them through `path`.
+    @State private var stack = RouteStack<TasksRoute>()
+    /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
+    private var besidePlace: BesidePlace<TasksRoute>?
+    /// The screens open beside a list now.
+    @State private var besidePlaces = BesidePlaces<TasksRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
+    private var path: RouteStack<TasksRoute> {
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
+    }
+
     @State private var router = DeepLinkRouter.shared
     @State private var systemSheet: SystemSheetRequest?
 
-    /// Closes the sheet this surface is presented in (from the Pulse tab).
+    /// Closes the sheet or cover this surface is presented in (from the Pulse tab).
     private let onClose: (@MainActor () -> Void)?
 
     public init(onClose: (@MainActor () -> Void)? = nil) {
@@ -89,20 +104,45 @@ public struct TasksTabRoot: View {
                 onOpenMyTasks: { path.append(.myTasks) },
                 onOpenMySupportTrains: { path.append(.supportTrains) }
             )
+            .closingOnEscape()
+            .readableColumn()
+            .environment(\.openBeside, openBeside(from: nil))
             .toolbar(.hidden, for: .navigationBar)
             .swipesBackFromEdge()
             .navigationDestination(for: TasksRoute.self) { route in
                 destination(for: route)
+                    .readableColumn()
+                    .environment(\.openBeside, openBeside(from: route))
                     .modifier(OwnHeaderBar(drawsOwnHeader: !Self.usesSystemBar(route)))
             }
         }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs?.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
+    }
+
+    /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
+    /// of this root whose `path` has it right after its list, as in the Place stack (`HubTabRoot`).
+    private func openBeside(from list: TasksRoute?) -> OpenBeside {
+        OpenBeside { key in
+            guard let route = TasksRoute(besideList: key) else { return nil }
+            return AnyView(
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
+                    wired(at: place).destination(for: place.route)
+                }
+                .id(route)
+            )
+        }
+    }
+
+    private func wired(at place: BesidePlace<TasksRoute>) -> Self {
+        var root = self
+        root.besidePlace = place
+        return root
     }
 
     /// Pushed screens with no Back of their own: they keep the system bar,
@@ -116,8 +156,8 @@ public struct TasksTabRoot: View {
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -125,12 +165,14 @@ public struct TasksTabRoot: View {
         guard let pending else { return }
         switch pending {
         case let .gig(id):
-            path.replaceNavigationPath(NavigationPath())
+            // The stack itself, not `path`: a task open beside the list stays there under the linked one, with what is
+            // typed in it, where taking it off would ask "Discard changes?" over the new page.
+            stack.replaceNavigationPath(NavigationPath())
             // `/gigs/new` is the web composer's path: open the native composer.
             if id == "new" {
-                path.append(.composeGig(category: GigsCategory.all.rawValue))
+                stack.append(.composeGig(category: GigsCategory.all.rawValue))
             } else {
-                path.append(.gigDetail(gigId: id))
+                stack.append(.gigDetail(gigId: id))
             }
             _ = router.consume()
         default:
@@ -138,9 +180,15 @@ public struct TasksTabRoot: View {
         }
     }
 
+    /// A pushed page's own Back takes that page, with what is open beside it. The Back of a screen open beside its list
+    /// closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
     }
 
     @ViewBuilder
@@ -533,6 +581,20 @@ public struct TasksTabRoot: View {
         case "listing": .placeholder(label: "Open Marketplace to create listing")
         case "post": .placeholder(label: "Open Pulse composer from Messages tab")
         default: .placeholder(label: "Draft")
+        }
+    }
+}
+
+private extension TasksRoute {
+    /// A list shared with the Place stack names its item by that stack's route: the same screen on this one. Nil for a
+    /// screen this stack doesn't open beside a list.
+    init?(besideList key: AnyHashable) {
+        guard let route = key.base as? HubRoute else { return nil }
+        switch route {
+        case let .gigDetail(gigId): self = .gigDetail(gigId: gigId)
+        case let .supportTrainDetail(supportTrainId): self = .supportTrainDetail(supportTrainId: supportTrainId)
+        case let .publicProfile(userId): self = .publicProfile(userId: userId)
+        default: return nil
         }
     }
 }

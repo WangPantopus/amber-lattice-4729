@@ -94,9 +94,15 @@ struct EventTypeEditorView: View {
                         isEnabled: viewModel.formValid && viewModel.isDirty && !viewModel.isSaving,
                         isSaving: viewModel.isSaving
                     ) { Task { if await viewModel.save() { dismiss() } } }
+                        .sendsOnCommandReturn(
+                            "Save",
+                            enabled: viewModel.formValid && viewModel.isDirty && !viewModel.isSaving,
+                            isSending: viewModel.isSaving
+                        ) { Task { if await viewModel.save() { dismiss() } } }
                 )
             }
         )
+        .livePreview { EventTypeLivePreview(viewModel: viewModel) }
     }
 
     private var accent: Color {
@@ -187,18 +193,47 @@ struct EventTypeEditorView: View {
                 .pantopusTextStyle(.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(Theme.Color.appTextStrong)
-            HStack(spacing: Spacing.s2) {
-                CompactDurationStepper(value: singleDurationBinding)
-                    .accessibilityIdentifier("scheduling.eventType.singleDuration")
-                ForEach([15, 45, 60], id: \.self) { minutes in
-                    QuickDurationChip(minutes: minutes) {
-                        viewModel.setSingleDuration(minutes)
+            if WideLayout.isBigScreen {
+                // A card a column wide may not hold the row: the chips go under the stepper there.
+                ViewThatFits(in: .horizontal) {
+                    singleDurationRow
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        singleDurationStepper
+                        HStack(spacing: Spacing.s2) { quickDurationChips }
                     }
                 }
-                Spacer(minLength: Spacing.s0)
+            } else {
+                singleDurationRow
             }
             if let durationError = viewModel.durationError { fieldError(durationError) }
         }
+    }
+
+    private var singleDurationRow: some View {
+        HStack(spacing: Spacing.s2) {
+            singleDurationStepper
+            quickDurationChips
+            Spacer(minLength: Spacing.s0)
+        }
+    }
+
+    private var singleDurationStepper: some View {
+        CompactDurationStepper(value: singleDurationBinding)
+            .accessibilityIdentifier("scheduling.eventType.singleDuration")
+    }
+
+    private var quickDurationChips: some View {
+        ForEach([15, 45, 60], id: \.self) { minutes in
+            QuickDurationChip(minutes: minutes) {
+                viewModel.setSingleDuration(minutes)
+            }
+        }
+    }
+
+    /// How far past a length's chip a tap still counts on a big screen. The strip takes none outside itself, so it is that
+    /// much taller there and gives the room back.
+    private var lengthReach: CGFloat {
+        WideLayout.isBigScreen ? 7 : 0
     }
 
     private var multipleDurations: some View {
@@ -213,7 +248,9 @@ struct EventTypeEditorView: View {
                         ) { viewModel.selectDuration(minutes) }
                     }
                 }
+                .padding(.vertical, lengthReach)
             }
+            .padding(.vertical, -lengthReach)
             Text("Tap to offer a length; tap a selected one to make it the default.")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -334,9 +371,16 @@ struct EventTypeEditorView: View {
         )
     }
 
+    /// Side by side as on every iPhone; on a big screen, where a card is a column wide, one under the other.
+    private var buffersLayout: AnyLayout {
+        WideLayout.isBigScreen
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
+    }
+
     private var advancedControls: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
+            buffersLayout {
                 LabeledStepper(title: "Buffer before", value: $viewModel.bufferBeforeMin, range: 0...240, step: 5) {
                     "\($0) min"
                 }
@@ -513,14 +557,16 @@ struct EventTypeEditorView: View {
     }
 
     private var loadingSkeleton: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s5) {
-                ForEach(0..<4, id: \.self) { _ in
-                    Shimmer(height: 96, cornerRadius: Radii.lg)
-                        .padding(.horizontal, Spacing.s4)
+        SchedulingLivePreviewLoading {
+            ScrollView {
+                VStack(spacing: Spacing.s5) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        Shimmer(height: 96, cornerRadius: Radii.lg)
+                            .padding(.horizontal, Spacing.s4)
+                    }
                 }
+                .padding(.vertical, Spacing.s4)
             }
-            .padding(.vertical, Spacing.s4)
         }
     }
 

@@ -199,6 +199,9 @@ public struct MaintenanceDetailView: View {
         .sheet(isPresented: Binding(get: { receiptId != nil }, set: { if !$0 { receiptId = nil } })) {
             if let receiptId {
                 DocumentDetailView(homeId: viewModel.homeId, documentId: receiptId, onBack: dismissReceipt)
+                    .closesOnEscape("Back", perform: dismissReceipt)
+                    // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                    .presentationSizingPageOnIPad()
             }
         }
         // Someone changed this Home (`sync:changed`) or the socket came back: re-check the open entry,
@@ -248,6 +251,7 @@ private struct LoadingBody: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -270,7 +274,7 @@ private struct ErrorBody: View {
                         onRetry()
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -303,20 +307,9 @@ private struct LoadedBody: View {
                         NotesBlock(notes: notes)
                     }
                     if task.documentId != nil {
-                        Button(action: onReceipt) {
-                            HStack(spacing: Spacing.s3) {
-                                Icon(.fileText, size: 20, color: Theme.Color.primaryInk)
-                                Text("View receipt")
-                                    .pantopusTextStyle(.body)
-                                Spacer()
-                                Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
-                            }
-                            .padding(Spacing.s4)
-                            .background(Theme.Color.appSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.md))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("maintenanceDetail_receipt")
+                        Button(action: onReceipt) { ReceiptRow() }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("maintenanceDetail_receipt")
                     }
                     if let actionError {
                         Text(actionError)
@@ -335,14 +328,58 @@ private struct LoadedBody: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        // On a big screen: the job and its cost in a panel, its details, notes and receipt beside it.
+        .headerBeside()
     }
 }
 
 // MARK: - Sub-views
 
+/// What the entry's page says, for the form that writes it (`FormShell.livePreview`): a picture, with nothing to press.
+struct MaintenanceEntryPicture: View {
+    let task: MaintenanceTaskDTO
+    let draft: MaintenanceDraft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            MaintenanceHeader(
+                task: task,
+                projection: MaintenanceListViewModel.project(task: task, now: Date()),
+                example: task.task.isEmpty ? "Your entry" : nil
+            )
+            DetailGrid(task: task, draft: draft)
+            if let notes = task.notes, !notes.isEmpty {
+                NotesBlock(notes: notes)
+            }
+            if task.documentId != nil {
+                ReceiptRow()
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ReceiptRow: View {
+    var body: some View {
+        HStack(spacing: Spacing.s3) {
+            Icon(.fileText, size: 20, color: Theme.Color.primaryInk)
+            Text("View receipt")
+                .pantopusTextStyle(.body)
+            Spacer()
+            Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+        .pointerCardHover(cornerRadius: Radii.md)
+    }
+}
+
 private struct MaintenanceHeader: View {
     let task: MaintenanceTaskDTO
     let projection: MaintenanceRowProjection
+    /// In the title's place, gray, while none is typed.
+    var example: String?
 
     var body: some View {
         let category = projection.category
@@ -355,9 +392,9 @@ private struct MaintenanceHeader: View {
                     Icon(category.icon, size: 24, color: category.foreground)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(projection.title)
+                    Text(example ?? projection.title)
                         .pantopusTextStyle(.h3)
-                        .foregroundStyle(Theme.Color.appText)
+                        .foregroundStyle(example == nil ? Theme.Color.appText : Theme.Color.appTextMuted)
                         .accessibilityAddTraits(.isHeader)
                     Text(category == .landscape ? "Yard" : category.label)
                         .pantopusTextStyle(.caption)
@@ -503,6 +540,7 @@ private struct DetailActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isMutating)
@@ -519,6 +557,7 @@ private struct DetailActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isMutating)

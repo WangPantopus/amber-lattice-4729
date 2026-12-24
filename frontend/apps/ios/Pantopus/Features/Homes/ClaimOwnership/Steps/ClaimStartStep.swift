@@ -15,7 +15,10 @@ struct ClaimStartStep: View {
     let showsAskVerifiedOwner: Bool
     let selectedMethod: ClaimStartMethod
     let onSelectMethod: @MainActor (ClaimStartMethod) -> Void
-    @State private var isWhyExpanded = false
+    /// Nil until it is tapped: closed on phones, open on a big screen, where it stands beside what is needed.
+    @State private var isWhyExpanded: Bool?
+    /// The wizard shows this Home beside the step already.
+    @Environment(\.livePreviewIsShown) private var showsHomeBeside
 
     init(
         content: ClaimOwnershipStartContent = ClaimOwnershipSampleData.canonicalStart,
@@ -30,28 +33,45 @@ struct ClaimStartStep: View {
     }
 
     var body: some View {
-        ClaimHomeChip(label: content.homeLabel)
-
-        if let contestedClaim = content.contestedClaim {
-            ContestedClaimNotice(claim: contestedClaim)
-        }
-
-        HeadlineBlock(
-            content.isContested ? "File a competing claim" : "Let's verify you own this home",
-            subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
-        )
-
-        if showsAskVerifiedOwner {
-            ClaimMethodPicker(
-                selected: selectedMethod,
-                onSelect: onSelectMethod
+        // Where the step holds two columns: this Home and what is needed on the left, the ways to verify and why we ask on
+        // the right. One column (phones, narrow windows) keeps this order and spacing.
+        WideColumns {
+            if !showsHomeBeside {
+                ClaimHomeChip(label: content.homeLabel)
+                    .placeColumn(.leading, order: 0)
+            }
+            if let contestedClaim = content.contestedClaim {
+                ContestedClaimNotice(claim: contestedClaim)
+                    .padding(.top, showsHomeBeside ? 0 : Spacing.s5)
+                    .placeColumn(.leading, order: 1)
+            }
+            HeadlineBlock(
+                content.isContested ? "File a competing claim" : "Let's verify you own this home",
+                subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
             )
+            .padding(.top, showsHomeBeside && content.contestedClaim == nil ? 0 : Spacing.s5)
+            .placeColumn(.leading, order: 2)
+            if showsAskVerifiedOwner {
+                ClaimMethodPicker(
+                    selected: selectedMethod,
+                    onSelect: onSelectMethod
+                )
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
+            }
+            if selectedMethod == .verifyOwnership {
+                RequirementsCardBlock(rows: requirementsRows)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 4)
+                WhyWeAskSection(isExpanded: whyExpanded)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.trailing, order: 5, trimsTop: Spacing.s5)
+            }
         }
+    }
 
-        if selectedMethod == .verifyOwnership {
-            RequirementsCardBlock(rows: requirementsRows)
-            WhyWeAskSection(isExpanded: $isWhyExpanded)
-        }
+    private var whyExpanded: Binding<Bool> {
+        Binding(get: { isWhyExpanded ?? WideLayout.isBigScreen }, set: { isWhyExpanded = $0 })
     }
 
     private var canonicalSubcopy: String {
@@ -163,6 +183,7 @@ private struct ClaimMethodPicker: View {
                         lineWidth: 1.5
                     )
             }
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -273,6 +294,7 @@ private struct WhyWeAskSection: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide why we ask" : "Show why we ask")

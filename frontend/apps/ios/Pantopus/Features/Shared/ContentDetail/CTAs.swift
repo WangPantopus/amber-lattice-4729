@@ -41,6 +41,7 @@ public struct FABCreateCTA: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(Circle())
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Create")
@@ -50,7 +51,8 @@ public struct FABCreateCTA: View {
                 sheetVisible = false
                 onSelect(id)
             }
-            .presentationDetents([.fraction(0.35), .medium])
+            .presentationDetentsFittingContentOnIPad([.fraction(0.35), .medium])
+            .dismissesOnEscape()
         }
     }
 }
@@ -81,6 +83,7 @@ private struct FABSheet: View {
                     .frame(minHeight: 56)
                     .padding(.horizontal, Spacing.s3)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.title)

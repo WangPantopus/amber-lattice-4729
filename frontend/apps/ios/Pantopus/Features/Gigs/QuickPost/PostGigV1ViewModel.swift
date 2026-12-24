@@ -411,8 +411,10 @@ public final class PostGigV1ViewModel {
         state.form.photos.contains { $0.status == .uploading }
     }
 
-    public var isPostEnabled: Bool {
-        canAttemptSubmit && (state.form.hasAnyInput || !state.validationErrors.isEmpty)
+    /// Something is in the form that closing would lose: also while a photo is on its way up, or after a save that failed.
+    /// Not while the task is being saved: the save goes on when the form closes.
+    public var hasUnsavedInput: Bool {
+        !state.isSubmitting && (state.form.hasAnyInput || !state.validationErrors.isEmpty)
     }
 
     public var canAttemptSubmit: Bool {
@@ -564,12 +566,7 @@ public final class PostGigV1ViewModel {
         guard let photo = state.form.photos.first(where: { $0.id == photoId }) else { return }
         do {
             let response = try await uploader.uploadFile(
-                MultipartFile(
-                    fieldName: "file",
-                    filename: "gig-\(photoId.prefix(6)).jpg",
-                    mimeType: "image/jpeg",
-                    data: photo.imageData
-                ),
+                .photo(photo.imageData, name: "gig-\(photoId.prefix(6))"),
                 formFields: ["file_type": "gig_photo"]
             )
             guard let index = state.form.photos.firstIndex(where: { $0.id == photoId }) else { return }

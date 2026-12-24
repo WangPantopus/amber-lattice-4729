@@ -41,6 +41,8 @@ struct ActivityHubStartButtons: View {
             }
             .padding(.horizontal, Spacing.s4)
             .frame(maxWidth: 560)
+            // On the side of the half-folded Duo's crease the note above them takes.
+            .besideFold()
             .frame(maxWidth: .infinity)
         }
     }

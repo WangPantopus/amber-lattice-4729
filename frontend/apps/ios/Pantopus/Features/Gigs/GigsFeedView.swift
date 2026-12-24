@@ -8,6 +8,11 @@
 //  Phase 1 adds the radius-suggestion banner, the realtime "new tasks"
 //  pill, dismiss/hide undo toasts, and the sectioned browse frame.
 //
+//  On an iPad and the open iPhone Duo the feed takes the window's width: its
+//  search, chips and filters stand in two rows over it, the sections are
+//  grids of cards, and the list has the opened task beside it
+//  (`GigsFeedBesideDetail`).
+//
 
 // swiftlint:disable file_length type_body_length
 
@@ -17,6 +22,21 @@ import SwiftUI
 public struct GigsFeedView: View {
     @State private var viewModel: GigsFeedViewModel
     @State private var showFilterSheet = false
+    /// What the filter sheet was left with while the open task holds a question that wasn't sent: asked about once the
+    /// sheet is gone, since both can't be up at once.
+    @State private var pickedFilters: GigFilterCriteria?
+    /// The room the bars over the feed are offered, and the Duo's fold where it runs down them.
+    @State private var barsWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    /// The task open beside the list on a big screen, or over it once the screen got narrow.
+    @State private var openedItem = BesideForm<OpenedFeedItem>()
+    @State private var opensBeside = false
+    /// How many of the list's cards lie side by side, for the arrow keys.
+    @State private var rowsAcross = 1
+    /// Where a tap was going while a question typed in the open task wasn't sent.
+    @State private var leaving: (@MainActor () -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.appSceneID) private var sceneID
     private let onOpenGig: @MainActor (String) -> Void
     private let onCompose: @MainActor (GigsCategory) -> Void
     private let onOpenMap: @MainActor (GigsCategory) -> Void
@@ -27,6 +47,7 @@ public struct GigsFeedView: View {
     private let onOpenSupportTrain: @MainActor (String) -> Void
     private let onOpenMyTasks: (@MainActor () -> Void)?
     private let onOpenMySupportTrains: (@MainActor () -> Void)?
+    private var backAnswersEscape = false
 
     /// Two inits instead of a single `viewModel: GigsFeedViewModel =
     /// GigsFeedViewModel()` default: the Xcode 16.4 / Swift 6.1.2 compiler
@@ -84,26 +105,37 @@ public struct GigsFeedView: View {
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: Spacing.s0) {
                 topBar
-                searchBar
-                scopeChipRow
-                quickLinksRow
-                categoryChipRow
-                sortFilterRow
-                if let suggestion = viewModel.radiusSuggestion {
-                    radiusSuggestionBanner(suggestion)
+                // The list's own bars go with it while the open task covers it.
+                bars
+                    .frame(height: isListCovered ? 0 : nil, alignment: .top)
+                    .opacity(isListCovered ? 0 : 1)
+                    .allowsHitTesting(!isListCovered)
+                    .accessibilityHidden(isListCovered)
+                if let suggestion = viewModel.radiusSuggestion, !isListCovered {
+                    notice(radiusSuggestionBanner(suggestion))
                 }
-                if viewModel.showsDraftBanner {
-                    draftBanner
+                if viewModel.showsDraftBanner, !isListCovered {
+                    notice(draftBanner)
                 }
                 content
-                    .overlay(alignment: .top) { newTasksBanner }
             }
             .background(Theme.Color.appBg)
-            FeedComposeFAB(accessibilityLabel: "Post a task") {
-                onCompose(viewModel.activeCategory)
-            }
-            .padding(.trailing, Spacing.s4)
-            .padding(.bottom, Spacing.s10)
+            // The list on a big screen has the button in its own corner, beside the open task.
+            if !showsListOnBigScreen { postButton }
+        }
+        // The sections' cards and a task beside the list take the window's width, not the reading column's.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
+        .asksBeforeDiscarding($openedItem, replacesBack: false) {
+            openedItem.close()
+            leaving?()
+            leaving = nil
+        }
+        .swipeBackDisabled(openedItem.hasChanges)
+        // A page pushed over the feed keeps its own keys, and Esc leaves a text box first.
+        .closesOnEscape(enabled: backAnswersEscape && onBack != nil && !TextEditingState.shared.isEditing(in: sceneID)) {
+            if let onBack { leaveTask(onBack) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task {
@@ -111,10 +143,13 @@ public struct GigsFeedView: View {
             viewModel.startRealtime()
         }
         .onDisappear { viewModel.stopRealtime() }
-        .sheet(isPresented: $showFilterSheet) {
+        .sheet(isPresented: $showFilterSheet, onDismiss: applyPickedFilters) {
             GigFilterSheet(
                 criteria: viewModel.filters,
-                onApply: { criteria in Task { await viewModel.applyFilters(criteria) } },
+                // Nothing typed, always so on a phone: read at once.
+                onApply: { criteria in
+                    if openedItem.hasChanges { pickedFilters = criteria } else { Task { await viewModel.applyFilters(criteria) } }
+                },
                 onClose: { showFilterSheet = false },
                 onSaveSearch: { criteria in
                     // Close first so the feed's toast overlay is visible.
@@ -123,9 +158,79 @@ public struct GigsFeedView: View {
                 }
             )
         }
-        .overlay(alignment: .bottom) { undoOverlay }
-        .overlay(alignment: .bottom) { toastOverlay }
+        .overlay(alignment: .bottom) { if !showsListOnBigScreen { undoOverlay } }
+        .overlay(alignment: .bottom) { if !showsListOnBigScreen { toastOverlay } }
         .accessibilityIdentifier("gigsFeed")
+        .offersKeys(
+            search: AppCommandAction(title: "Search Gigs") { onOpenSearch() },
+            create: AppCommandAction(title: "Post a Task") { onCompose(viewModel.activeCategory) }
+        )
+    }
+
+    /// For the feed opened over a tab: Esc does what its Back does.
+    func closingOnEscape() -> Self {
+        var feed = self
+        feed.backAnswersEscape = true
+        return feed
+    }
+
+    // MARK: - The task open beside the list
+
+    /// Goes on at once, or first asks about a question typed in the open task and not sent.
+    private func leaveTask(_ go: @escaping @MainActor () -> Void) {
+        leaving = go
+        guard openedItem.canLeave() else { return }
+        leaving = nil
+        go()
+    }
+
+    /// The filter sheet is gone: the picked filters may put the sections in the list's place, and the open task with it.
+    private func applyPickedFilters() {
+        guard let picked = pickedFilters else { return }
+        pickedFilters = nil
+        leaveTask { Task { await viewModel.applyFilters(picked) } }
+    }
+
+    private var isListCovered: Bool {
+        showsListOnBigScreen && openedItem.item != nil && !opensBeside
+    }
+
+    // MARK: - The bars over the feed
+
+    /// The search with the scope chips after it, and the categories with sort and filters after them, instead of a
+    /// phone's five rows, which would leave the feed half a Duo's height.
+    private var barsInRows: Bool {
+        FoldClearRowRoom.fits(width: barsWidth, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    private var bars: some View {
+        VStack(spacing: Spacing.s0) {
+            FoldClearRow(inRow: barsInRows, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
+                searchBar
+            } trailing: {
+                scopeChipRow
+            }
+            if !barsInRows {
+                quickLinksRow
+            }
+            FoldClearRow(inRow: barsInRows, hinge: hinge, hugsTrailing: true) {
+                categoryChipRow
+            } trailing: {
+                sortFilterRow
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barsWidth = $0 }
+        .readsPlaceHinge($hinge)
+    }
+
+    /// A notice under the bars: on a big screen no wider than keeps its button near its words, on one side of the Duo's
+    /// fold.
+    private func notice(_ banner: some View) -> some View {
+        let widest = WideLayout.isBigScreen ? hinge?.minX ?? FoldClearRowRoom.widestSearch : nil
+        return banner
+            .frame(maxWidth: widest)
+            .frame(maxWidth: widest == nil ? nil : .infinity, alignment: .leading)
     }
 
     // MARK: - Radius suggestion banner (B)
@@ -147,6 +252,7 @@ public struct GigsFeedView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.radiusSuggestion.accept")
@@ -156,6 +262,7 @@ public struct GigsFeedView: View {
                 Icon(.x, size: 13, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
@@ -191,6 +298,7 @@ public struct GigsFeedView: View {
                     .foregroundStyle(Theme.Color.warning)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isPostingDraft)
@@ -203,6 +311,7 @@ public struct GigsFeedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.draftBanner.discard")
@@ -234,10 +343,14 @@ public struct GigsFeedView: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
                 .shadow(color: Theme.Color.primary600.opacity(0.30), radius: 6, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s2)
             .accessibilityIdentifier("gigsFeed.newTasksBanner")
+            // Half folded like a book, on one side of the Duo's fold.
+            .frame(maxWidth: .infinity)
+            .besideFold()
         }
     }
 
@@ -264,6 +377,7 @@ public struct GigsFeedView: View {
                         .underline()
                         .frame(minHeight: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigsFeed.undoButton")
@@ -281,6 +395,8 @@ public struct GigsFeedView: View {
                 viewModel.expireUndo(undo.id)
             }
             .accessibilityIdentifier("gigsFeed.undoToast")
+            .frame(maxWidth: .infinity)
+            .besideFold()
         }
     }
 
@@ -301,9 +417,11 @@ public struct GigsFeedView: View {
     private var topBar: some View {
         HStack(spacing: Spacing.s1) {
             if let onBack {
-                Button(action: onBack) {
+                Button { leaveTask(onBack) } label: {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .hitArea(horizontal: 4, vertical: 4)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -314,6 +432,10 @@ public struct GigsFeedView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
+            if barsInRows {
+                quickLinks
+                    .padding(.trailing, Spacing.s3)
+            }
             GigsViewModeToggle { onOpenMap(viewModel.activeCategory) }
         }
         .padding(.horizontal, Spacing.s4)
@@ -338,6 +460,7 @@ public struct GigsFeedView: View {
             .frame(height: 44)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -353,7 +476,7 @@ public struct GigsFeedView: View {
             ForEach(GigsFeedScope.allCases) { scope in
                 let active = viewModel.feedScope == scope
                 Button {
-                    Task { await viewModel.selectScope(scope) }
+                    leaveTask { Task { await viewModel.selectScope(scope) } }
                 } label: {
                     Text(scope.label)
                         .font(.system(size: 13, weight: .semibold))
@@ -366,6 +489,7 @@ public struct GigsFeedView: View {
                                 .stroke(active ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(active ? "\(scope.label), selected" : scope.label)
@@ -374,7 +498,8 @@ public struct GigsFeedView: View {
             Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
+        // Level with the search box where the two share a row.
+        .padding(.top, barsInRows ? Spacing.s1 : Spacing.s2)
         .accessibilityIdentifier("gigsFeed.scopeChips")
     }
 
@@ -382,33 +507,7 @@ public struct GigsFeedView: View {
     @ViewBuilder private var quickLinksRow: some View {
         if onOpenMyTasks != nil || onOpenMySupportTrains != nil {
             HStack(spacing: Spacing.s2) {
-                if let onOpenMyTasks {
-                    Button(action: onOpenMyTasks) {
-                        Text("My Tasks")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(Theme.Color.primaryInk)
-                            .frame(minHeight: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("gigsFeed.quickLink.myTasks")
-                }
-                if onOpenMyTasks != nil, onOpenMySupportTrains != nil {
-                    Text("·")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                }
-                if let onOpenMySupportTrains {
-                    Button(action: onOpenMySupportTrains) {
-                        Text("My Support Trains")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(Theme.Color.primaryInk)
-                            .frame(minHeight: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("gigsFeed.quickLink.mySupportTrains")
-                }
+                quickLinks
                 Spacer(minLength: Spacing.s0)
             }
             .padding(.horizontal, Spacing.s4)
@@ -416,11 +515,46 @@ public struct GigsFeedView: View {
         }
     }
 
+    /// The two links, under the scope chips or in the top bar of a big screen.
+    @ViewBuilder private var quickLinks: some View {
+        if let onOpenMyTasks {
+            Button(action: onOpenMyTasks) {
+                Text("My Tasks")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gigsFeed.quickLink.myTasks")
+        }
+        if onOpenMyTasks != nil, onOpenMySupportTrains != nil {
+            Text("·")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Color.appTextMuted)
+        }
+        if let onOpenMySupportTrains {
+            Button(action: onOpenMySupportTrains) {
+                Text("My Support Trains")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .lineLimit(1)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gigsFeed.quickLink.mySupportTrains")
+        }
+    }
+
     // MARK: - Category chip row
 
     private var categoryChipRow: some View {
         GigsCategoryChipRow(active: viewModel.activeCategory) { category in
-            Task { await viewModel.selectCategory(category) }
+            leaveTask { Task { await viewModel.selectCategory(category) } }
         }
     }
 
@@ -451,6 +585,7 @@ public struct GigsFeedView: View {
                             .foregroundStyle(Theme.Color.appTextStrong)
                         Icon(.chevronDown, size: 13, strokeWidth: 2.4, color: Theme.Color.appTextStrong)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigsSortMenu")
@@ -461,24 +596,78 @@ public struct GigsFeedView: View {
             }
         }
         .padding(.horizontal, Spacing.s4)
-        .padding(.bottom, Spacing.s2)
+        // Level with the categories where the two share a row.
+        .padding(.bottom, barsInRows ? Spacing.s0 : Spacing.s2)
     }
 
     // MARK: - Content frames
 
-    @ViewBuilder private var content: some View {
+    /// The list, not the sections, on a device that may have a big screen: the opened task stands beside it.
+    private var showsListOnBigScreen: Bool {
+        guard WideLayout.mayBeBigScreen else { return false }
         switch viewModel.state {
-        case .loading: loadingFrame
-        case let .empty(empty): emptyFrame(empty)
-        case .loaded: populatedFrame(viewModel.feedRows)
-        case let .browse(browse): browseFrame(browse)
-        case let .error(message): errorFrame(message: message)
+        case .browse: return false
+        case .loading: return !viewModel.isBrowseMode
+        case .loaded, .empty, .error: return true
         }
+    }
+
+    @ViewBuilder private var content: some View {
+        if showsListOnBigScreen {
+            GigsFeedBesideDetail(
+                viewModel: viewModel,
+                onOpenGig: onOpenGig,
+                onOpenSupportTrain: onOpenSupportTrain,
+                beside: $openedItem,
+                isBeside: $opensBeside
+            ) { opener in
+                feed(opener)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // In the list's own corner: never over the open task's buttons.
+                    .overlay(alignment: .bottomTrailing) { postButton }
+                    // What the list has to say stays over it, the button too, and off the open task's buttons.
+                    .overlay(alignment: .bottom) { undoOverlay }
+                    .overlay(alignment: .bottom) { toastOverlay }
+            }
+        } else {
+            feed(nil)
+        }
+    }
+
+    private var postButton: some View {
+        FeedComposeFAB(accessibilityLabel: "Post a task") { onCompose(viewModel.activeCategory) }
+            .padding(.trailing, Spacing.s4)
+            .padding(.bottom, Spacing.s10)
+    }
+
+    /// `opener`: how a row opens on a big screen; nil on phones, where it pushes.
+    private func feed(_ opener: GigsFeedRowOpener?) -> some View {
+        Group {
+            switch viewModel.state {
+            case .loading: loadingFrame
+            case let .empty(empty): emptyFrame(empty)
+            case .loaded: populatedFrame(viewModel.feedRows, opener: opener)
+            case let .browse(browse): browseFrame(browse)
+            case let .error(message): errorFrame(message: message)
+            }
+        }
+        .overlay(alignment: .top) { newTasksBanner }
     }
 
     @ViewBuilder private var loadingFrame: some View {
         if viewModel.isBrowseMode {
             GigsBrowseSkeleton()
+        } else if WideLayout.mayBeBigScreen {
+            ScrollView {
+                FoldClearGrid(phone: 1, minimum: Self.narrowestRow, spacing: Spacing.s2) {
+                    ForEach(0..<(WideLayout.isBigScreen ? 6 : 4), id: \.self) { index in
+                        FeedSkeletonCard(withTitle: index == 1)
+                    }
+                }
+                .padding(.horizontal, GigsFeedMargin.cards)
+                .padding(.vertical, Spacing.s3)
+            }
+            .accessibilityIdentifier("gigsFeedLoading")
         } else {
             ScrollView {
                 VStack(spacing: Spacing.s2) {
@@ -512,7 +701,6 @@ public struct GigsFeedView: View {
 
     private func emptyFrame(_ empty: GigsFeedEmpty) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.briefcase, size: 32, strokeWidth: 1.8, color: Theme.Color.primaryInk)
                 .frame(width: 72, height: 72)
                 .background(Theme.Color.primary50)
@@ -547,15 +735,16 @@ public struct GigsFeedView: View {
                 .frame(height: 44)
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsEmptyPostTask")
             radiusHint(empty.radiusMiles)
                 .padding(.top, Spacing.s4)
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, the button keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
         .accessibilityIdentifier("gigsFeedEmpty")
     }
 
@@ -591,40 +780,71 @@ public struct GigsFeedView: View {
         return String(format: "%.1f mi", miles)
     }
 
-    private func populatedFrame(_ rows: [GigsFeedRow]) -> some View {
+    /// The narrowest a row's card gets where the list has room for two across (the Duo held upright, half an iPad): a
+    /// phone's card, nearly. A list with a task beside it is narrower than two of them.
+    private static let narrowestRow: CGFloat = 300
+
+    private func populatedFrame(_ rows: [GigsFeedRow], opener: GigsFeedRowOpener?) -> some View {
         ScrollView {
-            LazyVStack(spacing: Spacing.s2) {
-                ForEach(rows) { row in
-                    switch row {
-                    case let .gig(content, _):
-                        Button {
-                            onOpenGig(content.id)
-                        } label: {
-                            GigRow(content: content)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { rowMenu(content) }
-                        .accessibilityIdentifier("gigsRow_\(content.id)")
-                    case let .supportTrain(content, _):
-                        Button {
-                            onOpenSupportTrain(content.id)
-                        } label: {
-                            SupportTrainFeedRow(content: content)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("gigsSupportTrainRow_\(content.id)")
+            if let opener {
+                FoldClearGrid(phone: 1, minimum: Self.narrowestRow, spacing: Spacing.s2, cardsAcross: $rowsAcross) {
+                    ForEach(rows) { row in
+                        feedRow(row, opener: opener)
+                            .listKeyHighlight(row.id, cornerRadius: Radii.xl)
+                            // As the last one shows, so ↓ goes on into the next page.
+                            .onAppear { if row.id == rows.last?.id { Task { await viewModel.loadMore() } } }
+                    }
+                    if viewModel.hasMore {
+                        loadMoreFooter
                     }
                 }
-                if viewModel.hasMore {
-                    loadMoreFooter
+                .padding(.horizontal, GigsFeedMargin.cards)
+                .padding(.top, Spacing.s1)
+                .padding(.bottom, 110 + Spacing.s2)
+            } else {
+                LazyVStack(spacing: Spacing.s2) {
+                    ForEach(rows) { row in
+                        feedRow(row, opener: nil)
+                    }
+                    if viewModel.hasMore {
+                        loadMoreFooter
+                    }
+                    Spacer(minLength: 110)
                 }
-                Spacer(minLength: 110)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.top, Spacing.s1)
             }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s1)
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("gigsFeedList")
+        .listKeys(rows, across: rowsAcross, opened: opener?.openedRowID) { opener?.open(OpenedFeedItem($0)) }
+    }
+
+    @ViewBuilder private func feedRow(_ row: GigsFeedRow, opener: GigsFeedRowOpener?) -> some View {
+        let isOpen = opener?.isOpen(row) == true
+        switch row {
+        case let .gig(content, _):
+            Button {
+                if let opener { opener.open(OpenedFeedItem(row)) } else { onOpenGig(content.id) }
+            } label: {
+                GigRow(content: content, fillsHeight: opener != nil)
+                    .modifier(OpenedRowOutline(isOpen: isOpen, color: content.category.color))
+            }
+            .buttonStyle(.plain)
+            .contextMenu { rowMenu(content) }
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            .accessibilityIdentifier("gigsRow_\(content.id)")
+        case let .supportTrain(content, _):
+            Button {
+                if let opener { opener.open(OpenedFeedItem(row)) } else { onOpenSupportTrain(content.id) }
+            } label: {
+                SupportTrainFeedRow(content: content, fillsHeight: opener != nil)
+                    .modifier(OpenedRowOutline(isOpen: isOpen, color: Theme.Color.primary600))
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            .accessibilityIdentifier("gigsSupportTrainRow_\(content.id)")
+        }
     }
 
     /// Infinite-scroll footer. Appearing at the bottom of the list kicks
@@ -663,7 +883,6 @@ public struct GigsFeedView: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load Gigs")
                 .font(.system(size: 18, weight: .bold))
@@ -682,13 +901,14 @@ public struct GigsFeedView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeedRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, the button keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
         .accessibilityIdentifier("gigsFeedError")
     }
 }
@@ -698,6 +918,8 @@ public struct GigsFeedView: View {
 /// right-aligned distance. Reused by the Gig Search results list.
 struct GigRow: View {
     let content: GigCardContent
+    /// As tall as its row of a grid, the price at the foot (a big screen's sections). A list's row is as tall as its words.
+    var fillsHeight = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -719,11 +941,14 @@ struct GigRow: View {
                 .foregroundStyle(Theme.Color.appText)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                // Beside words that take what a grid's row has left, a title of two lines would be given one.
+                .fixedSize(horizontal: false, vertical: true)
             Text(content.body)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
             HStack(spacing: 10) {
                 Text(content.price)
                     .font(.system(size: 14, weight: .bold))
@@ -748,7 +973,7 @@ struct GigRow: View {
             .padding(.top, 6)
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .leading)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
@@ -762,6 +987,8 @@ struct GigRow: View {
 /// Mirrors RN `components/gig-browse/SupportTrainRow.tsx`.
 struct SupportTrainFeedRow: View {
     let content: SupportTrainRowContent
+    /// As tall as its row of a grid (`GigRow.fillsHeight`).
+    var fillsHeight = false
 
     var body: some View {
         HStack(spacing: Spacing.s3) {
@@ -799,13 +1026,39 @@ struct SupportTrainFeedRow: View {
             Icon(.chevronRight, size: 16, strokeWidth: 2, color: Theme.Color.appTextMuted)
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .leading)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+    }
+}
+
+/// The row whose task is open beside the list, marked as the Tasks search marks its own, and the pointer's tint over any.
+private struct OpenedRowOutline: ViewModifier {
+    let isOpen: Bool
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isOpen {
+                    RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                        .strokeBorder(color, lineWidth: 2)
+                }
+            }
+            .pointerCardHover(cornerRadius: Radii.xl)
+    }
+}
+
+/// The room beside the feed's cards.
+@MainActor
+enum GigsFeedMargin {
+    /// The bars' own margin on a big screen, so the cards line up under them; a phone's cards run a little wider.
+    static var cards: CGFloat {
+        WideLayout.isBigScreen ? Spacing.s4 : Spacing.s3
     }
 }
 
@@ -837,6 +1090,7 @@ private struct GigsFilterButton: View {
                     .stroke(active ? Theme.Color.primary100 : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -885,6 +1139,8 @@ private struct GigsViewModeToggle: View {
             .frame(height: 32)
             .background(active ? Theme.Color.primarySolid : Color.clear)
             .clipShape(Capsule())
+            .pointerClickArea()
+            .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(active ? "\(label) view, selected" : "\(label) view")

@@ -40,6 +40,7 @@ struct FilterChipGroupControl: View {
                                 )
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -84,6 +85,7 @@ struct FilterSingleChipControl: View {
                                 )
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -123,6 +125,7 @@ struct FilterRadioControl: View {
                     .padding(.vertical, Spacing.s3)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(option.label)
@@ -185,6 +188,7 @@ struct FilterMultiSelectControl: View {
                     .padding(.vertical, Spacing.s3)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(option.label)

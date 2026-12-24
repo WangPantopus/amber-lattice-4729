@@ -42,6 +42,8 @@ public struct BookingPageManagementView: View {
             .sheet(item: $activeSheet, content: sheetBody)
             .fullScreenCover(item: $previewRequest) { request in
                 BookingPagePreviewView(owner: viewModel.owner, slug: request.slug)
+                    // A cover gets no reading column from the screen under it (iPhones: no change).
+                    .readableColumn()
             }
             .accessibilityIdentifier("bookingPageManagement.screen")
     }
@@ -72,8 +74,10 @@ public struct BookingPageManagementView: View {
             onClose: { dismiss() },
             onCommit: { Task { await viewModel.save() } },
             content: {
+                PillarHeaderChip(theme: viewModel.theme)
+                    .padding(.horizontal, Spacing.s4)
+                // The page's cards flow into two columns on a big screen (`FormShell`), as field groups do.
                 Group {
-                    PillarHeaderChip(theme: viewModel.theme)
                     BookingMgmtStatusCard(viewModel: viewModel)
                     BookingMgmtSlugCard(viewModel: viewModel)
                     BookingMgmtHeaderCard(viewModel: viewModel)
@@ -81,6 +85,10 @@ public struct BookingPageManagementView: View {
                     BookingMgmtCopyCard(viewModel: viewModel)
                     BookingMgmtVisibilityCard(viewModel: viewModel)
                     linksCard
+                }
+                .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
+                Group {
                     BookingMgmtFooterButtons(
                         disabled: viewModel.isDraft,
                         onCopy: { BookingLinkActions.copy(viewModel.shareURL) },
@@ -94,9 +102,10 @@ public struct BookingPageManagementView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .livePreview { BookingMgmtLivePreview(viewModel: viewModel) }
         .overlay(alignment: .bottom) {
             if viewModel.showSavedToast {
-                BookingMgmtSavedToast().padding(.bottom, Spacing.s16)
+                BookingMgmtSavedToast().padding(.bottom, Spacing.s16).besideFold()
             }
         }
     }
@@ -150,8 +159,7 @@ public struct BookingPageManagementView: View {
                 onRegenerate: { Task { await viewModel.regenerateLink() } },
                 onTurnOnPage: viewModel.isAcceptingBookings ? nil : { Task { await viewModel.turnOnPage() } }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 
@@ -291,19 +299,69 @@ private struct BookingMgmtSlugCard: View {
     }
 }
 
+/// The page as visitors will see it with the edits so far, beside the form on a big screen.
+private struct BookingMgmtLivePreview: View {
+    let viewModel: BookingPageManagementViewModel
+
+    private var isPaused: Bool {
+        viewModel.statusTone == .paused
+    }
+
+    var body: some View {
+        BookingPageLivePreview(
+            accent: viewModel.theme.accent,
+            accentBg: viewModel.theme.accentBg,
+            // As the page shows them once saved: without the spaces around them, and only spaces is nothing.
+            name: viewModel.titleText.trimmedOrNil ?? "Host",
+            avatarURL: viewModel.previewAvatarURL,
+            tagline: viewModel.taglineText.trimmedOrNil,
+            intro: viewModel.introText.trimmedOrNil,
+            link: viewModel.displaySlugURL,
+            services: isPaused ? [] : viewModel.previewServices,
+            facts: [LivePreviewFact(icon: statusIcon, text: viewModel.statusCopy)],
+            afterBooking: viewModel.confirmationText.trimmedOrNil,
+            placeholder: isPaused ? "This page isn't taking bookings right now." : "No services are visible yet."
+        )
+    }
+
+    private var statusIcon: PantopusIcon {
+        switch viewModel.statusTone {
+        case .live: .globe
+        case .paused: .pause
+        case .draft: .eyeOff
+        }
+    }
+}
+
 private struct BookingMgmtSuggestionChips: View {
     let suggestions: [String]
     let onTap: (String) -> Void
 
     var body: some View {
-        HStack(spacing: Spacing.s2) {
-            ForEach(suggestions, id: \.self) { suggestion in
-                BookingPillChip(title: suggestion, isSelected: false, mono: true) {
-                    onTap(suggestion)
-                }
-                .accessibilityIdentifier("bookingPageManagement.slugSuggestion")
+        if WideLayout.isBigScreen {
+            // A card a column wide may not hold three long handles in a row: they go one under the other there.
+            ViewThatFits(in: .horizontal) {
+                row
+                VStack(alignment: .leading, spacing: Spacing.s2) { chips }
             }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: Spacing.s2) {
+            chips
             Spacer(minLength: Spacing.s0)
+        }
+    }
+
+    private var chips: some View {
+        ForEach(suggestions, id: \.self) { suggestion in
+            BookingPillChip(title: suggestion, isSelected: false, mono: true) {
+                onTap(suggestion)
+            }
+            .accessibilityIdentifier("bookingPageManagement.slugSuggestion")
         }
     }
 }
@@ -559,6 +617,8 @@ private struct BookingMgmtFooterButton: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -590,16 +650,18 @@ private struct BookingMgmtSavedToast: View {
 
 private struct ManagementLoadingView: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                ForEach(0..<4, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 90, height: 11, cornerRadius: Radii.sm)
-                        Shimmer(height: 52, cornerRadius: Radii.lg)
+        SchedulingLivePreviewLoading {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 90, height: 11, cornerRadius: Radii.sm)
+                            Shimmer(height: 52, cornerRadius: Radii.lg)
+                        }
                     }
                 }
+                .padding(Spacing.s4)
             }
-            .padding(Spacing.s4)
         }
         .accessibilityIdentifier("bookingPageManagement.loading")
     }
@@ -624,7 +686,7 @@ private struct ManagementErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("bookingPageManagement.error")
     }

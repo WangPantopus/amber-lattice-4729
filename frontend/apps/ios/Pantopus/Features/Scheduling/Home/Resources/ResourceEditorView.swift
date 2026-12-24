@@ -33,14 +33,26 @@ struct ResourceEditorView: View {
                 case .loading:
                     loadingBody
                 case let .error(message):
-                    errorBody(message)
+                    // On a big screen they stand over the page (below).
+                    if !WideLayout.isBigScreen { errorBody(message) }
                 case .ready:
                     readyBody
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
+        // Couldn't load: on a big screen the words stand in the middle of the page, clear of the half-folded Duo's crease,
+        // as on the other pages of the home's calendar.
+        .overlay {
+            if WideLayout.isBigScreen, case let .error(message) = viewModel.loadState {
+                errorBody(message).centeredClearOfFold()
+            }
+        }
         .opacity(viewModel.isSaving ? 0.45 : 1)
-        .allowsHitTesting(!viewModel.isSaving)
+        .allowsHitTesting(!viewModel.isSaving && !viewModel.isDeleting)
+        // The question drawn over the form has the keys while it is up, and nobody has them while its answer is sent.
+        .keysRest(while: viewModel.showDeleteConfirm || viewModel.isDeleting)
         .overlay {
             if viewModel.isSaving {
                 savingOverlay
@@ -181,6 +193,8 @@ struct ResourceEditorView: View {
                         color: Theme.Color.appTextMuted
                     )
                 }
+                .marginRowPointer()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.resourceEditor.rulesDisclosure")
@@ -214,6 +228,8 @@ struct ResourceEditorView: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .padding(.horizontal, Spacing.s4)
+        // One of the form's groups like the others, so it takes its place in the form's two columns on a big screen.
+        .formColumnGroup()
     }
 
     private var hoursGroup: some View {
@@ -247,6 +263,9 @@ struct ResourceEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
+            .clickTakesAll()
+            .pointerHighlight()
+            .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -256,9 +275,11 @@ struct ResourceEditorView: View {
     // MARK: Loading / error
 
     private var loadingBody: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        // In two columns where the form's groups will be; elsewhere one under another.
+        WideColumns {
+            ForEach(0..<3, id: \.self) { index in
                 Shimmer(height: 96, cornerRadius: Radii.lg)
+                    .schedulingSection(index == 1 ? .trailing : .leading, order: index, spacing: Spacing.s3)
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -335,6 +356,8 @@ struct SelectChip: View {
                         .stroke(isOn ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerCardHover(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
@@ -342,7 +365,7 @@ struct SelectChip: View {
 }
 
 /// F10 "Add a photo" dashed-border row. View-only affordance — the image
-/// picker is deferred until a media-upload path exists for resources.
+/// picker is deferred until a media-upload path exists for resources, so it stays flat under the pointer.
 struct PhotoAddRow: View {
     var body: some View {
         Button {
@@ -397,6 +420,7 @@ struct MemberSelectRow: View {
                     SelectionCheck(isOn: isOn)
                 }
                 .padding(.vertical, Spacing.s2)
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
@@ -478,6 +502,7 @@ struct ResourceDeleteDialog: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Theme.Color.errorSolid)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.resourceEditor.deleteConfirm")
@@ -495,6 +520,7 @@ struct ResourceDeleteDialog: View {
                                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.resourceEditor.keepConfirm")
@@ -506,7 +532,9 @@ struct ResourceDeleteDialog: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .shadow(color: Color.black.opacity(0.12), radius: 24, y: 8)
             .padding(.horizontal, Spacing.s5)
+            .centeredClearOfFold()
         }
+        .closesOnEscape("Keep") { isPresented = false }
         .accessibilityElement(children: .contain)
     }
 }
@@ -544,12 +572,14 @@ struct CounterRow: View {
             Spacer()
             HStack(spacing: 0) {
                 stepButton(icon: .minus) { value = max(range.lowerBound, value - step) }
+                    .hoverEffectDisabled(value <= range.lowerBound)
                 Text("\(value) \(unit)")
                     .font(.system(size: 13, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
                     .frame(minWidth: 56)
                 stepButton(icon: .plus) { value = min(range.upperBound, value + step) }
+                    .hoverEffectDisabled(value >= range.upperBound)
             }
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
@@ -563,6 +593,9 @@ struct CounterRow: View {
         Button(action: action) {
             Icon(icon, size: 14, color: Theme.Color.appTextStrong)
                 .frame(width: 32, height: 34)
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 6, vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(icon == .plus ? "Increase \(label)" : "Decrease \(label)")
@@ -588,6 +621,8 @@ struct WeekdayPicker: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .background(isOn ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.dayName(index))

@@ -121,6 +121,8 @@ struct SavedPlaceRootView: View {
             Color.clear.frame(height: 0).background(Theme.Color.appBg.ignoresSafeArea(edges: .top))
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The facts sit in two columns where both fit, the open iPhone Duo held sideways included.
+        .placeColumnsWiden()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
@@ -141,9 +143,11 @@ struct SavedPlaceRootView: View {
                 Icon(.menu, size: 20, color: Theme.Color.appText)
                     .frame(width: Spacing.s12, height: Spacing.s12)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")
+            .menuButtonHint()
             .accessibilityIdentifier("place.menu")
             .guidanceAnchor(.tipMenu)
             VStack(alignment: .leading, spacing: 5) {
@@ -173,9 +177,11 @@ struct SavedPlaceRootView: View {
         .topBarSpansWindow()
     }
 
-    /// The one next step: make the saved address their Home.
+    /// The one next step: make the saved address their Home. On a wide screen the buttons sit beside the words, so they
+    /// don't run across the window. Each part has the card's side padding, not the card, so its columns are the facts'
+    /// columns: they split at the same width, on the same side of the open iPhone Duo's fold.
     private var nextStep: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        PlaceColumns {
             HStack(alignment: .top, spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -195,17 +201,26 @@ struct SavedPlaceRootView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            PrimaryButton(title: "Set up this Home") { onSetUpHome() }
-                .accessibilityIdentifier("place.savedRoot.setUp")
-            Button(action: onLookUpAddress) {
-                Text("Look up a different address")
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.s4)
+            .placeColumn(.leading, order: 0)
+            VStack(spacing: Spacing.s3) {
+                PrimaryButton(title: "Set up this Home") { onSetUpHome() }
+                    .accessibilityIdentifier("place.savedRoot.setUp")
+                Button(action: onLookUpAddress) {
+                    Text("Look up a different address")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("place.savedRoot.lookUp")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("place.savedRoot.lookUp")
+            .modifier(PlaceColumnGap(oneColumn: Spacing.s3, twoColumns: 0))
+            .padding(.horizontal, Spacing.s4)
+            .placeColumn(.trailing, order: 1)
             HStack(spacing: 6) {
                 Icon(.shieldCheck, size: 14, strokeWidth: 2.25, color: Theme.Color.home)
                 Text("Saved privately. Only you can see it.")
@@ -213,9 +228,14 @@ struct SavedPlaceRootView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .accessibilityElement(children: .combine)
+            .padding(.top, Spacing.s3)
+            .padding(.horizontal, Spacing.s4)
+            .placeColumn(.leading, order: 2)
         }
-        .padding(Spacing.s4)
+        .padding(.vertical, Spacing.s4)
         .placeCard()
+        // One place in VoiceOver's order: its parts and the facts' sections below count from the same number.
+        .modifier(PlaceSectionsReadTogether())
     }
 
     /// The facts, in the server's order; a glance row's tap scrolls to its card.

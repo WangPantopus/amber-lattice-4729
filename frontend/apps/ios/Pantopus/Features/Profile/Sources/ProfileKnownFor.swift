@@ -176,8 +176,7 @@ struct ProfileKnownForScreen: View {
                     intro
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 140, cornerRadius: 20)
-                        Shimmer(height: 140, cornerRadius: 20)
+                        ProfileCardColumns(items: [0, 1], id: \.self) { _ in Shimmer(height: 140, cornerRadius: 20) }
                     case .failed:
                         VStack(spacing: Spacing.s3) {
                             Text("Couldn't open the lines.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
@@ -204,6 +203,7 @@ struct ProfileKnownForScreen: View {
                     Button("Close", action: onClose).accessibilityIdentifier("profileKnownForClose")
                 }
             }
+            .closesOnEscape(enabled: model.working == nil, perform: onClose)
             .navigationDestination(for: ProfileKnownForRoute.self) { _ in
                 ProfileWriteLineView(model: model)
             }
@@ -228,6 +228,8 @@ struct ProfileKnownForScreen: View {
             .scaledFont(15)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
+            // As wide as words read well in a page-wide sheet.
+            .frame(maxWidth: 680, alignment: .leading)
         }
         .padding(.horizontal, Spacing.s1)
     }
@@ -240,7 +242,7 @@ struct ProfileKnownForScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Spacing.s1)
         } else {
-            ForEach(model.lines) { line in
+            ProfileCardColumns(items: model.lines, id: \.id) { line in
                 ProfileKnownForLineCard(line: line, onOpenTied: line.tiedLink.map { link in { onOpenLink(link) } }) {
                     if model.isOwner {
                         ProfileLineChoices(
@@ -333,6 +335,7 @@ struct ProfileKnownForLineCard<Actions: View>: View {
             if let onOpenTied {
                 Button(action: onOpenTied) { box }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: 12)
                     .accessibilityAddTraits(.isButton)
             } else {
                 box
@@ -447,6 +450,7 @@ struct ProfileTakeBackRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(working)
             .accessibilityIdentifier("profileLineTakeBack")
             Spacer(minLength: 0)

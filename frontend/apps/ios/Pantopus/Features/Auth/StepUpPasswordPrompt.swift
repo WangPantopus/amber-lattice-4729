@@ -37,7 +37,7 @@ final class StepUpPasswordPrompter {
     /// Ask for the password. Returns `nil` when the user cancels, when a
     /// prompt is already up, or when there is no scene to host the sheet.
     func ask(purpose: StepUpPurpose) async -> String? {
-        guard continuation == nil, let scene = Self.hostScene() else { return nil }
+        guard continuation == nil, let scene = AppScenes.current else { return nil }
         return await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
             self.continuation = continuation
             let host = UIHostingController(
@@ -66,11 +66,6 @@ final class StepUpPasswordPrompter {
         window = nil
         pending?.resume(returning: password)
     }
-
-    private static func hostScene() -> UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    }
 }
 
 /// The password sheet. Copy per purpose mirrors Android
@@ -83,6 +78,8 @@ struct StepUpPasswordSheet: View {
     @State private var password = ""
     @State private var isVisible = false
     @FocusState private var isFocused: Bool
+    /// The card's widest, at the default text size: a phone card's width. It grows with larger text.
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 420
 
     var body: some View {
         ZStack {
@@ -90,13 +87,14 @@ struct StepUpPasswordSheet: View {
                 .ignoresSafeArea()
                 .onTapGesture { onCancel() }
                 .accessibilityHidden(true)
-            VStack(spacing: Spacing.s0) {
-                Spacer(minLength: Spacing.s0)
-                card
-                    .padding(.horizontal, Spacing.s5)
-                Spacer(minLength: Spacing.s0)
-            }
+            // A card, not a strip across a big window: on an iPad or the open iPhone Duo it keeps a phone card's width,
+            // and while the Duo is half folded it sits beside the fold. Phones are narrower than the cap, as before.
+            card
+                .frame(maxWidth: cardWidth)
+                .padding(.horizontal, Spacing.s5)
+                .centeredClearOfFold()
         }
+        .mailClosesOnEscape("Cancel", dropsWords: !password.isEmpty, perform: onCancel)
         .accessibilityIdentifier("auth.stepUp.passwordSheet")
         // The prompt has a window of its own: a tap on the card outside the password closes the keyboard there too.
         .dismissesKeyboardOnTapOutside()

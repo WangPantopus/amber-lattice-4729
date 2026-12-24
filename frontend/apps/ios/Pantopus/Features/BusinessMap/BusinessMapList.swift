@@ -18,8 +18,9 @@ struct BusinessMapListContent: View {
     let actions: BusinessMapActions
     let onPick: (BusinessMapCardTarget) -> Void
     let onClearFilters: () -> Void
+    let onSuggest: () -> Void
+    /// "Invite a business" shares. The empty state its share hangs on stays meanwhile, whatever the map reads.
     @State private var inviting = false
-    @State private var suggesting = false
 
     var body: some View {
         ScrollView {
@@ -39,16 +40,8 @@ struct BusinessMapListContent: View {
         .scrollDismissesKeyboard(.immediately)
         // A card opens at its top, and back from it the list starts at its own (each its own scroll view).
         .id(card?.id ?? "list")
-        .sheet(isPresented: $inviting) {
-            if let text = BusinessMapOpen.inviteText(name: "") {
-                SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
-            }
-        }
-        .sheet(isPresented: $suggesting) {
-            BusinessMapSuggestSheet(initialName: list.searched, near: map.regionCenter)
-                .presentationDetents([.large])
-        }
         .accessibilityIdentifier("businessMap.list")
+        .listKeys(keyRows, isOn: card == nil) { $0.open() }
     }
 
     @ViewBuilder
@@ -100,11 +93,9 @@ struct BusinessMapListContent: View {
             .padding(.top, Spacing.s6)
         } else {
             ForEach(list.items) { item in
-                BusinessItemRow(item: item) {
-                    BusinessPageOpenSource.mark(.search, businessKey: item.business.id)
-                    if item.match.isOrderable, item.match.inStock { StorefrontOpening.want(.item(item.id), businessId: item.business.id) }
-                    actions.openBusiness(item.business.id)
-                }
+                BusinessItemRow(item: item) { open(item) }
+                    .listKeyHighlight(item.id, cornerRadius: 0)
+                    .onAppear { if item.id == list.items.last?.id { list.loadMore() } }
             }
             if list.failed {
                 retryRow
@@ -115,23 +106,23 @@ struct BusinessMapListContent: View {
     }
 
     @ViewBuilder private var businessesView: some View {
-        if !list.isSearching, map.mode == .zoomIn {
+        if !inviting, !list.isSearching, map.mode == .zoomIn {
             EmptyState(
                 icon: .search,
                 headline: "Zoom in to see businesses",
                 subcopy: "Move in on a town, or search for a kind or a name."
             )
             .padding(.top, Spacing.s6)
-        } else if !list.isSearching, map.mode == .cells {
+        } else if !inviting, !list.isSearching, map.mode == .cells {
             Text("Tap a circle to move in, or search for a kind or a name.")
                 .pulseFont(sized: 14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s2)
             ForEach(map.markers) { marker in row(.business(marker)) }
-        } else if isEmpty, list.loading || map.mode == .loading {
+        } else if !inviting, isEmpty, list.loading || map.mode == .loading {
             ForEach(0..<4, id: \.self) { _ in BusinessMapRowSkeleton() }
-        } else if isEmpty, list.failed {
+        } else if !inviting, isEmpty, list.failed {
             EmptyState(
                 icon: .wifiOff,
                 headline: "Couldn\u{2019}t load businesses",
@@ -139,7 +130,7 @@ struct BusinessMapListContent: View {
                 cta: .init(title: "Try again") { list.retry() }
             )
             .padding(.top, Spacing.s6)
-        } else if isEmpty {
+        } else if inviting || isEmpty {
             empty.padding(.top, Spacing.s6)
             suggestRow
         } else {
@@ -150,16 +141,23 @@ struct BusinessMapListContent: View {
             }
             if list.isSearching {
                 ForEach(list.results) { result in
-                    if let marker = map.markers.first(where: { $0.businessUserId == result.businessUserId }) {
-                        row(.business(marker))
-                    } else {
-                        BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                    Group {
+                        if let marker = marker(of: result) {
+                            row(.business(marker))
+                        } else {
+                            BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                                .listKeyHighlight(result.id, cornerRadius: 0)
+                        }
                     }
+                    .onAppear { if list.listings.isEmpty, result.id == list.results.last?.id { list.loadMore() } }
                 }
             } else {
                 ForEach(inView) { marker in row(.business(marker)) }
             }
-            ForEach(list.listings) { found in row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city) }
+            ForEach(list.listings) { found in
+                row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city)
+                    .onAppear { if found.id == list.listings.last?.id { list.loadMore() } }
+            }
             if list.failed {
                 retryRow
             } else if list.loading, list.listings.isEmpty {
@@ -180,10 +178,11 @@ struct BusinessMapListContent: View {
 
     /// Subtle footer CTA to suggest a missing storefront (business-catalog-v2 Step 6a).
     private var suggestRow: some View {
-        Button { suggesting = true } label: {
+        Button(action: onSuggest) {
             Text("Missing a local business? Suggest it")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
+                .pointerHighlightsWords()
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
                 .contentShape(Rectangle())
         }
@@ -199,6 +198,7 @@ struct BusinessMapListContent: View {
             Text("Couldn\u{2019}t load more businesses \u{00B7} Try again")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
+                .pointerHighlightsWords()
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
@@ -208,7 +208,7 @@ struct BusinessMapListContent: View {
     }
 
     /// Following the map, its Pantopus businesses are exactly the ones it holds (verified first), as its header counts them.
-    private var inView: [BusinessMapMarker] {
+    var inView: [BusinessMapMarker] {
         map.markers.sorted { $0.verified && !$1.verified }
     }
 
@@ -218,9 +218,17 @@ struct BusinessMapListContent: View {
     }
 
     private func row(_ target: BusinessMapCardTarget, servesArea: Bool = false, city: String? = nil) -> some View {
+        let id: String
         var matched: [MatchedCatalogItemDTO] = []
-        if case let .business(marker) = target { matched = list.matched(marker.businessUserId) }
+        switch target {
+        case let .business(marker):
+            id = marker.id
+            matched = list.matched(marker.businessUserId)
+        case let .listing(ref):
+            id = ref.id
+        }
         return BusinessMapRow(target: target, map: map, servesArea: servesArea, city: city, matched: matched) { onPick(target) }
+            .listKeyHighlight(id, cornerRadius: 0)
     }
 
     @ViewBuilder private var empty: some View {
@@ -238,6 +246,16 @@ struct BusinessMapListContent: View {
                 subcopy: "Know one nearby? Invite them to make their free page. Pantopus sends nothing.",
                 cta: .init(title: "Invite a business") { inviting = true }
             )
+            // Over the button, its last line: the share opens from there.
+            .overlay(alignment: .bottom) {
+                Color.clear
+                    .frame(height: 44)
+                    .allowsHitTesting(false)
+                    .systemShareSheet(isPresented: $inviting, detents: [.medium, .large]) {
+                        [BusinessMapOpen.inviteText(name: "")].compactMap { $0 }
+                    }
+                    .onDisappear { inviting = false }
+            }
         } else if !map.filters.isEmpty {
             EmptyState(
                 icon: .filter,
@@ -390,6 +408,7 @@ struct BusinessMapRow: View {
             .padding(.vertical, 10)
             .frame(minHeight: 60)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

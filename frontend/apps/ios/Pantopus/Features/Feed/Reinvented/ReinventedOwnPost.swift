@@ -28,6 +28,8 @@ final class ReinventedOwnPost {
         let id: String
         /// What to say; nil for a Moment, whose own line says it.
         let line: String?
+        /// The window whose Pulse shows it (`\.appSceneID`): the one it was posted from.
+        let sceneID: String?
     }
 
     private(set) var waiting: Waiting?
@@ -47,9 +49,17 @@ final class ReinventedOwnPost {
         moments.remove(id) != nil
     }
 
-    func wait(for id: String, line: String? = nil) {
+    func wait(for id: String, line: String? = nil, in sceneID: String?) {
         shownAt = nil
-        waiting = Waiting(id: id, line: line)
+        waiting = Waiting(id: id, line: line, sceneID: sceneID)
+    }
+
+    /// What Pulse in the window `sceneID` is to show: also what was for a window that has gone since.
+    func waiting(in sceneID: String?) -> Waiting? {
+        guard let waiting else { return nil }
+        if waiting.sceneID == sceneID { return waiting }
+        let hasGone = waiting.sceneID.flatMap(AppScenes.scene(withID:)) == nil
+        return hasGone ? AppScenes.shared.waiting(waiting, in: sceneID) : nil
     }
 
     /// Its row is on the screen.
@@ -65,27 +75,25 @@ final class ReinventedOwnPost {
     }
 }
 
-/// Whether the person has the tabs before them.
+/// Whether the person has the tabs before them, in one of the app's windows (`\.appSceneID`), or for nil in the one in use.
 @MainActor
 enum ReinventedFront {
-    private static var window: UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }?
-            .keyWindow
+    private static func window(_ sceneID: String?) -> UIWindow? {
+        let scene = sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
+        return scene?.activationState == .foregroundActive ? scene?.keyWindow : nil
     }
 
     /// The app is in front, and no sheet, cover or question is open in it, nor the side menu or the app's lock, which it
     /// draws itself.
-    static var isClear: Bool {
+    static func isClear(in sceneID: String?) -> Bool {
         guard !GuidanceCenter.shared.sideMenuOpen, !AppLockManager.shared.isLocked, !AppLockManager.shared.isPrompting else { return false }
-        guard let root = window?.rootViewController else { return false }
+        guard let root = window(sceneID)?.rootViewController else { return false }
         return root.presentedViewController == nil
     }
 
     /// A finger is on the screen.
-    static var isTouched: Bool {
-        guard let window else { return false }
+    static func isTouched(in sceneID: String?) -> Bool {
+        guard let window = window(sceneID) else { return false }
         var views: [UIView] = [window]
         while let view = views.popLast() {
             if view.gestureRecognizers?.contains(where: { $0.numberOfTouches >= 1 }) == true { return true }
@@ -94,8 +102,8 @@ enum ReinventedFront {
         return false
     }
 
-    static func wait() async {
-        while !Task.isCancelled, !isClear {
+    static func wait(in sceneID: String? = nil) async {
+        while !Task.isCancelled, !isClear(in: sceneID) {
             try? await Task.sleep(for: .milliseconds(150))
         }
     }
@@ -140,13 +148,14 @@ extension ReinventedPulseModel {
     /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
     /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
     /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
-    /// and there is no line.
-    func showPosted(_ created: PulsePostCreated) async -> String? {
+    /// and there is no line. `moves` is false in an app window it wasn't posted from: that one keeps its list.
+    func showPosted(_ created: PulsePostCreated, moves: Bool) async -> String? {
         let home = created.toConnections ? "close" : "around"
         guard reach != home else {
             await refresh()
             return nil
         }
+        guard moves else { return nil }
         Task { await pick(reach: home, miles: miles) }
         return Self.movedLine(created)
     }
@@ -169,6 +178,7 @@ struct ReinventedPostedNote: ViewModifier {
     @State private var note: String?
     @State private var own = ReinventedOwnPost.shared
     @State private var home = ReinventedHomePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
@@ -176,14 +186,15 @@ struct ReinventedPostedNote: ViewModifier {
                 guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else {
                     return readAgain(after: change.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange)
                 }
-                if created.fromPulse {
+                let moves = AppScenes.shared.takesLinks(in: sceneID)
+                if created.fromPulse, moves {
                     lead(with: created)
                 } else {
-                    Task { note = await pulse.showPosted(created) }
+                    Task { note = await pulse.showPosted(created, moves: moves) }
                 }
             }
-            .task(id: own.waiting) { await showOwn() }
-            .task(id: "\(home.offers)|\(busy)") { if !busy { await home.askWhenQuiet() } }
+            .task(id: own.waiting(in: sceneID)) { await showOwn() }
+            .task(id: "\(home.offers)|\(busy)") { if !busy { await home.askWhenQuiet(in: sceneID) } }
             .overlay(alignment: .bottom) {
                 if let note {
                     ToastView(message: ToastMessage(text: note, kind: .success))
@@ -208,14 +219,15 @@ struct ReinventedPostedNote: ViewModifier {
     private func lead(with created: PulsePostCreated) {
         let first = ReinventedOwnFirst(id: created.postId, reach: created.toConnections ? "close" : "around")
         let stays = !created.toConnections && pulse.reach == first.reach
-        own.wait(for: first.id, line: stays ? "Posted. People near you can see it." : ReinventedPulseModel.movedLine(created))
+        let line = stays ? "Posted. People near you can see it." : ReinventedPulseModel.movedLine(created)
+        own.wait(for: first.id, line: line, in: sceneID)
         Task { await pulse.lead(with: first) }
     }
 
     /// Once nothing is over Pulse and the list with the new row is here (or, without a connection, after a while).
     private func showOwn() async {
-        guard let waiting = own.waiting else { return }
-        await ReinventedFront.wait()
+        guard let waiting = own.waiting(in: sceneID) else { return }
+        await ReinventedFront.wait(in: sceneID)
         // The cover's own closing, and the read it was over.
         try? await Task.sleep(for: .milliseconds(350))
         for _ in 0..<50 where pulse.counting || pulse.load == .loading {

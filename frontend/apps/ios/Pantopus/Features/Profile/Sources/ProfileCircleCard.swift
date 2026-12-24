@@ -58,6 +58,7 @@ struct ProfileCircleCard: View {
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.primary600)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                 }
             }
             facesLayout {

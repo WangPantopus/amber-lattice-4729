@@ -20,6 +20,7 @@ struct BookingLimitsView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
@@ -60,14 +61,20 @@ struct BookingLimitsView: View {
                 // default 20pt rhythm is looser than the availability frames.
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     sheetOverline
-                    helper
-                    noticeRow
-                    windowRow
-                    dailyCapRow
-                    weeklyCapRow
-                    perPersonRow
-                    startTimesRow
+                    helper.overColumnsReadingWidth()
+                    // Where the form holds two phone-wide columns, the when rules sit beside the caps; elsewhere one
+                    // column in this order.
+                    WideColumns {
+                        noticeRow.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                        windowRow.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                        dailyCapRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                        weeklyCapRow.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        perPersonRow.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                        startTimesRow.schedulingSection(.leading, order: 5, spacing: Spacing.s3)
+                    }
                 }
+                // Design `Body` gutter — 12px, matching the availability cards.
+                .wideColumnsMargins(Spacing.s3)
             }
         )
     }
@@ -81,7 +88,6 @@ struct BookingLimitsView: View {
             .tracking(0.8)
             .foregroundStyle(viewModel.owner.theme.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s3)
             .accessibilityIdentifier("scheduling.bookingLimits.overline")
     }
 
@@ -90,7 +96,6 @@ struct BookingLimitsView: View {
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s3)
     }
 
     private var noticeRow: some View {
@@ -246,18 +251,18 @@ struct BookingLimitsView: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
-        // Design `Body` gutter — 12px, matching the availability cards.
-        .padding(.horizontal, Spacing.s3)
     }
 
+    /// The six rules in the form's columns: the caps on the right.
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<6, id: \.self) { _ in
+            WideColumns {
+                ForEach(0..<6, id: \.self) { index in
                     Shimmer(height: 64, cornerRadius: Radii.lg)
-                        .padding(.horizontal, Spacing.s3)
+                        .schedulingSection((2...4).contains(index) ? .trailing : .leading, order: index, spacing: Spacing.s3)
                 }
             }
+            .wideColumnsMargins(Spacing.s3)
             .padding(.vertical, Spacing.s4)
         }
     }

@@ -50,6 +50,7 @@ public struct SectionHeader: View {
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .accessibilityLabel(action.title)
                 .accessibilityHint("\(title) — tap to expand")
             }

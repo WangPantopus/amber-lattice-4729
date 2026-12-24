@@ -62,6 +62,16 @@ public struct TransactionalDetailShell: View {
     /// Glass chips drawn in their "on" state (a saved bookmark).
     private let activeGlassActions: Set<PantopusIcon>
     private let scrollFooter: AnyView?
+    /// The dialogs or share list a glass chip, or the dock's second button, opens (`buttonDialogs`).
+    private var glassDialogs: (@MainActor (PantopusIcon) -> AnyView?)?
+    private var secondaryDialogs: (@MainActor () -> AnyView)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.appSceneID) private var sceneID
+    /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
+    @State private var hinge: PlaceHinge?
+    /// The dock's height, kept clear at the foot of the side panel it sits on.
+    @State private var dockHeight: CGFloat = 0
 
     public init(
         state: ContentDetailState,
@@ -93,6 +103,18 @@ public struct TransactionalDetailShell: View {
         self.scrollFooter = AnyView(scrollFooter())
     }
 
+    /// What a glass chip and the dock's second button open, each on a clear view drawn behind its button: a share list
+    /// (`systemShareSheet`) or a dialog points at the view it is attached to on a big screen.
+    func buttonDialogs(
+        glass: (@MainActor (PantopusIcon) -> AnyView?)? = nil,
+        secondary: (@MainActor () -> AnyView)? = nil
+    ) -> Self {
+        var copy = self
+        copy.glassDialogs = glass
+        copy.secondaryDialogs = secondary
+        return copy
+    }
+
     public var body: some View {
         ZStack(alignment: .bottom) {
             switch state {
@@ -112,19 +134,10 @@ public struct TransactionalDetailShell: View {
     private var loadingFrame: some View {
         VStack(spacing: Spacing.s0) {
             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Shimmer(height: 200, cornerRadius: Radii.lg)
-                    Shimmer(width: 240, height: 20, cornerRadius: Radii.sm)
-                    Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        ForEach(0..<4, id: \.self) { _ in
-                            Shimmer(height: 14, cornerRadius: Radii.xs)
-                        }
-                    }
-                    .padding(.top, Spacing.s2)
-                }
-                .padding(Spacing.s4)
+            if WideLayout.mayBeBigScreen {
+                wideLoading
+            } else {
+                ScrollView { loadingItem }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -134,36 +147,125 @@ public struct TransactionalDetailShell: View {
         .accessibilityIdentifier("contentDetailLoading")
     }
 
+    private var loadingItem: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Shimmer(height: 200, cornerRadius: Radii.lg)
+            Shimmer(width: 240, height: 20, cornerRadius: Radii.sm)
+            Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                ForEach(0..<4, id: \.self) { _ in
+                    Shimmer(height: 14, cornerRadius: Radii.xs)
+                }
+            }
+            .padding(.top, Spacing.s2)
+        }
+        .padding(Spacing.s4)
+    }
+
+    /// The placeholders on an iPad or a Duo: where the loaded page will have its panel, the item's at its reading width and
+    /// the panel's beside them. Only a page about someone's item takes a message, so without one this is an invoice.
+    private var wideLoading: some View {
+        let allowed = panelAllowed(hasParts: onMessageCounterparty != nil)
+        let minimum = panelPageMinimum
+        return GeometryReader { proxy in
+            let width = proxy.size.width
+            let beside = allowed && width >= minimum
+            HStack(spacing: Spacing.s0) {
+                ScrollView {
+                    loadingItem
+                        .frame(maxWidth: beside ? TransactionalDetailPanel.itemReadingWidth : .infinity)
+                        .frame(maxWidth: .infinity)
+                }
+                if beside {
+                    let foldGap = TransactionalDetailPanel.foldGap(in: width, hinge: hinge)
+                    if foldGap > 0 {
+                        Color.clear.frame(width: foldGap)
+                    }
+                    Divider().background(Theme.Color.appBorderSubtle)
+                    VStack(spacing: Spacing.s4) {
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                        Shimmer(height: 72, cornerRadius: Radii.lg)
+                        Spacer(minLength: Spacing.s0)
+                        Shimmer(height: 48, cornerRadius: Radii.lg)
+                    }
+                    .padding(Spacing.s5)
+                    .frame(width: TransactionalDetailPanel.panel(in: width, hinge: hinge))
+                    .background(Theme.Color.appSurface)
+                }
+            }
+        }
+        .readsPlaceHinge($hinge)
+        .readableColumnWidens(from: allowed ? minimum : .infinity)
+    }
+
+    /// Whether the side panel may show, given whether the page has parts for it: an invoice has nothing but its total, so
+    /// open beside its list it stays one page.
+    private func panelAllowed(hasParts: Bool) -> Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && (hasParts || !isOpenedBesideList)
+    }
+
+    /// The narrowest page that holds the panel.
+    private var panelPageMinimum: CGFloat {
+        isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : TransactionalDetailPanel.minimumWidth
+    }
+
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
-            Spacer()
-            Icon(.alertCircle, size: 40, color: Theme.Color.error)
-            Text("Couldn't load detail")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(message)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-            Button(action: onRetry) {
-                Text("Try again")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                    .padding(.horizontal, 22)
-                    .frame(height: 44)
-                    .background(Theme.Color.primarySolid)
-                    .clipShape(Capsule())
+            VStack(spacing: Spacing.s3) {
+                Icon(.alertCircle, size: 40, color: Theme.Color.error)
+                Text("Couldn't load detail")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(message)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                Button(action: onRetry) {
+                    Text("Try again")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                        .padding(.horizontal, 22)
+                        .frame(height: 44)
+                        .background(Theme.Color.primarySolid)
+                        .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("contentDetailRetry")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("contentDetailRetry")
-            Spacer()
+            .centeredClearOfFold()
         }
         .padding(Spacing.s5)
         .accessibilityIdentifier("contentDetailError")
     }
 
+    /// The page: on a big screen wide enough, the item in the main column with its facts and buttons in a side panel;
+    /// else the one page with the dock pinned at the bottom. On an iPad or a Duo (`mayBeBigScreen`, which a fold
+    /// doesn't change) both are one tree (`adaptiveFrame`), read in the layout pass, so the first pass already picks
+    /// and turning, folding or resizing keeps the page's scroll and state. Elsewhere the phone's page as it was.
+    @ViewBuilder
     private func loadedFrame(_ content: ContentDetailContent) -> some View {
+        if WideLayout.mayBeBigScreen {
+            let allowed = panelAllowed(hasParts: hasPanelParts(content))
+            let minimum = panelPageMinimum
+            GeometryReader { proxy in
+                adaptiveFrame(
+                    content,
+                    width: proxy.size.width,
+                    beside: allowed && proxy.size.width >= minimum
+                )
+            }
+            .readsPlaceHinge($hinge)
+            // Beside, the page takes the screen's whole width (the item keeps a reading width in it).
+            .readableColumnWidens(from: allowed ? minimum : .infinity)
+        } else {
+            onePageFrame(content)
+        }
+    }
+
+    /// The item down one page, the facts in it and the dock pinned at the bottom, as on a phone.
+    private func onePageFrame(_ content: ContentDetailContent) -> some View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(spacing: Spacing.s0) {
@@ -184,10 +286,105 @@ public struct TransactionalDetailShell: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             // The dock would ride up on the keyboard and cover the text box being typed in (the Ask card).
-            if !TextEditingState.shared.isEditing {
+            if !TextEditingState.shared.isEditing(in: sceneID) {
                 stickyDock(content.dock)
             }
         }
+    }
+
+    /// A page on an iPad or a Duo: the one page, or the item in the main column (cover, title, details) with, beside
+    /// it, a panel holding the numbers, the other person, the trust notes and the buttons, which stay at hand while the
+    /// item scrolls. One tree either way: the item stays in the same scroll view (only the panel's parts move between
+    /// it and the panel), the glass bar and the dock keep their places in the ZStack (the dock framed to the panel's
+    /// width at its foot when beside). The panel starts past the Duo's fold.
+    private func adaptiveFrame(_ content: ContentDetailContent, width: CGFloat, beside: Bool) -> some View {
+        let panelWidth = TransactionalDetailPanel.panel(in: width, hinge: hinge)
+        let foldGap = beside ? TransactionalDetailPanel.foldGap(in: width, hinge: hinge) : 0
+        let showsDock = !TextEditingState.shared.isEditing(in: sceneID)
+        return ZStack(alignment: .bottom) {
+            HStack(spacing: Spacing.s0) {
+                ScrollView {
+                    VStack(spacing: Spacing.s0) {
+                        if let cover = content.cover {
+                            coverView(cover)
+                        }
+                        if content.cover == nil {
+                            topNav(trailing: trailingOverflow(transparent: false), transparent: false)
+                        }
+                        VStack(spacing: Spacing.s0) {
+                            contentBody(content, panelParts: !beside)
+                            scrollFooter
+                        }
+                        // Beside the panel the item keeps a reading width, centred in a wide window.
+                        .frame(maxWidth: beside ? TransactionalDetailPanel.itemReadingWidth : .infinity)
+                        .frame(maxWidth: .infinity)
+                        Spacer(minLength: beside ? Spacing.s10 : 110)
+                    }
+                }
+                .scrollIndicators(.hidden)
+                if beside {
+                    if foldGap > 0 {
+                        // Over the Duo's fold: the panel starts past it.
+                        Color.clear.frame(width: foldGap)
+                    }
+                    Divider().background(Theme.Color.appBorderSubtle)
+                    ScrollView {
+                        sidePanelParts(content)
+                            .padding(.top, content.cover == nil ? Spacing.s4 : 60)
+                            .padding(.bottom, Spacing.s4)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    // Room for the dock at the panel's foot.
+                    .contentMargins(.bottom, showsDock ? dockHeight : 0, for: .scrollContent)
+                    .frame(width: panelWidth)
+                    .background(Theme.Color.appSurface)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("contentDetailSidePanel")
+                }
+            }
+            if let cover = content.cover {
+                topNav(trailing: glassTrailing(cover.glassActions), transparent: true)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            // The dock would ride up on the keyboard and cover the text box being typed in (the Ask card).
+            if showsDock {
+                stickyDock(content.dock)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                    .frame(width: beside ? panelWidth : nil)
+                    .frame(maxWidth: .infinity, alignment: beside ? .trailing : .center)
+            }
+        }
+    }
+
+    /// Whether the page has the numbers, the other person or trust notes to put in the panel (an invoice has none).
+    private func hasPanelParts(_ content: ContentDetailContent) -> Bool {
+        !content.statStrip.isEmpty || content.counterparty != nil || !content.trustCapsules.isEmpty
+    }
+
+    /// The panel's parts: the numbers, the other person and the trust notes, as the one page shows them; the price where
+    /// a page has none of them, so an invoice's total sits with its buttons.
+    private func sidePanelParts(_ content: ContentDetailContent) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            if !hasPanelParts(content), content.hero.priceLine != nil {
+                priceBlock(content.hero, kind: content.kind)
+                    .padding(.horizontal, Spacing.s5)
+            }
+            if !content.statStrip.isEmpty {
+                statStrip(content.statStrip)
+                    .padding(.horizontal, Spacing.s5)
+            }
+            if let counterparty = content.counterparty {
+                counterpartySection(content, counterparty)
+                    .padding(.horizontal, Spacing.s5)
+                    .padding(.top, 18)
+            }
+            if !content.trustCapsules.isEmpty {
+                trustCapsuleWrap(content.trustCapsules)
+                    .padding(.horizontal, Spacing.s5)
+                    .padding(.top, Spacing.s5)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Build the trailing-nav chrome: optional accessory (bookmark, …)
@@ -247,10 +444,11 @@ public struct TransactionalDetailShell: View {
             .background(Color.white.opacity(0.85))
             .clipShape(Circle())
         if let onGlassAction {
-            Button { onGlassAction(icon) } label: { chip }
+            Button { onGlassAction(icon) } label: { chip.pointerLift(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.glassActionLabel(icon, active: active))
                 .accessibilityIdentifier("contentDetailGlassAction.\(icon.rawValue)")
+                .background { glassDialogs?(icon) }
         } else {
             chip
         }
@@ -264,36 +462,43 @@ public struct TransactionalDetailShell: View {
         }
     }
 
-    private func contentBody(_ content: ContentDetailContent) -> some View {
+    /// The page's body. `panelParts`: the numbers, the other person and the trust notes are in it (one page) or in
+    /// the side panel instead.
+    private func contentBody(_ content: ContentDetailContent, panelParts: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            heroBlock(content)
-            if !content.statStrip.isEmpty {
+            heroBlock(content, showsPrice: panelParts || hasPanelParts(content))
+            if panelParts, !content.statStrip.isEmpty {
                 statStrip(content.statStrip)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, 18)
             }
-            if let counterparty = content.counterparty {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    if content.kind == .gig {
-                        Text("Posted By")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.Color.appText)
-                            .accessibilityIdentifier("contentDetailPostedByHeader")
-                    }
-                    counterpartyCard(counterparty)
-                }
-                .padding(.horizontal, Spacing.s5)
-                .padding(.top, 18)
+            if panelParts, let counterparty = content.counterparty {
+                counterpartySection(content, counterparty)
+                    .padding(.horizontal, Spacing.s5)
+                    .padding(.top, 18)
             }
             ForEach(content.modules) { module in
                 moduleView(module)
                     .padding(.top, 22)
             }
-            if !content.trustCapsules.isEmpty {
+            if panelParts, !content.trustCapsules.isEmpty {
                 trustCapsuleWrap(content.trustCapsules)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, Spacing.s5)
             }
+        }
+    }
+
+    /// "Posted By" (a task) and the other person's card.
+    private func counterpartySection(_ content: ContentDetailContent, _ counterparty: ContentDetailCounterparty) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if content.kind == .gig {
+                Text("Posted By")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityIdentifier("contentDetailPostedByHeader")
+            }
+            counterpartyCard(counterparty)
         }
     }
 
@@ -306,10 +511,12 @@ public struct TransactionalDetailShell: View {
                     .frame(width: 36, height: 36)
                     .background(transparent ? Color.white.opacity(0.85) : Color.clear)
                     .clipShape(Circle())
+                    .pointerOnTopBarCircle(filled: transparent)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("contentDetailBackButton")
+            .backHiddenBesideList()
             Spacer()
             if let trailing { trailing }
         }
@@ -391,17 +598,17 @@ public struct TransactionalDetailShell: View {
     // MARK: - Hero
 
     @ViewBuilder
-    private func heroBlock(_ content: ContentDetailContent) -> some View {
+    private func heroBlock(_ content: ContentDetailContent, showsPrice: Bool) -> some View {
         if content.kind == .listing {
-            listingHero(content)
+            listingHero(content, showsPrice: showsPrice)
         } else {
-            standardHero(content)
+            standardHero(content, showsPrice: showsPrice)
         }
     }
 
     /// Gig + invoice ordering: status pill → mono ref → title → subtitle →
     /// price.
-    private func standardHero(_ content: ContentDetailContent) -> some View {
+    private func standardHero(_ content: ContentDetailContent, showsPrice: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let pill = content.statusPill {
                 statusPillView(pill)
@@ -422,7 +629,7 @@ public struct TransactionalDetailShell: View {
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, 10)
             }
-            if content.hero.priceLine != nil {
+            if showsPrice, content.hero.priceLine != nil {
                 priceBlock(content.hero, kind: content.kind)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, 18)
@@ -432,7 +639,7 @@ public struct TransactionalDetailShell: View {
 
     /// Listing ordering: optional sold pill (+ age meta) → price (struck +
     /// sale tag) → title → inline condition/pickup/distance pills.
-    private func listingHero(_ content: ContentDetailContent) -> some View {
+    private func listingHero(_ content: ContentDetailContent, showsPrice: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let pill = content.statusPill {
                 HStack(spacing: 10) {
@@ -446,7 +653,7 @@ public struct TransactionalDetailShell: View {
                 .padding(.top, Spacing.s1)
                 .padding(.leading, Spacing.s5)
             }
-            if content.hero.priceLine != nil {
+            if showsPrice, content.hero.priceLine != nil {
                 priceBlock(content.hero, kind: content.kind)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, content.statusPill == nil ? 18 : 12)
@@ -604,6 +811,7 @@ public struct TransactionalDetailShell: View {
                         .frame(width: 36, height: 36)
                         .background(Theme.Color.primary50)
                         .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Message")
@@ -651,7 +859,7 @@ public struct TransactionalDetailShell: View {
         }
         if let userId = party.userId, let onOpenCounterparty {
             Button { onOpenCounterparty(userId) } label: {
-                identity.contentShape(Rectangle())
+                identity.contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -1279,8 +1487,10 @@ public struct TransactionalDetailShell: View {
                 .accessibilityIdentifier("contentDetailDockQuiet")
             }
         }
-        // On an iPad the buttons keep a button row's width, centered under the page.
+        // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,
+        // on one side of the iPhone Duo's fold. The bar's material still runs the whole width.
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, dock.quiet == nil ? Spacing.s6 : Spacing.s3)
@@ -1313,9 +1523,11 @@ public struct TransactionalDetailShell: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("contentDetailDockSecondary")
+                .background { secondaryDialogs?() }
             }
             Button(action: { if dock.primary.enabled { onPrimaryAction() } }) {
                 HStack(spacing: 6) {
@@ -1345,11 +1557,38 @@ public struct TransactionalDetailShell: View {
                     x: 0,
                     y: 6
                 )
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(!dock.primary.enabled)
             .accessibilityIdentifier("contentDetailDockPrimary")
         }
+    }
+}
+
+/// The widths of a task, listing or invoice page's side panel.
+enum TransactionalDetailPanel {
+    /// The narrowest page that holds the item beside the panel: the width that holds two columns anywhere.
+    @MainActor static var minimumWidth: CGFloat {
+        WideLayout.minimumScreenWidth
+    }
+
+    /// The item's widest beside the panel: Apple's reading width, centred in the rest of a wide window.
+    static let itemReadingWidth: CGFloat = 672
+
+    /// The panel: a phone's width, a little more on a big window; past the Duo's fold where it runs down the page.
+    /// Whichever side the Duo's tab strip is on: 455 or 371 pt are left of the fold, and the item reads in both.
+    static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
+        if let hinge, hinge.minX >= 360, width - hinge.maxX >= 320 {
+            return width - hinge.maxX
+        }
+        return width >= 1100 ? 400 : 360
+    }
+
+    /// The room between the item and a panel that starts past the Duo's fold: the fold itself; none elsewhere.
+    static func foldGap(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
+        guard let hinge, panel(in: width, hinge: hinge) == width - hinge.maxX else { return 0 }
+        return hinge.maxX - hinge.minX
     }
 }
 
@@ -1470,8 +1709,21 @@ private struct OverflowMenuButton: View {
                 .frame(width: 36, height: 36)
                 .background(transparent ? Color.white.opacity(0.85) : Color.clear)
                 .clipShape(Circle())
+                .pointerOnTopBarCircle(filled: transparent)
         }
         .accessibilityLabel("More actions")
         .accessibilityIdentifier("contentDetailOverflowMenu")
+    }
+}
+
+private extension View {
+    /// The iPad pointer on a top bar's circle: one drawn over the cover (`filled`) lifts, a bare icon is highlighted.
+    @ViewBuilder
+    func pointerOnTopBarCircle(filled: Bool) -> some View {
+        if filled {
+            pointerLift(cornerRadius: Radii.pill)
+        } else {
+            pointerHighlight(cornerRadius: Radii.pill)
+        }
     }
 }

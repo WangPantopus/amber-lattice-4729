@@ -19,6 +19,7 @@ struct MomentsTextCardEditor: View {
     /// card centers them.
     @State var wideWordsHeight: CGFloat = 0
     @Environment(\.momentsDuoScreen) var duo
+    @Environment(\.momentOrPostUnderTabs) var postUnderTabs
 
     var body: some View {
         Group {
@@ -43,6 +44,7 @@ struct MomentsTextCardEditor: View {
                 }
             }
         }
+        .mailClosesOnEscape(perform: onClose)
     }
 
     @ViewBuilder private var phoneLayout: some View {
@@ -104,6 +106,7 @@ struct MomentsTextCardEditor: View {
                 .frame(height: 36)
                 .background(Capsule().fill(Color.white))
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .opacity(isEmpty ? 0.55 : 1)
@@ -135,6 +138,7 @@ struct MomentsTextCardEditor: View {
                 .frame(width: selected ? 34 : 28, height: selected ? 34 : 28)
                 .overlay(Circle().strokeBorder(Color.white.opacity(selected ? 1 : 0.85), lineWidth: selected ? 3 : 2))
                 .shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 1)
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

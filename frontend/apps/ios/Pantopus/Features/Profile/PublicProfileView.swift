@@ -31,6 +31,8 @@ public struct PublicProfileView: View {
     @State private var showBlockConfirm = false
     @State private var showUnblockConfirm = false
     @State var shareURL: URL?
+    /// The profile's link is being shared from the top bar's own Share, or on an iPad from its ⋯ (`linkShareSheet`).
+    @State var sharesTheirProfile = false
     /// The "Pick a username for your link" sheet, asked before the first share.
     @State var usernameShare: UsernameShareSheetModel?
     /// The Connect sheet: the note, Send request, or just follow.
@@ -48,6 +50,8 @@ public struct PublicProfileView: View {
     @State var showSignOutConfirm = false
     /// Text for the system share sheet (your month, your invite link).
     @State var shareText: String?
+    /// What a sheet asked to share, until it has gone (`openWaitingShare`).
+    @State var waitingShare: WaitingShare?
     /// A Christmas card can go to this person now (cards open, and the send
     /// flow's "Who it's for" finds them): "Send a card" shows.
     @State var canSendCard = false
@@ -59,6 +63,9 @@ public struct PublicProfileView: View {
     @State var showOwnerPieces = false
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.openURL) var openURL
+    /// The list this page is open beside, on a big screen. Told of a change made here, it keeps the page open when the
+    /// person leaves its rows.
+    @Environment(\.besideList) private var besideList
     /// Where a person's Moments play from the "Moments" row (as a tap on their ring plays them).
     @Environment(\.momentsRingStage) var momentsStage
     /// The row's own stage, for when the tabs' stage can't show the viewer (this page is itself shown over the tabs).
@@ -73,7 +80,8 @@ public struct PublicProfileView: View {
     let onOpenGig: @MainActor (String) -> Void
     let onOpenProfile: @MainActor (String) -> Void
     let onOpenPost: @MainActor (String) -> Void
-    /// The profile cover's ✕ (☰ → Your profile); nil when pushed (Back).
+    /// The profile cover's ✕ (☰ → Your profile), or that of a page open beside a list on a big screen (a plan's
+    /// requests); nil when pushed (Back).
     let onClose: (@MainActor () -> Void)?
     /// Your own profile as the bar's Profile tab (founder, 2026-12-03): ☰ leads the top bar.
     let opensMenu: Bool
@@ -144,50 +152,7 @@ public struct PublicProfileView: View {
             }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .confirmationDialog(
-            "More",
-            isPresented: Binding(
-                get: { viewModel.showOverflow },
-                set: { viewModel.showOverflow = $0 }
-            ),
-            titleVisibility: .hidden
-        ) {
-            // The header's "Share profile" opens this sheet, so it shares first.
-            if let url = viewModel.profileShareURL {
-                Button("Share profile") {
-                    if viewModel.asksForUsernameBeforeSharing {
-                        viewModel.markAskedForUsername()
-                        usernameShare = UsernameShareSheetModel(currentUsername: viewModel.loadedUsername)
-                    } else {
-                        shareURL = url
-                    }
-                }
-            }
-            // Nobody follows, blocks or reports themselves.
-            if !viewModel.isOwnProfileLoaded {
-                // Follow moved here (and into the Connect sheet) from the old Follow row;
-                // Unfollow keeps its confirm.
-                if viewModel.canFollow, viewModel.relationshipLoaded, viewModel.connection != .blocked {
-                    if viewModel.isFollowing {
-                        Button("Unfollow") { viewModel.showUnfollowConfirm = true }
-                    } else {
-                        Button("Follow") { Task { await viewModel.toggleFollow() } }
-                    }
-                }
-                // Someone you blocked can be unblocked here, as in Settings → Blocked users.
-                if viewModel.isBlockedByViewer {
-                    Button("Unblock this user") {
-                        showUnblockConfirm = true
-                    }
-                } else {
-                    Button("Block this user", role: .destructive) {
-                        showBlockConfirm = true
-                    }
-                }
-                Button("Report") { showReportSheet = true }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .dialogsOpenFromScreen { moreDialog($0, at: .screen) }
         // Blocking from a chat asks first (`ChatConversationDetailsSheet`), so
         // the profile does too before it sends `POST /api/users/:id/block`.
         .alert(blockTitle, isPresented: $showBlockConfirm) {
@@ -213,35 +178,26 @@ public struct PublicProfileView: View {
             isPresented: Binding(
                 get: { usernameShare != nil },
                 set: { if !$0 { usernameShare = nil } }
-            )
+            ),
+            onDismiss: openWaitingShare
         ) {
             if let usernameShare {
                 UsernameShareSheet(
                     model: usernameShare,
                     onShareAsIs: {
-                        let url = viewModel.profileShareURL
+                        waitingShare = viewModel.profileShareURL.map { .link($0) }
                         self.usernameShare = nil
-                        shareAfterSheet(url)
                     },
                     onSaved: { username in
+                        waitingShare = URL(string: InviteLinks.profileURLString(username: username)).map { .link($0) }
                         self.usernameShare = nil
-                        Task {
-                            await viewModel.refresh()
-                            shareAfterSheet(URL(string: InviteLinks.profileURLString(username: username)))
-                        }
+                        Task { await viewModel.refresh() }
                     }
                 )
             }
         }
-        .sheet(
-            isPresented: Binding(
-                get: { shareURL != nil },
-                set: { if !$0 { shareURL = nil } }
-            )
-        ) {
-            if let shareURL {
-                SystemShareSheet(items: [shareURL])
-            }
+        .systemShareSheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            shareURL.map { [$0] } ?? []
         }
         // RN gates the same `DELETE /api/relationships/:id` behind a
         // "Disconnect · Remove this connection?" alert
@@ -319,7 +275,7 @@ public struct PublicProfileView: View {
         } message: {
             Text("They won't be notified.")
         }
-        .modifier(ProfilePostCardSurfaces(model: viewModel.postCards))
+        .modifier(ProfilePostCardSurfaces(model: viewModel.postCards, place: .screen))
         .sheet(
             isPresented: Binding(
                 get: { viewModel.showFollowHandshake },
@@ -341,6 +297,7 @@ public struct PublicProfileView: View {
                         }
                     }
                 )
+                .sheetLeavesScreenColumn()
             }
         )
         // Your own profile: Preview as, your month, sharing, Log out (`PublicProfileView+Owner.swift`).
@@ -357,12 +314,11 @@ public struct PublicProfileView: View {
         }
         .fullScreenCover(item: $shownPreview) { audience in
             previewCover(audience)
+                .sheetLeavesScreenColumn()
         }
-        .sheet(isPresented: $showMonth) { monthSheet }
-        .sheet(
-            isPresented: Binding(get: { shareText != nil }, set: { if !$0 { shareText = nil } })
-        ) {
-            if let shareText { SystemShareSheet(items: [shareText]) }
+        .sheet(isPresented: $showMonth, onDismiss: openWaitingShare) { monthSheet }
+        .systemShareSheet(isPresented: Binding(get: { shareText != nil }, set: { if !$0 { shareText = nil } })) {
+            shareText.map { [$0] } ?? []
         }
         .alert("Sign out of Pantopus?", isPresented: $showSignOutConfirm) {
             Button("Cancel", role: .cancel) {}
@@ -383,6 +339,7 @@ public struct PublicProfileView: View {
             Task { await viewModel.reloadPinned() }
         }
         .accessibilityIdentifier("publicProfile")
+        .onChange(of: viewModel.edgeChanges) { besideList?.itemChanged() }
         .task { await viewModel.load() }
         // A fold or a turn makes this screen anew around the same model: it
         // reads again only once the profile has left the screen.
@@ -437,7 +394,7 @@ public struct PublicProfileView: View {
                 onSend: { note in await viewModel.sendConnectionRequest(note: note) },
                 onFollow: { await viewModel.followFromConnectSheet() }
             )
-            .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
+            .presentationDetentsFittingContentOnIPad(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
         }
     }
 
@@ -459,21 +416,34 @@ public struct PublicProfileView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            LoadingLayout(leading: stateLeading, onBack: onBack)
+            LoadingLayout(leading: stateLeading, preview: waitingPreview, onBack: leave)
         case let .loaded(payload):
             loadedLayout(payload)
         case let .error(message):
-            ErrorLayout(message: message, leading: stateLeading, onBack: onBack) {
+            ErrorLayout(message: message, leading: stateLeading, preview: waitingPreview, onBack: leave) {
                 Task { await viewModel.refresh() }
             }
         case .refused:
-            RefusedLayout(leading: stateLeading, onBack: onBack)
+            RefusedLayout(leading: stateLeading, onBack: leave)
         }
     }
 
-    /// The top bar's lead while the page loads or can't: ☰ on the Profile tab, Back elsewhere.
-    private var stateLeading: ProfileTopBar.Leading {
-        opensMenu ? .menu : .back
+    /// The top bar's lead while the page loads or can't, and on someone else's page: ☰ on the Profile tab, ✕ on a big
+    /// screen where the page has a Close of its own (`onClose`), Back elsewhere.
+    var stateLeading: ProfileTopBar.Leading {
+        if opensMenu { return .menu }
+        return onClose != nil && WideLayout.isBigScreen ? .close : .back
+    }
+
+    /// Who the page is previewed as while it loads or can't, on a big screen: its banner stands in place of the top bar,
+    /// as over the loaded page, so another audience and Done stay in reach. It says nothing of the profile.
+    private var waitingPreview: ProfileAudience? {
+        WideLayout.isBigScreen ? viewModel.previewAudience : nil
+    }
+
+    /// What ✕ or Back does.
+    var leave: @MainActor () -> Void {
+        onClose ?? onBack
     }
 
     @ViewBuilder
@@ -483,7 +453,7 @@ public struct PublicProfileView: View {
             // other answer draws today's page.
             switch page.state {
             case .loading:
-                LoadingLayout(leading: stateLeading, onBack: onBack)
+                LoadingLayout(leading: stateLeading, preview: waitingPreview, onBack: leave)
             case let .loaded(content):
                 sourcesLayout(payload, page: page, content: content)
             case .unavailable:
@@ -493,6 +463,7 @@ public struct PublicProfileView: View {
             todaysLayout(payload, neighbor: neighbor)
         } else {
             personaLayout(payload)
+                .closesOnEscape(enabled: stateLeading == .close, perform: leave)
         }
     }
 
@@ -516,14 +487,15 @@ public struct PublicProfileView: View {
         }
     }
 
-    /// The share sheet can't present while the username sheet is still
-    /// going away, so it opens a moment later.
-    private func shareAfterSheet(_ url: URL?) {
-        guard let url else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(600))
-            shareURL = url
+    /// A share asked for in a sheet (the username's, your month's) can't present while that sheet is still going away:
+    /// it opens once it has gone.
+    private func openWaitingShare() {
+        switch waitingShare {
+        case let .link(url): shareURL = url
+        case let .words(text): shareText = text
+        case nil: break
         }
+        waitingShare = nil
     }
 
     // MARK: - Someone's profile (11-01 redesign)
@@ -540,7 +512,9 @@ public struct PublicProfileView: View {
         let selected = tabs.contains(viewModel.selectedLocalTab) ? viewModel.selectedLocalTab : .posts
         return VStack(spacing: Spacing.s0) {
             ProfileTopBar(
-                onBack: onBack,
+                leading: stateLeading,
+                moreDialog: moreDialogs?(),
+                onBack: leave,
                 moreLabel: payload.isOwner ? "More: share your profile" : "More: share, follow, block or report"
             ) { viewModel.showOverflow = true }
             ScrollView {
@@ -609,6 +583,7 @@ public struct PublicProfileView: View {
                 posts: payload.posts,
                 onUnlock: { _ in },
                 onEmptyCTA: { onOpenMessages(payload.profile) },
+                canSayHi: viewModel.mayMessage,
                 localName: payload.header.displayName,
                 loadFailed: viewModel.postsLoadFailed,
                 onRetry: retryLoad,
@@ -639,10 +614,11 @@ public struct PublicProfileView: View {
     }
 
     /// The header's buttons for where you stand with this person:
-    /// - none: Connect (opens the Connect sheet) + Message
-    /// - request sent: Message + Requested (tap to withdraw, with a confirm)
-    /// - request received: "<name> wants to connect" with Accept / Not now, above Message
+    /// - none: Connect (opens the Connect sheet)
+    /// - request sent: Requested (tap to withdraw, with a confirm)
+    /// - request received: "<name> wants to connect" with Accept / Not now
     /// - connected: Message + Connected ▾ (Disconnect, with a confirm)
+    /// - someone you share a home with: Message beside the first three (`mayMessage`)
     /// - blocked: none (the posts say so; ⋯ unblocks)
     /// - your own profile: Edit profile, never Message or Connect
     @ViewBuilder
@@ -652,7 +628,6 @@ public struct PublicProfileView: View {
                 .button { showEditProfile = true }
                 .accessibilityIdentifier("publicProfileEditProfile")
         } else if viewModel.connection != .blocked {
-            let message = ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if viewModel.relationshipLoaded, viewModel.connection == .pendingReceived {
                     ProfileRequestBanner(
@@ -661,15 +636,16 @@ public struct PublicProfileView: View {
                         onAccept: { Task { await viewModel.connect() } },
                         onDecline: { Task { await viewModel.declineRequest() } }
                     )
-                    ProfileActionRow {
-                        message.button { onOpenMessages(payload.profile) }
-                            .accessibilityIdentifier("publicProfileMessageCta")
-                        sendCardButton(for: payload)
+                    if viewModel.mayMessage || canSendCard {
+                        ProfileActionRow {
+                            messageButton(for: payload, style: .secondary)
+                            sendCardButton(for: payload)
+                        }
                     }
                 } else {
                     // "Send a card" sits beside Message, or on its own line when the row already holds two.
                     ProfileActionRow {
-                        relationshipButtons(for: payload, message: message)
+                        relationshipButtons(for: payload)
                         if !relationshipRowIsFull { sendCardButton(for: payload) }
                     }
                     if relationshipRowIsFull { sendCardButton(for: payload) }
@@ -681,11 +657,22 @@ public struct PublicProfileView: View {
         }
     }
 
-    /// The relationship row already holds two buttons (Connect, Requested or
-    /// Connected beside Message, or Connect's placeholder while it loads).
+    /// The relationship row already holds two buttons (Message beside Connect,
+    /// Requested or Connected, or beside Connect's placeholder while it loads).
     private var relationshipRowIsFull: Bool {
-        (viewModel.relationshipLoaded && viewModel.canFollow)
+        guard viewModel.mayMessage else { return false }
+        return (viewModel.relationshipLoaded && viewModel.canFollow)
             || (viewModel.hasSignedInViewer && !viewModel.relationshipLoaded && !viewModel.relationshipReadFailed)
+    }
+
+    /// Message, for someone the viewer may message.
+    @ViewBuilder
+    private func messageButton(for payload: PublicProfileContent, style: ProfileActionButton.Style) -> some View {
+        if viewModel.mayMessage {
+            ProfileActionButton(title: "Message", icon: .messageSquare, style: style)
+                .button { onOpenMessages(payload.profile) }
+                .accessibilityIdentifier("publicProfileMessageCta")
+        }
     }
 
     /// "Send a card" (TABCARD, drawing Profile): the Christmas card flow in
@@ -703,8 +690,7 @@ public struct PublicProfileView: View {
     }
 
     @ViewBuilder
-    private func relationshipButtons(for payload: PublicProfileContent, message: ProfileActionButton) -> some View {
-        let openMessages: @MainActor () -> Void = { onOpenMessages(payload.profile) }
+    private func relationshipButtons(for payload: PublicProfileContent) -> some View {
         if viewModel.relationshipLoaded, viewModel.canFollow {
             switch viewModel.connection {
             case .none, .blocked, .pendingReceived:
@@ -712,24 +698,20 @@ public struct PublicProfileView: View {
                     .button { showConnectSheet = true }
                     .disabled(viewModel.connectState == .inFlight)
                     .accessibilityIdentifier("publicProfileConnectCta")
-                message.button(action: openMessages)
-                    .accessibilityIdentifier("publicProfileMessageCta")
+                messageButton(for: payload, style: .secondary)
             case .pendingSent:
-                ProfileActionButton(title: "Message", icon: .messageSquare)
-                    .button(action: openMessages)
-                    .accessibilityIdentifier("publicProfileMessageCta")
+                messageButton(for: payload, style: .primary)
                 ProfileActionButton(title: "Requested", icon: .clock, style: .secondary)
                     .button(spoken: "Requested. Withdraw request") { viewModel.showWithdrawConfirm = true }
                     .disabled(viewModel.connectState == .inFlight)
                     .accessibilityIdentifier("publicProfileConnectCta")
             case .connected:
-                ProfileActionButton(title: "Message", icon: .messageSquare)
-                    .button(action: openMessages)
-                    .accessibilityIdentifier("publicProfileMessageCta")
+                messageButton(for: payload, style: .primary)
                 Menu {
                     Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
                 } label: {
                     ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
@@ -745,18 +727,81 @@ public struct PublicProfileView: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)
             }
-            message.button(action: openMessages)
-                .accessibilityIdentifier("publicProfileMessageCta")
+            messageButton(for: payload, style: .secondary)
+        }
+    }
+
+    /// ⋯: share, follow, block, report. From the page on a phone, at the ⋯ itself on a big screen.
+    func moreDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "More",
+            isPresented: place.isPresented($viewModel.showOverflow),
+            titleVisibility: .hidden
+        ) {
+            // The header's "Share profile" opens this sheet, so it shares first.
+            if let url = viewModel.profileShareURL {
+                Button("Share profile") {
+                    if viewModel.asksForUsernameBeforeSharing {
+                        viewModel.markAskedForUsername()
+                        usernameShare = UsernameShareSheetModel(currentUsername: viewModel.loadedUsername)
+                    } else if WideLayout.isPad {
+                        sharesTheirProfile = true
+                    } else {
+                        shareURL = url
+                    }
+                }
+            }
+            // Nobody follows, blocks or reports themselves.
+            if !viewModel.isOwnProfileLoaded {
+                // Follow moved here (and into the Connect sheet) from the old Follow row;
+                // Unfollow keeps its confirm.
+                if viewModel.canFollow, viewModel.relationshipLoaded, viewModel.connection != .blocked {
+                    if viewModel.isFollowing {
+                        Button("Unfollow") { viewModel.showUnfollowConfirm = true }
+                    } else {
+                        Button("Follow") { Task { await viewModel.toggleFollow() } }
+                    }
+                }
+                // Someone you blocked can be unblocked here, as in Settings → Blocked users.
+                if viewModel.isBlockedByViewer {
+                    Button("Unblock this user") {
+                        showUnblockConfirm = true
+                    }
+                } else {
+                    Button("Block this user", role: .destructive) {
+                        showBlockConfirm = true
+                    }
+                }
+                Button("Report") { showReportSheet = true }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// That dialog for the ⋯, and on an iPad the share sheet it leads to; nil on phones.
+    var moreDialogs: (@MainActor @Sendable () -> AnyView)? {
+        guard WideLayout.mayBeBigScreen else { return nil }
+        return {
+            AnyView(moreDialog(Color.clear, at: .itsButton).background { if WideLayout.isPad { linkShareSheet } })
+        }
+    }
+
+    /// The profile's link in the system's share sheet: a popover from the button it stands behind on an iPad.
+    var linkShareSheet: some View {
+        Color.clear.systemShareSheet(isPresented: $sharesTheirProfile) {
+            viewModel.profileShareURL.map { [$0] } ?? []
         }
     }
 
     private func personaLayout(_ payload: PublicProfileContent) -> some View {
         ContentDetailShell(
             title: nil,
-            onBack: onBack,
+            onBack: leave,
+            backCloses: stateLeading == .close,
             topBarAction: ContentDetailTopBarAction(
                 icon: .moreHorizontal,
-                accessibilityLabel: "More"
+                accessibilityLabel: "More",
+                dialogs: moreDialogs
             ) {
                 Task { @MainActor in viewModel.showOverflow = true }
             },
@@ -813,6 +858,8 @@ public struct PublicProfileView: View {
                     // Launch cut #3 (Marketplace): no "Marketplace reviews" section, as on Android.
                     if LaunchFeatures.marketplace {
                         ReceivedReviewsSection(userId: payload.profile.id)
+                            // In a big screen's column in line with what stands over it.
+                            .padding(.horizontal, WideLayout.isBigScreen ? Spacing.s4 : 0)
                     }
                     // Launch cuts #1 + #2: the persona broadcasts feed ("No broadcasts
                     // yet … Follow") is hidden; the rest of the profile stays.
@@ -827,6 +874,8 @@ public struct PublicProfileView: View {
                 }
             }
         )
+        // On a big screen wide enough: who it is beside the posts.
+        .headerBeside()
     }
 
     /// Glyph paired with the Connect control's current label.
@@ -932,15 +981,39 @@ public struct PublicProfileView: View {
     }
 }
 
+/// What a sheet over the profile asked to share, for once it has gone.
+enum WaitingShare {
+    /// The profile's link.
+    case link(URL)
+    /// Your month's words.
+    case words(String)
+}
+
+/// The bar over a page that loads or can't: the preview's banner while you look as someone else, else the top bar.
+private struct StateTopBar: View {
+    let leading: ProfileTopBar.Leading
+    let preview: ProfileAudience?
+    let onBack: @MainActor () -> Void
+
+    var body: some View {
+        if let preview {
+            ProfilePreviewBanner(audience: preview, onDone: onBack)
+        } else {
+            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
+        }
+    }
+}
+
 /// The profile's shape while it loads: photo, name, trust line, bio, the two
 /// buttons, then the tabs.
 private struct LoadingLayout: View {
     var leading: ProfileTopBar.Leading = .back
+    var preview: ProfileAudience?
     let onBack: @MainActor () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
+            StateTopBar(leading: leading, preview: preview, onBack: onBack)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 HStack(spacing: Spacing.s4) {
                     Shimmer(width: 84, height: 84, cornerRadius: 42)
@@ -962,27 +1035,49 @@ private struct LoadingLayout: View {
                 .padding(.top, 18)
                 Shimmer(width: 140, height: 20, cornerRadius: Radii.sm)
                     .padding(.top, Spacing.s8)
-                Shimmer(height: 140, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s4)
+                if !WideLayout.mayBeBigScreen {
+                    card
+                }
             }
             .padding(.horizontal, Spacing.s5)
             .padding(.top, Spacing.s2)
+            // On a page as wide as the window the header keeps the reading width in its middle, as the loaded one does.
+            .frame(maxWidth: WideLayout.mayBeBigScreen ? ProfileWidth.reading : nil)
+            .frame(maxWidth: .infinity)
+            if WideLayout.mayBeBigScreen {
+                WideColumns {
+                    card
+                        .placeColumn(.leading, order: 0)
+                    if WideLayout.isBigScreen {
+                        card
+                            .placeColumn(.trailing, order: 1)
+                    }
+                }
+                .wideColumnsMargins(Spacing.s5)
+            }
             Spacer()
         }
+        .padSectionScreen()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("publicProfileLoading")
+    }
+
+    private var card: some View {
+        Shimmer(height: 140, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
     }
 }
 
 private struct ErrorLayout: View {
     let message: String
     var leading: ProfileTopBar.Leading = .back
+    var preview: ProfileAudience?
     let onBack: @MainActor () -> Void
     let onRetry: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
+            StateTopBar(leading: leading, preview: preview, onBack: onBack)
             EmptyState(
                 icon: .alertCircle,
                 headline: "Couldn't load this profile",
@@ -996,7 +1091,7 @@ private struct ErrorLayout: View {
 }
 
 /// A profile its owner keeps to themselves ("Only you"), or one a block hides: said plainly, with no Try again,
-/// since reading it again can't open it. The top bar's back chevron leaves.
+/// since reading it again can't open it. The top bar's back chevron leaves, or its ✕ beside a list.
 private struct RefusedLayout: View {
     var leading: ProfileTopBar.Leading = .back
     let onBack: @MainActor () -> Void

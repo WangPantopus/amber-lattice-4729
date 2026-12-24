@@ -204,6 +204,7 @@ struct ReinventedCircleWindowChoice: View {
                     .foregroundStyle(Theme.Color.error)
             }
         }
+        .hasUnsavedChanges(editing && !writing.trimmingCharacters(in: .whitespaces).isEmpty)
         .task { await load() }
     }
 

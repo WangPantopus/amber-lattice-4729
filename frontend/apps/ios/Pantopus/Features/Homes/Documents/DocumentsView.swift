@@ -18,6 +18,16 @@ struct DocumentsView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(placeholder: "Pick a document to see it here.", icon: .fileText) { row in
+                AnyView(OpenedBesideList { list in
+                    DocumentDetailView(
+                        homeId: viewModel.homeId,
+                        documentId: row.id,
+                        onBack: { list.close() },
+                        onChanged: { Task { @MainActor in list.itemChanged() } }
+                    )
+                })
+            }
             .accessibilityIdentifier("documentsList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { Analytics.track(.screenDocumentsViewed) }

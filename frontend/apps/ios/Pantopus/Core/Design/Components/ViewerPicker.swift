@@ -249,6 +249,7 @@ private struct ViewerChip: View {
                         lineWidth: 1.5
                     )
             )
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("View as \(audience.label)")

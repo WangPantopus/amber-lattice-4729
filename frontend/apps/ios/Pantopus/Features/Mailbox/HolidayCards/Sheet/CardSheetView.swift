@@ -108,13 +108,16 @@ struct CardSheetView: View {
         let found = search.find(typed.words, today: today)
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
+                // Half folded like a book, the Duo's crease runs down the middle: what is in the middle keeps to one side.
                 box(sheet, found)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
+                    .besideFold()
                 if let found {
                     CardSheetAnswers(found: found, sheet: sheet, today: today, columns: columns(typed: true), onOpen: open)
                         .frame(maxWidth: 560)
                         .frame(maxWidth: .infinity)
+                        .besideFold()
                 } else {
                     CardSheetPlaces(sheet: sheet, today: today, width: width, columns: columns(typed: false), onOpen: open)
                 }
@@ -122,7 +125,8 @@ struct CardSheetView: View {
                     .scaledFont(12.5)
                     .foregroundStyle(HolidayCardDesk.muted(scheme))
                     .frame(maxWidth: .infinity)
-                if doors.cardsMade > 0 { made.frame(maxWidth: 560).frame(maxWidth: .infinity) }
+                    .besideFold()
+                if doors.cardsMade > 0 { made.frame(maxWidth: 560).frame(maxWidth: .infinity).besideFold() }
             }
             .frame(maxWidth: Self.widest)
             .padding(.horizontal, Spacing.s4)

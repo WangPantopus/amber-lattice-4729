@@ -17,6 +17,10 @@ public struct PostGigV1View: View {
     @State private var viewModel: PostGigV1ViewModel
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showsPhotosPicker = false
+    /// Dropped photos are still being read.
+    @State private var isAddingDropped = false
+    /// How many times photos were chosen from the library that are still coming in.
+    @State private var picksLoading = 0
     private let onClose: @MainActor () -> Void
     private let onPosted: @MainActor (String) -> Void
 
@@ -35,18 +39,35 @@ public struct PostGigV1View: View {
             title: viewModel.screenTitle,
             leading: .back,
             rightActionLabel: viewModel.commitLabel,
-            isValid: viewModel.canAttemptSubmit,
-            isDirty: viewModel.isPostEnabled,
+            isValid: viewModel.canAttemptSubmit && !isAddingPhotos,
+            isDirty: viewModel.hasUnsavedInput || isAddingPhotos,
             isSaving: viewModel.state.isSubmitting,
             onClose: onClose,
             onCommit: commit
         ) {
             content
         }
+        // On a big screen the task as helpers will see it stands beside the form.
+        .livePreview { PostGigV1Preview(viewModel: viewModel) }
+        // Photos dragged in from another app beside it go where the photo button's do.
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $isAddingDropped) { photos in
+            photos.forEach { viewModel.addPhotoData($0.data) }
+        }
         .task { await viewModel.load() }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("postGigV1")
+    }
+
+    /// Photos that aren't in the form yet: posting waits for them, or they would miss the task, and closing asks.
+    private var isAddingPhotos: Bool {
+        isAddingDropped || picksLoading > 0
+    }
+
+    /// How many more photos the form takes; none before it has loaded or while it is being posted.
+    private var photoRoom: Int {
+        guard viewModel.state.loadState == .ready, !viewModel.state.isSubmitting else { return 0 }
+        return max(0, PostGigV1SampleData.maxPhotos - viewModel.state.form.photos.count)
     }
 
     @ViewBuilder private var content: some View {
@@ -126,8 +147,9 @@ public struct PostGigV1View: View {
                 maxSelectionCount: max(1, PostGigV1SampleData.maxPhotos - viewModel.state.form.photos.count),
                 matching: .images
             )
-            .onChange(of: pickerItems) { _, newItems in
-                handlePicked(newItems)
+            .onChange(of: pickerItems) { lastItems, newItems in
+                // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+                handlePicked(newItems.filter { !lastItems.contains($0) })
             }
         }
 
@@ -254,12 +276,14 @@ public struct PostGigV1View: View {
 
     private func handlePicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        picksLoading += 1
         Task {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty {
                     viewModel.addPhotoData(data)
                 }
             }
+            picksLoading -= 1
             pickerItems = []
         }
     }
@@ -319,6 +343,7 @@ private struct PostGigV1CategoryField: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(error == nil ? Theme.Color.appBorder : Theme.Color.error, lineWidth: error == nil ? 1 : 1.5)
                 )
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityLabel("Category")
             .accessibilityIdentifier("postGigV1_category")
@@ -455,6 +480,8 @@ private struct PostGigV1RadioRow: View {
                                 .foregroundStyle(Theme.Color.appText)
                         }
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(type.label) price")
@@ -514,7 +541,9 @@ private struct PostGigV1AddressSuggestions: View {
         }
         if let error = viewModel.addressSearchError {
             Text(error).pantopusTextStyle(.small)
-            Button("Try search again", action: viewModel.retryAddressSearch)
+            Button(action: viewModel.retryAddressSearch) {
+                Text("Try search again").pointerHighlight(outset: Spacing.s2).mailTapReach(vertical: Spacing.s3)
+            }
         }
         ForEach(viewModel.addressSuggestions) { suggestion in
             Button { viewModel.selectAddress(suggestion) } label: {
@@ -523,6 +552,7 @@ private struct PostGigV1AddressSuggestions: View {
                     Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .pointerRowHover(cornerRadius: Radii.md)
             }
             .disabled(viewModel.isFindingAddress)
             .accessibilityIdentifier("postGigV1_addressSuggestion_\(suggestion.suggestionId)")

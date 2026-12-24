@@ -68,6 +68,7 @@ struct ProfileStep: View {
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Choose a business logo")
@@ -85,6 +86,7 @@ struct ProfileStep: View {
                                 Text("Remove")
                                     .pantopusTextStyle(.body)
                                     .foregroundStyle(Theme.Color.error)
+                                    .pointerHighlight(outset: Spacing.s2)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("createBusiness_logoRemove")
@@ -99,6 +101,7 @@ struct ProfileStep: View {
                     Text("Skip logo for now")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -106,6 +109,10 @@ struct ProfileStep: View {
             }
             .onChange(of: logoSelection) { _, item in
                 loadLogo(item)
+            }
+            // A dropped photo takes the picked one's place, so that one can be picked again.
+            .onChange(of: viewModel.isLoadingLogo) { _, dropped in
+                if dropped { logoSelection = nil }
             }
         }
     }
@@ -115,18 +122,7 @@ struct ProfileStep: View {
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
             let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
-            let ext = mime == "image/png" ? "png" : "jpg"
-            await MainActor.run {
-                viewModel.setLogoPick(
-                    CreateBusinessLogoPick(
-                        data: data,
-                        // Randomised name — the picker's `IMG_xxxx` never
-                        // reaches S3 / access logs.
-                        fileName: "business-logo-\(UUID().uuidString.prefix(8)).\(ext)",
-                        mimeType: mime
-                    )
-                )
-            }
+            await MainActor.run { viewModel.takeLogo(data, mimeType: mime) }
         }
     }
 
@@ -197,6 +193,7 @@ struct ProfileStep: View {
                     Text("Skip location for now")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -248,6 +245,7 @@ struct ProfileStep: View {
                     Text("Skip hours for now")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -276,6 +274,7 @@ struct ProfileStep: View {
                         Icon(.check, size: 14, color: Theme.Color.business)
                     }
                 }
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(day.shortLabel) hours")
@@ -329,6 +328,7 @@ private extension ProfileStep {
                     .pantopusTextStyle(.body)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
         }

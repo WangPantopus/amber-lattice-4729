@@ -2596,7 +2596,7 @@ const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private
 const postcardRequests = require('../services/homePostcardRequestService');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
-// address reported, no other card goes to that address for them ("their claim is held until the case is resolved").
+// address reported, and after it says the report was right, no other card goes to that address for them.
 // The words are the reported card's own, so nothing says who reported it. No report, no hold: one small read. If the
 // cases can't be read, the card waits (as homeFastCheckService does for the fast checks).
 async function reportedCardHold(homeId, userId) {

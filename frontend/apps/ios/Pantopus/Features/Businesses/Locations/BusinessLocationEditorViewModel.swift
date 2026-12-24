@@ -88,6 +88,8 @@ final class BusinessLocationEditorViewModel {
     private let api: APIClient
     /// Told after anything was saved, so the list behind reads again.
     private let onChanged: @MainActor () -> Void
+    /// Told the new location's id, just before that.
+    @ObservationIgnored var onAdded: (@MainActor (String) -> Void)?
 
     /// `location` nil adds one.
     init(
@@ -220,6 +222,7 @@ final class BusinessLocationEditorViewModel {
             show(answer.location)
             canEdit = canEdit || canRemove
             toast = ToastMessage(text: wasNew ? "Location added. Now set its hours." : "Saved.", kind: .success)
+            if wasNew { onAdded?(answer.location.id) }
             onChanged()
         } catch {
             self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't save this location. Try again.")

@@ -44,23 +44,29 @@ struct MomentBuySheet: View {
     }
 
     var body: some View {
-        if let checkout {
-            StorefrontCheckoutSheet(target: checkout) { dismiss() }
-        } else if let content, let item = content.storefront?.item(purchase.item.id), item.canOrder, item.inStock {
-            StorefrontItemSheet(
-                item: item,
-                onBuyNow: { line in
-                    add(line, name: content.header.displayName)
-                    checkout = StorefrontCheckoutTarget(content)
-                },
-                onAdd: { line in
-                    add(line, name: content.header.displayName)
-                    onAdded()
-                }
-            )
-        } else {
-            waiting
+        Group {
+            if let checkout {
+                StorefrontCheckoutSheet(target: checkout) { dismiss() }
+            } else if let content, let item = content.storefront?.item(purchase.item.id), item.canOrder, item.inStock {
+                StorefrontItemSheet(
+                    item: item,
+                    // The item and then the bag are one sheet here: its size is chosen once, below.
+                    sizesItself: false,
+                    onBuyNow: { line in
+                        add(line, name: content.header.displayName)
+                        checkout = StorefrontCheckoutTarget(content)
+                    },
+                    onAdd: { line in
+                        add(line, name: content.header.displayName)
+                        onAdded()
+                    }
+                )
+            } else {
+                waiting
+            }
         }
+        // One size for the whole sheet, the bag included: page-sized on an iPad; phones keep the full-height sheet.
+        .presentationSizingPageOnIPad()
     }
 
     private func add(_ line: StorefrontBagLine, name: String) {
@@ -72,11 +78,15 @@ struct MomentBuySheet: View {
         )
     }
 
-    /// Still reading, or it can't be bought any more.
+    /// Still reading, or it can't be bought any more: at the top of a phone's sheet, one block in the middle of a larger
+    /// one.
     private var waiting: some View {
         NavigationStack {
             VStack(spacing: Spacing.s4) {
-                StorefrontItemPicture(url: purchase.item.imageURL.flatMap(URL.init(string:)), size: 96)
+                StorefrontItemPicture(
+                    url: purchase.item.imageURL.flatMap(URL.init(string:)),
+                    size: WideLayout.isBigScreen ? 160 : 96
+                )
                 Text([purchase.item.name, purchase.item.priceText].compactMap { $0 }.joined(separator: " \u{00B7} "))
                     .scaledFont(17, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
@@ -89,18 +99,20 @@ struct MomentBuySheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.center)
                     GhostButton(title: "See \(purchase.businessName)") { onOpenPage() }
+                        .padBottomActionWidth()
                         .accessibilityIdentifier("momentBuy.openPage")
                 }
-                Spacer()
+                if !WideLayout.isBigScreen { Spacer() }
             }
             .padding(Spacing.s6)
             .frame(maxWidth: .infinity)
+            .centeredClearOfFold()
             .background(Theme.Color.appBg)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
         }
-        .presentationDetents([.large])
+        .closesOnEscape("Close") { dismiss() }
         .task { await page.readPage() }
         .accessibilityIdentifier("momentBuy")
     }

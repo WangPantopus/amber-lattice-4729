@@ -46,7 +46,8 @@ public struct IdentityCenterView: View {
                     onSelect: { _ in switcherVisible = false },
                     onClose: { switcherVisible = false }
                 )
-                .presentationDetents([.medium, .large])
+                .dismissesOnEscape()
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
     }
@@ -56,6 +57,8 @@ public struct IdentityCenterView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -71,6 +74,8 @@ public struct IdentityCenterView: View {
             } label: {
                 Icon(.menu, size: 20, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open identity switcher")
@@ -108,30 +113,40 @@ public struct IdentityCenterView: View {
 
     private func loadedFrame(_ loaded: IdentityCenterLoaded) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
+            // Where the window holds two columns: your profiles on the left, their links and privacy on the right.
+            // One column (phones, narrow windows) keeps this order.
+            WideColumns {
                 identityCards(loaded.identities)
-                sectionOverline("Profile links")
-                if loaded.bridges.isEmpty {
-                    emptyBridgesCard
+                    .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    sectionOverline("Profile links")
+                    if loaded.bridges.isEmpty {
+                        emptyBridgesCard
+                            .padding(.horizontal, Spacing.s3)
+                    } else {
+                        bridgesCard(loaded.bridges)
+                            .padding(.horizontal, Spacing.s3)
+                    }
+                    if loaded.setupRemainingCount > 0 {
+                        firstRunHintCard(remaining: loaded.setupRemainingCount)
+                            .padding(.horizontal, Spacing.s3)
+                            .padding(.top, Spacing.s2)
+                    }
+                    sectionOverline("Privacy")
+                    rowsCard(loaded.privacyRows, idPrefix: "privacy")
                         .padding(.horizontal, Spacing.s3)
-                } else {
-                    bridgesCard(loaded.bridges)
+                    sectionOverline("Identities")
+                    rowsCard(loaded.disclosureRows, idPrefix: "disclosure")
                         .padding(.horizontal, Spacing.s3)
                 }
-                if loaded.setupRemainingCount > 0 {
-                    firstRunHintCard(remaining: loaded.setupRemainingCount)
-                        .padding(.horizontal, Spacing.s3)
-                        .padding(.top, Spacing.s2)
-                }
-                sectionOverline("Privacy")
-                rowsCard(loaded.privacyRows, idPrefix: "privacy")
-                    .padding(.horizontal, Spacing.s3)
-                sectionOverline("Identities")
-                rowsCard(loaded.disclosureRows, idPrefix: "disclosure")
-                    .padding(.horizontal, Spacing.s3)
-                Spacer(minLength: Spacing.s6)
+                // Beside the profiles, "Profile links" starts level with the first one.
+                .placeColumn(.trailing, order: 1, trimsTop: 4)
             }
+            .wideColumnsMargins(Spacing.s0)
+            .padding(.bottom, Spacing.s6)
         }
+        // On a window that holds both columns the page takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("identityCenterContent")
     }
 
@@ -222,6 +237,7 @@ public struct IdentityCenterView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.xl)
     }
 
     private func bridgesCard(_ rows: [IdentityBridgeRow]) -> some View {
@@ -340,6 +356,7 @@ public struct IdentityCenterView: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, 14)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(idPrefix)Row_\(row.id)")
@@ -391,6 +408,7 @@ public struct IdentityCenterView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("identityCenterRetry")

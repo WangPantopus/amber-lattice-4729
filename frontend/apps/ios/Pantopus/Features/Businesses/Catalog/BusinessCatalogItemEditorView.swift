@@ -14,14 +14,14 @@
 //  `backend/routes/businesses.js:2350`).
 //
 
-// swiftlint:disable multiple_closures_with_trailing_closure
-
 import SwiftUI
 
-/// Item create / edit sheet.
+/// Item create / edit form: in a sheet, or beside the catalog on a big screen.
 @MainActor
 struct BusinessCatalogItemEditorView: View {
     let target: BusinessCatalogEditorTarget
+    /// The item as the list beside this has it now. Nil for a new one, while the list is read, and in a sheet.
+    var listed: BusinessCatalogItemRow?
     let categories: [BusinessCatalogCategoryRow]
     let isSaving: Bool
     let errorMessage: String?
@@ -30,14 +30,19 @@ struct BusinessCatalogItemEditorView: View {
     let isUploadingPhoto: Bool
     let onUploadPhoto: @MainActor (Data?) async -> CatalogItemPhotoDTO?
     let onCancel: @MainActor () -> Void
-    let onSave: @MainActor (BusinessCatalogItemDraft) async -> Void
+    /// True once it is saved.
+    let onSave: @MainActor (BusinessCatalogItemDraft) async -> Bool
 
     @State private var draft: BusinessCatalogItemDraft
+    /// The item as it was when this opened, or as it was last saved here.
+    @State private var original: BusinessCatalogItemDraft
+    /// What is being saved.
+    @State private var sent: BusinessCatalogItemDraft?
     @State private var showsBooking = false
-    private let original: BusinessCatalogItemDraft
 
     init(
         target: BusinessCatalogEditorTarget,
+        listed: BusinessCatalogItemRow? = nil,
         categories: [BusinessCatalogCategoryRow],
         isSaving: Bool,
         errorMessage: String? = nil,
@@ -46,9 +51,10 @@ struct BusinessCatalogItemEditorView: View {
         isUploadingPhoto: Bool = false,
         onUploadPhoto: @escaping @MainActor (Data?) async -> CatalogItemPhotoDTO? = { _ in nil },
         onCancel: @escaping @MainActor () -> Void,
-        onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Void
+        onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Bool
     ) {
         self.target = target
+        self.listed = listed
         self.categories = categories
         self.isSaving = isSaving
         self.errorMessage = errorMessage
@@ -64,7 +70,7 @@ struct BusinessCatalogItemEditorView: View {
         }
         seed.offersOrdering = offersOrdering
         _draft = State(initialValue: seed)
-        original = seed
+        _original = State(initialValue: seed)
     }
 
     /// A copy can be saved as it is.
@@ -87,30 +93,50 @@ struct BusinessCatalogItemEditorView: View {
             isDirty: isCopy || draft != original,
             isSaving: isSaving,
             onClose: onCancel,
-            onCommit: { Task { await onSave(draft) } },
+            onCommit: save,
             scrollsToTopOnChange: errorMessage
         ) {
-            VStack(spacing: Spacing.s5) {
-                if let message = errorMessage ?? (draft != original ? draft.validationError : nil) {
-                    Text(message)
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.error)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("businessCatalog.editor.error")
-                }
-                itemGroup
-                if draft.kind != .donation { pricingGroup }
-                if draft.canBeOrdered { orderingGroup }
-                placementGroup
-                if bookableId != nil { bookingGroup }
+            if let message = errorMessage ?? (draft != original ? draft.validationError : nil) {
+                Text(message)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.error)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("businessCatalog.editor.error")
             }
+            itemGroup
+            if draft.kind != .donation { pricingGroup }
+            if draft.canBeOrdered { orderingGroup }
+            placementGroup
+            if bookableId != nil { bookingGroup }
         }
         .accessibilityIdentifier("businessCatalog.editor")
+        .hasUnsavedChanges(draft != original)
+        .onChange(of: listed) { _, listed in if let listed { show(listed) } }
         .sheet(isPresented: $showsBooking) {
             if let businessId, let bookableId {
                 ServiceBookingSheet(businessId: businessId, itemId: bookableId, serviceName: original.name) { showsBooking = false }
             }
         }
+    }
+
+    private func save() {
+        let typed = draft
+        sent = typed
+        Task {
+            // Beside the list it stays open: nothing is left to save.
+            if await onSave(typed), draft == typed { original = typed }
+            sent = nil
+        }
+    }
+
+    /// The item changed in the list this is open beside (saved here, sold out there): it shows as it is now, unless
+    /// something else was typed.
+    private func show(_ row: BusinessCatalogItemRow) {
+        guard draft == original || draft == sent else { return }
+        var now = BusinessCatalogItemDraft(row: row)
+        now.offersOrdering = draft.offersOrdering
+        original = now
+        draft = now
     }
 
     // MARK: - Online booking
@@ -134,6 +160,7 @@ struct BusinessCatalogItemEditorView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessCatalog.editor.booking")

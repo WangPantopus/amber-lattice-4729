@@ -19,7 +19,6 @@ public struct BusinessMoneyView: View {
     @State private var sendModel: BusinessSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var voidTarget: BusinessInvoiceRow?
-    @State private var shareItem: MoneyShareItem?
 
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenStatement: @MainActor () -> Void
@@ -76,24 +75,7 @@ public struct BusinessMoneyView: View {
                     canRefund: viewModel.canRefund
                 ) { Task { await viewModel.refresh() } }
             }
-            .sheet(item: $shareItem) { item in
-                SystemShareSheet(items: item.items)
-            }
-            .confirmationDialog(
-                voidTarget?.voidWords.title ?? "Void invoice?",
-                isPresented: Binding(get: { voidTarget != nil }, set: { if !$0 { voidTarget = nil } }),
-                titleVisibility: .visible,
-                presenting: voidTarget
-            ) { row in
-                Button(row.voidWords.confirm, role: .destructive) {
-                    let id = row.id
-                    voidTarget = nil
-                    Task { await viewModel.voidInvoice(id: id) }
-                }
-                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
-            } message: { row in
-                Text(row.voidWords.message)
-            }
+            .modifier(voidQuestion(.screen))
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
                     ToastView(message: toast)
@@ -103,6 +85,13 @@ public struct BusinessMoneyView: View {
                         .dismissToast(after: toast, minimum: 2.5) { viewModel.toast = nil }
                 }
             }
+    }
+
+    /// What Void asks first, from the screen on a phone and at the card's button on a big screen.
+    private func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
+        BusinessInvoiceVoidQuestion(target: $voidTarget, place: place) { id in
+            Task { await viewModel.voidInvoice(id: id) }
+        }
     }
 
     /// Void follows the server's `finance.manage`.
@@ -124,12 +113,19 @@ public struct BusinessMoneyView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 132, cornerRadius: Radii.lg)
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    Shimmer(height: 132, cornerRadius: Radii.lg)
+                    Shimmer(height: 110, cornerRadius: Radii.lg)
+                }
+                .placeColumn(.leading, order: 0)
                 Shimmer(height: 110, cornerRadius: Radii.lg)
-                Shimmer(height: 110, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsScreen()
             .accessibilityIdentifier("businessMoney.loading")
         case let .noAccess(message):
             EmptyState(
@@ -161,22 +157,32 @@ public struct BusinessMoneyView: View {
             .accessibilityIdentifier("businessMoney.error")
         case .loaded:
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
+                // On a wide window: the ways to be paid and the invoices they made in one column; this month, the payments
+                // and the rest beside them. Elsewhere one column, in this order, as on a phone.
+                WideColumns {
                     BusinessMoneyOverview(viewModel: viewModel) { openSend($0) }
-                        .padding(.top, 14)
                     if viewModel.access?.payoutsReady == false {
                         payoutsBanner
                             .padding(.top, Spacing.s3)
+                            .placeColumn(.leading, order: 2, trimsTop: Spacing.s3)
                     }
+                    // A section's title keeps 18 pt above it, left out where it starts its column.
                     invoicesSection
-                    if viewModel.showsPayments {
-                        BusinessMoneyPaymentsSection(viewModel: viewModel) { paymentTarget = MoneyPaymentTarget(id: $0) }
+                        .placeColumn(.leading, order: 3, trimsTop: 18)
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        if viewModel.showsPayments {
+                            BusinessMoneyPaymentsSection(viewModel: viewModel) { paymentTarget = MoneyPaymentTarget(id: $0) }
+                        }
+                        moreSection
                     }
-                    moreSection
+                    .placeColumn(.trailing, order: 4, trimsTop: 18)
                 }
-                .padding(.horizontal, Spacing.s4)
+                .padding(.top, 14)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
             }
+            // On a window that holds two columns the hub takes the window's whole width (`WideColumns`).
+            .wideColumnsScreen()
         }
     }
 
@@ -199,6 +205,7 @@ public struct BusinessMoneyView: View {
             .padding(Spacing.s3)
             .background(Theme.Color.warningBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -232,10 +239,9 @@ public struct BusinessMoneyView: View {
                             showsPayLinks: viewModel.showsPayLinks,
                             showsExtras: true,
                             onVoid: voidAction,
-                            onOpenPayment: openPaymentAction,
-                            onCopied: { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) },
-                            onShare: { shareItem = $0 }
-                        )
+                            voidQuestion: voidQuestion,
+                            onOpenPayment: openPaymentAction
+                        ) { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) }
                     }
                 }
             }
@@ -317,6 +323,7 @@ struct BusinessMoneyPaymentsSection: View {
                                 .foregroundStyle(Theme.Color.business)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
+                                .pointerRowHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessMoney.payments.more")
@@ -341,7 +348,7 @@ struct BusinessMoneyPaymentsSection: View {
                     Text([payment.customer?.name, payment.kindText].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     Text([
                         BusinessMoneyFormat.dateTime(payment.capturedAt),
                         BusinessMoneyFormat.payoutLabel(payment.payout),
@@ -349,7 +356,7 @@ struct BusinessMoneyPaymentsSection: View {
                     ].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 VStack(alignment: .trailing, spacing: 2) {
@@ -369,6 +376,7 @@ struct BusinessMoneyPaymentsSection: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMoney.payment.\(payment.id)")

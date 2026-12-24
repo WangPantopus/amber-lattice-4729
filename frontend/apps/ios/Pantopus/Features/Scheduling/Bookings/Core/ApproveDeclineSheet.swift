@@ -134,7 +134,7 @@ struct ApproveDeclineSheet: View {
         @Bindable var viewModel = viewModel
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                SheetTitle(text: viewModel.title)
+                SheetTitle(text: viewModel.title).closesSheetAtCorner()
                 BookingRequesterCard(booking: viewModel.booking)
                 BookingSlotCard(booking: viewModel.booking, accent: viewModel.owner.theme.accent)
                 if viewModel.mode == .review {
@@ -160,9 +160,10 @@ struct ApproveDeclineSheet: View {
             .padding(.top, Spacing.s4)
             .padding(.bottom, Spacing.s6)
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape(enabled: viewModel.note.isEmpty && !viewModel.submitting)
+        .keepsTypedWords(!viewModel.note.isEmpty)
         .accessibilityIdentifier("scheduling.approveDeclineSheet")
     }
 
@@ -179,6 +180,10 @@ struct ApproveDeclineSheet: View {
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    // Right under the reasons: some of its height is its own, so a tap on a reason picks the reason.
+                    .frame(minHeight: WideLayout.isBigScreen ? 20 : nil)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s3)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -199,6 +204,8 @@ struct ApproveDeclineSheet: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .clickTakesAll()
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.submitting)
@@ -229,6 +236,8 @@ struct ApproveDeclineSheet: View {
                     Text("View conflict")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(Theme.Color.warning)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
             }

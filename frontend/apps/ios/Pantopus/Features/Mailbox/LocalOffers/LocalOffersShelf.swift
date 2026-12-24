@@ -24,7 +24,8 @@ struct LocalOffersShelf: View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             header
             if !collapsed {
-                VStack(spacing: Spacing.s2) {
+                // Two across where the Mailbox has a big screen to itself, a phone's width each.
+                MailCardGrid(minimum: 280, spacing: Spacing.s2) {
                     ForEach(shelf.items) { item in
                         LocalOfferRow(item: item) { onOpen(item) }
                     }
@@ -85,6 +86,7 @@ struct LocalOffersShelf: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Local Offers, \(subtitle)")
@@ -96,6 +98,7 @@ struct LocalOffersShelf: View {
                 Icon(.settings, size: 17, color: Theme.Color.appTextSecondary)
                     .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Household offer settings")
@@ -141,7 +144,7 @@ private struct LocalOfferRow: View {
                         Text(item.business.name)
                             .font(.system(size: 13, weight: item.unread ? .bold : .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(Self.lines)
                         if item.business.verified {
                             Icon(.badgeCheck, size: 13, strokeWidth: 2.2, color: Theme.Color.success)
                         }
@@ -149,8 +152,9 @@ private struct LocalOfferRow: View {
                     Text(detail)
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(Self.lines)
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s1)
                 VStack(alignment: .trailing, spacing: 3) {
                     if let pill = item.offerPill {
@@ -175,6 +179,8 @@ private struct LocalOfferRow: View {
             .padding(.vertical, 10)
             .padding(.trailing, Spacing.s3)
             .padding(.leading, Spacing.s2)
+            // As tall as the one beside it on a big screen.
+            .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
             .background(Theme.Color.appBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
@@ -182,12 +188,18 @@ private struct LocalOfferRow: View {
                     .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("localOffer.\(item.deliveryId)")
+    }
+
+    /// A name and an offer take two lines on a big screen before they are cut; one on phones.
+    private static var lines: Int {
+        WideLayout.isBigScreen ? 2 : 1
     }
 
     /// "25% off your next visit · ★ 4.8".
@@ -274,6 +286,7 @@ private struct LocalOffersEmptyLine: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("localOffersShelf.off.manage")
@@ -317,6 +330,8 @@ struct MailLocalOffersSection: View {
 @MainActor
 struct MailLocalOffersNavigation: ViewModifier {
     @Bindable var viewModel: MailboxRootViewModel
+    @Environment(\.appSceneID) private var sceneID
+    @Environment(\.mailHingeMargin) private var hingeMargin
 
     func body(content: Content) -> some View {
         content
@@ -330,9 +345,16 @@ struct MailLocalOffersNavigation: ViewModifier {
                 }
                 // Beside the Mailbox one offer can take another's place: each reads its own.
                 .id(open.id)
+                // A pushed screen gets no column from the Mailbox's: on the open Duo it ran edge to edge.
+                .readableColumn()
+                .safeAreaPadding(.leading, hingeMargin)
             }
             .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
                 MailEarnWalletView(seed: viewModel.earnSummary)
+                    .readableColumn()
+                    .safeAreaPadding(.leading, hingeMargin)
+                    // For the Wallet it opens: a pushed screen reads nothing from the Mailbox's half.
+                    .environment(\.mailHingeMargin, hingeMargin)
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
                 HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)
@@ -342,8 +364,8 @@ struct MailLocalOffersNavigation: ViewModifier {
             }
             // A coupon on a business's Moment: the Home drawer, where the offers are.
             .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
-                viewModel.showOffersIfPending()
+                viewModel.showOffersIfPending(in: sceneID)
             }
-            .onAppear { viewModel.showOffersIfPending() }
+            .onAppear { viewModel.showOffersIfPending(in: sceneID) }
     }
 }

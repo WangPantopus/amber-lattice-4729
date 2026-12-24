@@ -127,6 +127,7 @@ struct VerifyEmailView: View {
                         Icon(.chevronLeft, size: 20, strokeWidth: 2.2, color: Theme.Color.appText)
                             .frame(width: 36, height: 36)
                     }
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .accessibilityLabel("Back")
                     .accessibilityIdentifier("verifyEmailBackButton")
                 }
@@ -257,6 +258,7 @@ private struct ChangeEmailSheet: View {
         VStack(spacing: Spacing.s4) {
             HStack {
                 Button("Cancel", action: onCancel)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("verifyEmailChangeCancel")
                 Spacer()
                 Text("Change email")
@@ -264,6 +266,7 @@ private struct ChangeEmailSheet: View {
                     .fontWeight(.semibold)
                 Spacer()
                 Button("Submit") { onSubmit(draft) }
+                    .pointerHighlightsWords()
                     .disabled(AuthValidation.email(draft) != nil)
                     .accessibilityIdentifier("verifyEmailChangeSubmit")
             }
@@ -287,7 +290,10 @@ private struct ChangeEmailSheet: View {
         }
         .padding(Spacing.s4)
         .onAppear { draft = current }
-        .presentationDetents([.medium])
+        .sendsOnCommandReturn("Submit", enabled: AuthValidation.email(draft) == nil) { onSubmit(draft) }
+        .mailClosesOnEscape("Cancel", dropsWords: draft != current, perform: onCancel)
+        .keepsTypedWords(draft != current)
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 }
 

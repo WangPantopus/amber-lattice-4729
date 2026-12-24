@@ -4,7 +4,7 @@
 //
 //  What a business sells, on its page (Wave D): pills for its categories, a search box in a long menu, and each item
 //  with Add, Options, Sold out, or the Book and Ask for a quote it already had. Shown in place of the Services list
-//  while the business takes orders.
+//  while the business takes orders. A list on a phone; on a big screen, tiles with their photos (`StorefrontTile`).
 //
 
 import SwiftUI
@@ -19,6 +19,11 @@ struct StorefrontActions {
     var onBook: @MainActor (BusinessServiceBooking) -> Void = { _ in }
     /// The business's own team buys nothing there.
     var canBuy = true
+
+    /// Tapping the item opens its sheet.
+    func opens(_ item: StorefrontItem) -> Bool {
+        item.canOrder && item.inStock && canBuy
+    }
 }
 
 @MainActor
@@ -31,9 +36,22 @@ struct StorefrontSection: View {
     @State private var words = ""
     @State private var showsAll = false
     @FocusState private var searching: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scrollToMenuSearch) private var scrollToMenuSearch
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    /// How many rows show before "See all".
+    static let rowsFirst = 8
 
-    /// How many items show before "See all".
-    private static let shownFirst = 8
+    /// A big screen shows tiles where the business has photos to show. A menu in words reads best as a list, and so does
+    /// everything at the accessibility text sizes.
+    private var drawsTiles: Bool {
+        WideLayout.isBigScreen && storefront.hasPhotos && !typeSize.isAccessibilitySize
+    }
+
+    /// How many items show before "See all": tiles stand two, three or four to a row.
+    private var shownFirst: Int {
+        drawsTiles ? 12 : Self.rowsFirst
+    }
 
     private var found: [StorefrontItem] {
         let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -48,23 +66,36 @@ struct StorefrontSection: View {
 
     var body: some View {
         let found = found
-        let hidesSome = !isNarrowed && found.count > Self.shownFirst
+        let hidesSome = !isNarrowed && found.count > shownFirst
         VStack(alignment: .leading, spacing: Spacing.s0) {
             BizSectionHeader(
                 title: "Order for pickup",
                 seeAll: hidesSome ? (showsAll ? "Show fewer" : "See all \(found.count)") : nil
             ) { withAnimation(.easeInOut(duration: 0.2)) { showsAll.toggle() } }
             notice
-            if storefront.isLong { searchBox.padding(.bottom, Spacing.s2) }
+            if storefront.isLong { searchBox.id(MenuSearch.mark).padding(.bottom, Spacing.s2) }
             if storefront.categories.count > 1 { pills.padding(.bottom, Spacing.s2) }
+            let shown = hidesSome && !showsAll ? Array(found.prefix(shownFirst)) : found
             if found.isEmpty {
                 EmptyBlock(icon: .searchX, title: "Nothing matches", message: "Try another word or category.")
+            } else if drawsTiles {
+                tiles(shown)
             } else {
-                rows(hidesSome && !showsAll ? Array(found.prefix(Self.shownFirst)) : found)
+                StorefrontRows(items: shown, actions: actions) { bags.count($0.id, at: businessId) }
             }
         }
+        .offersKeys(search: searchKey)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront")
+    }
+
+    /// What ⌘F does on the page of a business with a long menu. Beside a list it stays the list's own search.
+    private var searchKey: AppCommandAction? {
+        guard storefront.isLong, !isOpenedBesideList else { return nil }
+        return AppCommandAction(title: "Search the Menu") {
+            scrollToMenuSearch?()
+            searching = true
+        }
     }
 
     @ViewBuilder private var notice: some View {
@@ -102,6 +133,7 @@ struct StorefrontSection: View {
                 Button { words = "" } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
                         .frame(width: 28, height: 28)
+                        .pointerHighlight()
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -116,12 +148,10 @@ struct StorefrontSection: View {
     }
 
     private var pills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                pill("All", on: category == nil) { category = nil }
-                ForEach(storefront.categories, id: \.self) { name in
-                    pill(name, on: category == name) { category = category == name ? nil : name }
-                }
+        BizChipRow(spacing: Spacing.s2) {
+            pill("All", on: category == nil) { category = nil }
+            ForEach(storefront.categories, id: \.self) { name in
+                pill(name, on: category == name) { category = category == name ? nil : name }
             }
         }
         .accessibilityIdentifier("storefront.categories")
@@ -137,16 +167,40 @@ struct StorefrontSection: View {
                 .frame(minHeight: 32)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func rows(_ items: [StorefrontItem]) -> some View {
+    private func tiles(_ items: [StorefrontItem]) -> some View {
+        LazyVGrid(
+            columns: WideLayout.gridColumns(phone: 2, minimum: 160, spacing: Spacing.s3),
+            alignment: .leading,
+            spacing: Spacing.s3
+        ) {
+            ForEach(items) { item in
+                StorefrontTile(item: item, inBag: bags.count(item.id, at: businessId), actions: actions)
+            }
+        }
+    }
+}
+
+// MARK: - The rows
+
+/// What it sells as a list, in one card.
+@MainActor
+struct StorefrontRows: View {
+    let items: [StorefrontItem]
+    let actions: StorefrontActions
+    /// How many of an item are in the bag.
+    var inBag: @MainActor (StorefrontItem) -> Int = { _ in 0 }
+
+    var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                StorefrontItemRow(item: item, inBag: bags.count(item.id, at: businessId), actions: actions)
+                StorefrontItemRow(item: item, inBag: inBag(item), actions: actions)
                 if index != items.count - 1 {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, 14)
                 }
@@ -173,7 +227,7 @@ struct StorefrontItemRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s3))
         layout {
-            if item.canOrder, item.inStock, actions.canBuy {
+            if actions.opens(item) {
                 Button { actions.onOpen(item) } label: { words.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the item")
@@ -181,11 +235,12 @@ struct StorefrontItemRow: View {
                 words
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
-            control
+            StorefrontItemControl(item: item, actions: actions)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s3)
+        .pointerRowHover()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront.item.\(item.id)")
     }
@@ -194,46 +249,71 @@ struct StorefrontItemRow: View {
         HStack(alignment: .center, spacing: Spacing.s3) {
             StorefrontItemPicture(url: item.imageURL, size: 54)
                 .opacity(item.inStock ? 1 : 0.5)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(item.inStock ? Theme.Color.appText : Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let detail = item.service.detail, !detail.isEmpty {
-                    Text(detail)
-                        .scaledFont(12)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(2)
-                }
-                HStack(spacing: Spacing.s2) {
-                    Text(item.service.priceLabel)
-                        .scaledFont(13, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                    if inBag > 0 {
-                        Text("\(inBag) in your bag")
-                            .scaledFont(12, weight: .semibold)
-                            .foregroundStyle(Theme.Color.business)
-                    } else if item.lowStock, item.inStock {
-                        Text("Only a few left")
-                            .scaledFont(12, weight: .semibold)
-                            .foregroundStyle(Theme.Color.warningStrong)
-                    }
-                }
-            }
-            .multilineTextAlignment(.leading)
+            StorefrontItemWords(item: item, inBag: inBag)
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    @ViewBuilder private var control: some View {
+/// What an item is and costs, and how many are in the bag or that few are left.
+@MainActor
+struct StorefrontItemWords: View {
+    let item: StorefrontItem
+    let inBag: Int
+    /// The bag's count goes under the price, in a tile too narrow for both on a line.
+    var isStacked = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.name)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(item.inStock ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail = item.service.detail, !detail.isEmpty {
+                Text(detail)
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(2)
+            }
+            let line = isStacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(spacing: Spacing.s2))
+            line {
+                Text(item.service.priceLabel)
+                    .scaledFont(13, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                if inBag > 0 {
+                    Text("\(inBag) in your bag")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.business)
+                } else if item.lowStock, item.inStock {
+                    Text("Only a few left")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.warningStrong)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
+/// An item's one button: into the bag, its choices, Book or Ask for a quote; or "Sold out".
+@MainActor
+struct StorefrontItemControl: View {
+    let item: StorefrontItem
+    let actions: StorefrontActions
+    /// As wide as the tile it ends.
+    var fillsWidth = false
+
+    var body: some View {
         if !item.inStock {
             Text("Sold out")
                 .scaledFont(12, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .padding(.horizontal, Spacing.s3)
-                .frame(minHeight: 30)
+                .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 34 : 30)
                 .background(Theme.Color.appSurfaceSunken, in: Capsule())
-                .fixedSize()
+                .fixedSize(horizontal: !fillsWidth, vertical: true)
                 .accessibilityIdentifier("storefront.item.soldOut")
         } else if !actions.canBuy {
             EmptyView()
@@ -263,9 +343,10 @@ struct StorefrontItemRow: View {
                     .foregroundStyle(Theme.Color.appTextInverse)
             }
             .padding(.horizontal, Spacing.s3)
-            .frame(minHeight: 34)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 34)
             .background(Theme.Color.businessSolid, in: Capsule())
-            .fixedSize()
+            .fixedSize(horizontal: !fillsWidth, vertical: true)
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(horizontal: 4, vertical: 5)
         }
         .buttonStyle(.plain)
@@ -278,8 +359,9 @@ struct StorefrontItemRow: View {
                 .foregroundStyle(Theme.Color.business)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s3)
-                .frame(minHeight: 34)
+                .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 34)
                 .background(Theme.Color.businessBg, in: Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 4, vertical: 5)
         }
         .buttonStyle(.plain)
@@ -381,9 +463,11 @@ struct StorefrontBagBar: View {
             .frame(minHeight: 48)
             .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .pantopusShadow(.md)
+            .pointerLift(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, 14)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)

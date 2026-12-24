@@ -50,6 +50,8 @@ final class AssistantMemoryViewModel {
     var toast: ToastMessage?
     /// The item whose words are being edited.
     var editing: Row?
+    /// The fact open beside the list on a big screen, by its id.
+    var openedId: String?
     var isForgetAllConfirmPresented = false
 
     private let api: APIClient
@@ -84,6 +86,11 @@ final class AssistantMemoryViewModel {
     }
 
     private func apply(items: [AIMemoryItemDTO], reviewDueAt: String?) {
+        // Its editor closes with it.
+        if let openedId, !isForgettingAll, !busyIds.contains(openedId), rows.contains(where: { $0.id == openedId }),
+           !items.contains(where: { $0.id == openedId }) {
+            toast = ToastMessage(text: Self.deletedElsewhere, kind: .error)
+        }
         rows = items.map { Self.row($0) }
         reviewDue = !items.isEmpty && Self.parse(reviewDueAt).map { $0 <= now() } == true
         state = rows.isEmpty ? .empty : .loaded
@@ -125,7 +132,7 @@ final class AssistantMemoryViewModel {
             return nil
         } catch APIError.notFound {
             remove(ids: [row.id])
-            return "That item is gone. It may have been deleted on another device."
+            return Self.deletedElsewhere
         } catch {
             return Self.message(error, fallback: "Couldn\u{2019}t save it. Try again.")
         }
@@ -170,6 +177,8 @@ final class AssistantMemoryViewModel {
             state = .empty
         }
     }
+
+    private static let deletedElsewhere = "That item is gone. It may have been deleted on another device."
 
     // MARK: - Projection
 

@@ -21,13 +21,12 @@ struct GigStopView: View {
                     Text(model.message).accessibilityIdentifier("gigStop.sessionChanged")
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle(actionLabel)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.completed ? "Done" : "Close") { model.retire()
-                        dismiss()
-                    }
+                    Button(model.completed ? "Done" : "Close", action: close)
                 }
             }
             .task { await model.checkStatus() }
@@ -38,6 +37,12 @@ struct GigStopView: View {
                 Button("Keep task", role: .cancel) {}
             } message: { Text(model.message) }
         }
+        .closesOnEscape(model.completed ? "Done" : "Close", perform: close)
+    }
+
+    private func close() {
+        model.retire()
+        dismiss()
     }
 
     @ViewBuilder private var content: some View {

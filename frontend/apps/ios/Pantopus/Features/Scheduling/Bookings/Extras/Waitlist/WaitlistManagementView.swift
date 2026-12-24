@@ -23,6 +23,7 @@ struct WaitlistManagementView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Waitlist")
             .navigationBarTitleDisplayMode(.inline)
@@ -55,20 +56,21 @@ struct WaitlistManagementView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            // Where the screen holds two phone-wide columns: the numbered waitlist on the left, the capacity beside
+            // it; elsewhere one column in this order.
+            WideColumns {
                 CapacityHeaderCard(
                     filled: viewModel.displayedFilled,
                     total: viewModel.seatTotal,
                     waiting: viewModel.waitingCount,
                     accent: theme.accent
                 )
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
+                .schedulingSection(.trailing, order: 0)
 
                 ExtrasOverline(text: viewModel.sectionOverline)
-                    .padding(.horizontal, Spacing.s4 + 2)
-                    .padding(.top, Spacing.s4)
+                    .padding(.horizontal, 2)
                     .padding(.bottom, Spacing.s2 + 1)
+                    .schedulingSection(.leading, order: 1)
 
                 VStack(spacing: Spacing.s2 + 1) {
                     ForEach(viewModel.entries) { person in
@@ -86,28 +88,32 @@ struct WaitlistManagementView: View {
                         )
                     }
                 }
-                .padding(.horizontal, Spacing.s4)
+                .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
             }
+            .wideColumnsMargins()
+            .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
     }
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // In the list's columns: who's waiting on the left, the capacity on the right.
+            WideColumns {
                 Shimmer(height: 74, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s3)
-                ForEach(0..<3, id: \.self) { _ in
+                    .schedulingSection(.trailing, order: 0)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 84, cornerRadius: Radii.lg + 2)
+                        .schedulingSection(.leading, order: 1 + index, spacing: Spacing.s3)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.top, Spacing.s3)
         }
     }
 }

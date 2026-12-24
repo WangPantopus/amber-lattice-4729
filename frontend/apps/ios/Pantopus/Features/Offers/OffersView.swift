@@ -17,6 +17,7 @@ import SwiftUI
 
 public struct OffersView: View {
     @State private var viewModel: OffersViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: OffersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -25,6 +26,10 @@ public struct OffersView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick an offer to see its task here.", icon: .handCoins) { row in
+                guard let gigId = viewModel.gigId(ofOffer: row.id) else { return [] }
+                return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
+            }
             .accessibilityIdentifier("offers")
             .sheet(isPresented: $bindable.isFilterPresented) {
                 ActivityFilterSheet(

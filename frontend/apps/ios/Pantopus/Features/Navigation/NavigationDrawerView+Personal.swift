@@ -23,9 +23,11 @@ extension NavigationDrawerView {
             let newOrders = target.map { ActiveNowStore.shared.newOrders(businessId: $0.id) } ?? ActiveNowStore.shared.newBusinessOrders
             Button {
                 if let target {
-                    viewModel.pick(.business(target))
-                    dismiss()
-                    onSwitch(.business(target))
+                    clearing(.business) {
+                        viewModel.pick(.business(target))
+                        dismiss()
+                        onSwitch(.business(target))
+                    }
                 } else {
                     withAnimation(.easeOut(duration: 0.18)) { viewModel.isSwitcherOpen = true }
                     onSwitcherOpened?()
@@ -56,6 +58,7 @@ extension NavigationDrawerView {
                 .frame(minHeight: 46)
                 .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s3)
@@ -96,6 +99,7 @@ extension NavigationDrawerView {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1)
                 )
                 .hitArea(vertical: 4)
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s3)
@@ -128,6 +132,7 @@ extension NavigationDrawerView {
                     .padding(.horizontal, Spacing.s5)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s2)
@@ -161,23 +166,30 @@ extension NavigationDrawerView {
         destination: NavigationDrawerDestination,
         identifier: String
     ) -> some View {
-        Button {
+        // Its screen is on view: lit in the sidebar, as the rows above are.
+        let isLit = pinned && litRow == destination
+        return Button {
             dismiss()
             onSelect(destination)
         } label: {
             HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                Icon(icon, size: 18, strokeWidth: 2, color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
                 Text(title)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
+                    .font(.system(size: 14.5, weight: isLit ? .bold : .semibold))
+                    .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .background(
+                isLit ? Theme.Color.primary50 : Theme.Color.appSurfaceSunken,
+                in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+            )
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(isLit ? .isSelected : [])
     }
 
     // MARK: The business's state
@@ -204,13 +216,16 @@ extension NavigationDrawerView {
                     }
                 }
                 if published == true, let onOpenLivePage {
-                    Button(action: onOpenLivePage) {
+                    Button {
+                        clearing(.businessTab) { onOpenLivePage() }
+                    } label: {
                         HStack(spacing: 2) {
                             Text("Live page")
                             Icon(.arrowUpRight, size: 13, strokeWidth: 2.4, color: Theme.Color.business)
                         }
                         .foregroundStyle(Theme.Color.business)
                         .hitArea(horizontal: 6, vertical: 14)
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens your page as people see it")
@@ -236,8 +251,10 @@ extension NavigationDrawerView {
     /// Business Mode's one-tap way back (spec 3.1, 3.3; R6): the Personal bar and menu.
     var backToPersonal: some View {
         Button {
-            dismiss()
-            onBackToHub()
+            clearing(.business) {
+                dismiss()
+                onBackToHub()
+            }
         } label: {
             HStack(spacing: Spacing.s2) {
                 Icon(.arrowLeft, size: 17, strokeWidth: 2.4, color: Theme.Color.primaryInk)
@@ -250,6 +267,7 @@ extension NavigationDrawerView {
             .frame(minHeight: 46)
             .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s3)

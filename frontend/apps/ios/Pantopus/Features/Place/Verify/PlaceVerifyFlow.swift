@@ -99,6 +99,20 @@ var placeVerifyBenefits: [PlaceVerifyBenefit] {
 
 // MARK: - B1 — the verify sheet
 
+/// The verify sheet's own drag handle. A card in the middle of an iPad window isn't dragged down from an edge, so
+/// there it leaves only a little room above the title (`presentationDetentsFittingContentOnIPad`).
+struct PlaceVerifyGrabber: View {
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    var body: some View {
+        if isFittedCard {
+            Color.clear.frame(height: 20)
+        } else {
+            Capsule().fill(Theme.Color.appBorderStrong).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 12)
+        }
+    }
+}
+
 struct PlaceVerifySheet: View {
     let address: String
     /// The Home being verified; it decides whether the landlord door is offered.
@@ -150,6 +164,9 @@ struct PlaceVerifySheet: View {
                 todaySheet
             }
         }
+        // In here, not on the sheet's callers: it draws the sheet anew where an iPad window gets narrow or wide, and the
+        // way picked is kept outside it.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .task(id: homeId) { await loadFastOptions() }
     }
 
@@ -161,7 +178,7 @@ struct PlaceVerifySheet: View {
     /// Today's sheet: what verifying unlocks, the doors, and one start button.
     private var todaySheet: some View {
         VStack(spacing: 0) {
-            Capsule().fill(Theme.Color.appBorderStrong).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 12)
+            PlaceVerifyGrabber()
             header(title: "Verify your address")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -230,10 +247,14 @@ struct PlaceVerifySheet: View {
             Spacer(minLength: 0)
             Button(action: onClose) {
                 Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
-                    .frame(width: 30, height: 30).background(Theme.Color.appSurfaceSunken).clipShape(Circle())
+                    .frame(width: 30, height: 30)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(perform: onClose)
         }
         .padding(.bottom, 18)
     }
@@ -267,6 +288,7 @@ struct PlaceVerifySheet: View {
                                 tone: .sky,
                                 trailing: AnyView(radio(selected: availableSelection == m))
                             )
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                         // A radio choice, so VoiceOver says which method is selected.
@@ -290,6 +312,7 @@ struct PlaceVerifySheet: View {
                 tone: .muted,
                 trailing: onOpenDocumentStatus == nil ? nil : AnyView(PlaceChevron())
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(onOpenDocumentStatus == nil)

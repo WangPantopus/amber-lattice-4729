@@ -251,18 +251,14 @@ extension PublicProfileView {
         if let receipt = owner?.monthlyReceipt {
             ScrollView {
                 MonthlyReceiptCard(receipt: receipt, startExpanded: true) {
-                    let message = owner?.monthShareMessage
+                    waitingShare = owner?.monthShareMessage.map { .words($0) }
                     showMonth = false
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(600))
-                        shareText = message
-                    }
                 }
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .dismissesOnEscape()
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 
@@ -325,8 +321,10 @@ extension PublicProfileView {
     @ViewBuilder
     func previewCover(_ audience: ProfileAudience) -> some View {
         if case let .loaded(payload) = viewModel.state {
-            PublicProfileView(userId: payload.profile.id, onBack: { shownPreview = nil }, previewAudience: audience)
-                .readableColumn()
+            ProfilePreviewBeside(audiences: previewAudiences, first: audience) { shown in
+                PublicProfileView(userId: payload.profile.id, onBack: { shownPreview = nil }, previewAudience: shown)
+                    .readableColumn()
+            }
         }
     }
 
@@ -402,10 +400,7 @@ extension PublicProfileView {
                 }
             default:
                 // Someone signed in you aren't connected to, at any distance.
-                ProfileActionRow {
-                    ProfileActionButton(title: "Connect", icon: .userPlus)
-                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
-                }
+                ProfileActionButton(title: "Connect", icon: .userPlus)
             }
         }
         .allowsHitTesting(false)

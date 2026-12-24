@@ -27,6 +27,7 @@ struct ResourceDetailView: View {
                 errorBody(message)
             }
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle(viewModel.resourceName.isEmpty ? "Resource" : viewModel.resourceName)
         .navigationBarTitleDisplayMode(.inline)
@@ -55,18 +56,21 @@ struct ResourceDetailView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    headerCard
+                // Where the screen holds two phone-wide columns: the resource and its rules on the left, requests
+                // and bookings on the right; elsewhere one column in this order.
+                WideColumns {
+                    headerCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                     if viewModel.isFullyBooked {
-                        fullyBookedBanner
+                        fullyBookedBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                     }
                     if !viewModel.approvals.isEmpty {
-                        approvalQueueCard
+                        approvalQueueCard.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                     }
-                    bookingsSection
+                    Group { bookingsSection }.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
-                .padding(Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3 + Spacing.s10)
             }
             .refreshable { await viewModel.refresh() }
             stickyFooter
@@ -98,7 +102,7 @@ struct ResourceDetailView: View {
     }
 
     /// Amber "Pending approval (N)" badge button inside the header card
-    /// (F11 approval-pending frame).
+    /// (F11 approval-pending frame). A tap does nothing, so it stays flat under the pointer.
     private var pendingApprovalBadge: some View {
         Button {
             viewModel.openApprovalQueue()
@@ -275,12 +279,12 @@ struct ResourceDetailView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
+        .dockedAction(margin: Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
     }
 
@@ -288,14 +292,17 @@ struct ResourceDetailView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 120, cornerRadius: Radii.lg)
-                Shimmer(width: 140, height: 12)
-                ForEach(0..<3, id: \.self) { _ in
+            // In the page's two columns where they fit; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(height: 120, cornerRadius: Radii.lg).schedulingSection(.leading, order: 0)
+                Shimmer(width: 140, height: 12).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 60, cornerRadius: Radii.lg)
+                        .schedulingSection(.trailing, order: 2 + index, spacing: Spacing.s3)
                 }
             }
-            .padding(Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
+            .padding(.vertical, Spacing.s3)
         }
     }
 
@@ -315,7 +322,7 @@ struct ResourceDetailView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var actionErrorPresented: Binding<Bool> {

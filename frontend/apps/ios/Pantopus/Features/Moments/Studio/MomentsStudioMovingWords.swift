@@ -231,6 +231,7 @@ struct MomentsStudioMovingWordsForm: View {
                             .fill(MomentSwatchLayer.color(hex) ?? .white)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().stroke(Theme.Color.appText, lineWidth: color == hex ? 3 : 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Colour \(hex)")
@@ -252,6 +253,7 @@ struct MomentsStudioMovingWordsForm: View {
                             .padding(.horizontal, 12)
                             .frame(height: 32)
                             .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

@@ -67,6 +67,7 @@ struct CardSheetPlaces: View {
                 CardSheetOwnRow(kind: kind, foot: nil, title: kind.name, line: kind.line, isCalm: true) { onOpen(kind, CardGoing()) }
                     .accessibilityIdentifier("sheet.\(kind.slug)")
                     .frame(maxWidth: isCentred ? .infinity : nil)
+                    .besideFold()
             }
         } else {
             ForEach(sheet.groups.filter { $0.id != "any" }) { group in

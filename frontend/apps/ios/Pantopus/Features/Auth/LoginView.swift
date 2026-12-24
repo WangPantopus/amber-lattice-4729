@@ -32,6 +32,8 @@ struct LoginView: View {
     @State private var showPassword: Bool = false
     @State private var showRemoveConfirmation = false
     @State private var deepLink = DeepLinkRouter.shared
+    /// The window this is in: signed out in two windows, an email's link opens in the one in use.
+    @Environment(\.appSceneID) private var sceneID
     @FocusState private var focusedField: LoginField?
     /// Over the Place funnel, an X that closes Log in back to the address
     /// preview. Only this first screen shows it: a screen pushed from here
@@ -53,6 +55,7 @@ struct LoginView: View {
                     Spacer(minLength: Spacing.s10)
                     BrandLockup()
                         .padding(.bottom, Spacing.s10)
+                        .hiddenBesideAuthBrand()
 
                     VStack(spacing: Spacing.s2) {
                         Text(headerOverline, style: .overline)
@@ -177,6 +180,7 @@ struct LoginView: View {
                         viewModel.canSubmit ? Theme.Color.primary600 : Theme.Color.appBorderStrong
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, Spacing.s5)
                     .disabled(!viewModel.canSubmit)
@@ -204,6 +208,7 @@ struct LoginView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .disabled(viewModel.isResendingVerification || viewModel.isLoading)
                         .padding(.horizontal, Spacing.s5)
                         .padding(.top, Spacing.s2)
@@ -249,6 +254,7 @@ struct LoginView: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("loginCreateAccountLink")
                     }
                     .padding(.top, Spacing.s4)
@@ -259,6 +265,7 @@ struct LoginView: View {
                         .padding(.bottom, Spacing.s4)
                 }
                 .frame(maxWidth: .infinity)
+                .fillsRoomBesideAuthBrand()
                 .coordinateSpace(.named(Self.column))
             }
             .readsActiveFold($fold)
@@ -271,6 +278,12 @@ struct LoginView: View {
                             .frame(width: Spacing.s12, height: Spacing.s12)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.pill)
+                    .mailClosesOnEscape(
+                        "Back to address preview",
+                        dropsWords: !viewModel.email.isEmpty || !viewModel.password.isEmpty,
+                        perform: onClose
+                    )
                     .accessibilityLabel("Back to address preview")
                     .accessibilityIdentifier("place.launch.dismissLogin")
                     .padding(.trailing, Spacing.s4)
@@ -344,9 +357,11 @@ struct LoginView: View {
                 viewModel.prepare(using: auth)
                 consumeAuthDeepLinkIfNeeded()
             }
-            .onChange(of: deepLink.pending) { _, _ in consumeAuthDeepLinkIfNeeded() }
+            .onChange(of: deepLink.pending(in: sceneID)) { _, _ in consumeAuthDeepLinkIfNeeded() }
             .onChange(of: path) { _, newPath in if newPath.isEmpty { signUpIsFirst = false } }
         }
+        // On an iPad and the open Duo, Log in and every screen it pushes sit beside the brand.
+        .besideAuthBrand()
     }
 
     /// After a confirmed email, back to the login screen: sign-in starts from that address.
@@ -360,7 +375,7 @@ struct LoginView: View {
     /// onto the stack. Anything else stays pending for the signed-in router
     /// to consume after sign-in. Idempotent on re-entry.
     private func consumeAuthDeepLinkIfNeeded() {
-        guard let pending = deepLink.pending else { return }
+        guard let pending = deepLink.pending(in: sceneID) else { return }
         switch pending {
         case let .resetPassword(token):
             _ = deepLink.consume()
@@ -631,6 +646,7 @@ struct PasswordField: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("loginForgotPasswordLink")
                 }
             }
@@ -660,6 +676,7 @@ struct PasswordField: View {
                         .frame(width: 28, height: 28)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel(isVisible ? "Hide password" : "Show password")
                 .accessibilityIdentifier("loginPasswordVisibilityToggle")
 
@@ -751,6 +768,7 @@ struct RememberedAccountCard: View {
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("loginRememberedAccountForget")
         }
         .padding(.horizontal, Spacing.s3)
@@ -801,6 +819,7 @@ struct SecuritySignOutBanner: View {
             Spacer(minLength: Spacing.s0)
             Button(action: onDismiss) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss")
             .accessibilityIdentifier("loginSessionEndBannerDismiss")
@@ -882,6 +901,7 @@ struct OAuthButtonGroup: View {
                 .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(isLoading)
         .accessibilityIdentifier(identifier)
     }

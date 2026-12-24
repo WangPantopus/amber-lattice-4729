@@ -44,6 +44,8 @@ struct ExtrasPillChip: View {
                 }
             }
             .clipShape(Capsule())
+            .pointerCardHover(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -70,6 +72,8 @@ struct ExtrasRemovableChip: View {
             .frame(height: 30)
             .background(background)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Remove \(title) filter")
@@ -173,6 +177,9 @@ struct ExtrasChipButton: View {
             .frame(height: 30)
             .overlay(Capsule().strokeBorder(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
     }

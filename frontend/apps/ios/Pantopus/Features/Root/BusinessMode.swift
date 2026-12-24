@@ -122,6 +122,26 @@ enum BusinessSubTab: String, CaseIterable, Hashable {
         }
     }
 
+    /// Its icon in the sidebar: the one its row had in the business's side menu.
+    var icon: PantopusIcon {
+        switch self {
+        case .orders: .shoppingBag
+        case .bookings: .calendarCheck
+        case .quotes: .fileText
+        case .inbox: .inbox
+        case .items: .tag
+        case .hours: .calendarClock
+        case .registers: .monitor
+        case .money: .wallet
+        case .invoices: .receiptText
+        case .payments: .creditCard
+        case .customers: .usersRound
+        case .reviews: .star
+        case .loyalty: .ribbon
+        case .insights: .trendingUp
+        }
+    }
+
     /// The Business Mode tab this sub-tab is in.
     var tab: RootTab {
         switch self {

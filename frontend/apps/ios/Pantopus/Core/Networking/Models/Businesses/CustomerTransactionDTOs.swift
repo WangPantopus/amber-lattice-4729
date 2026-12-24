@@ -41,6 +41,7 @@ public struct CustomerTransactionDTO: Decodable, Sendable, Identifiable {
     public let statusText: String
     public let detailText: String?
     public let dateText: String?
+    public let startsAt: String?
     public let whenText: String?
     public let amountText: String?
     public let refundedText: String?
@@ -84,6 +85,7 @@ public struct CustomerTransactionDTO: Decodable, Sendable, Identifiable {
         case statusText = "status_text"
         case detailText = "detail_text"
         case dateText = "date_text"
+        case startsAt = "starts_at"
         case whenText = "when_text"
         case amountText = "amount_text"
         case refundedText = "refunded_text"
@@ -104,6 +106,7 @@ public struct CustomerTransactionDTO: Decodable, Sendable, Identifiable {
         statusText = c.lenient(String.self, forKey: .statusText) ?? ""
         detailText = c.lenient(String.self, forKey: .detailText)
         dateText = c.lenient(String.self, forKey: .dateText)
+        startsAt = c.lenient(String.self, forKey: .startsAt)
         whenText = c.lenient(String.self, forKey: .whenText)
         amountText = c.lenient(String.self, forKey: .amountText)
         refundedText = c.lenient(String.self, forKey: .refundedText)

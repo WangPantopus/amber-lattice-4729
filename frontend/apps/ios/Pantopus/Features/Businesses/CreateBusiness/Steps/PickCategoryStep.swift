@@ -139,18 +139,21 @@ struct BusinessIdentityChip: View {
     }
 }
 
-// MARK: - Category grid (2 × 4)
+// MARK: - Category grid (2 × 4; more across on a big screen)
 
 struct BusinessCategoryGrid: View {
     let selectedId: BusinessCategory?
     /// The picked tile's more specific choice, shown in place of its subline.
     let pickedDetail: (BusinessCategory) -> String?
     let onPick: (BusinessCategory) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private let columns = [
-        GridItem(.flexible(), spacing: Spacing.s3),
-        GridItem(.flexible(), spacing: Spacing.s3)
-    ]
+    /// A phone's two across, also at the accessibility text sizes; as many as fit on a big screen.
+    private var columns: [GridItem] {
+        typeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: 2)
+            : WideLayout.gridColumns(phone: 2, minimum: 156, spacing: Spacing.s3)
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: Spacing.s3) {
@@ -227,6 +230,7 @@ private struct BusinessCategoryCard: View {
                     .padding(Spacing.s2)
                 }
             }
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -375,6 +379,7 @@ struct BusinessSearchField: View {
                         Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
                     }
                     .contentShape(Rectangle())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")

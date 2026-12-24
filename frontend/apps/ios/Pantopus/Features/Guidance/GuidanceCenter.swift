@@ -238,9 +238,8 @@ final class GuidanceCenter {
 
     // MARK: - Screens
 
-    func screenAppeared(_ token: UUID, screen: GuidanceScreen, ready: Bool, variants: GuidanceVariants) {
+    func screenAppeared(_ token: UUID, entry: GuidanceScreenEntry) {
         screens.removeAll { $0.token == token }
-        let entry = GuidanceScreenEntry(screen: screen, ready: ready, variants: variants)
         screens.append((token, entry))
         if account != nil { countVisit(entry) }
         scheduleEvaluation()
@@ -274,9 +273,9 @@ final class GuidanceCenter {
         if screen == .today, variants.aroundYouSwitch { note(.todayAroundYou) }
     }
 
-    /// The screen on top: the last one to appear that is still showing.
+    /// The screen on top in the window in use: the last one to appear there that is still showing.
     private var currentScreen: GuidanceScreenEntry? {
-        screens.last?.entry
+        screens.last { $0.entry.isInWindowInUse }?.entry
     }
 
     // MARK: - Anchors

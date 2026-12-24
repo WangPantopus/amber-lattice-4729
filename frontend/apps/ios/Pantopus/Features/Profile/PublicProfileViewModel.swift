@@ -390,6 +390,15 @@ public final class PublicProfileViewModel {
     /// the header leaves the relationship button out instead of guessing.
     /// Until either answers, it holds the button's place.
     public private(set) var relationshipReadFailed: Bool = false
+
+    /// Message shows on the profiles of people you're connected to or share a home with (founder, 2026-12-24), as the
+    /// server's `canMessageUser` has it. Until the relationship is read, the page's own view says.
+    var mayMessage: Bool {
+        let view = sourcesPage?.content?.page.view
+        if view == "household" { return true }
+        return relationshipLoaded ? connection == .connected : view == "connection"
+    }
+
     /// How many portfolio items the person has, read once so Work shows only
     /// when there's work to show. Nil until read, and after a failed read.
     public private(set) var portfolioCount: Int?
@@ -556,9 +565,13 @@ public final class PublicProfileViewModel {
         return store.wasMarked(topics: topics, kind: .otherPeople, since: postsReadAt)
     }
 
+    /// Counts the follows, connections and blocks changed here: a list this profile is open beside reads its rows again.
+    public private(set) var edgeChanges = 0
+
     /// A follow, connection or block changed this profile's counts and edges:
     /// the next opening reads it again, and so do your connection lists.
     private func profileChanged() {
+        edgeChanges += 1
         store.remove(profileEndpoint)
         if !UserSocialEndpoints.isUUID(routeIdentifier) {
             store.remove(UserSocialEndpoints.profileByUsername(UserSocialEndpoints.normalizeHandle(routeIdentifier)))

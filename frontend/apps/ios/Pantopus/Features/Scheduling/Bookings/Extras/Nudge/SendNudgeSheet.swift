@@ -29,8 +29,10 @@ struct SendNudgeSheet: View {
             if viewModel.didSend { successOverlay }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
+        .sendsOnCommandReturn(enabled: viewModel.canSend && !viewModel.didSend) { Task { await viewModel.send() } }
+        .dismissesOnEscape(enabled: viewModel.message.isEmpty && !viewModel.isSending)
+        .keepsTypedWords(!viewModel.message.isEmpty && !viewModel.didSend)
         .accessibilityIdentifier("scheduling.sendNudge")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }
@@ -44,7 +46,7 @@ struct SendNudgeSheet: View {
             ExtrasSheetGrabber()
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header
+                    header.closesSheetAtCorner()
                     composer
                     audienceSection
                     channels
@@ -170,13 +172,14 @@ struct SendNudgeSheet: View {
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
 
             VStack {
                 Spacer()
                 sentToast
                     .padding(.horizontal, Spacing.s4)
                     .padding(.bottom, Spacing.s8)
+                    .besideFold()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
