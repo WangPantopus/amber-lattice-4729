@@ -279,8 +279,7 @@ struct CardTableAct: View {
     let hint: String
     let primarySize: CGFloat
     let hintSize: CGFloat
-    /// The quiet buttons under the main one, in order (Open the next card; Write back; Send {first name} a card; Share
-    /// this card), or after sealing Take it back · Share this card · Send this card to someone else.
+    /// The quiet buttons under the main one, in order (Open the next card; Write back; Send a card; Share), or after sealing.
     var secondaries: [CardTableMenuItem] = []
     /// Keep its room while it's hidden, so the card doesn't move when it comes.
     var reservesSecondary = false
@@ -288,8 +287,7 @@ struct CardTableAct: View {
     /// fit with their full words they take their short ones; if those don't fit either (the largest text), only the
     /// first shows. The rest are in the ⋯ menu.
     var oneRow = false
-    /// A travelling card's "Pass it on" beside the main one, filled; quiet ("Pass it on to one more") when not
-    /// `passOnFilled` (travelling card plan Part 4).
+    /// A travelling card's "Pass it on" beside the main one, filled; quiet when not `passOnFilled` (plan Part 4).
     var passOn: CardTableMenuItem?
     var passOnFilled = true
     /// A second full button beside the main one ("Read it in print" with larger text, plan Part 2).

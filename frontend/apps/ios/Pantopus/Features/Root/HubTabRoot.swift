@@ -4149,7 +4149,10 @@ public struct HubTabRoot: View {
         case .helpCenter:
             HelpCenterView { Task { @MainActor in pop() } }
         case .professionalProfile:
-            ProfessionalProfileView { Task { @MainActor in pop() } }
+            // Opened by a link in the Mail tab, whose fold draws its pages anew: what is typed stays.
+            ProfessionalProfileView(viewModel: mailScreenModels.model(for: route) { ProfessionalProfileViewModel() }) {
+                Task { @MainActor in pop() }
+            }
         case .paymentsSettings:
             SettingsView(
                 initialRoute: .payments,
