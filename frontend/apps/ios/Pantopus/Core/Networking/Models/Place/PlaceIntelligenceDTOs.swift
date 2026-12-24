@@ -2028,9 +2028,6 @@ public struct PlacePreviewPlaceRef: Decodable, Sendable, Hashable {
     public let city: String?
     public let state: String?
     public let zipcode: String?
-    /// Where the address is; nil from an older server.
-    public let latitude: Double?
-    public let longitude: Double?
 
     /// The whole address as the preview shows it: "616 Northeast 4th Avenue, Camas, WA 98607". Nil without a street line.
     var oneLine: String? {

@@ -22,7 +22,7 @@ struct TypedPlace {
         let words = Self.words(typed)
         if let first = words.first, words.count == 1, Self.isZip(first) {
             kind = .zip(first)
-        } else if let first = words.first, Self.isHouseNumber(first), words.dropFirst().contains(where: Self.isStreetWord) {
+        } else if let first = words.first, Self.isHouseNumber(first), Self.isStreet(words.dropFirst()) {
             kind = .address(number: first)
         } else {
             kind = .name(words.joined(separator: " "))
@@ -73,15 +73,21 @@ struct TypedPlace {
         word.range(of: "^[0-9]+([a-z]|-[0-9]+)?$", options: .regularExpression) != nil
     }
 
-    /// What tells "2000 SE 8th" from "24 hour fitness": a kind of street, a direction, or a numbered street.
-    private static func isStreetWord(_ word: String) -> Bool {
-        streetWords.contains(word) || word.range(of: "^[0-9]+(st|nd|rd|th)$", options: .regularExpression) != nil
+    /// What tells "2000 SE 8th" from "24 hour fitness": a direction, a highway or a numbered street, or a kind of street
+    /// after its own name ("123 Main St", never "3 Way Plumbing"). As on Android (PlaceWords) and the web.
+    private static func isStreet(_ words: ArraySlice<String>) -> Bool {
+        words.contains { streetStarts.contains($0) || $0.range(of: "^[0-9]+(st|nd|rd|th)$", options: .regularExpression) != nil }
+            || words.dropFirst().contains(where: streetEnds.contains)
     }
 
-    private static let streetWords: Set<String> = [
+    private static let streetStarts: Set<String> = [
         "n", "s", "e", "w", "ne", "nw", "se", "sw", "north", "south", "east", "west", "northeast", "northwest", "southeast",
-        "southwest", "st", "street", "ave", "av", "avenue", "rd", "road", "blvd", "boulevard", "dr", "drive", "ln", "lane",
-        "ct", "court", "cir", "circle", "pl", "place", "way", "ter", "terrace", "hwy", "highway", "pkwy", "parkway", "loop",
-        "trl", "trail", "sq", "square", "aly", "alley", "plz", "plaza", "pike", "row", "run", "path", "broadway"
+        "southwest", "hwy", "highway", "route", "rte", "broadway"
+    ]
+
+    private static let streetEnds: Set<String> = [
+        "st", "street", "ave", "av", "avenue", "rd", "road", "dr", "drive", "ln", "lane", "ct", "court", "pl", "place", "blvd",
+        "boulevard", "way", "cir", "circle", "ter", "terrace", "pkwy", "parkway", "loop", "trl", "trail", "sq", "square", "aly",
+        "alley", "plz", "plaza", "pike", "xing", "crossing"
     ]
 }

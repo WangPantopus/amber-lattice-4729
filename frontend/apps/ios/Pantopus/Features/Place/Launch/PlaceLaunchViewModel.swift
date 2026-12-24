@@ -164,14 +164,12 @@ final class PlaceLaunchViewModel {
         keepsPreview(orSays: "Look up the address again to save it.")
     }
 
-    /// Keeps the address the preview shows: the suggestion picked, else the preview's own address and point (the words
+    /// Keeps the address the preview shows: the suggestion picked, else the preview's own address (the words
     /// typed, where it names none).
     private func keepsPreview(orSays problem: String) -> Bool {
         if let selected, PlacePendingStore.stash(selected) { return true }
         if case let .preview(preview) = step, let lookedUpAddress, PlacePendingStore.stash(
-            label: preview.place?.oneLine ?? lookedUpAddress,
-            latitude: preview.place?.latitude,
-            longitude: preview.place?.longitude
+            label: preview.place?.oneLine ?? lookedUpAddress, latitude: nil, longitude: nil
         ) { return true }
         step = .hero
         errorMessage = problem

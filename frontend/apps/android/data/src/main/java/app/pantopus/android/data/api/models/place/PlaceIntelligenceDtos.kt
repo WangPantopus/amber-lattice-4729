@@ -1622,9 +1622,6 @@ data class PlacePreviewPlaceRef(
     val city: String? = null,
     val state: String? = null,
     val zipcode: String? = null,
-    /** Where it is; null from an older server. */
-    val latitude: Double? = null,
-    val longitude: Double? = null,
 )
 
 /** The free demonstration subset (present on ready/partial). */

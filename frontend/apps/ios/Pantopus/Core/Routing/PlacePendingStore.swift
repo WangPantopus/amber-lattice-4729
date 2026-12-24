@@ -9,7 +9,7 @@ enum PlacePendingStore {
     struct Pending: Codable, Equatable, Identifiable {
         let id: String
         let label: String
-        /// Nil for a typed address whose preview didn't say where it is: it is looked up when the person saves it.
+        /// Nil for a typed address: where it is, is looked up when the person saves it.
         let latitude: Double?
         let longitude: Double?
         let expiresAt: Date

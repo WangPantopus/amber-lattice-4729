@@ -204,7 +204,7 @@ class PlaceLaunchViewModel
             val region = listOfNotNull(place?.state, place?.zipcode).joinToString(" ").trim()
             val asRead = listOfNotNull(place?.address, place?.city, region).filter { it.isNotBlank() }.joinToString(", ")
             val label = if (place?.address.isNullOrBlank()) shown.address else asRead
-            return PlacePendingStore.stashTyped(label, place?.latitude, place?.longitude)
+            return PlacePendingStore.stashTyped(label)
         }
 
         /** The signed-in entry must not hand an unbound preview to another account. */

@@ -82,15 +82,19 @@ final class PendingPlaceViewModel {
         }
     }
 
-    /// Where the address is: as it was kept, as the preview here says, else asked for now (a typed address whose
-    /// preview came from a server that doesn't say).
+    /// Where the address is: kept with one picked from the list, asked for now for a typed one (the preview never says).
     private func point(of draft: PlacePendingStore.Pending) async throws -> (latitude: Double, longitude: Double) {
         if let latitude = draft.latitude, let longitude = draft.longitude { return (latitude, longitude) }
-        if let latitude = preview?.place?.latitude, let longitude = preview?.place?.longitude { return (latitude, longitude) }
         let found: GeoAutocompleteResponse = try await APIClient.shared.request(
             GeoEndpoints.autocomplete(query: draft.label, streetOnly: true)
         )
-        guard let latitude = found.suggestions.first?.latitude, let longitude = found.suggestions.first?.longitude else {
+        // Another house on the street isn't it, nor the same street in another town.
+        let house = draft.label.prefix { $0 != " " }
+        let zip = draft.label.suffix(5)
+        let match = found.suggestions.first {
+            $0.label.prefix { $0 != " " } == house && (!TypedPlace.isZip(String(zip)) || $0.label.contains(zip))
+        }
+        guard let latitude = match?.latitude, let longitude = match?.longitude else {
             throw APIError.invalidResponse
         }
         return (latitude, longitude)

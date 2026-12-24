@@ -8,7 +8,7 @@ import javax.inject.Singleton
 
 /**
  * The one search of open tasks, for the Tasks feed's own search and for Search: `GET /api/gigs?search=`, around where
- * the Tasks feed looks (the phone's place, when it is shared) with the nearest first. Without a place, the newest first.
+ * the phone is (when it is shared), however far, with the nearest first. Without a place, the newest first.
  */
 @Singleton
 open class TaskSearchRepository
@@ -33,6 +33,7 @@ open class TaskSearchRepository
                 sort = NEAREST_FIRST.takeIf { here != null },
                 latitude = here?.latitude,
                 longitude = here?.longitude,
+                radiusMiles = EVERYWHERE_MILES.takeIf { here != null },
                 limit = limit,
                 offset = offset,
                 search = words,
@@ -42,5 +43,8 @@ open class TaskSearchRepository
         companion object {
             const val PAGE_SIZE = 20
             private const val NEAREST_FIRST = "distance"
+
+            /** The server's widest: a search leaves no task out for being far. */
+            private const val EVERYWHERE_MILES = 25_000.0
         }
     }

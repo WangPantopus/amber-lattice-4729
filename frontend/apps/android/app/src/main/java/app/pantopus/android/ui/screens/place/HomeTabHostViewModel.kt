@@ -370,15 +370,18 @@ private fun claimLanding(
 private fun NetworkError?.landingMessage(): String =
     this?.displayMessage("Couldn't load your place. Please try again.") ?: "Couldn't load your place. Please try again."
 
-/** Where the address is: kept with it, or looked up now for one typed in full on an older server. */
+/** Where the address is: kept with one picked from the list, looked up now for one typed in full (the preview never says). */
 private suspend fun PlaceRepository.pointOf(draft: PlacePendingStore.Pending): Pair<Double, Double>? {
     val latitude = draft.latitude
     val longitude = draft.longitude
     if (latitude != null && longitude != null) return latitude to longitude
     val found = (geoAutocomplete(draft.label) as? NetworkResult.Success)?.data?.suggestions.orEmpty()
-    // Another house on the street isn't it.
+    // Another house on the street isn't it, nor the same street in another town.
     val house = draft.label.substringBefore(' ')
+    val zip = ZIP_AT_END.find(draft.label)?.value.orEmpty()
     return found
-        .filter { it.label.substringBefore(' ').equals(house, ignoreCase = true) }
+        .filter { it.label.substringBefore(' ').equals(house, ignoreCase = true) && zip in it.label }
         .firstNotNullOfOrNull { match -> match.latitude?.let { lat -> match.longitude?.let { lng -> lat to lng } } }
 }
+
+private val ZIP_AT_END = Regex("\\d{5}$")

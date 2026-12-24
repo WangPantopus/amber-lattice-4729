@@ -15,7 +15,7 @@ object PlacePendingStore {
     data class Pending(
         val id: String,
         val label: String,
-        /** Null for an address typed in full whose preview had no point: it is looked up when the address is saved. */
+        /** Null for an address typed in full: where it is, is looked up when it is saved. */
         val latitude: Double?,
         val longitude: Double?,
         val expiresAt: Long,
@@ -41,11 +41,11 @@ object PlacePendingStore {
         return stashTyped(suggestion.label, lat, lng, now)
     }
 
-    /** An address typed in full and previewed, with the preview's point when it had one. */
+    /** An address typed in full and previewed; [latitude] and [longitude] only for one picked from the list. */
     fun stashTyped(
         label: String,
-        latitude: Double?,
-        longitude: Double?,
+        latitude: Double? = null,
+        longitude: Double? = null,
         now: Long = System.currentTimeMillis(),
     ): Boolean {
         clear()
