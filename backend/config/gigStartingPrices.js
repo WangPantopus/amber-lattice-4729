@@ -5,20 +5,21 @@
 // (dog walks), UrbanSitter (babysitting), Bark, HomeAdvisor and Taskrabbit (cleaning), Taskrabbit and Jobber (handyman),
 // HireAHelper and Taskrabbit (moving), LawnStarter and Housecall Pro (yard work), Care.com and TutorCruncher (tutoring),
 // Angi and HomeGuide (computer help), ZipRecruiter and Eventective (event help), Taskrabbit and Care.com (errands).
-// They wait for the founder's yes before Gigs goes on (docs/product/gigs-set-prices). A kind of job with no published
-// rate behind it has no row, and the app then shows no range: Cooking, Photography, Other. Licensed work gets quotes.
+// The founder adjusted and approved them the same day: more for short jobs, tutoring and errands, and nothing under $15.
+// They are for the work alone, never for materials, purchases or mileage. A kind of job with no published rate behind it
+// has no row, and the app then shows no range: Cooking, Photography, Other. Licensed work gets quotes.
 const HOURS = [0.5, 1, 2, 4];
 const RANGES = {
   'Pet Care': [[16, 30], [25, 45], [45, 80], [80, 140]],
-  'Child Care': [[15, 25], [20, 32], [38, 60], [75, 120]],
+  'Child Care': [[18, 28], [20, 32], [40, 64], [80, 128]],
   Cleaning: [[25, 40], [35, 55], [65, 100], [120, 200]],
-  Handyman: [[35, 60], [50, 90], [95, 170], [190, 340]],
-  Moving: [[25, 45], [40, 70], [75, 130], [150, 260]],
+  Handyman: [[40, 65], [50, 90], [95, 170], [190, 340]],
+  Moving: [[30, 45], [40, 70], [75, 130], [150, 260]],
   Gardening: [[25, 45], [40, 70], [70, 120], [130, 220]],
-  Tutoring: [[15, 30], [25, 50], [50, 95], [100, 180]],
+  Tutoring: [[20, 35], [30, 60], [55, 110], [110, 210]],
   'Tech Support': [[30, 55], [45, 90], [90, 170], [170, 320]],
-  'Event Help': [[15, 25], [20, 45], [40, 85], [80, 170]],
-  Delivery: [[12, 22], [20, 38], [38, 70], [75, 135]],
+  'Event Help': [[15, 25], [25, 45], [50, 85], [95, 170]],
+  Delivery: [[15, 25], [22, 40], [40, 75], [80, 145]],
 };
 RANGES.Errands = RANGES.Delivery;
 RANGES['Grocery Pickup'] = RANGES.Delivery;
