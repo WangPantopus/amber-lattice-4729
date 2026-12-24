@@ -36,6 +36,6 @@ export interface PlanTell {
 }
 
 /** Sends nothing. */
-export async function getPlanTell(planId: string, about: TellAbout): Promise<PlanTell> {
-  return get<PlanTell>(`/api/plans/${encodeURIComponent(planId)}/tell`, { about }, { suppressDevErrorOverlay: true });
+export async function getPlanTell(planId: string, about: TellAbout, requestId?: string | null): Promise<PlanTell> {
+  return get<PlanTell>(`/api/plans/${encodeURIComponent(planId)}/tell`, { about, ...(requestId ? { request_id: requestId } : {}) }, { suppressDevErrorOverlay: true });
 }

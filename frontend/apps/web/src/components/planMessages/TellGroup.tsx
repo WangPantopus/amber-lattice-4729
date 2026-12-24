@@ -22,7 +22,8 @@ const DID_NOT_SEND = 'That didn’t send. Try again.';
 const MAYBE_SENT = 'We don’t know yet if that was sent. Try again: it can’t arrive twice.';
 const MOST_LETTERS = 2000;
 
-export interface Tell { planId: string; about: planMessages.TellAbout }
+/** `requestId`: which table fell through. */
+export interface Tell { planId: string; about: planMessages.TellAbout; requestId?: string }
 export const tellAbout = (about: string | null | undefined): planMessages.TellAbout => (about === 'table' ? 'table' : 'weather');
 
 const statusOf = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode;
@@ -40,15 +41,15 @@ export default function TellGroup({ tell, onClose, onSent }: { tell: Tell | null
   const [opening, setOpening] = useState<{ tell: Tell | null; number: number }>({ tell: null, number: 0 });
   if (opening.tell !== tell) setOpening({ tell, number: opening.number + 1 });
   if (!tell || opening.tell !== tell) return null;
-  return <OneTell key={opening.number} opening={opening.number} tell={tell} drafts={drafts} name={`${tell.planId}:${tell.about}`} onClose={onClose} onSent={onSent} />;
+  return <OneTell key={opening.number} opening={opening.number} tell={tell} drafts={drafts} name={`${tell.planId}:${tell.about}:${tell.requestId ?? ''}`} onClose={onClose} onSent={onSent} />;
 }
 
 function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell; opening: number; drafts: Map<string, Draft>; name: string; onClose: () => void; onSent?: () => void }) {
   const client = useQueryClient();
   const { isOnline } = useOnlineStatus();
   const read = useQuery({
-    queryKey: ['plans', 'tell', tell.planId, tell.about, opening],
-    queryFn: () => planMessages.getPlanTell(tell.planId, tell.about),
+    queryKey: ['plans', 'tell', tell.planId, tell.about, tell.requestId ?? null, opening],
+    queryFn: () => planMessages.getPlanTell(tell.planId, tell.about, tell.requestId),
     staleTime: Infinity,
     // Never read again under the host's fingers: the words and the message's id belong together.
     refetchOnWindowFocus: false,
@@ -59,7 +60,7 @@ function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell;
   const kept = drafts.get(name);
   /** The host's own words, once they have changed them. */
   const [words, setWords] = useState<string | null>(kept?.words ?? null);
-  const [editing, setEditing] = useState(!!kept && kept.words !== null && !kept.unsure);
+  const [edits, setEditing] = useState(!!kept && kept.words !== null && !kept.unsure);
   const [sending, setSending] = useState(false);
   /** Not known whether it arrived: the same words with the same id again, so it can never arrive twice or as two. */
   const [unsure, setUnsure] = useState<Message | null>(kept?.unsure ?? null);
@@ -73,6 +74,8 @@ function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell;
   const send = page?.actions.find((action) => action.kind === 'plan_tell' && action.room_id && action.client_message_id);
   const change = page?.actions.find((action) => action.kind === 'plan_change');
   const text = unsure?.text ?? words ?? page?.text ?? '';
+  // With no forecast to speak of there are no words to start from: they are the host's from the first letter.
+  const editing = edits || (!!page && !page.text && !unsure);
 
   const go = async () => {
     if (!page || !send || sending) return;
