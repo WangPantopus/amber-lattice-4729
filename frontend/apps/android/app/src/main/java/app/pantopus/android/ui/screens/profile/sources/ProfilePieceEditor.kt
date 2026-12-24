@@ -354,6 +354,7 @@ internal fun ProfilePieceEditor(
             notice = s.creditNotice,
             onDismiss = { addingCredit = false },
             onAdd = vm::addCredit,
+            onRetryConnections = (vm::loadConnections).takeIf { s.connectionsFailed },
         )
     }
     if (confirmLeave) {

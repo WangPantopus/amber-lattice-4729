@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.ceremonial_mail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
@@ -29,6 +30,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** A name search that left no one to pick. */
+sealed interface RecipientSearchAnswer {
+    data object NoOne : RecipientSearchAnswer
+
+    data class Failed(val message: String) : RecipientSearchAnswer
+}
+
 @HiltViewModel
 class CeremonialMailViewModel
     @Inject
@@ -50,6 +58,11 @@ class CeremonialMailViewModel
 
         private val _isSearching = MutableStateFlow(false)
         val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
+        private val _recipientSearch = MutableStateFlow<RecipientSearchAnswer?>(null)
+
+        /** How the last search of the name typed ended, when it left no one to pick; null while there is nothing to say. */
+        val recipientSearch: StateFlow<RecipientSearchAnswer?> = _recipientSearch.asStateFlow()
 
         private val _isSubmitting = MutableStateFlow(false)
         val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
@@ -123,6 +136,7 @@ class CeremonialMailViewModel
             }
             val trimmed = value.trim()
             searchJob?.cancel()
+            _recipientSearch.value = null
             if (trimmed.length < 2) {
                 _recipientResults.value = emptyList()
                 _isSearching.value = false
@@ -135,7 +149,15 @@ class CeremonialMailViewModel
                 }
         }
 
+        /** Try again after a search that failed. */
+        fun retryRecipientSearch() = updateRecipientQuery(_form.value.recipientQuery)
+
         fun selectRecipient(recipient: MailRecipientDto) {
+            // The list closes, and nothing late opens it again.
+            searchJob?.cancel()
+            _isSearching.value = false
+            _recipientSearch.value = null
+            _recipientResults.value = emptyList()
             _selectedRecipient.value = recipient
             _form.value = _form.value.copy(recipientQuery = displayName(recipient), addressConfirmed = false)
             _homeContext.value = null
@@ -395,8 +417,14 @@ class CeremonialMailViewModel
             _isSearching.value = true
             try {
                 when (val result = repository.recipients(query)) {
-                    is NetworkResult.Success -> _recipientResults.value = result.data.recipients
-                    is NetworkResult.Failure -> _recipientResults.value = emptyList()
+                    is NetworkResult.Success -> {
+                        _recipientResults.value = result.data.recipients
+                        if (result.data.recipients.isEmpty()) _recipientSearch.value = RecipientSearchAnswer.NoOne
+                    }
+                    is NetworkResult.Failure -> {
+                        _recipientResults.value = emptyList()
+                        _recipientSearch.value = RecipientSearchAnswer.Failed(result.error.searchFailure())
+                    }
                 }
             } finally {
                 _isSearching.value = false

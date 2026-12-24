@@ -117,7 +117,7 @@ function buildUrl(lat, lng) {
     wind_speed_unit: 'mph',
     precipitation_unit: 'inch',
     timezone: 'auto',
-    forecast_days: '7',
+    forecast_days: '8',
     forecast_hours: '24',
   });
   return `${BASE_URL}?${params}`;
@@ -206,7 +206,7 @@ function normalizeHourly(h, offsetSeconds) {
  */
 function normalizeDaily(d, offsetSeconds) {
   if (!d?.time) return [];
-  const len = Math.min(d.time.length, 7);
+  const len = Math.min(d.time.length, 8);
   const result = [];
   for (let i = 0; i < len; i++) {
     const cond = mapWmoCode(d.weather_code?.[i]);

@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -98,6 +99,7 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.businesses.BusinessActionLink
@@ -369,6 +371,7 @@ fun BusinessMapScreen(
                 query = state.typed,
                 suggestions = state.suggestions,
                 loading = state.suggestLoading,
+                problem = state.suggestProblem,
                 recents = state.recents,
                 actions =
                     BusinessMapSuggestActions(
@@ -383,8 +386,9 @@ fun BusinessMapScreen(
                         onClearRecents = viewModel::clearRecents,
                         onSubmit = {
                             focusManager.clearFocus()
-                            viewModel.search()
+                            viewModel.enter(onlyAddress = true)
                         },
+                        onRetry = viewModel::retrySuggestions,
                     ),
                 modifier =
                     Modifier
@@ -704,6 +708,10 @@ private fun TopLine(
     modifier: Modifier,
 ) {
     val focus = LocalFocusManager.current
+    val search = {
+        viewModel.enter()
+        focus.clearFocus()
+    }
     Column(
         modifier = modifier.then(if (width != null) Modifier.width(width + EDGE * 2) else Modifier.fillMaxWidth()).padding(top = EDGE),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -743,12 +751,16 @@ private fun TopLine(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PantopusIconImage(
-                    icon = PantopusIcon.Search,
-                    contentDescription = null,
-                    size = 18.dp,
-                    tint = PantopusColors.appTextSecondary,
-                )
+                if (state.entering) {
+                    CircularProgressIndicator(color = PantopusColors.primary600, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                } else {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Search,
+                        contentDescription = null,
+                        size = 18.dp,
+                        tint = PantopusColors.appTextSecondary,
+                    )
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (state.typed.isEmpty()) {
                         Text(
@@ -766,14 +778,11 @@ private fun TopLine(
                         textStyle = TextStyle(fontSize = 15.sp, color = PantopusColors.appText),
                         cursorBrush = SolidColor(PantopusColors.primary600),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions =
-                            KeyboardActions(onSearch = {
-                                viewModel.search()
-                                focus.clearFocus()
-                            }),
+                        keyboardActions = KeyboardActions(onSearch = { search() }),
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .onHardwareEnter(search)
                                 .onFocusChanged { viewModel.setSuggestOpen(it.isFocused) }
                                 .semantics { contentDescription = "Search businesses" }
                                 .testTag("businessMap.search"),

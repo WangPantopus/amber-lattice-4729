@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
+import app.pantopus.android.ui.screens.gigs.GigCardContent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -140,6 +141,16 @@ data class UniversalSearchItems(
     val hasMore: Boolean = false,
     val loadingMore: Boolean = false,
     /** Times the next page couldn't be read: it is asked for again after a moment. */
+    val missed: Int = 0,
+)
+
+/** The Tasks tab: the cards the Tasks feed's own search shows, a page at a time. */
+data class UniversalSearchTasks(
+    val rows: List<GigCardContent> = emptyList(),
+    val nextOffset: Int = 0,
+    val hasMore: Boolean = false,
+    val loadingMore: Boolean = false,
+    /** Times the next page couldn't be read, as [UniversalSearchItems.missed]. */
     val missed: Int = 0,
 )
 

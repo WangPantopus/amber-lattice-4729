@@ -89,7 +89,7 @@ export function AroundYouLoading({ top, railTop, story }: { top: ReactNode; rail
 }
 
 export default function AroundYouView({
-  data, queryKey, account, now, storyId, basePath, top, currentUserId,
+  data, queryKey, account, now, storyId, basePath, top, rightNow, rightNowBelow, currentUserId,
 }: {
   data: AroundYou & { magazine: Magazine };
   queryKey: QueryKey;
@@ -102,6 +102,9 @@ export default function AroundYouView({
   basePath: string;
   /** Today's title and switch, drawn over the rail in two panes. */
   top: ReactNode;
+  /** The card "Right now", over the news. */
+  rightNow?: ReactNode;
+  rightNowBelow?: ReactNode;
   currentUserId?: string;
 }) {
   const wide = useWideLayout();
@@ -231,6 +234,8 @@ export default function AroundYouView({
             onOpenStoryId={openId}
             layout="rail"
             top={top}
+            rightNow={rightNow}
+            rightNowBelow={rightNowBelow}
           />
         </div>
         <div className="min-h-0">
@@ -254,6 +259,8 @@ export default function AroundYouView({
           onOpen={openCard}
           onOpenStoryId={openId}
           layout="stack"
+          rightNow={rightNow}
+          rightNowBelow={rightNowBelow}
         />
       </div>
       {storyId ? <div className="sm:border sm:border-app">{reader}</div> : null}

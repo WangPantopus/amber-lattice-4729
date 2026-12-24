@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.homes.documents
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.homes.HomeDocumentDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomesRepository
@@ -58,8 +59,14 @@ class DocumentSearchViewModel
         private val _isLoading = MutableStateFlow(true)
         val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+        private val _error = MutableStateFlow<String?>(null)
+
+        /** Why the documents couldn't be read; null once they were. */
+        val error: StateFlow<String?> = _error.asStateFlow()
+
         private var corpus: List<HomeDocumentDto> = emptyList()
         private var loaded = false
+        private var loading = false
         private var onOpenDocument: (HomeDocumentDto) -> Unit = {}
 
         fun configureNavigation(onOpenDocument: (HomeDocumentDto) -> Unit = {}) {
@@ -67,19 +74,22 @@ class DocumentSearchViewModel
         }
 
         /** Fetch the corpus once; repeat calls are no-ops so typing
-         *  doesn't trigger refetches. */
+         *  doesn't trigger refetches. A failed read says so and is
+         *  tried again: it is not "no documents match". */
         fun load() {
-            if (loaded) return
+            if (loaded || loading) return
+            loading = true
             _isLoading.value = true
+            _error.value = null
             viewModelScope.launch {
-                corpus =
-                    when (val result = repo.getHomeDocuments(homeId)) {
-                        is NetworkResult.Success -> result.data.documents
-                        // The shell has no error phase; an unreachable
-                        // vault simply yields no matches.
-                        is NetworkResult.Failure -> emptyList()
+                when (val result = repo.getHomeDocuments(homeId)) {
+                    is NetworkResult.Success -> {
+                        corpus = result.data.documents
+                        loaded = true
                     }
-                loaded = true
+                    is NetworkResult.Failure -> _error.value = "We couldn't load the documents. Check your connection and try again."
+                }
+                loading = false
                 _isLoading.value = false
                 recompute()
             }
@@ -111,23 +121,18 @@ class DocumentSearchViewModel
                 documents: List<HomeDocumentDto>,
                 query: String,
             ): List<HomeDocumentDto> {
-                val trimmed = query.trim()
-                if (trimmed.isEmpty()) return emptyList()
-                return documents.filter { matches(it, trimmed) }
+                if (query.isBlank()) return emptyList()
+                return documents.filter { matches(it, query) }
             }
 
-            /** Case-insensitive substring match across title, category
-             *  label, and the document's free-form tags. */
+            /** Every typed word is in the title, the category label or
+             *  the document's free-form tags. */
             fun matches(
                 dto: HomeDocumentDto,
                 query: String,
             ): Boolean {
-                val needle = query.lowercase()
-                if (dto.title.lowercase().contains(needle)) return true
-                if (DocumentCategory.fromDocType(dto.docType).label.lowercase().contains(needle)) {
-                    return true
-                }
-                return parseTags(dto.details ?: emptyMap()).any { it.lowercase().contains(needle) }
+                val tags = parseTags(dto.details ?: emptyMap()).joinToString(" ")
+                return TypedWords(query).foundIn(dto.title, DocumentCategory.fromDocType(dto.docType).label, tags)
             }
 
             /** One neutral pill per tag, rendered after the reused row's

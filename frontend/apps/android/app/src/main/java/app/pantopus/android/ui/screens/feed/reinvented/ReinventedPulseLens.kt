@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.search.PlaceWords
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.screens.feed.living.LivingPlacesViewModel
 import app.pantopus.android.ui.screens.feed.living.LivingSearchBox
 import app.pantopus.android.ui.screens.feed.living.LivingSearchLook
@@ -54,12 +56,14 @@ import app.pantopus.android.ui.screens.feed.living.LivingSearchMode
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import kotlinx.coroutines.delay
 
 /*
  * PHASE-6 A1: the search lens in the top line is one field for both jobs. Typed words, then the first suggestion is
  * "Ask the map: …" (the pins that match light up, the rest dim: CONTRACT 9a), the second searches the person's Atlas
- * (CONTRACT 9b, shown in My Atlas). The keyboard's Search key asks the map. The Ask bar that sat under the header is gone,
- * so nothing asks twice.
+ * (CONTRACT 9b, shown in My Atlas). The keyboard's Search key goes to the place the words name (an address, a ZIP code, a
+ * town in the list), as a tap on its row does, and otherwise asks the map. The Ask bar that sat under the header is gone, so
+ * nothing asks twice.
  */
 
 /** The lens: open or not, and its words. The top line draws the field; the suggestions hang under it. */
@@ -71,9 +75,13 @@ internal class ReinventedLens(
     var open by mutableStateOf(open)
     var text by mutableStateOf(text)
 
+    /** Words entered with the Search key, until the suggestions for them say whether they name a place. */
+    var entered by mutableStateOf<String?>(null)
+
     fun close() {
         open = false
         text = ""
+        entered = null
     }
 
     companion object {
@@ -134,7 +142,7 @@ internal fun ReinventedLensButton(
     }
 }
 
-/** The open lens in the top line: back, and the field (focused as it opens). The keyboard's Search asks the map. */
+/** The open lens in the top line: back, and the field (focused as it opens). The keyboard's Search goes there or asks. */
 @Composable
 internal fun RowScope.ReinventedLensField(
     lens: ReinventedLens,
@@ -144,6 +152,7 @@ internal fun RowScope.ReinventedLensField(
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     BackHandler(enabled = lens.open) { lens.close() }
+    LensEntered(lens, actions, suggestModel)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Box(
         contentAlignment = Alignment.Center,
@@ -161,20 +170,53 @@ internal fun RowScope.ReinventedLensField(
     LivingSearchBox(
         text = lens.text,
         look = LENS_LOOK,
-        mode = if (lens.text.isNotEmpty()) LivingSearchMode.CLEARABLE else LivingSearchMode.PLAIN,
+        mode =
+            when {
+                lens.entered != null -> LivingSearchMode.BUSY
+                lens.text.isNotEmpty() -> LivingSearchMode.CLEARABLE
+                else -> LivingSearchMode.PLAIN
+            },
         onText = { lens.text = it },
         onSearch = {
             val words = lens.text.trim()
             if (words.length >= MIN_WORDS) {
                 focusManager.clearFocus()
-                suggestModel.recordRecent(words)
-                actions.onAsk(words)
-                lens.close()
+                // Their suggestions couldn't be read before: the Search key asks again.
+                if (suggestModel.state.value.problem != null) suggestModel.retry()
+                lens.entered = words
             }
         },
         onClear = { lens.text = "" },
         modifier = Modifier.weight(1f).focusRequester(focus),
     )
+}
+
+/**
+ * The words entered: once their suggestions are in, the map goes to the place they name, and otherwise it is asked. An
+ * address or a ZIP code waits for its list as long as the read may take, a name that may be a town's only a moment, and
+ * other words not at all. An address whose list couldn't be read stays in the lens, with its "Try again".
+ */
+@Composable
+private fun LensEntered(
+    lens: ReinventedLens,
+    actions: ReinventedLensActions,
+    suggestModel: ReinventedPulseSuggestViewModel,
+) {
+    val words = lens.entered ?: return
+    val suggestions by suggestModel.state.collectAsStateWithLifecycle()
+    val landed = suggestions.query == words && !suggestions.loading
+    LaunchedEffect(words, landed) {
+        val somewhere = PlaceWords.isSomewhere(words)
+        if (!landed && PlaceWords.mayBePlace(words)) delay(if (somewhere) PLACE_WAIT_MS else ASK_WAIT_MS)
+        if (somewhere && (!landed || suggestions.problem != null)) {
+            lens.entered = null
+            return@LaunchedEffect
+        }
+        val place = suggestions.response?.takeIf { landed }?.placeNamed(words)
+        suggestModel.recordRecent(place?.label ?: words)
+        lens.close()
+        if (place != null) actions.onPlace?.invoke(place) else actions.onAsk(words)
+    }
 }
 
 /** Under the open lens: starter chips + recents when empty, or unified 5-type autocomplete + Ask the map + Atlas. */
@@ -203,9 +245,15 @@ internal fun ReinventedLensSuggestions(
             recents = suggestState.recents,
             onPickQuery = { query ->
                 focusManager.clearFocus()
-                suggestModel.recordRecent(query)
-                actions.onAsk(query)
-                lens.close()
+                if (PULSE_STARTER_PROMPTS.any { it.query == query }) {
+                    suggestModel.recordRecent(query)
+                    actions.onAsk(query)
+                    lens.close()
+                } else {
+                    // A place gone to before goes there again; anything else asks again.
+                    lens.text = query
+                    lens.entered = query.trim()
+                }
             },
             onClearRecents = suggestModel::clearRecents,
             modifier = modifier,
@@ -215,6 +263,17 @@ internal fun ReinventedLensSuggestions(
     val shape = RoundedCornerShape(16.dp)
     val response = suggestState.response
     val isQuestion = response?.isQuestionIntent == true
+    val askMap = {
+        focusManager.clearFocus()
+        if (PlaceWords.isSomewhere(words)) {
+            // An address is somewhere to go, not a question for the pins.
+            lens.entered = words
+        } else {
+            suggestModel.recordRecent(words)
+            actions.onAsk(words)
+            lens.close()
+        }
+    }
     val wrappedPickers =
         ReinventedPulseLensPickers(
             onPickPlace = { place ->
@@ -259,13 +318,16 @@ internal fun ReinventedLensSuggestions(
                 .testTag("reinventedPulse.lens.suggestions"),
     ) {
         if (isQuestion) {
-            Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask") {
-                focusManager.clearFocus()
-                suggestModel.recordRecent(words)
-                actions.onAsk(words)
-                lens.close()
-            }
+            Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask", askMap)
             HorizontalDivider(color = PantopusColors.appBorder.copy(alpha = 0.6f))
+        }
+        suggestState.problem?.let {
+            SearchFailedLine(
+                onRetry = suggestModel::retry,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                message = it,
+                retryTestTag = "reinventedPulse.lens.retry",
+            )
         }
         if (response != null && response.hasResults) {
             ReinventedPulseSuggestGroups(
@@ -283,12 +345,7 @@ internal fun ReinventedLensSuggestions(
             )
         }
         if (!isQuestion) {
-            Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask") {
-                focusManager.clearFocus()
-                suggestModel.recordRecent(words)
-                actions.onAsk(words)
-                lens.close()
-            }
+            Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask", askMap)
         }
         Suggestion(PantopusIcon.Layers, "Search your Atlas for “$words”", "reinventedPulse.lens.atlas") {
             focusManager.clearFocus()
@@ -330,3 +387,7 @@ private fun Suggestion(
 
 /** Ask the map and Atlas search take two letters or more, as their own fields do. */
 private const val MIN_WORDS = 2
+
+/** How long the Search key waits for the suggestions: for an address or a ZIP code, and for a town's name. */
+private const val PLACE_WAIT_MS = 10_000L
+private const val ASK_WAIT_MS = 1_500L

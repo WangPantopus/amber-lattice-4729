@@ -22,6 +22,7 @@ const { viewerFor, areConnected } = require('./viewer');
 const { kindOf, allKinds } = require('./kinds');
 const { firstLink, refFromLink, withIds, isRef } = require('./links');
 const { askOf, checkedFields, menuFor, homesOf, refuse } = require('./asks');
+const { directRoom, say } = require('./send');
 
 const siteUrl = () => (process.env.APP_URL || 'https://www.pantopus.com').replace(/\/$/, '');
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
@@ -72,6 +73,9 @@ async function cardsForRefs(refs, viewer) {
   return cards;
 }
 
+/** How a request stands: one that had a time to be answered by is closed from that moment, also before the job writes it. */
+const stateOf = (ask) => (ask.state === 'open' && ask.answer_by && !(Date.parse(ask.answer_by) > Date.now()) ? 'closed' : ask.state);
+
 /** A request's card: the question, how it stands for this reader, and the answers they may give. */
 async function askCard(message, ask, identityUserId, people) {
   const kind = askOf(ask.type);
@@ -79,21 +83,23 @@ async function askCard(message, ask, identityUserId, people) {
   const asked = same(ask.asked, identityUserId);
   if (!mine && !asked) return null;
   const settled = ask.state === 'open' && kind.settled ? await kind.settled({ message }).catch(() => false) : false;
-  const state = settled ? 'accepted' : ask.state;
+  const state = settled ? 'accepted' : stateOf(ask);
   // A person goes by their first name, a business by all of its own.
   const named = people.get(String(mine ? ask.asked : message.user_id))?.displayName;
   const other = (mine && kind.with === 'business' ? named : named?.split(/\s+/)[0]) || 'They';
   // A changed time goes back to the one who asked: whoever didn't write it last answers it.
   const turn = same(ask.turn || ask.asked, identityUserId);
   const open = state === 'open';
-  const ended = () => kind.outcome(!settled && same(ask.answered_by, identityUserId) ? 'You' : other, state);
+  const byThem = !settled && same(ask.answered_by, identityUserId);
+  const ended = () => kind.outcome(byThem ? 'You' : other, state, { mine, other });
   const note = state === 'cancelled' ? 'Taken back' : !open ? ended()
     : !turn ? `Waiting for ${other}` : ask.turn ? `${other} suggested this time` : 'Needs your answer';
   return {
     kind: 'ask', id: message.id, available: true, label: mine ? kind.mine : kind.heading(other), icon: kind.icon,
-    title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: null, note, tone: state === 'accepted' ? 'good' : open && turn ? 'warn' : 'neutral',
+    title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: (open && kind.detail?.(ask)) || null, note, tone: state === 'accepted' ? 'good' : open && turn ? 'warn' : 'neutral',
     image_url: null, starts_at: ask.starts_at || null, href: null, action_label: null,
-    actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }] : [],
+    actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }]
+      : state === 'accepted' && byThem && kind.later ? await kind.later({ ask, messageId: String(message.id) }) : [],
   };
 }
 
@@ -184,7 +190,7 @@ async function admit({ metadata, room, senderUserId, actorUserId }) {
   if (asking) {
     const kind = askOf(asking.type);
     const [other] = others;
-    if (!kind || room.type !== 'direct' || others.length !== 1 || (kind.with === 'business') !== other.isBusiness || members.some((member) => same(member.id, senderUserId) && member.isBusiness)) {
+    if (!kind || kind.with === 'server' || room.type !== 'direct' || others.length !== 1 || (kind.with === 'business') !== other.isBusiness || members.some((member) => same(member.id, senderUserId) && member.isBusiness)) {
       throw refuse(400, 'CANT_ASK', "You can't ask for that in this chat.");
     }
     const fields = checkedFields(kind, asking);
@@ -202,6 +208,19 @@ async function admit({ metadata, room, senderUserId, actorUserId }) {
     if (shut.length) throw refuse(403, 'THEY_CANT_SEE', `${shut[0].name} can't open this, so it wasn't sent.`);
   }
   return { text: wordsFor(ref, card), metadata: { item: ref } };
+}
+
+/**
+ * A request Pantopus sends for someone after their tap elsewhere (`with: 'server'` in asks.js), in the chat of the two. The same
+ * rule as for the ones an app sends: only between people who are connected. `clientMessageId` keeps a second tap from asking
+ * twice. Throws { status, code, message } with the sentence to show.
+ * @returns {Promise<{ message: object, sent: boolean }>} the message as stored; `sent` false when it was already there
+ */
+async function ask({ type, asker, asked, text, fields, clientMessageId, io = null }) {
+  if (askOf(type)?.with !== 'server') throw new TypeError(`chatItems.ask: ${type} is not a request the server sends`);
+  if (!await areConnected(asker, asked)) throw refuse(403, 'NOT_CONNECTED', NOT_CONNECTED);
+  const room = await directRoom(asker, asked);
+  return say({ room, userId: asker, text, metadata: { ask: { ...fields, type, asked: String(asked), state: 'open' } }, clientMessageId, io });
 }
 
 // ─── Answering ──────────────────────────────────────────────────────────────
@@ -223,14 +242,18 @@ async function act({ message, action, input = {}, identityUserId, actorUserId })
   }
   const people = await loadChatPeople([message.user_id, ask.asked]);
   const card = await askCard(message, ask, identityUserId, people);
+  if (card && ask.state === 'open' && stateOf(ask) === 'closed') throw refuse(409, 'REQUEST_CLOSED', 'This request has closed.');
   if (!card?.actions.some((one) => one.id === action)) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
   if (action === 'cancel') {
     await save(message, ask, { state: 'cancelled' });
+    await afterEnd(message, ask, 'cancelled');
     return { reply: null };
   }
   const answer = askOf(ask.type).answers[action];
   if (!answer) throw refuse(400, 'NO_ACTION', "This can't be answered here.");
-  const { state, reply = null, ask: changes = {} } = await answer({ ask, input, answerer: actorUserId, asker: message.user_id });
+  const { state, reply = null, ask: changes = {}, undo } = await answer({
+    ask, input, answerer: actorUserId, asker: message.user_id, messageId: String(message.id),
+  });
   const answered = state === 'open'
     ? { turn: same(identityUserId, message.user_id) ? ask.asked : String(message.user_id) }
     : { answered_by: String(identityUserId), answered_at: new Date().toISOString() };
@@ -240,8 +263,49 @@ async function act({ message, action, input = {}, identityUserId, actorUserId })
     if (!thing?.available) throw refuse(404, 'NOT_AVAILABLE', "This isn't available any more.");
     written = { text: wordsFor(reply.item, thing), metadata: { item: reply.item } };
   }
-  await save(message, ask, { ...changes, ...answered, state });
+  try {
+    await save(message, ask, { ...changes, ...answered, state });
+  } catch (error) {
+    // What the answer did is taken back unless the request may still be answered, or was, at the same moment.
+    if (undo) {
+      await askNow(message.id).then((now) => (now && ['open', 'accepted'].includes(now.state) ? null : undo()))
+        .catch((undoError) => logger.warn('chat_items.undo_failed', { messageId: message.id, error: undoError.message }));
+    }
+    throw error;
+  }
+  await afterEnd(message, ask, state);
   return { reply: written };
+}
+
+/** What a kind does once a request has ended in anything but a yes. The end is already recorded: a failure is only logged. */
+async function afterEnd(message, ask, state) {
+  const { ended } = askOf(ask.type);
+  if (!ended || state === 'open' || state === 'accepted') return;
+  await ended({ ask, messageId: String(message.id), state })
+    .catch((error) => logger.warn('chat_items.end_failed', { messageId: message.id, error: error.message }));
+}
+
+/** A request as it stands in the database; null when its message was deleted. Throws on a failed read. */
+async function askNow(messageId) {
+  const { data, error } = await supabaseAdmin.from('ChatMessage').select('metadata').eq('id', messageId).eq('deleted', false).maybeSingle();
+  if (error) throw error;
+  return data?.metadata?.ask || null;
+}
+
+/**
+ * Ends a request that nobody answered in time, or that no longer holds, without a message from anyone. Both people's open
+ * chats read the card again. Answers whether this call did it: an answer given at the same moment wins or loses as a whole.
+ */
+async function settle(message, state, from = 'open') {
+  if (message.metadata?.ask?.state !== from) return false;
+  try {
+    await save(message, message.metadata.ask, { state });
+    await afterEnd(message, message.metadata.ask, state);
+    return true;
+  } catch (error) {
+    if (error.code === 'ALREADY_ANSWERED') return false;
+    throw error;
+  }
 }
 
 /** Writes how a request stands, once: a second answer at the same moment finds it already changed. */
@@ -319,4 +383,4 @@ async function check({ ref, actorUserId, memberIds }) {
   return { card, cannot_see: await whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))) };
 }
 
-module.exports = { withoutLink, hasCard, cardsForMessages, admit, act, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
+module.exports = { withoutLink, hasCard, cardsForMessages, admit, ask, act, askNow, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };

@@ -312,7 +312,7 @@ private fun InboxSearchField(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search invitee name",
+                    text = "Search by name or email",
                     fontSize = 13.sp,
                     color = PantopusColors.appTextMuted,
                 )

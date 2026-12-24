@@ -40,6 +40,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.theme.PantopusColors
@@ -59,6 +60,7 @@ fun CeremonialMailWizardScreen(
     val selectedRecipient by viewModel.selectedRecipient.collectAsStateWithLifecycle()
     val homeContext by viewModel.homeContext.collectAsStateWithLifecycle()
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
+    val recipientSearch by viewModel.recipientSearch.collectAsStateWithLifecycle()
     val voiceStatus by viewModel.voiceStatus.collectAsStateWithLifecycle()
     val submitError by viewModel.submitError.collectAsStateWithLifecycle()
     val pendingEvent by viewModel.pendingEvent.collectAsStateWithLifecycle()
@@ -86,6 +88,8 @@ fun CeremonialMailWizardScreen(
                     onQuery = viewModel::updateRecipientQuery,
                     onSelectRecipient = viewModel::selectRecipient,
                     onSelectIntent = viewModel::selectIntent,
+                    searchAnswer = recipientSearch,
+                    onRetrySearch = viewModel::retryRecipientSearch,
                 )
             CeremonialMailStep.Verify ->
                 VerifyStep(
@@ -143,6 +147,7 @@ private fun ErrorBanner(message: String) {
 
 // MARK: - Step 1: decide
 
+@Suppress("LongParameterList")
 @Composable
 internal fun DecideStep(
     form: CeremonialMailFormState,
@@ -152,6 +157,9 @@ internal fun DecideStep(
     onQuery: (String) -> Unit,
     onSelectRecipient: (MailRecipientDto) -> Unit,
     onSelectIntent: (CeremonialMailIntent) -> Unit,
+    /** Nobody by that name, or a search that failed; null while there is nothing to say. */
+    searchAnswer: RecipientSearchAnswer? = null,
+    onRetrySearch: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         Text(text = "Who are you writing to?", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
@@ -182,6 +190,18 @@ internal fun DecideStep(
                     unfocusedBorderColor = PantopusColors.appBorder,
                 ),
         )
+        when (searchAnswer) {
+            RecipientSearchAnswer.NoOne ->
+                Text(
+                    text = "No one by that name. Check the spelling, or try their username.",
+                    fontSize = 13.sp,
+                    color = PantopusColors.appTextSecondary,
+                    modifier = Modifier.testTag("ceremonialNoRecipient"),
+                )
+            is RecipientSearchAnswer.Failed ->
+                SearchFailedLine(onRetry = onRetrySearch, message = searchAnswer.message, retryTestTag = "ceremonialRecipientRetry")
+            null -> Unit
+        }
         if (results.isNotEmpty()) {
             // While typing, the first tap on a result only puts the keyboard away.
             Column(

@@ -444,13 +444,13 @@ fun UndoBar(
 fun SkyShape(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
-    /** The picture with the house is taller than the card without one: the page doesn't jump when it comes. */
+    /** The picture with the house needs a little more room than the card without one: the page doesn't jump when it comes. */
     house: Boolean = false,
 ) {
     Box(
         modifier =
             modifier.fillMaxWidth().height(
-                if (house) 320.dp else 188.dp,
+                if (house) 212.dp else 188.dp,
             ).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
         contentAlignment = Alignment.Center,
     ) {

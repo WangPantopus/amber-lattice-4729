@@ -117,7 +117,10 @@ fun FindHomeScreen(
                     addressSuggestions?.onTextChanged(it)
                 },
                 onSubmit = viewModel::submitSearch,
-                onClear = viewModel::clearQuery,
+                onClear = {
+                    viewModel.clearQuery()
+                    addressSuggestions?.dismiss()
+                },
             )
             AddressSuggestionList(
                 addressSuggestions,

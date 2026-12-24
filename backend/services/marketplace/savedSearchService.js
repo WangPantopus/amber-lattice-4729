@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { typedWords, holdsWord } = require('../../utils/typedWords');
 const notificationService = require('../notificationService');
 const { applyMuteAndBlockFilters } = require('./marketplaceService');
 
@@ -79,11 +80,9 @@ async function matchNewListing(listing) {
  * Check if a listing matches a saved search's criteria.
  */
 function isMatch(listing, search) {
-  // Text query match (case-insensitive substring)
-  if (search.query) {
-    const q = search.query.toLowerCase();
-    if (!(listing.title || '').toLowerCase().includes(q)) return false;
-  }
+  // As the listing search finds it: every word, in any order.
+  const texts = [listing.title, listing.description];
+  if (search.query && !typedWords(search.query).every((word) => holdsWord(texts, word))) return false;
 
   const filters = search.filters || {};
 

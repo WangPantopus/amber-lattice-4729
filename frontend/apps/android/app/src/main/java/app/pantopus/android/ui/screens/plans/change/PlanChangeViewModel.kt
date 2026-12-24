@@ -444,10 +444,10 @@ class PlanChangeViewModel
         ) {
             val origin = _ui.value.placesOrigin ?: return
             placesRead?.cancel()
+            _ui.update { it.copy(placesLoading = true, placesGathering = false, placesError = null) }
             placesRead =
                 viewModelScope.launch {
                     if (debounce) delay(SEARCH_DEBOUNCE_MS)
-                    _ui.update { it.copy(placesLoading = true, placesGathering = false, placesError = null) }
                     val result =
                         repository.nearbyPlacesWhenReady(origin.first, origin.second, query, planPlaceQuery()) { reply ->
                             _ui.update { it.copy(placesGathering = true, placesAttribution = reply.attribution ?: it.placesAttribution) }

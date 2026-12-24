@@ -38,6 +38,7 @@ import type {
   LetterChatDraft,
   ChristmasCardChatDraft,
   AIActionCardDraft,
+  IdeaAnswer,
 } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
 import { queryKeys } from '@/lib/query-keys';
@@ -45,14 +46,19 @@ import { useMe } from '@/lib/me';
 import { AI_LETTER_DRAFT_KEY, AI_MOMENT_DRAFT_KEY, LETTER_KIND_NAMES, handOffDraft, letterIntentOf } from '@/lib/aiDraftHandoff';
 import { startAssistantCard } from '@/components/mailbox/cards/cardDraft';
 import { cardPicture } from '@/components/mailbox/cards/cardArt';
+import IdeaCard from '@/components/findingThings/IdeaCard';
 import { AIActionCard } from './AIActionCard';
 
 interface AIDraftCardProps {
   draft: AIChatDraft;
+  /** Puts what was asked back in the box. */
+  onChangeAsk?: (words?: string) => void;
 }
 
-export function AIDraftCard({ draft }: AIDraftCardProps) {
+export function AIDraftCard({ draft, onChangeAsk }: AIDraftCardProps) {
   switch (draft.type) {
+    case 'idea':
+      return <IdeaCard answer={draft.draft as IdeaAnswer} onChangeAsk={onChangeAsk} />;
     // Launch cuts #4 (open task posts) and #3 (listings): their drafts are not shown.
     case 'gig':
       return launchFeatures.openGigs ? <GigDraftCard draft={draft.draft as GigDraft} /> : null;
