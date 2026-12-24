@@ -854,6 +854,37 @@
 .st-field input[type='range'] {
   accent-color: #38bdf8;
 }
+/* What a search for a place found, one row each. */
+.st-found {
+  display: grid;
+  max-height: 208px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-soft);
+  list-style: none;
+}
+.st-found button {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  align-content: center;
+  text-align: left;
+  color: #fff;
+  font-size: 15px;
+}
+.st-found small {
+  color: #cbd5e1;
+  font-size: 12px;
+}
+.st-found-again {
+  justify-self: start;
+  color: #7dd3fc;
+  font-weight: 700;
+}
 .st-picture-row {
   display: flex;
   flex-wrap: wrap;

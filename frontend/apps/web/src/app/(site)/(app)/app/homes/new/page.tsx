@@ -1138,6 +1138,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 labelId="short-home-address-label"
                 hintText={null}
                 near={homeCenter}
+                streetOnly
               />
               <button
                 type="button"
@@ -1389,6 +1390,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 placeholder="Search address…"
                 labelId="home-address-label"
                 near={homeCenter}
+                streetOnly
               />
               <button
                 type="button"
@@ -1405,9 +1407,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                   <span className="text-emerald-600 font-medium">✓ Selected: </span>
                   <span className="text-emerald-900 font-semibold">{normalized.label || normalized.address}</span>
                 </div>
-              ) : (
-                <p className="text-sm text-app-text-muted">Start typing, then pick a suggestion to verify.</p>
-              )}
+              ) : null}
               {fieldErrors.location ? <p id="err-location" role="alert" className="text-xs text-red-600">{fieldErrors.location}</p> : null}
               {fieldErrors.address ? <p id="err-address" role="alert" className="text-xs text-red-600">{fieldErrors.address}</p> : null}
               {fieldErrors.city ? <p id="err-city" role="alert" className="text-xs text-red-600">{fieldErrors.city}</p> : null}

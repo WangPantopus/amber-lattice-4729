@@ -137,9 +137,9 @@ extension NeedsYouNowModel {
     var problem: NeedsYouAnswer.Words? {
         guard lead == nil else { return nil }
         if couldNotRead { return NeedsYouSentences.unread }
-        if answer?.standing == .partial { return answer?.problem ?? NeedsYouSentences.unread }
-        // An answer with nothing in it that doesn't say why: never a loading shape without an end, nor "You're all set".
-        return isWaitingForAnswer || finishing != nil || quiet != nil || elsewhere != nil ? nil : NeedsYouSentences.unread
+        // An answer with nothing in it that doesn't say why shows nothing (contract, section 3.2): no "You're all set",
+        // and no loading shape without an end.
+        return answer?.standing == .partial ? answer?.problem ?? NeedsYouSentences.unread : nil
     }
 
     /// Something shows, but a source couldn't be read.

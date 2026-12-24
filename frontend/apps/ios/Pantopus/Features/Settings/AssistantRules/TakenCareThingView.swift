@@ -126,7 +126,7 @@ struct TakenCareButtons: View {
         } else if controls.count == 3, !typeSize.isAccessibilitySize {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { buttons(controls) }
-                    .frame(minWidth: 620)
+                    .frame(minWidth: 720)
                 VStack(spacing: 10) {
                     HStack(spacing: 10) { buttons([controls[0], controls[2]]) }
                     buttons([controls[1]])

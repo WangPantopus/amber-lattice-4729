@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import type { DiscoverySearchResult, DiscoverySearchResponse, MapBusinessMarker } from '@pantopus/api';
@@ -181,7 +181,7 @@ export function useDiscoverData() {
 
   // ── Universal search (extracted hook) ──────────────────────
   const searchCenter = useMemo(() => (homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null), [homeCenter]);
-  const { uniResults, uniLoading, uniItems, uniItemsTotal } = useUniversalSearch(debouncedQuery, scope, showUniversalUI, searchCenter);
+  const { uniResults, uniLoading, uniStale, uniError, retryUni, uniItems, uniItemsTotal } = useUniversalSearch(debouncedQuery, scope, showUniversalUI, searchCenter);
 
   // Resolve no-location state
   const noLocation = !homeLoading && area.areaStatus !== 'resolving' && (centerLat == null || centerLng == null);
@@ -259,6 +259,8 @@ export function useDiscoverData() {
       lastPage?.pagination?.has_more ? (lastPage.pagination.page + 1) : undefined,
     enabled,
     staleTime: 30_000,
+    // The last words' businesses stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
 
   // Derived state (preserves the old useState shape consumed below)
@@ -352,7 +354,9 @@ export function useDiscoverData() {
   }, [scope, uniResults]);
 
   // Finding where the person is counts too: "No results found" showed until it was known.
-  const showLoading = showBusinessUI && (loading || homeLoading || (area.areaStatus === 'resolving' && centerLat == null));
+  // With none on screen from the last words, neither is "No results" said for the ones still being looked for.
+  const looking = query.trim() !== debouncedQuery.trim() || businessesQuery.isPlaceholderData;
+  const showLoading = showBusinessUI && (loading || (looking && results.length === 0 && !error) || homeLoading || (area.areaStatus === 'resolving' && centerLat == null));
 
   // When switching scope, force map to list for non-business scopes
   useEffect(() => {
@@ -403,6 +407,9 @@ export function useDiscoverData() {
     // Universal results
     uniResults,
     uniLoading,
+    uniStale,
+    uniError,
+    retryUni,
     uniItems,
     uniItemsTotal,
     showUniResults,

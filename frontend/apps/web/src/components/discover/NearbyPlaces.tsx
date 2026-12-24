@@ -6,7 +6,7 @@
 
 import Link from 'next/link';
 import { Map as MapIcon } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { BusinessMapGroup, DiscoverySearchResult, SearchListing } from '@pantopus/api';
 import { groupOf } from '@/components/businessMap/groups';
@@ -98,18 +98,23 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
       return search();
     },
     enabled: !!ask,
+    // The last words' places stay until the next ones are here.
+    placeholderData: ask ? keepPreviousData : undefined,
     staleTime: 2 * 60_000,
     // As the map's list: some of the places here are still being read, so it is asked again, quietly.
     refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount + state.errorUpdateCount < 3 ? 1_500 : false),
     retry: 1,
   });
   const answer = ask ? read.data : undefined;
+  const places = answer?.listings ?? [];
+  // What the last words' search did (look farther) says nothing of these.
+  const settled = read.isPlaceholderData ? undefined : answer;
   return {
-    places: answer?.listings ?? [],
-    farther: answer?.expanded_search === true,
+    places,
+    farther: settled?.expanded_search === true,
     // Their categories aren't what the panel's say, so with one picked only the places are shown.
-    closest: answer?.expanded_search ? { near: answer.expanded_near ?? { city: null }, businesses: filters.categories.length ? [] : answer.results } : null,
-    reading: !!ask && read.isPending,
+    closest: settled?.expanded_search ? { near: settled.expanded_near ?? { city: null }, businesses: filters.categories.length ? [] : settled.results } : null,
+    reading: !!ask && (read.isPending || (read.isPlaceholderData && places.length === 0)),
     failed: !!ask && read.isError,
     retry: () => void read.refetch(),
   };

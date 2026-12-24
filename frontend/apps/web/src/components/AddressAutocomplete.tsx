@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { geo } from '@pantopus/api';
+import { lookupLimitMessage } from './place/lookupLimit';
 
 type GeoSuggestion = geo.GeoSuggestion;
 
@@ -49,7 +50,18 @@ type Props = {
    * on). For a form that loads a saved address into the field, so the list doesn't open by itself.
    */
   quietUntilTyped?: boolean;
+  /** Another search than U.S. addresses: what it finds for the text, and what picking one of them gives. */
+  source?: AddressSource;
 };
+
+export interface AddressSource {
+  find: (text: string, signal: AbortSignal) => Promise<GeoSuggestion[]>;
+  pick: (suggestion: GeoSuggestion) => geo.NormalizedAddress;
+}
+
+const MIN_CHARS = 4;
+const NO_MATCH = 'No match. Check the spelling, or add the city and state.';
+const POPUP_CLASS = 'absolute z-50 mt-2 w-full bg-app-surface border border-app-border rounded-lg shadow-lg overflow-hidden max-h-72 overflow-y-auto [color-scheme:light]';
 
 const DEFAULT_INPUT_CLASS = 'w-full px-4 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-secondary caret-gray-900 [color-scheme:light] focus:outline-none focus:ring-2 focus:ring-primary-500';
 
@@ -94,11 +106,14 @@ export default function AddressAutocomplete({
   streetOnly = false,
   fillPicked,
   quietUntilTyped = false,
+  source,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<GeoSuggestion[]>([]);
   const [error, setError] = useState<string>('');
+  /** The text the suggestions answer. The last ones stay on screen until the next answer. */
+  const [answered, setAnswered] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [reopen, setReopen] = useState(0);
 
@@ -112,13 +127,19 @@ export default function AddressAutocomplete({
   const debounced = useDebounced(value, 300);
   const searchOptions = useRef<geo.AutocompleteOptions>({ near, streetOnly });
   searchOptions.current = { near, streetOnly };
+  const from = useRef(source);
+  from.current = source;
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const revision = useRef(0);
   const alive = useRef(true);
   const latestValue = useRef(value);
   latestValue.current = value;
-  const suggestedFor = useRef<string | null>(null);
+  // A pick is being looked up: the typing pause that ends meanwhile doesn't start a search over it.
+  const resolving = useRef(false);
+  // Return came before the suggestions for this text did: the first of them is what it meant.
+  const enteredFor = useRef<string | null>(null);
   // The address a pick wrote back into the field: it is an answer, not a new
   // query, so it must not reopen the list until the person types again.
   const pickedText = useRef<string | null>(null);
@@ -126,9 +147,9 @@ export default function AddressAutocomplete({
   const typedHere = useRef(false);
   useEffect(() => {
     alive.current = true;
-    const cancel = () => { revision.current++; abortRef.current?.abort(); };
-    const retire = () => { cancel(); suggestedFor.current = null;
-      setLoading(false); setSuggestions([]); setActiveIndex(-1); setOpen(false); };
+    const cancel = () => { revision.current++; abortRef.current?.abort(); resolving.current = false; };
+    const retire = () => { cancel();
+      setLoading(false); setSuggestions([]); setAnswered(null); setActiveIndex(-1); setOpen(false); };
     const visible = () => setReopen(value => value + 1);
     const visibility = () => { if (document.visibilityState === 'hidden') retire(); else visible(); };
     window.addEventListener('pageshow', visible); window.addEventListener('pagehide', retire); document.addEventListener('visibilitychange', visibility);
@@ -138,24 +159,33 @@ export default function AddressAutocomplete({
 
 
   useEffect(() => {
-    setError(''); setSuggestions([]); setActiveIndex(-1); suggestedFor.current = null;
+    if (resolving.current) return;
+    setError('');
     abortRef.current?.abort();
     const operation = ++revision.current;
-    if ((debounced || '').trim().length < 4 || debounced !== value) { setLoading(false); return; }
-    if (debounced === pickedText.current) { setLoading(false); return; }
-    if (quietUntilTyped && !typedHere.current) { setLoading(false); return; }
+    if (value.trim().length < MIN_CHARS || value === pickedText.current || (quietUntilTyped && !typedHere.current)) {
+      setSuggestions([]); setAnswered(null); setActiveIndex(-1); setLoading(false);
+      return;
+    }
+    if (debounced !== value) return;
     const ac = new AbortController(); abortRef.current = ac;
     const current = () => alive.current && operation === revision.current && !ac.signal.aborted
       && debounced === latestValue.current && document.visibilityState !== 'hidden';
     const run = async () => {
       setLoading(true);
       try {
-        const data = await geo.autocompleteWithAbort(debounced, ac.signal, searchOptions.current);
+        const found = from.current ? await from.current.find(debounced, ac.signal)
+          : (await geo.autocompleteWithAbort(debounced, ac.signal, searchOptions.current)).suggestions || [];
         if (!current()) return;
-        suggestedFor.current = debounced;
-        setSuggestions(data.suggestions || []); setActiveIndex(-1); setOpen(true);
-      } catch { if (current()) setError('Failed to load suggestions'); }
-      finally { if (current()) setLoading(false); }
+        setSuggestions(found); setAnswered(debounced); setActiveIndex(-1);
+        // Typed and left: the list doesn't open over what the person went on to.
+        if (!typedHere.current || document.activeElement === inputRef.current) setOpen(true);
+        if (enteredFor.current === debounced && found.length > 0) void pick.current(found[0]);
+      } catch (failure) {
+        if (!current()) return;
+        setSuggestions([]); setAnswered(null); setActiveIndex(-1);
+        setError(lookupLimitMessage(failure) ?? 'Couldn’t load suggestions.');
+      } finally { if (current()) setLoading(false); }
     };
     void run();
     return () => ac.abort();
@@ -173,27 +203,28 @@ export default function AddressAutocomplete({
   }, [activeIndex]);
 
   const selectSuggestion = async (s: GeoSuggestion) => {
-    const selectedFor = suggestedFor.current;
-    if (selectedFor === null || selectedFor !== latestValue.current) return;
+    const selectedFor = latestValue.current;
     const operation = ++revision.current;
-    abortRef.current?.abort(); suggestedFor.current = null;
+    abortRef.current?.abort(); resolving.current = true; enteredFor.current = null;
     const parentCurrent = onResolveStart?.() ?? (() => true);
     const current = () => alive.current && operation === revision.current && selectedFor === latestValue.current
       && document.visibilityState !== 'hidden' && parentCurrent();
-    setOpen(false); setSuggestions([]); setActiveIndex(-1);
-    if (!current()) return;
+    setOpen(false); setSuggestions([]); setAnswered(null); setActiveIndex(-1); setError('');
+    if (!current()) { resolving.current = false; return; }
     setLoading(true);
     try {
-      const data = await geo.resolve(s.suggestion_id);
+      const n = source ? source.pick(s) : (await geo.resolve(s.suggestion_id)).normalized;
       if (!current()) return;
-      const n = data.normalized;
       setLoading(false);
       const filled = fillPicked ? fillPicked(n) : n.address;
       pickedText.current = filled;
       onChange(filled); onSelectNormalized(n);
-    } catch { if (current()) setError('Failed to resolve address. Please select it again.'); }
-    finally { if (current()) setLoading(false); }
+    } catch (failure) { if (current()) setError(lookupLimitMessage(failure) ?? 'Couldn’t open that address.'); }
+    finally { if (operation === revision.current) resolving.current = false; if (current()) setLoading(false); }
   };
+  const pick = useRef(selectSuggestion);
+  pick.current = selectSuggestion;
+  const noMatch = answered !== null && answered === value && !loading && suggestions.length === 0;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const hasOptions = open && suggestions.length > 0;
@@ -227,11 +258,20 @@ export default function AddressAutocomplete({
         break;
 
       case 'Enter':
-        if (!hasOptions || activeIndex < 0) return;
-        // Only swallow Enter when it is actually selecting an option, so the
-        // key still submits the form otherwise.
-        e.preventDefault();
-        selectSuggestion(suggestions[activeIndex]);
+        if (hasOptions && activeIndex >= 0) {
+          e.preventDefault();
+          void selectSuggestion(suggestions[activeIndex]);
+        } else if (e.nativeEvent.isComposing || value.trim().length < MIN_CHARS || value === pickedText.current) {
+          return;
+        } else if (e.currentTarget.form?.querySelector('[type="submit"], button:not([type])')) {
+          // The form takes the text as typed: the list is done with it.
+          pickedText.current = value; revision.current++; abortRef.current?.abort();
+          setSuggestions([]); setAnswered(null); setLoading(false); setOpen(false);
+        } else {
+          e.preventDefault();
+          if (answered === value && suggestions.length > 0) void selectSuggestion(suggestions[0]);
+          else enteredFor.current = value;
+        }
         break;
 
       case 'Escape':
@@ -270,16 +310,17 @@ export default function AddressAutocomplete({
         aria-describedby={describedBy || undefined}
         id={id}
         aria-invalid={error ? true : undefined}
+        ref={inputRef}
         value={value}
         onChange={(e) => {
-          revision.current++; abortRef.current?.abort(); suggestedFor.current = null; setSuggestions([]); setLoading(false);
+          revision.current++; abortRef.current?.abort(); resolving.current = false; enteredFor.current = null; setLoading(false);
           pickedText.current = null;
           typedHere.current = true;
           onChange(e.target.value);
           setActiveIndex(-1);
           setOpen(true);
         }}
-        onFocus={() => value.trim().length >= 4 && setOpen(true)}
+        onFocus={() => value.trim().length >= MIN_CHARS && setOpen(true)}
         // Options call preventDefault on mousedown, so focus never leaves the
         // input when one is clicked — a plain blur close is safe here and does
         // not reintroduce the 120ms race the old timeout was working around.
@@ -308,7 +349,7 @@ export default function AddressAutocomplete({
           ? 'Searching addresses'
           : open && suggestions.length > 0
             ? `${suggestions.length} address ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} available. Use the up and down arrow keys to review, and Enter to select.`
-            : ''}
+            : noMatch ? NO_MATCH : ''}
       </p>
 
       <ul
@@ -318,7 +359,7 @@ export default function AddressAutocomplete({
         aria-label="Address suggestions"
         className={
           open && suggestions.length > 0
-            ? 'absolute z-50 mt-2 w-full bg-app-surface border border-app-border rounded-lg shadow-lg overflow-hidden max-h-72 overflow-y-auto [color-scheme:light]'
+            ? POPUP_CLASS
             : 'hidden'
         }
       >
@@ -344,10 +385,16 @@ export default function AddressAutocomplete({
           </li>
         ))}
       </ul>
+      {open && noMatch && (
+        <div aria-hidden="true" onMouseDown={(e) => e.preventDefault()} className={`${POPUP_CLASS} px-4 py-2 text-sm text-app-text-secondary`}>
+          {NO_MATCH}
+        </div>
+      )}
 
       {error && (
         <p id={errorId} role="alert" className="mt-1 text-sm text-red-600">
-          {error}
+          {error}{' '}
+          <button type="button" onClick={() => { inputRef.current?.focus(); setReopen((n) => n + 1); }} className="font-semibold underline">Try again</button>
         </p>
       )}
       {hintText != null && (

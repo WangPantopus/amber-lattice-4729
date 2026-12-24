@@ -3,7 +3,6 @@
 import dynamic from 'next/dynamic';
 import type { MapBusinessMarker } from '@pantopus/api';
 import { Map, List } from 'lucide-react';
-import SearchInput from '@/components/SearchInput';
 import TrustLensChips from './TrustLensChips';
 import DiscoveryFilterPanel from './DiscoveryFilterPanel';
 import type { DiscoveryFilters } from './DiscoveryFilterPanel';
@@ -24,8 +23,6 @@ const DiscoverMap = dynamic(() => import('@/components/discover/DiscoverMap'), {
 });
 
 interface DiscoverMapViewProps {
-  query: string;
-  setQuery: (q: string) => void;
   scope: SearchScope;
   setScope: (s: SearchScope) => void;
   viewMode: ViewMode;
@@ -54,8 +51,6 @@ interface DiscoverMapViewProps {
 }
 
 export default function DiscoverMapView({
-  query,
-  setQuery,
   scope,
   setScope,
   viewMode: _viewMode,
@@ -87,14 +82,8 @@ export default function DiscoverMapView({
       <div className="flex" style={{ height: 'calc(100vh - 3.5rem)' }}>
         {/* ── Desktop filter sidebar ── */}
         <div className="hidden md:flex flex-col w-64 flex-shrink-0 border-r border-app bg-surface overflow-y-auto">
-          {/* Search + view toggle */}
+          {/* View toggle: this map can't be searched, the list and the business map can */}
           <div className="px-3 pt-3 pb-2 border-b border-app space-y-2">
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="Search businesses..."
-              className="w-full"
-            />
             <ScopePills value={scope} onChange={setScope} />
             <div className="flex items-center gap-2">
               <div className="flex bg-surface-muted rounded-lg p-0.5 flex-shrink-0" role="tablist" aria-label="View mode">
@@ -162,12 +151,6 @@ export default function DiscoverMapView({
             <div className="px-3 pt-3">
               <div className="pointer-events-auto inline-flex flex-col gap-2 bg-surface/90 backdrop-blur-sm rounded-xl shadow-lg border border-app p-3 max-w-[calc(100%-3rem)]">
                 <div className="flex items-center gap-2">
-                  <SearchInput
-                    value={query}
-                    onChange={setQuery}
-                    placeholder="Search businesses..."
-                    className="flex-1 min-w-[140px]"
-                  />
                   <div className="flex bg-surface-muted rounded-lg p-0.5 flex-shrink-0" role="tablist" aria-label="View mode">
                     <button
                       role="tab"

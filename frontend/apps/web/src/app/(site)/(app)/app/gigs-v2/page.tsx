@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useReducer, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
@@ -212,6 +212,8 @@ export default function GigsBrowseV2Page() {
     getNextPageParam: (lastPage) =>
       lastPage.items.length >= PAGE_SIZE ? lastPage.page + 1 : undefined,
     staleTime: 30_000,
+    // The last tasks stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
 
   const gigs = useMemo(

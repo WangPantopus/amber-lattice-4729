@@ -41,6 +41,8 @@ export default function MailSearchPage() {
   const { addressee, timeZone } = useMailAddressee();
   const results = search.data?.pages.flatMap((page) => page.items) ?? [];
   const tooShort = query.length > 0 && query.length < MIN_LENGTH;
+  // While the next answer is on its way the last mail stays, and "No mail matches" waits for it.
+  const looking = text.trim() !== query || search.isPlaceholderData;
 
   const open = (item: MailItemV2) => router.push(mailItemHref(item));
 
@@ -60,7 +62,7 @@ export default function MailSearchPage() {
             onChange={(event) => setText(event.target.value)}
             placeholder="A sender, a word from the letter…"
             autoComplete="off"
-            className="w-full rounded-xl border border-app-border bg-app-surface py-2.5 pl-9 pr-10 text-sm text-app-text placeholder:text-app-text-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full rounded-xl border border-app-border bg-app-surface py-2.5 pl-9 pr-10 text-sm text-app-text placeholder:text-app-text-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-500 [&::-webkit-search-cancel-button]:hidden"
           />
           {text ? (
             <button
@@ -76,13 +78,13 @@ export default function MailSearchPage() {
       </div>
 
       <div className="px-3 pb-8" aria-live="polite">
-        {!query ? (
+        {!query || !text.trim() ? (
           <p className="px-1 pt-4 text-sm text-app-text-secondary">
             Searches every drawer you can open, including mail you filed in the Vault or archived.
           </p>
         ) : tooShort ? (
           <p className="px-1 pt-4 text-sm text-app-text-secondary">Type at least {MIN_LENGTH} letters to search.</p>
-        ) : search.isPending ? (
+        ) : search.isPending || (looking && results.length === 0 && !search.isError) ? (
           <div className="space-y-5 px-1 pt-4" role="status" aria-label="Searching your mail">
             {[1, 2].map((i) => <div key={i} className="h-[150px] rounded-md bg-app-surface-sunken animate-pulse" />)}
           </div>
@@ -102,7 +104,7 @@ export default function MailSearchPage() {
             <p className="px-1 pb-2 pt-3 text-xs text-app-text-muted">
               {results.length} {results.length === 1 ? 'piece shown' : 'pieces shown'} for &ldquo;{query}&rdquo;
             </p>
-            <div role="list" aria-label="Search results" className="space-y-4">
+            <div role="list" aria-label="Search results" className="kept-results space-y-4" aria-busy={looking}>
               {results.map((item) => {
                 const to = addressee(item);
                 return (
