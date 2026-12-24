@@ -121,8 +121,11 @@ open class StorefrontOrdersRepository
                             is NetworkError.Forbidden -> why.body
                             else -> null
                         }
-                    val order = body?.let { runCatching { JSONObject(it).optJSONObject("order")?.let { one -> adapter.fromJson(one.toString()) } } }
-                    OrderAnswer(order?.getOrNull(), error)
+                    val order =
+                        runCatching {
+                            JSONObject(body.orEmpty()).optJSONObject("order")?.let { adapter.fromJson(it.toString()) }
+                        }
+                    OrderAnswer(order.getOrNull(), error)
                 }
             }
 
@@ -225,7 +228,7 @@ open class StorefrontOrdersRepository
             businessId: String,
             orderId: String,
             request: RefundOrderRequest,
-        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.refund(businessId, orderId, request) }
+        ): OrderAnswer<BusinessOrderDto> = safeApiCall { api.refund(businessId, orderId, request).order }.answer(businessAdapter)
 
         /** "We can't refund this", with an optional word the customer reads. The same no twice is one. */
         open suspend fun declineRefundAsk(

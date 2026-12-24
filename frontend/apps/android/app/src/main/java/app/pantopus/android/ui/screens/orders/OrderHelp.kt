@@ -268,7 +268,7 @@ private fun WordsSheet(
                 ),
             warning =
                 when {
-                    !online -> DecisionFact(PantopusIcon.WifiOff, "You're offline. Nothing is sent, now or later, until you press the button again.")
+                    !online -> DecisionFact(PantopusIcon.WifiOff, "You're offline. Nothing is sent until you press the button again.")
                     else -> ui.problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
                 },
             primary = primary,

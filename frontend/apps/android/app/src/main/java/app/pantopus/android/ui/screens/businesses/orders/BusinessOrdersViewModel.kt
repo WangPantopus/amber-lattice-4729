@@ -16,6 +16,9 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
 import app.pantopus.android.data.orders.CommerceCode
+import app.pantopus.android.data.orders.RefundQuestion
+import app.pantopus.android.data.orders.SentRefund
+import app.pantopus.android.data.orders.SentRefunds
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.data.orders.commerceInstant
@@ -23,6 +26,7 @@ import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.realtime.SocketManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
 
@@ -75,10 +80,20 @@ sealed interface OrdersSheet {
     /** Declining a new order, or cancelling one already accepted. */
     data class Decline(val orderId: String) : OrdersSheet
 
-    data class Refund(val orderId: String) : OrdersSheet
+    /** [askId]: the customer's request it answers; null when the shop refunds by itself. */
+    data class Refund(val orderId: String, val askId: String? = null) : OrdersSheet
 
     /** "We can't refund this", to a customer who asked for the money. */
     data class SayNo(val orderId: String) : OrdersSheet
+}
+
+/** What stands in the refund sheet in place of its form. */
+sealed interface RefundStep {
+    /** Its answer never came. Nothing else is refunded on the order before it is known what became of it. */
+    data class Unsure(val sent: SentRefund, val again: Boolean = false) : RefundStep
+
+    /** The customer took the request back, or it ended, a moment before. */
+    data class Gone(val question: RefundQuestion, val amountCents: Int?) : RefundStep
 }
 
 data class StockRow(
@@ -120,6 +135,7 @@ data class BusinessOrdersUi(
     val stock: OrdersStockUi = OrdersStockUi(),
     val savingSettings: Boolean = false,
     val sheetError: String? = null,
+    val refund: RefundStep? = null,
     /** The order a notice opened the screen for. */
     val focusId: String? = null,
 ) {
@@ -171,6 +187,7 @@ class BusinessOrdersViewModel
     constructor(
         private val orders: StorefrontOrdersRepository,
         private val catalog: BusinessCatalogRepository,
+        private val sentRefunds: SentRefunds,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(BUSINESS_ORDERS_ID_KEY).orEmpty()
@@ -187,9 +204,6 @@ class BusinessOrdersViewModel
         private var liveJob: Job? = null
         private var closedCursor: String? = null
         private var focusDone = opensOrder == null
-
-        /** One refund is one request, however often it is sent. */
-        private var refundRequest: Pair<String, String>? = null
 
         init {
             viewModelScope.launch {
@@ -431,17 +445,59 @@ class BusinessOrdersViewModel
             }
         }
 
-        /** [amountCents] null gives back all that is left. */
+        /**
+         * [amountCents] null gives back all that is left. One whose answer never came is sent again as it was, whatever is asked
+         * for now: the money goes back once.
+         */
         fun refund(
             orderId: String,
             amountCents: Int?,
+            askId: String? = null,
         ) {
-            val key = "$orderId|${amountCents ?: "all"}"
-            val request = refundRequest?.takeIf { it.first == key } ?: (key to UUID.randomUUID().toString())
-            refundRequest = request
-            act(orderId, "Refunded", closesSheet = true, onDone = { refundRequest = null }) {
-                orders.refund(businessId, orderId, RefundOrderRequest(amountCents = amountCents, clientRequestId = request.second))
+            if (orderId in _ui.value.working) return
+            val before = sentRefunds.of(orderId)
+            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId)
+            sentRefunds.keep(orderId, sent)
+            _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
+            viewModelScope.launch {
+                // Also when the screen is left meanwhile: what the server says of it is still heard.
+                withContext(NonCancellable) {
+                    val request = RefundOrderRequest(amountCents = sent.amountCents, clientRequestId = sent.id, askId = sent.askId)
+                    val answer = orders.refund(businessId, orderId, request)
+                    val error = answer.error
+                    if (error == null) sentRefunds.forget(orderId)
+                    answer.order?.let(::put)
+                    if (error == null) {
+                        _ui.update { it.copy(working = it.working - orderId, sheet = null, refund = null) }
+                        _notices.emit(OrdersNotice("Refunded"))
+                    } else {
+                        notRefunded(orderId, sent, error, again = before != null)
+                    }
+                }
             }
+        }
+
+        private suspend fun notRefunded(
+            orderId: String,
+            sent: SentRefund,
+            error: NetworkError,
+            again: Boolean,
+        ) {
+            val problem = error.commerceProblem(ACTION_FAILED)
+            val code = error.code ?: 0
+            // Being signed out or too fast says nothing about one that may have gone through already.
+            val noAnswer = code !in REFUSALS || code == TIMED_OUT || problem.code == CommerceCode.REFUND_UNSURE
+            val silent = noAnswer || again && code in NOT_ABOUT_IT
+            if (!silent) sentRefunds.forget(orderId)
+            val step =
+                when {
+                    silent -> RefundStep.Unsure(sent, again)
+                    else -> problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
+                }
+            _ui.update {
+                it.copy(working = it.working - orderId, refund = step, sheetError = problem.message.takeIf { step == null })
+            }
+            if (silent || code == CONFLICT) readAgain(orderId)?.let(::put)
         }
 
         /** "We can't refund this": a word to the customer, never money. The same no a second time is one no. */
@@ -457,22 +513,28 @@ class BusinessOrdersViewModel
                 val error = answer.error
                 val conflict = error?.code == CONFLICT
                 // Someone on the team was faster, or it ended meanwhile: the order as it is now.
-                val now = answer.order ?: if (conflict) (orders.businessOrder(businessId, orderId) as? NetworkResult.Success)?.data?.order else null
+                val now = answer.order ?: if (conflict) readAgain(orderId) else null
                 now?.let(::put)
                 val closes = error == null || now != null || conflict
                 val words = error?.let { if ((it.code ?: 0) in REFUSALS) it.message else UNSURE }
                 _ui.update {
-                    it.copy(working = it.working - orderId, sheet = if (closes) null else it.sheet, sheetError = words.takeUnless { closes })
+                    it.copy(
+                        working = it.working - orderId,
+                        sheet = if (closes) null else it.sheet,
+                        sheetError = words.takeUnless { closes },
+                    )
                 }
                 if (closes) _notices.emit(OrdersNotice(words ?: "$name knows you can't.", bad = words != null))
             }
         }
 
+        private suspend fun readAgain(orderId: String): BusinessOrderDto? =
+            (orders.businessOrder(businessId, orderId) as? NetworkResult.Success)?.data?.order
+
         private fun act(
             orderId: String,
             done: String?,
             closesSheet: Boolean = false,
-            onDone: () -> Unit = {},
             call: suspend () -> NetworkResult<BusinessOrderResponse>,
         ) {
             if (orderId in _ui.value.working) return
@@ -482,7 +544,6 @@ class BusinessOrdersViewModel
                     is NetworkResult.Success -> {
                         val order = result.data.order
                         put(order)
-                        onDone()
                         val unlock = result.data.showStripeUnlockPrompt == true || order.showStripeUnlockPrompt == true
                         _ui.update {
                             it.copy(
@@ -519,7 +580,8 @@ class BusinessOrdersViewModel
         // ---- pausing, and the store's settings ----
 
         fun open(sheet: OrdersSheet?) {
-            _ui.update { it.copy(sheet = sheet, sheetError = null) }
+            val unsure = (sheet as? OrdersSheet.Refund)?.let { sentRefunds.of(it.orderId) }?.let { RefundStep.Unsure(it) }
+            _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure) }
             if (sheet == OrdersSheet.Stock) readStock()
         }
 
@@ -647,6 +709,8 @@ class BusinessOrdersViewModel
             const val READ_FAILED = "Couldn't read your orders. Check your connection and try again."
             const val UNSURE = "We couldn't tell if that went through. Try again."
             const val CONFLICT = 409
+            const val TIMED_OUT = 408
+            val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."
             const val NOT_HERE = "Pickup orders aren't available for this business yet."

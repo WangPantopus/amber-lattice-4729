@@ -97,7 +97,14 @@ fun OrderTrackerScreen(
     LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
     LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
     LaunchedEffect(Unit) { help.changed.collect(viewModel::take) }
-    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(help, help::justChanged).background(commercePalette.background).testTag("orderTracker")) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .restsAfterAChange(help, help::justChanged)
+                .background(commercePalette.background)
+                .testTag("orderTracker"),
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = "Your pickup pass", onBack = onBack)
             val order = ui.order
@@ -457,10 +464,15 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
             CommerceAmountRow("Total", order.total, total = true)
             GiftCardShare(order)
-            if ((order.refundedCents ?: 0) > 0) {
+            val sentBack = order.refund
+            if (sentBack != null) {
+                sentBack.lines.forEach { CommerceAmountRow(it.label, it.text, good = it.key == "refunded") }
+            } else if ((order.refundedCents ?: 0) > 0) {
                 CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
             }
         }
+        // While the card about the refund stands above, it says the same.
+        order.refund?.note?.takeIf { order.help == null }?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
         listOfNotNull(order.paidWith, order.receiptLine).forEach {
             Text(it, color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("orderTracker.paidLine"))
         }

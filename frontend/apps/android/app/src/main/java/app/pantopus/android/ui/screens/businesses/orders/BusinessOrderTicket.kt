@@ -34,6 +34,7 @@ import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.screens.business_profile.storefront.storeClockNote
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceCard
@@ -59,7 +60,8 @@ data class OrderTicketActions(
     val setStatus: (String) -> Unit,
     /** Declines a new order, or cancels one already accepted. */
     val decline: () -> Unit,
-    val refund: () -> Unit,
+    /** With the request it answers; null when the shop refunds by itself. */
+    val refund: (askId: String?) -> Unit,
     /** "We can't refund this". */
     val sayNo: () -> Unit = {},
 )
@@ -126,6 +128,7 @@ internal fun BusinessOrderTicket(
                 sync.externalOrderId != null -> CommercePill("Sent to $where", CommerceTone.Plain, icon = PantopusIcon.Check)
             }
         }
+        order.returnedNote?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.returnedNote")) }
         order.refundAsk?.let { RefundAsk(it, mayRefund = order.mayRefund, working = working, actions = actions) }
         TicketActions(order, now, prepMinutes, working, actions)
     }
@@ -167,7 +170,12 @@ private fun RefundAsk(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 refund?.let {
-                    CommerceButton(it.label, actions.refund, enabled = !working, modifier = Modifier.testTag("businessOrders.refundAsk.yes"))
+                    CommerceButton(
+                        it.label,
+                        { actions.refund(it.askId) },
+                        enabled = !working,
+                        modifier = Modifier.testTag("businessOrders.refundAsk.yes"),
+                    )
                 }
                 ask.decline?.let {
                     CommerceButton(
@@ -464,7 +472,9 @@ private fun ClosedLine(
         listOfNotNull(
             order.declineReason?.takeIf { it.isNotBlank() },
             clockWords(order.completedAt ?: order.closedAt),
-            order.refundedText?.takeIf { (order.refundedCents ?: 0) > 0 }?.let { "$it refunded" },
+            order.refundedText
+                ?.takeIf { (order.refundedCents ?: 0) > 0 }
+                ?.let { if (order.returnedNote == null) "$it refunded" else "Refunded $it" },
         ).joinToString(" · ")
     if (line.isNotEmpty()) Text(line, color = palette.textSecondary, fontSize = 13.sp)
     // While the customer asks for it, the refund's button stands with what they ask.
@@ -472,7 +482,7 @@ private fun ClosedLine(
         CommerceButton(
             title = "Refund",
             icon = PantopusIcon.Undo2,
-            onClick = actions.refund,
+            onClick = { actions.refund(null) },
             style = CommerceButtonStyle.Outline,
             loading = working,
             modifier = Modifier.fillMaxWidth().testTag("businessOrders.refund"),

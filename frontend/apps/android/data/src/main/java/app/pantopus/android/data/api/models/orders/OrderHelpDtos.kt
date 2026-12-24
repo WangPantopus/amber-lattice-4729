@@ -69,6 +69,8 @@ data class OrderHelpActionDto(
     val about: String? = null,
     /** With the shop's `refund`. */
     @Json(name = "amount_cents") val amountCents: Int? = null,
+    /** With the shop's `refund`: the request it answers. It goes through only while that one is open. */
+    @Json(name = "ask_id") val askId: String? = null,
 )
 
 /** `POST /api/orders/:orderId/help`: with [ask] it asks for the money, without it the shop is only told. */
@@ -82,7 +84,7 @@ data class OrderHelpRequest(
 /** What a customer asks for, or wrote, as the shop's team reads it; only for someone who may refund. */
 @JsonClass(generateAdapter = true)
 data class RefundAskDto(
-    /** `asked`, `agreed`, `said_no`, `no_answer` or `told`. */
+    /** `asked`, `agreed`, `cant_refund`, `said_no`, `no_answer` or `told`. */
     val state: String = "",
     /** "Maya asks for $6.25 back". */
     val title: String? = null,
@@ -96,6 +98,23 @@ data class RefundAskDto(
     val refund: OrderHelpActionDto? get() = actions.firstOrNull { it.kind == "refund" }
     val decline: OrderHelpActionDto? get() = actions.firstOrNull { it.kind == "decline_refund" }
 }
+
+/** What became of a refund the customer's bank sent back (contract 14, section 6.1): in place of the one "Refunded". */
+@JsonClass(generateAdapter = true)
+data class OrderRefundDto(
+    val lines: List<OrderRefundLineDto> = emptyList(),
+    /** "Your bank sent $3.00 back, and Pantopus has to look at it." */
+    val note: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OrderRefundLineDto(
+    /** `refunded`, `again`, `sent_back` or `settled`. */
+    val key: String = "",
+    /** "Sent back by your bank". */
+    val label: String = "",
+    val text: String = "",
+)
 
 /** "We can't refund this": the customer reads the note. */
 @JsonClass(generateAdapter = true)
