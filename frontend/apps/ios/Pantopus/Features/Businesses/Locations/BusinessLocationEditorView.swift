@@ -47,12 +47,10 @@ struct BusinessLocationEditorView: View {
         .sheet(item: $holiday) { draft in
             HolidayHoursSheet(draft: draft, viewModel: viewModel)
         }
-        .modifier(streetQuestion(.screen))
-        .modifier(removalQuestion(.screen))
         .accessibilityIdentifier("locationEditor")
     }
 
-    // Asked from the screen on a phone, at the switch and the button that ask on a big screen.
+    // Asked at the switch and the button that ask.
 
     private func streetQuestion(_ place: DialogPlace) -> LocationStreetQuestion {
         LocationStreetQuestion(isAsked: $confirmsStreet, place: place) { viewModel.form.showsStreet = true }

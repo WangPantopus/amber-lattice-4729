@@ -59,10 +59,9 @@ struct ProfileWhoWasOnIt: View {
                 Text(problem).scaledFont(13).foregroundStyle(Theme.Color.error).padding(Spacing.s4)
             }
         }
-        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
     }
 
-    /// Asked before your name goes: from the piece on a phone, at your own choices on a big screen.
+    /// Asked before your name goes, at your own choices.
     private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Take your name off this piece?",

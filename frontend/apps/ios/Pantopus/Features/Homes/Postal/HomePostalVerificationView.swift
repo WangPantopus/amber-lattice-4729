@@ -80,8 +80,6 @@ struct HomePostalVerificationView: View {
                 Task { await viewModel.open() }
             }
         }
-        .modifier(mailQuestion(.screen))
-        .modifier(discardQuestion(.screen))
     }
 
     private func mailQuestion(_ place: DialogPlace) -> PostcardRequestQuestion {

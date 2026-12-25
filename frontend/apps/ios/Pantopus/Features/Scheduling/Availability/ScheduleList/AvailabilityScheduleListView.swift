@@ -42,8 +42,6 @@ struct AvailabilityScheduleListView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
             .accessibilityIdentifier("scheduling.availability.scheduleList")
-            // On a big screen a schedule's actions open from its own ••• (`ScheduleCard`).
-            .modifier(actionsDialog(for: nil, isOn: !WideLayout.isBigScreen))
             .alert("Rename schedule", isPresented: renamePresented) {
                 TextField("Schedule name", text: $viewModel.renameText)
                 Button("Save") { Task { await viewModel.commitRename() } }
@@ -135,7 +133,7 @@ struct AvailabilityScheduleListView: View {
                         row: row,
                         onOpen: { viewModel.openEditor(id: row.id) },
                         onMenu: { viewModel.openMenu(id: row.id) },
-                        menuDialog: actionsDialog(for: row.id, isOn: WideLayout.isBigScreen)
+                        menuDialog: actionsDialog(for: row.id)
                     )
                 }
                 if rows.count == 1 {
@@ -210,9 +208,9 @@ struct AvailabilityScheduleListView: View {
 
     // MARK: Overflow menu
 
-    /// The actions of the schedule whose ••• was tapped; with an `id`, only when it is that schedule's.
-    private func actionsDialog(for id: String?, isOn: Bool) -> some ViewModifier {
-        ScheduleActionsDialog(target: $viewModel.menuTarget, id: id, isOn: isOn) { menuButtons(for: $0) }
+    /// A schedule's actions, at its own ••• (`ScheduleCard`).
+    private func actionsDialog(for id: String) -> some ViewModifier {
+        ScheduleActionsDialog(target: $viewModel.menuTarget, id: id) { menuButtons(for: $0) }
     }
 
     @ViewBuilder
@@ -243,25 +241,16 @@ struct AvailabilityScheduleListView: View {
 
 // MARK: - Schedule actions
 
-/// A schedule's actions as the system's dialog: a popover from the view it is on where there is room, a sheet of
-/// buttons on a phone.
+/// A schedule's actions as the system's dialog, from the view it is on.
 private struct ScheduleActionsDialog<Buttons: View>: ViewModifier {
     @Binding var target: AvailabilityScheduleDTO?
-    let id: String?
-    let isOn: Bool
+    let id: String
     @ViewBuilder let buttons: (AvailabilityScheduleDTO) -> Buttons
-
-    private var isPresented: Binding<Bool> {
-        Binding(
-            get: { isOn && target != nil && (id == nil || target?.id == id) },
-            set: { if !$0 { target = nil } }
-        )
-    }
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
             target?.name ?? "Schedule",
-            isPresented: isPresented,
+            isPresented: DialogPlace.button(id).isPresented($target),
             titleVisibility: .visible,
             presenting: target
         ) { buttons($0) }

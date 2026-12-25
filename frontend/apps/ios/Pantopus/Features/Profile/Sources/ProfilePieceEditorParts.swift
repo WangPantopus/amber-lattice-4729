@@ -372,7 +372,7 @@ struct ProfileOwnerWorkCard: View {
 }
 
 extension ProfilePieceEditor {
-    /// From the screen on a phone, at "Remove piece" on a big screen.
+    /// Asked at "Remove piece".
     func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog("Remove this piece?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
             Button("Remove piece", role: .destructive) {
@@ -391,13 +391,22 @@ extension View {
     func leaveQuestion(isPresented: Binding<Bool>, leave: @escaping @MainActor () -> Void) -> some View {
         confirmationDialog(
             "Leave without saving?",
-            isPresented: DialogPlace.screen.isPresented(isPresented),
+            isPresented: asked(isPresented, onBigScreen: false),
             titleVisibility: .visible
         ) { leaveAnswers(leave) }
-            .alert("Leave without saving?", isPresented: DialogPlace.itsButton.isPresented(isPresented)) {
+            .alert("Leave without saving?", isPresented: asked(isPresented, onBigScreen: true)) {
                 leaveAnswers(leave)
             }
     }
+}
+
+/// `isAsked`, answered only on a big screen, or only elsewhere: a Duo that folds moves the question over.
+@MainActor
+private func asked(_ isAsked: Binding<Bool>, onBigScreen: Bool) -> Binding<Bool> {
+    Binding(
+        get: { isAsked.wrappedValue && WideLayout.isBigScreen == onBigScreen },
+        set: { shown in if !shown, WideLayout.isBigScreen == onBigScreen { isAsked.wrappedValue = false } }
+    )
 }
 
 @MainActor @ViewBuilder

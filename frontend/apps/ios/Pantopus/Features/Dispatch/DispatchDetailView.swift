@@ -102,7 +102,6 @@ struct DispatchDetailView: View {
                 }
             )
         }
-        .modifier(cancelDialog(at: .screen))
         .dispatchToast($model.toast)
         .askPantopus($askTopic)
     }

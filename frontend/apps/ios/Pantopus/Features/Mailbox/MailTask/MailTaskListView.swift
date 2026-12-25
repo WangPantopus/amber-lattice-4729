@@ -62,12 +62,13 @@ public struct MailTaskListView: View {
         } message: { alert in
             Text(alert.message)
         }
-        .confirmationDialog(
+    }
+
+    /// Asked at the task's own "Convert to a gig".
+    private func convertQuestion(_ view: some View, ofTask id: String) -> some View {
+        view.confirmationDialog(
             viewModel.convertTarget?.title ?? "",
-            isPresented: Binding(
-                get: { viewModel.convertTarget != nil },
-                set: { if !$0 { viewModel.convertTarget = nil } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented(viewModel.convertTarget?.id) { viewModel.convertTarget = nil },
             titleVisibility: .visible
         ) {
             Button("Post as Task") {
@@ -327,6 +328,7 @@ public struct MailTaskListView: View {
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.convertingTaskId == row.id)
+                .dialogsOpenHere { convertQuestion($0, ofTask: row.id) }
                 .accessibilityIdentifier("mailTaskList_convert_\(row.id)")
             }
         }

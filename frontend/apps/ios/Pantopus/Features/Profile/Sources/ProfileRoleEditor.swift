@@ -221,11 +221,10 @@ struct ProfileRoleEditor: View {
         .profileColumn()
         .navigationTitle(model.isNew ? "Where you worked or learned" : "Change it")
         .navigationBarTitleDisplayMode(.inline)
-        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .accessibilityIdentifier("profileRoleEditor")
     }
 
-    /// From the screen on a phone, at Remove on a big screen.
+    /// Asked at Remove.
     private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog("Remove this?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
             Button("Remove", role: .destructive) {

@@ -332,9 +332,15 @@ struct HolidayCardListSentView: View {
             .padding(.top, Spacing.s3)
             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
-        .confirmationDialog(
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sendCardListSent")
+    }
+
+    /// Asked at the card's own "Take it back".
+    private func takeBackQuestion(_ view: some View, of card: SentHolidayCard) -> some View {
+        view.confirmationDialog(
             "Take your card back?",
-            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            isPresented: DialogPlace.button(card.id).isPresented($confirming),
             titleVisibility: .visible,
             presenting: confirming
         ) { card in
@@ -348,8 +354,6 @@ struct HolidayCardListSentView: View {
                 ? "The link in their email will say you took it back. \(HolidayCardWords.stampComesBack)"
                 : "It won’t go out with the morning mail. \(HolidayCardWords.stampComesBack)")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("sendCardListSent")
     }
 
     private func row(_ card: SentHolidayCard) -> some View {
@@ -384,6 +388,7 @@ struct HolidayCardListSentView: View {
                     HolidayCardPaperButton(title: "Take it back", isLoading: viewModel.listTakingBack == card.id) {
                         confirming = card
                     }
+                    .dialogsOpenHere { takeBackQuestion($0, of: card) }
                     .padding(.top, 2)
                     .accessibilityIdentifier("sendCardTakeBack.\(card.id)")
                 }

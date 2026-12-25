@@ -175,7 +175,6 @@ public struct BusinessCatalogView: View {
         }
         .onChange(of: editorTarget?.id) { _, _ in viewModel.clearMutationError() }
         .onChange(of: showsCategories) { _, _ in viewModel.clearMutationError() }
-        .modifier(archiveQuestion(.screen))
     }
 
     private func archiveQuestion(_ place: DialogPlace) -> CatalogArchiveQuestion {

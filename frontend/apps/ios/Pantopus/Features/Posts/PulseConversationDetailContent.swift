@@ -15,9 +15,9 @@ struct PulseConversationDetailContent: View {
     let onBack: () -> Void
     let onOpenProfile: (String) -> Void
     let onMenu: (PulseReplyDTO) -> Void
-    /// The dialogs of a reply's ⋯ on a big screen (`PulseConversationReplyView.menuDialogs`).
+    /// The dialogs of a reply's ⋯ (`PulseConversationReplyView.menuDialogs`).
     var menuDialogs: ((PulseReplyDTO) -> AnyView)?
-    /// The dialogs of the post's own ⋯ on a big screen (`ContentDetailTopBarAction.dialogs`).
+    /// The dialogs of the post's own ⋯ (`ContentDetailTopBarAction.dialogs`).
     var optionsDialogs: (@MainActor @Sendable () -> AnyView)?
     let onOfferRequests: () -> Void
     let onPrivateMessage: () -> Void

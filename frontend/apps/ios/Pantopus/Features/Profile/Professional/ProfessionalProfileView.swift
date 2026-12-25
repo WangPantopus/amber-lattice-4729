@@ -67,7 +67,6 @@ public struct ProfessionalProfileView: View {
             }
         }
         .pantopusAnimation(.componentState, value: viewModel.toast)
-        .dialogsOpenFromScreen { disableDialog($0, at: .screen) }
         .accessibilityIdentifier("professionalProfile")
     }
 

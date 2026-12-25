@@ -56,7 +56,6 @@ public struct PaymentsView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payments.screen")
         .sensitiveScreen()
-        .dialogsOpenFromScreen { methodDialog($0, at: .screen) }
         // Second, destructive step before `DELETE /api/payments/methods/{id}`
         // — mirrors Android's `RemoveMethodDialog` (`PaymentsScreen.kt:244`),
         // an `AlertDialog` naming the card. Same shape as the Members screen's
@@ -91,7 +90,7 @@ public struct PaymentsView: View {
         }
     }
 
-    /// A card's choices: from the screen on a phone, at the card's own row on a big screen.
+    /// A card's choices, at the card's own row.
     private func methodDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             actionMethod?.label ?? "Payment method",

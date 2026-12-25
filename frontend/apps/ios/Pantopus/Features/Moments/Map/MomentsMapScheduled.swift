@@ -47,11 +47,7 @@ struct MomentsScheduledCells: View {
     @State private var asked: MomentDTO?
     @State private var failed = false
 
-    var body: some View {
-        deleteDialog(cells, at: .screen)
-    }
-
-    /// "Delete it?" for the tapped Moment: over the row on phones, from its own face on a big screen.
+    /// "Delete it?" for the tapped Moment, from its own face.
     private func deleteDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             SkyWords.deleteScheduledTitle,
@@ -68,7 +64,7 @@ struct MomentsScheduledCells: View {
         }
     }
 
-    private var cells: some View {
+    var body: some View {
         HStack(spacing: 2) {
             ForEach(MomentsScheduled.shared.waitingMoments) { moment in
                 Button { asked = moment } label: { cell(moment).contentShape(Rectangle()).pointerCardHover(cornerRadius: Radii.md) }

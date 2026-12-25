@@ -2,8 +2,8 @@
 //  BusinessInvoiceVoidQuestion.swift
 //  Pantopus
 //
-//  What voiding an invoice, a pay-link or a counter payment asks first, with the words of the one being voided. A phone
-//  asks from the screen; an iPad and the open Duo at the card's own Void button (`DialogPlace`).
+//  What voiding an invoice, a pay-link or a counter payment asks first, with the words of the one being voided. Asked
+//  at the card's own Void button (`DialogPlace`).
 //
 
 import SwiftUI

@@ -56,15 +56,12 @@ public struct DevicesView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
-        .dialogsOpenFromScreen {
-            lockdownDialog(signOutOthersDialog(removeDialog($0, at: .screen), at: .screen), at: .screen)
-        }
         .accessibilityIdentifier("settings.devices.root")
     }
 
     // MARK: - Questions
 
-    /// Asked before a device is signed out: from the screen on a phone, at its row on a big screen.
+    /// Asked before a device is signed out, at its row.
     private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Remove this device?",

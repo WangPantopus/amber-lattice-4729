@@ -333,11 +333,9 @@ public struct FeedView: View {
             }
         }
         .onAppear { Analytics.track(.screenPulseFeedViewed(intent: viewModel.activeIntent.rawValue)) }
-        .modifier(intentPicker(at: .screen))
         .modifier(FeedPostActionSurfaces(
             viewModel: viewModel,
-            shareTarget: $shareTarget,
-            overflowRow: overflowRow
+            shareTarget: $shareTarget
         ))
         .overlay(alignment: .bottom) { toastOverlay }
         .fullScreenCover(item: $sportsStarter) { starter in
@@ -662,13 +660,6 @@ public struct FeedView: View {
     private func chipTapped(_ select: () -> Void) {
         guard !quickReturn.justFlicked else { return }
         select()
-    }
-
-    /// The row whose overflow menu is open, if any.
-    private var overflowRow: PulsePostCardContent? {
-        guard let id = viewModel.overflowPostId,
-              case let .loaded(rows) = viewModel.state else { return nil }
-        return rows.first { $0.id == id }
     }
 
     @ViewBuilder private var toastOverlay: some View {
@@ -1461,13 +1452,12 @@ public struct FeedView: View {
         .itemZoomSource(.post, id: row.id)
     }
 
-    /// On a big screen the card's options, and the questions they lead to, open from its own ⋯ (`DialogPlace`).
-    private func optionsDialogs(_ row: PulsePostCardContent) -> AnyView? {
-        guard WideLayout.mayBeBigScreen else { return nil }
-        return AnyView(
+    /// The card's options, and the questions they lead to, open from its own ⋯ (`DialogPlace`).
+    private func optionsDialogs(_ row: PulsePostCardContent) -> AnyView {
+        AnyView(
             Color.clear
-                .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row, place: .button(row.id)))
-                .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .button(row.id)))
+                .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row))
+                .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, cardId: row.id))
         )
     }
 
@@ -1510,7 +1500,7 @@ public struct FeedView: View {
         .accessibilityIdentifier("pulseFeedError")
     }
 
-    /// The filter button's list: from the screen on phones, from the button itself on a big screen.
+    /// The filter button's list, from the button itself.
     private func intentPicker(at place: DialogPlace) -> FeedIntentPicker {
         FeedIntentPicker(isShown: $showsIntentPicker, place: place) { selectIntent($0) }
     }
@@ -1590,20 +1580,18 @@ private struct PulseHeaderFlickRows<Flick: Gesture>: ViewModifier {
     }
 }
 
-/// Every modal the Pulse card overflow menu drives: the menu itself with the
-/// report-reason picker and the delete + mute confirms (`FeedPostDialogs`), the Repost chooser and
+/// What the Pulse card overflow menu leads to away from its card: "Close this question?", the Repost chooser and
 /// the composer it opens for "Repost with your words", the system share
-/// sheet, and the Pulse preferences sheet. Split out of `FeedView.body`
+/// sheet, and the Pulse preferences sheet. The menu itself and its questions are the card's
+/// (`FeedPostDialogs`). Split out of `FeedView.body`
 /// so the type-checker (and SwiftLint's body-length rule) stay happy.
 @MainActor
 private struct FeedPostActionSurfaces: ViewModifier {
     let viewModel: PulseFeedViewModel
     @Binding var shareTarget: FeedShareTarget?
-    let overflowRow: PulsePostCardContent?
 
     func body(content: Content) -> some View {
         content
-            .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: overflowRow, place: .screen))
             .alert("Close this question?", isPresented: presentingCloseAsk) {
                 Button("Close", role: .destructive) {
                     guard let id = viewModel.closingAskPostId else { return }
@@ -1616,7 +1604,7 @@ private struct FeedPostActionSurfaces: ViewModifier {
                 Text("It leaves Pulse. You can restore it from My posts.")
             }
             .modifier(PulseFeedRepostSurfaces(viewModel: viewModel))
-            .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .screen))
+            .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, cardId: nil))
             .sheet(isPresented: presentingPreferences) {
                 FeedPreferencesSheet(
                     onClose: { viewModel.showsPreferences = false },

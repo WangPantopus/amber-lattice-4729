@@ -243,6 +243,8 @@ struct HomeClaimOwnershipCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: HomeClaimReviewOwnershipItem
     let isBusy: Bool
+    /// What its buttons ask first, drawn behind them.
+    var dialogs: AnyView?
     let onVerdict: (HomeClaimReviewVerdict) -> Void
     let onRelationship: (HomeClaimRelationshipAction) -> Void
 
@@ -280,17 +282,20 @@ struct HomeClaimOwnershipCard: View {
                 HomeClaimChallengeNotice()
             }
 
-            if isBusy {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                        .accessibilityIdentifier("homeClaimReview_ownershipBusy")
-                    Spacer()
+            Group {
+                if isBusy {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                            .accessibilityIdentifier("homeClaimReview_ownershipBusy")
+                        Spacer()
+                    }
+                    .frame(minHeight: 44)
+                } else {
+                    actionRow
                 }
-                .frame(minHeight: 44)
-            } else {
-                actionRow
             }
+            .background { dialogs }
         }
         .padding(Spacing.s4)
         .background(Theme.Color.appSurface)

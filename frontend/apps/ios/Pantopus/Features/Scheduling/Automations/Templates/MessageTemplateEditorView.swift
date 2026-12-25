@@ -53,7 +53,6 @@ struct MessageTemplateEditorView: View {
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
-        .asks(deleteQuestion, from: .page)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.templates.editor")
     }
@@ -178,7 +177,7 @@ struct MessageTemplateEditorView: View {
             .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
-        .asks(deleteQuestion, from: .button)
+        .asks(deleteQuestion)
         .padding(.horizontal, Spacing.s2)
         .accessibilityIdentifier("templateEditor.delete")
     }

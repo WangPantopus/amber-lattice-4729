@@ -88,11 +88,10 @@ struct BusinessCatalogCategoriesView: View {
         } message: { category in
             Text("Rename “\(category.name)”. Use 1 to 100 characters.")
         }
-        .modifier(deleteQuestion(.screen))
         .presentationDetentsFittingContentOnIPad([.large])
     }
 
-    /// Asked from the sheet on a phone, at the category's own button on a big screen.
+    /// Asked at the category's own button.
     private func deleteQuestion(_ place: DialogPlace) -> CategoryDeleteQuestion {
         CategoryDeleteQuestion(target: $pendingDelete, place: place) { id in Task { await onDelete(id) } }
     }

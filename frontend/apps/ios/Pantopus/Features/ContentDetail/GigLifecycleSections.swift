@@ -28,6 +28,8 @@ struct GigOwnerBidsPanel: View {
     /// Poster pulls back the counter they sent (`/counter/withdraw`).
     /// Mirrors RN's "Withdraw Counter" (`OffersPanel.tsx:475`).
     var onWithdrawCounter: @MainActor (GigBidDTO) -> Void = { _ in }
+    /// What Reject and Withdraw counter ask first, drawn behind them.
+    var bidDialogs: (@MainActor (GigBidDTO) -> AnyView)?
     var onCancelPayment: @MainActor (GigBidDTO) -> Void = { _ in }
     /// Server ranking per bid id, present only when the list came from
     /// `GET /api/v2/gigs/:gigId/offers`. Empty on the `/bids` fallback,
@@ -223,6 +225,7 @@ struct GigOwnerBidsPanel: View {
                     style: .outline,
                     identifier: "gigDetail.bid_\(bid.id).withdrawCounter"
                 ) { onWithdrawCounter(bid) }
+                    .background { bidDialogs?(bid) }
                     .disabled(inFlight)
                     .opacity(inFlight ? 0.6 : 1)
             } else if bid.counterStatus?.lowercased() == "accepted" {
@@ -266,6 +269,7 @@ struct GigOwnerBidsPanel: View {
                 style: isSetPrice ? .outline : .destructive,
                 identifier: "gigDetail.bid_\(bid.id).reject"
             ) { onReject(bid) }
+                .background { bidDialogs?(bid) }
         }
         .disabled(inFlight)
         .opacity(inFlight ? 0.6 : 1)

@@ -153,7 +153,6 @@ public struct PublicProfileView: View {
             }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .dialogsOpenFromScreen { moreDialog($0, at: .screen) }
         // Blocking from a chat asks first (`ChatConversationDetailsSheet`), so
         // the profile does too before it sends `POST /api/users/:id/block`.
         .alert(blockTitle, isPresented: $showBlockConfirm) {
@@ -277,7 +276,7 @@ public struct PublicProfileView: View {
         } message: {
             Text("They won't be notified.")
         }
-        .modifier(ProfilePostCardSurfaces(model: viewModel.postCards, place: .screen))
+        .modifier(ProfilePostQuoteComposer(model: viewModel.postCards))
         .sheet(
             isPresented: Binding(
                 get: { viewModel.showFollowHandshake },
@@ -515,7 +514,7 @@ public struct PublicProfileView: View {
         return VStack(spacing: Spacing.s0) {
             ProfileTopBar(
                 leading: stateLeading,
-                moreDialog: moreDialogs?(),
+                moreDialog: moreDialogs(),
                 onBack: leave,
                 moreLabel: payload.isOwner ? "More: share your profile" : "More: share, follow, block or report"
             ) { viewModel.showOverflow = true }
@@ -733,7 +732,7 @@ public struct PublicProfileView: View {
         }
     }
 
-    /// ⋯: share, follow, block, report. From the page on a phone, at the ⋯ itself on a big screen.
+    /// ⋯: share, follow, block, report, at the ⋯ itself.
     func moreDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "More",
@@ -784,10 +783,9 @@ public struct PublicProfileView: View {
         }
     }
 
-    /// That dialog for the ⋯, and on an iPad the share sheet it leads to; nil on phones.
-    var moreDialogs: (@MainActor @Sendable () -> AnyView)? {
-        guard WideLayout.mayBeBigScreen else { return nil }
-        return {
+    /// That dialog for the ⋯, and on an iPad the share sheet it leads to.
+    var moreDialogs: @MainActor @Sendable () -> AnyView {
+        {
             AnyView(moreDialog(Color.clear, at: .itsButton).background { if WideLayout.isPad { linkShareSheet } })
         }
     }

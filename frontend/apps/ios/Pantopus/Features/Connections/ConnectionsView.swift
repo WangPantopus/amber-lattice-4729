@@ -28,28 +28,21 @@ public struct ConnectionsView: View {
                 guard let userId = row.momentsUserId else { return [] }
                 return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
             }
+            .rowDialogs { row in AnyView(removalQuestion(ofRow: row.id)) }
             .accessibilityIdentifier("connections")
             .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.connections) }, perform: { await viewModel.load() })
-            .confirmationDialog(
-                "Remove connection?",
-                isPresented: asksRemoval(at: .screen),
-                titleVisibility: .visible,
-                presenting: viewModel.pendingRemoval,
-                actions: removalAnswers,
-                message: removalMessage
-            )
-            // On a big screen, where a dialog is a bubble at the list's middle without its Cancel, an alert.
-            .alert(
-                "Remove connection?",
-                isPresented: asksRemoval(at: .itsButton),
-                presenting: viewModel.pendingRemoval,
-                actions: removalAnswers,
-                message: removalMessage
-            )
     }
 
-    private func asksRemoval(at place: DialogPlace) -> Binding<Bool> {
-        place.isPresented(viewModel.pendingRemoval == nil ? nil : "its") { viewModel.cancelRemoval() }
+    /// Asked at the connection's own row, which a swipe or a long press removes.
+    private func removalQuestion(ofRow id: String) -> some View {
+        Color.clear.confirmationDialog(
+            "Remove connection?",
+            isPresented: DialogPlace.button(id).isPresented(viewModel.pendingRemoval?.id) { viewModel.cancelRemoval() },
+            titleVisibility: .visible,
+            presenting: viewModel.pendingRemoval,
+            actions: removalAnswers,
+            message: removalMessage
+        )
     }
 
     @ViewBuilder

@@ -22,7 +22,7 @@ struct BusinessInvoiceCard: View {
     var showsExtras = false
     /// Nil hides Void (no finance.manage).
     var onVoid: (@MainActor (BusinessInvoiceRow) -> Void)?
-    /// What Void asks first: on a big screen it hangs on the button.
+    /// What Void asks first, at the button.
     var voidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)?
     /// Opens the payment detail sheet for a paid row.
     var onOpenPayment: (@MainActor (String) -> Void)?

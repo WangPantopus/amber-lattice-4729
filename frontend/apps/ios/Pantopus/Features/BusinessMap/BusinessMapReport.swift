@@ -15,7 +15,7 @@ struct BusinessMapReportDialog: ViewModifier {
     let listing: BusinessMapListingRef
     let name: String
     @Binding var isPresented: Bool
-    /// On the card on a phone, at its "Report a problem" on a big screen.
+    /// The card's "Report a problem".
     let place: DialogPlace
     @State private var askingNote = false
     @State private var note = ""

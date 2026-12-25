@@ -2,8 +2,7 @@
 //  BusinessPageMenu.swift
 //  Pantopus
 //
-//  What the ••• on a business's page offers. A phone asks from the screen; an iPad and the open Duo at the button
-//  itself (`DialogPlace`).
+//  What the ••• on a business's page offers, opened at the button itself (`DialogPlace`).
 //
 
 import SwiftUI

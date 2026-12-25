@@ -136,47 +136,6 @@ public struct HomeClaimReviewView: View {
                     }
             }
         }
-        .confirmationDialog(
-            verdictConfirm?.verdict.title ?? "",
-            isPresented: verdictDialogBinding,
-            titleVisibility: .visible,
-            presenting: verdictConfirm
-        ) { target in
-            Button(
-                target.verdict.title,
-                role: target.verdict.isDestructive ? ButtonRole.destructive : nil
-            ) {
-                Task { await viewModel.review(target.snapshot, action: target.verdict) }
-                verdictConfirm = nil
-            }
-            .accessibilityIdentifier("homeClaimReview_verdictConfirm")
-            Button("Cancel", role: .cancel) { verdictConfirm = nil }
-        } message: { target in
-            Text(target.verdict.confirmBody + "\n\n" + target.snapshot.summary)
-        }
-        .confirmationDialog(
-            relationshipConfirm?.title ?? "",
-            isPresented: relationshipDialogBinding,
-            titleVisibility: .visible,
-            presenting: relationshipConfirm
-        ) { target in
-            Button(
-                target.title,
-                role: target.action.isDestructive ? ButtonRole.destructive : nil
-            ) {
-                Task {
-                    await viewModel.resolveRelationship(
-                        claimId: target.claimId,
-                        action: target.action
-                    )
-                }
-                relationshipConfirm = nil
-            }
-            .accessibilityIdentifier("homeClaimReview_relationshipConfirm")
-            Button("Cancel", role: .cancel) { relationshipConfirm = nil }
-        } message: { target in
-            Text(target.body)
-        }
     }
 
     private var queueActive: Bool {
@@ -418,12 +377,60 @@ public struct HomeClaimReviewView: View {
         }
     }
 
+    /// What a claim's own buttons ask first.
+    private func questions(ofClaim claimId: String) -> some View {
+        let place = DialogPlace.button(claimId)
+        return Color.clear
+            .confirmationDialog(
+                verdictConfirm?.verdict.title ?? "",
+                isPresented: place.isPresented(verdictConfirm?.claimId) { verdictConfirm = nil },
+                titleVisibility: .visible,
+                presenting: verdictConfirm
+            ) { target in
+                Button(
+                    target.verdict.title,
+                    role: target.verdict.isDestructive ? ButtonRole.destructive : nil
+                ) {
+                    Task { await viewModel.review(target.snapshot, action: target.verdict) }
+                    verdictConfirm = nil
+                }
+                .accessibilityIdentifier("homeClaimReview_verdictConfirm")
+                Button("Cancel", role: .cancel) { verdictConfirm = nil }
+            } message: { target in
+                Text(target.verdict.confirmBody + "\n\n" + target.snapshot.summary)
+            }
+            .confirmationDialog(
+                relationshipConfirm?.title ?? "",
+                isPresented: place.isPresented(relationshipConfirm?.claimId) { relationshipConfirm = nil },
+                titleVisibility: .visible,
+                presenting: relationshipConfirm
+            ) { target in
+                Button(
+                    target.title,
+                    role: target.action.isDestructive ? ButtonRole.destructive : nil
+                ) {
+                    Task {
+                        await viewModel.resolveRelationship(
+                            claimId: target.claimId,
+                            action: target.action
+                        )
+                    }
+                    relationshipConfirm = nil
+                }
+                .accessibilityIdentifier("homeClaimReview_relationshipConfirm")
+                Button("Cancel", role: .cancel) { relationshipConfirm = nil }
+            } message: { target in
+                Text(target.body)
+            }
+    }
+
     /// One ownership claim: its card, and its private documents.
     private func ownershipClaim(_ item: HomeClaimReviewOwnershipItem) -> some View {
         VStack(spacing: Spacing.s3) {
             HomeClaimOwnershipCard(
                 item: item,
                 isBusy: viewModel.actionLoading?.hasPrefix("\(item.id):") ?? false,
+                dialogs: AnyView(questions(ofClaim: item.id)),
                 onVerdict: { verdict in
                     Task {
                         if let snapshot = await viewModel.prepareReview(claimId: item.id, action: verdict) {
@@ -504,20 +511,6 @@ public struct HomeClaimReviewView: View {
         var body: String {
             action.body(isOwnerClaim: isOwnerClaim)
         }
-    }
-
-    private var verdictDialogBinding: Binding<Bool> {
-        Binding(
-            get: { verdictConfirm != nil },
-            set: { if !$0 { verdictConfirm = nil } }
-        )
-    }
-
-    private var relationshipDialogBinding: Binding<Bool> {
-        Binding(
-            get: { relationshipConfirm != nil },
-            set: { if !$0 { relationshipConfirm = nil } }
-        )
     }
 }
 

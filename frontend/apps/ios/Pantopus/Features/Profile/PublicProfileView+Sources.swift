@@ -70,7 +70,7 @@ extension PublicProfileView {
             moreLabel: "More: follow, block or report",
             // Their Share button has the sheet itself, so here the ⋯ leaves it to that one.
             shareSheet: isOwner || preview != nil ? nil : AnyView(linkShareSheet),
-            moreDialog: more == nil || !WideLayout.mayBeBigScreen ? nil : AnyView(moreDialog(Color.clear, at: .itsButton)),
+            moreDialog: more == nil ? nil : AnyView(moreDialog(Color.clear, at: .itsButton)),
             onOpenCover: openCover,
             onShakeHands: shakeHands,
             shakeHandsLabel: isOwner ? "Shake hands" : "Shake hands with \(content.header.firstName)",
@@ -457,7 +457,7 @@ extension PublicProfileView {
                 }
             }
             .closesOnEscape { showSourcesPosts = false }
-            .modifier(ProfilePostCardSurfaces(model: viewModel.postCards, place: .screen))
+            .modifier(ProfilePostQuoteComposer(model: viewModel.postCards))
         }
     }
 }

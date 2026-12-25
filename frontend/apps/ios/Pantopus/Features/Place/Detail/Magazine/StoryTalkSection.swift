@@ -42,30 +42,6 @@ struct StoryTalkSection: View {
         // An open story's box is left alone when a reply went (`UnsentReplies.went`), as an open post's is.
         .onAppear { talk.screens.screenDidAppear() }
         .onDisappear { talk.screens.screenDidDisappear() }
-        .confirmationDialog(
-            "Delete this reply?",
-            isPresented: Binding(get: { commentPendingDelete != nil }, set: { if !$0 { commentPendingDelete = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let id = commentPendingDelete { Task { await talk.deleteComment(commentId: id) } }
-                commentPendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) { commentPendingDelete = nil }
-        }
-        .confirmationDialog(
-            "Why are you reporting this reply?",
-            isPresented: Binding(get: { commentPendingReport != nil }, set: { if !$0 { commentPendingReport = nil } }),
-            titleVisibility: .visible
-        ) {
-            ForEach(PulsePostDetailView.reportReasons, id: \.token) { reason in
-                Button(reason.label) {
-                    if let id = commentPendingReport { Task { await talk.reportComment(commentId: id, reason: reason.token) } }
-                    commentPendingReport = nil
-                }
-            }
-            Button("Cancel", role: .cancel) { commentPendingReport = nil }
-        }
     }
 
     private var content: PulsePostDetailContent? {
@@ -239,10 +215,41 @@ struct StoryTalkSection: View {
         }
     }
 
+    /// A reply's Delete or Report asks at that button.
+    private func questions(ofReply id: String) -> some View {
+        let place = DialogPlace.button(id)
+        return Color.clear
+            .confirmationDialog(
+                "Delete this reply?",
+                isPresented: place.isPresented(commentPendingDelete) { commentPendingDelete = nil },
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let id = commentPendingDelete { Task { await talk.deleteComment(commentId: id) } }
+                    commentPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { commentPendingDelete = nil }
+            }
+            .confirmationDialog(
+                "Why are you reporting this reply?",
+                isPresented: place.isPresented(commentPendingReport) { commentPendingReport = nil },
+                titleVisibility: .visible
+            ) {
+                ForEach(PulsePostDetailView.reportReasons, id: \.token) { reason in
+                    Button(reason.label) {
+                        if let id = commentPendingReport { Task { await talk.reportComment(commentId: id, reason: reason.token) } }
+                        commentPendingReport = nil
+                    }
+                }
+                Button("Cancel", role: .cancel) { commentPendingReport = nil }
+            }
+    }
+
     private func commentRow(_ comment: PostCommentRow) -> some View {
         let id = comment.id
         let ask: @MainActor () -> Void = { commentPendingDelete = id }
         let flag: @MainActor () -> Void = { commentPendingReport = id }
+        let dialogs: @MainActor () -> AnyView = { AnyView(questions(ofReply: id)) }
         // Your own reply can be deleted; someone else's reported.
         var delete: (@MainActor () -> Void)?
         var report: (@MainActor () -> Void)?
@@ -265,7 +272,8 @@ struct StoryTalkSection: View {
             onReply: reply,
             onToggleLike: like,
             onDelete: delete,
-            onReport: report
+            onReport: report,
+            askingDialogs: dialogs
         )
     }
 }

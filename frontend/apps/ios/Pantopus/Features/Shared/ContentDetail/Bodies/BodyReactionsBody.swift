@@ -588,7 +588,7 @@ private extension BodyReactionsBody {
             onToggleLike: onCommentLike.map { handler in { handler(comment.id) } },
             onDelete: onCommentDelete.map { handler in { handler(comment.id) } },
             onReport: onCommentReport.map { handler in { handler(comment.id) } },
-            reportDialogs: reportDialogs.map { dialogs in { dialogs(comment.id) } },
+            askingDialogs: reportDialogs.map { dialogs in { dialogs(comment.id) } },
             onBusinessAction: onCommentActionTap.map { handler in
                 { attachment in handler(comment, attachment) }
             }

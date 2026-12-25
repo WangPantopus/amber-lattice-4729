@@ -300,7 +300,7 @@ public struct PulsePostCard: View {
     /// Opens the card's overflow menu (save / repost / share / hide /
     /// mute / report / delete). `nil` hides the affordance.
     private let onOverflow: (@MainActor () -> Void)?
-    /// The dialogs of that menu on a big screen, on a clear view that sits behind the ⋯. `nil`: the screen presents them.
+    /// The dialogs of that menu, on a clear view that sits behind the ⋯. `nil`: the screen presents them.
     private let optionsDialogs: AnyView?
     /// Dismisses a cold-start seeded fact. `nil` hides the affordance.
     private let onDismissSeeded: (@MainActor () -> Void)?

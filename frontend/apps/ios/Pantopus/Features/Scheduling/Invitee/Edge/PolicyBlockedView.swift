@@ -29,11 +29,10 @@ struct PolicyBlockedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .asks(cancelQuestion, from: .page)
             .accessibilityIdentifier("scheduling.policyBlocked")
     }
 
-    /// On a big screen it opens from the button that asked: the row, "Cancel instead" or the dock's, never two at once.
+    /// It opens from the button that asked: the row, "Cancel instead" or the dock's, never two at once.
     private var cancelQuestion: SchedulingQuestion {
         SchedulingQuestion(
             title: "Cancel this booking?",
@@ -196,7 +195,7 @@ struct PolicyBlockedView: View {
                     subtitle: cancelSubtitle(freeUntil: freeUntil, tz: viewModel.tz(response)),
                     tone: .error
                 ) { confirmCancel = true }
-                    .asks(cancelQuestion, from: .button)
+                    .asks(cancelQuestion)
             }
         }
         .padding(.top, Spacing.s1)
@@ -222,7 +221,7 @@ struct PolicyBlockedView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
-        .asks(cancelQuestion, from: .button)
+        .asks(cancelQuestion)
         .padding(.top, Spacing.s1)
     }
 
@@ -258,7 +257,7 @@ struct PolicyBlockedView: View {
                     title: refundCTATitle(refundCents, response: response),
                     isLoading: viewModel.isCancelling
                 ) { confirmCancel = true }
-                    .asks(cancelQuestion, from: .button)
+                    .asks(cancelQuestion)
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
         case .changeNotAllowed:

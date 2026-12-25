@@ -43,7 +43,6 @@ struct HomeInvitationDecisionView: View {
             accountSwitchLifetime = nil
             model.suspend()
         }
-        .modifier(switchQuestion(.screen))
         // An alert, not a confirmation dialog: the dialog's popover is dismissed by a tap outside it, and a double-tapped
         // opener's second tap landed there while it was still opening, leaving a shown dialog whose confirm did nothing.
         // An alert ignores outside taps (Android shows this confirmation as a modal dialog too).
@@ -351,7 +350,7 @@ private struct InvitationCard<Content: View>: View {
     }
 }
 
-/// "Use another account?": from the screen on a phone, at the button on a big screen (`DialogPlace`).
+/// "Use another account?", at the button (`DialogPlace`).
 private struct SwitchAccountQuestion: ViewModifier {
     @Binding var lifetime: Int?
     let place: DialogPlace

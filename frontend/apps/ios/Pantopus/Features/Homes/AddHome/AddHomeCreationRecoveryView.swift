@@ -61,7 +61,6 @@ struct AddHomeCreationRecoveryView: View {
         .shortPageCard(padding: Spacing.s5, pageInsets: Spacing.s4 + Spacing.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("addHomeCreationRecovery")
-        .modifier(cancelQuestion(.screen))
     }
 
     private func cancelQuestion(_ place: DialogPlace) -> CancelRequestQuestion {

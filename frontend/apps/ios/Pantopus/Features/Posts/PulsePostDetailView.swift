@@ -71,7 +71,7 @@ public struct PulsePostDetailView: View {
 
     public var body: some View {
         @Bindable var bindable = viewModel
-        return overflowDialogs(commentReportDialog(replyDialogs(baseContent, at: .screen), at: .screen), at: .screen)
+        return baseContent
             .alert("Close this question?", isPresented: $bindable.showsCloseAskConfirm) {
                 Button("Close", role: .destructive) {
                     Task { await viewModel.closeAsk() }
@@ -189,7 +189,7 @@ public struct PulsePostDetailView: View {
         }
     }
 
-    /// A reply's options and its report reasons: over the page on phones, from the reply's own ⋯ on a big screen.
+    /// A reply's options and its report reasons, from the reply's own ⋯.
     private func replyDialogs(_ view: some View, at place: DialogPlace) -> some View {
         view
             .confirmationDialog(
@@ -236,9 +236,7 @@ public struct PulsePostDetailView: View {
                 onBack: onBack,
                 onOpenProfile: onOpenProfile,
                 onMenu: { replyMenu = $0 },
-                menuDialogs: WideLayout.mayBeBigScreen
-                    ? { reply in AnyView(replyDialogs(Color.clear, at: .button(reply.id))) }
-                    : nil,
+                menuDialogs: { reply in AnyView(replyDialogs(Color.clear, at: .button(reply.id))) },
                 optionsDialogs: optionsDialogs,
                 onOfferRequests: { showsOfferRequests = true },
                 onPrivateMessage: {
@@ -476,8 +474,7 @@ extension PulsePostDetailView {
 }
 
 extension PulsePostDetailView {
-    /// The post's ⋯: its options, why it is being reported, and the Repost chooser. Over the page on phones, from the ⋯
-    /// itself on a big screen.
+    /// The post's ⋯: its options, why it is being reported, and the Repost chooser, from the ⋯ itself.
     private func overflowDialogs(_ view: some View, at place: DialogPlace) -> some View {
         view
             .confirmationDialog(
@@ -513,10 +510,9 @@ extension PulsePostDetailView {
             )
     }
 
-    /// Those dialogs for the ⋯ itself; nil on phones, where the page has them.
-    private var optionsDialogs: (@MainActor @Sendable () -> AnyView)? {
-        guard WideLayout.mayBeBigScreen else { return nil }
-        return {
+    /// Those dialogs for the ⋯ itself.
+    private var optionsDialogs: @MainActor @Sendable () -> AnyView {
+        {
             AnyView(
                 overflowDialogs(Color.clear, at: .button(viewModel.postId))
                     // A conversation has no Share button: its "Share post" is one of these options.
@@ -569,8 +565,7 @@ extension PulsePostDetailView {
         Button("Cancel", role: .cancel) {}
     }
 
-    /// "Report" under someone else's reply on the October 13 page: the post's reasons, for that reply. Over the page on
-    /// phones, from the reply's own Report on a big screen.
+    /// "Report" under someone else's reply on the October 13 page: the post's reasons, for that reply, from its own Report.
     private func commentReportDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Why are you reporting this reply?",
@@ -585,10 +580,9 @@ extension PulsePostDetailView {
         }
     }
 
-    /// That dialog for a reply's own Report; nil on phones, where the page has it.
-    private var reportDialogs: (@MainActor (String) -> AnyView)? {
-        guard WideLayout.mayBeBigScreen else { return nil }
-        return { id in AnyView(commentReportDialog(Color.clear, at: .button(id))) }
+    /// That dialog for a reply's own Report.
+    private var reportDialogs: @MainActor (String) -> AnyView {
+        { id in AnyView(commentReportDialog(Color.clear, at: .button(id))) }
     }
 
     /// The author's "Post options". A plan's own post opens its plan, where

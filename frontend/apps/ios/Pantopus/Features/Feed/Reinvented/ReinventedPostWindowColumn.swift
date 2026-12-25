@@ -23,11 +23,7 @@ struct ReinventedPostWindowColumn: View {
         session.model
     }
 
-    var body: some View {
-        reportDialog(column, at: .screen)
-    }
-
-    /// The report reasons: over the column on the closed Duo, from the reply's own Report on a big screen.
+    /// The report reasons, from the reply's own Report.
     private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Why are you reporting this reply?",
@@ -42,7 +38,7 @@ struct ReinventedPostWindowColumn: View {
         }
     }
 
-    private var column: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             header
             Divider()

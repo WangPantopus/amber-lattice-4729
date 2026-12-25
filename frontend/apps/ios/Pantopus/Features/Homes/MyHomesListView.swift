@@ -42,6 +42,7 @@ struct MyHomesListView: View {
                     guard viewModel.opensOverview(row.id) else { return [] }
                     return [HubRoute.homeDashboard(homeId: row.id), YouRoute.homeDashboard(homeId: row.id)]
                 }
+                .rowDialogs { row in AnyView(deleteQuestion(ofHome: row.id)) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("myHomesList")
@@ -92,12 +93,24 @@ struct MyHomesListView: View {
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
-        .confirmationDialog(
-            "Delete home",
+        .alert(
+            "Couldn’t delete home",
             isPresented: Binding(
-                get: { deleteTarget != nil },
-                set: { if !$0 { deleteTarget = nil } }
-            ),
+                get: { viewModel.actionError != nil },
+                set: { if !$0 { viewModel.actionError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { viewModel.actionError = nil }
+        } message: {
+            Text(viewModel.actionError ?? "")
+        }
+    }
+
+    /// Asked at the home's own ···.
+    private func deleteQuestion(ofHome homeId: String) -> some View {
+        Color.clear.confirmationDialog(
+            "Delete home",
+            isPresented: DialogPlace.button(homeId).isPresented($deleteTarget),
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { target in
@@ -112,17 +125,6 @@ struct MyHomesListView: View {
                 "Are you sure you want to permanently delete “\(target.name)”? "
                     + "This removes it for all members."
             )
-        }
-        .alert(
-            "Couldn’t delete home",
-            isPresented: Binding(
-                get: { viewModel.actionError != nil },
-                set: { if !$0 { viewModel.actionError = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) { viewModel.actionError = nil }
-        } message: {
-            Text(viewModel.actionError ?? "")
         }
     }
 

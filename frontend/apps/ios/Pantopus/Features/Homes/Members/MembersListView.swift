@@ -95,7 +95,7 @@ public struct MembersListView: View {
                     guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
                     return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
                 }
-                .rowMenuDialogs { row in AnyView(Color.clear.modifier(memberActions(ofRow: row.id))) }
+                .rowDialogs { row in AnyView(Color.clear.modifier(memberActions(ofRow: row.id))) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
@@ -243,7 +243,7 @@ private struct MemberActionsDialogs: ViewModifier {
         content
             .confirmationDialog(
                 actionsTarget?.name ?? "Member",
-                isPresented: isOpenHere($actionsTarget),
+                isPresented: DialogPlace.button(rowID).isPresented($actionsTarget),
                 titleVisibility: .visible,
                 presenting: actionsTarget
             ) { target in
@@ -279,7 +279,7 @@ private struct MemberActionsDialogs: ViewModifier {
             }
             .confirmationDialog(
                 roleTarget.map { "Change role: \($0.name)" } ?? "Change role",
-                isPresented: isOpenHere($roleTarget),
+                isPresented: DialogPlace.button(rowID).isPresented($roleTarget),
                 titleVisibility: .visible,
                 presenting: roleTarget
             ) { target in
@@ -294,15 +294,6 @@ private struct MemberActionsDialogs: ViewModifier {
             } message: { target in
                 Text("Current role: \(MemberRole.parse(target.currentRole).label)")
             }
-    }
-
-    /// Open at this row while the target is its member. Phones too: from iOS 26 their dialogs are bubbles as well, and from
-    /// the screen one points at whichever row is there.
-    private func isOpenHere(_ target: Binding<MemberActionTarget?>) -> Binding<Bool> {
-        Binding(
-            get: { target.wrappedValue?.id == rowID },
-            set: { shown in if !shown, target.wrappedValue?.id == rowID { target.wrappedValue = nil } }
-        )
     }
 }
 

@@ -88,7 +88,7 @@ struct DispatchProofPanel: View {
     }
 }
 
-/// "Cancel this request?": on a big screen at the button that asks it, else the screen's (`DialogPlace`).
+/// "Cancel this request?", at the button that asks it (`DialogPlace`).
 struct DispatchCancelDialog: ViewModifier {
     let place: DialogPlace
     @Binding var isAsked: Bool

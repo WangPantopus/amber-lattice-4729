@@ -118,7 +118,6 @@ struct ProfilePieceEditor: View {
                 .profileColumn()
         }
         .leaveQuestion(isPresented: $confirmingDiscard) { onFinished(.cancelled) }
-        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)
         .photosPicker(isPresented: $pickingVideo, selection: $videoItem, maxSelectionCount: 1, matching: .videos)
         .fileImporter(isPresented: $pickingDocument, allowedContentTypes: allowedUploadTypes) { result in

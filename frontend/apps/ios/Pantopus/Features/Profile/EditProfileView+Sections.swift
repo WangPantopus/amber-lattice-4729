@@ -303,7 +303,7 @@ extension EditProfileView {
         }
     }
 
-    /// Who sees your city: from the screen on a phone, at its row on a big screen.
+    /// Who sees your city, at its row.
     func cityChoices(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Who sees your city",
