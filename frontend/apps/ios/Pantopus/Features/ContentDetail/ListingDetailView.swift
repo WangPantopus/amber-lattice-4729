@@ -116,33 +116,6 @@ public struct ListingDetailView: View {
         .overlay(alignment: .bottom) { toastOverlay }
     }
 
-    @ViewBuilder private var itemSections: some View {
-        if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing, let block = listing.item {
-            ListingItemSections(block: block, isMine: viewModel.isOwnedByMe) { fact in
-                changingItem = ListingItemEditing(
-                    listingId: listing.id,
-                    category: listing.category ?? "",
-                    title: listing.title ?? "",
-                    isFree: listing.isFree == true,
-                    block: block,
-                    fact: fact
-                )
-            }
-        }
-    }
-
-    @ViewBuilder private var offerCards: some View {
-        if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
-            ListingOfferCards(
-                offer: viewModel.ownOffer,
-                ended: viewModel.endedOffer,
-                isForSale: viewModel.rawListing?.status == "active",
-                onOpen: { offering.showOwn(viewModel.ownOffer) },
-                onMessage: handleMessage
-            )
-        }
-    }
-
     /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
     private var listedFacts: [String?]? {
         viewModel.rawListing.map { listing in
@@ -367,6 +340,37 @@ public struct ListingDetailView: View {
         }
         myOfferSheetVisible = false
         toast = ToastMessage(text: free ? "Interest withdrawn." : "Offer withdrawn.", kind: .success)
+    }
+}
+
+// MARK: - The item, and offers on it
+
+private extension ListingDetailView {
+    @ViewBuilder var itemSections: some View {
+        if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing, let block = listing.item {
+            ListingItemSections(block: block, isMine: viewModel.isOwnedByMe) { fact in
+                changingItem = ListingItemEditing(
+                    listingId: listing.id,
+                    category: listing.category ?? "",
+                    title: listing.title ?? "",
+                    isFree: listing.isFree == true,
+                    block: block,
+                    fact: fact
+                )
+            }
+        }
+    }
+
+    @ViewBuilder var offerCards: some View {
+        if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
+            ListingOfferCards(
+                offer: viewModel.ownOffer,
+                ended: viewModel.endedOffer,
+                isForSale: viewModel.rawListing?.status == "active",
+                onOpen: { offering.showOwn(viewModel.ownOffer) },
+                onMessage: handleMessage
+            )
+        }
     }
 }
 
