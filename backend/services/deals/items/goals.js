@@ -63,11 +63,11 @@ const OFF_LINE = 'This isn’t available right now.';
 
 /** What a saved search already says, for a goal that starts from it. Only its owner's. */
 async function fromSavedSearch(userId, id) {
-  const { data, error } = await supabaseAdmin.from('SavedSearch').select('id, query, filters, radius_miles').eq('id', id).eq('user_id', userId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('SavedSearch').select('id, query, filters, radius_miles, latitude, longitude').eq('id', id).eq('user_id', userId).maybeSingle();
   if (error) throw new Error(`Saved search read failed: ${error.message}`);
   if (!data) return null;
-  const { category = null, max_price: most = null } = data.filters || {};
-  return { query: data.query, category: LISTING_CATEGORIES.includes(category) ? category : null, radius_miles: Math.min(50, Math.max(1, Math.round(Number(data.radius_miles)))), limit_cents: most ? Math.round(Number(most) * 100) : null };
+  const { category = null, max_price: most = null, is_free: free = false } = data.filters || {};
+  return { free: Boolean(free), point: { latitude: Number(data.latitude), longitude: Number(data.longitude) }, query: data.query, category: LISTING_CATEGORIES.includes(category) ? category : null, radius_miles: Math.min(50, Math.max(1, Math.round(Number(data.radius_miles)))), limit_cents: most ? Math.round(Number(most) * 100) : null };
 }
 
 const kindText = (terms) => terms.query?.toLowerCase() || KINDS[terms.kind]?.label.toLowerCase() || (terms.category ? words.lower(terms.category.replace(/_/g, ' ')) : 'item');
@@ -89,6 +89,8 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   const closest = !by || by > week.plus({ days: 1 }) ? week : before > local.plus({ hours: 3 }) ? before : by.minus({ hours: 2 });
   const until = given.until ? words.at(given.until, zone) : closest;
   if (!home) problems.push({ field: 'radius_miles', line: 'Add your home to search near it.' });
+  // "Free" isn't a price a goal can have: what else they would pay is theirs to say, not ours to leave open.
+  if (saved?.free && !given.limit_cents) problems.push({ field: 'limit_cents', line: 'This saved search is for free things. Say the most you’d pay, or keep it as an alert.' });
   if (!query && !kind && !category) problems.push({ field: 'query', line: 'Say what you’re looking for.' });
   if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
   if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
@@ -259,6 +261,8 @@ async function understood(user, { role, subject, given, raw = null }, now, { neg
     if (!saved && !given.query && !given.kind && !given.category) throw new DealError(404, 'WATCH_NOT_FOUND', 'This heads-up isn’t here any more.');
     given = { ...given, watch_id: null };
   }
+  // Saved around another place: a goal looks around the home, so that alert goes on by itself.
+  if (saved?.point && home && places.milesBetween(home, saved.point) > saved.radius_miles) given = { ...given, saved_search_id: null };
   const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live });
   const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
   return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” doesn’t repeat what I tell you, and ends when you’ve found one.` : null } };

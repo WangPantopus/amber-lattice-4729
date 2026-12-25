@@ -43,9 +43,9 @@ async function claimDue(now) {
 }
 
 /** Written only while the deal runs and nothing else wrote to it since it was read; then the claim runs out and it is looked at again. */
-async function moveOn(row, { nextMs, config = null, ran = false }, now) {
+async function moveOn(row, { nextMs, endsMs = null, config = null, ran = false }, now) {
   const { data, error } = await supabaseAdmin.from('AgentRule').update({
-    next_run_at: iso(nextMs), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}), updated_at: new Date().toISOString(),
+    next_run_at: iso(nextMs), ...(endsMs ? { ends_at: iso(endsMs) } : {}), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}), updated_at: new Date().toISOString(),
   }).eq('id', row.id).eq('enabled', true).eq('revision', row.revision).eq('updated_at', row.updated_at).select('config, updated_at, run_count').maybeSingle();
   if (error) throw new Error(`Deal move failed: ${error.message}`);
   if (data) Object.assign(row, data);

@@ -21,6 +21,8 @@ const questions = require('./questions');
 // Lazily: what is private is Dispatch's, and only read where its switch is on.
 const privately = () => require('./private/find');
 
+// What changes hands for good. A rental, a sublet and an offer to work are listings too, and none of them is a desk.
+const KEEPS = ['sell_item', 'free_item', 'vehicle_sale', 'flash_sale'];
 const SHOWN = 20;
 const READ = 1000;
 const FIELDS = 'id, user_id, title, description, price, is_free, is_wanted, category, condition, status, listing_type, latitude, longitude, location_name, location_address, location_precision, reveal_policy, visibility_scope, radius_miles, expires_at, created_at, item_facts, handoff, facts_version, facts_changed';
@@ -36,7 +38,7 @@ function isIt(listing, terms) {
 }
 
 async function nearby(userId, home, terms, now) {
-  let query = evidence.within(supabaseAdmin.from('Listing').select(FIELDS).eq('status', 'active').eq('is_wanted', false).neq('user_id', userId).gt('expires_at', new Date(now).toISOString()), evidence.boxAround(home, terms.radius_miles));
+  let query = evidence.within(supabaseAdmin.from('Listing').select(FIELDS).eq('status', 'active').eq('is_wanted', false).or(`listing_type.is.null,listing_type.in.(${KEEPS.join()})`).neq('user_id', userId).gt('expires_at', new Date(now).toISOString()), evidence.boxAround(home, terms.radius_miles));
   if (terms.category) query = query.eq('category', terms.category);
   const { data, error } = await query.order('created_at', { ascending: false }).limit(READ);
   if (error) throw new Error(`Nearby items read failed: ${error.message}`);
@@ -44,6 +46,18 @@ async function nearby(userId, home, terms, now) {
   const seen = await applyMuteAndBlockFilters((data || []).filter((listing) => isIt(listing, terms)), userId);
   return seen.map((listing) => ({ listing, miles: handoff.milesTo(listing, home) }))
     .filter(({ listing, miles }) => miles != null && miles <= terms.radius_miles && (listing.visibility_scope !== 'radius' || miles <= Number(listing.radius_miles)));
+}
+
+/** Whether a goal would tell its owner of this new item. What it wouldn't tell is left to the alert it came from (marketplace/savedSearchService.js). */
+async function wouldTell(row, listing, now = Date.now()) {
+  const terms = row.config;
+  const home = await places.homeOf(row.user_id);
+  if (!home || !KEEPS.includes(listing.listing_type || 'sell_item') || !isIt(listing, terms)) return false;
+  const miles = handoff.milesTo(listing, home);
+  if (miles == null || miles > terms.radius_miles || (terms.category && listing.category !== terms.category)) return false;
+  // Shown only so far: the goal wouldn't see it either.
+  if (listing.visibility_scope === 'radius' && miles > Number(listing.radius_miles)) return false;
+  return judge({ listing, miles }, home, terms, new Map(), now).fit === 'yes';
 }
 
 /** The ways an item can come to this person in time: [{ way, price, slot }], or why none does. */
@@ -101,7 +115,19 @@ function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
   const unsaid = said.filter((one) => one.answer === 'unsaid');
   const open = unsaid.map((one) => one.must.key);
   if (terms.limit_cents && way.total > terms.limit_cents) return { ...full, fit: 'no', why: 'limit', open };
-  return open.length ? { ...full, fit: 'ask', why: 'facts', open, asked: unsaid.every((one) => one.asked) } : { ...full, fit: 'yes', why: null, open };
+  return open.length ? { ...full, fit: 'ask', why: 'facts', open, asked: unsaid.every((one) => one.asked), unsure: unsaid.every((one) => one.asked === 'unsure') } : { ...full, fit: 'yes', why: null, open };
+}
+
+/**
+ * Whether terms two people discuss are what this goal asks for: null, or what differs, as `waysOf` and `judge` say it. The seller's words in a discussion
+ * aren't a match only because they were said there.
+ */
+function differs(listing, said, home, terms) {
+  if (mustsOf(listing, terms, null).some((one) => one.answer === 'no')) return 'fact';
+  if (terms.handoff !== 'either' && said.handoff !== terms.handoff) return said.handoff === 'pickup' ? 'pickup_only' : 'delivery_only';
+  if (said.handoff === 'delivery' && !(home && handoff.reaches(listing, home))) return 'far';
+  if (terms.by && !(said.window && Date.parse(said.window.end) <= Date.parse(terms.by))) return 'late';
+  return terms.limit_cents && said.total_cents > terms.limit_cents ? 'limit' : null;
 }
 
 const cameFirst = (a, b) => Date.parse(a.listing.created_at) - Date.parse(b.listing.created_at) || (a.listing.id < b.listing.id ? -1 : 1);
@@ -157,6 +183,8 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
 const AGREED = ['accepted', 'completed'];
 const agreedIn = (found, statuses = AGREED) => [...found.mine, ...(found.private?.mine || [])].some((offer) => statuses.includes(offer.status));
 /** Public and private things in one list, by the goal's own order. Two that look alike stay two: nothing here compares them. */
+/** Whether an offer of their own waits for an answer. */
+const waitsIn = (found) => found.mine.some((offer) => ['pending', 'countered'].includes(offer.status)) || (found.private?.mine || []).some((offer) => offer.status === 'pending');
 const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(orderFor(terms.priority, found.tie)) : found.fits);
 /**
  * The way they prefer, where it made the difference in the list an app draws (`all`: with the private ones): the first one would have been another,
@@ -181,6 +209,7 @@ async function offersOf(row, terms) {
 // ─── In words ──────────────────────────────────────────────────────────────
 
 const OUTSIDE = { pickup_only: 'is pickup only', delivery_only: 'is delivery only', far: 'isn’t delivered as far as you', late: 'can’t be there in time', limit: 'is over your limit' };
+const DIFFERS = { fact: 'Something you must have isn’t so.', pickup_only: 'It has to be picked up.', delivery_only: 'It’s delivered, not picked up.', far: 'The seller doesn’t deliver as far as you.', late: 'It’s later than you need it.', limit: 'It’s over your total.' };
 /** "The $200 desk is pickup only.": why a cheaper one isn't the one, or null. */
 function cheaperLine(best, outside, terms) {
   const [first] = outside.filter((item) => OUTSIDE[item.why] && item.price > 0 && item.price < best.total).sort((a, b) => a.price - b.price);
@@ -207,7 +236,7 @@ function matchView(item, terms, now) {
     rows: packet ? offers.rowsOf(listing, packet, { reader: 'buyer', now }).filter((row) => row.label !== 'Loading') : [], condition: facts.conditionText(listing),
     when_line: at ? `${item.way === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(at[0], now.setZone(zone))} ${words.fromTo(at[0], at[1])}` : null, place_line: `${item.miles} mi`,
     has: has.map(({ key, line }) => ({ key, line })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
-    why: item.fit !== 'ask' ? null : ASK_WHY[item.why] || (item.asked ? 'Waiting for the seller to answer.' : `The listing doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.${listed ? '' : ' Send them a message to ask.'}`),
+    why: item.fit !== 'ask' ? null : ASK_WHY[item.why] || (item.unsure ? `The seller isn’t sure: ${words.listed(open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)))}.` : item.asked ? 'Waiting for the seller to answer.' : `The listing doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.${listed ? '' : ' Send them a message to ask.'}`),
     terms: item.fit === 'yes' ? termsFor(item) : null, link: `pantopus://listings/${listing.id}`,
   };
 }
@@ -226,18 +255,18 @@ function proposalView(best, found, terms, now, { evidenceLine, prefer = null }) 
  * Terms from a discussion as that proposal: what was settled, or what the seller suggested last and waits for this person (03B, "Seller proposed
  * these terms"). It goes to the discussion, where the whole of it is read and sent. `step`: whose offer it is, `until`: how long it stands.
  */
-function talkProposal(listing, thread, step, terms, now, { settled, until, link, evidenceLine }) {
+function talkProposal(listing, thread, step, terms, now, { settled, until, link, evidenceLine, other = null }) {
   const packet = step.terms;
   const rows = offers.rowsOf(listing, { ...packet, delivery_cents: packet.delivery_cents }, { reader: 'buyer', now });
   const met = (terms.must || []).filter((must) => facts.meets(listing, must) === 'yes').map((must) => words.lower(facts.mustText(terms.kind, must)));
   const by = words.longWhen(words.at(until, terms.zone), now);
   const hours = packet.window && offers.localWindow(packet);
   return {
-    kind: settled ? 'settled' : 'suggested', listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: 'Matches your requirements',
-    needs_line: [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' '),
+    kind: settled ? 'settled' : 'suggested', listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: other ? 'Not all you asked for' : 'Matches your requirements',
+    needs_line: [other ? DIFFERS[other] : null, met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' '),
     rows, why_title: 'Why this one', why: [listing.price && packet.item_cents < Math.round(Number(listing.price) * 100) ? `They ask ${words.dollars(Number(listing.price) * 100)} on the listing.` : null, evidenceLine].filter(Boolean).join(' '),
     note: `${step.side === 'seller' ? 'Seller proposed these terms.' : 'You both like these terms.'} Review by ${by}.`, button: 'Review agreement', terms: null, talk: { id: thread.id, revision: step.revision }, link,
   };
 }
 
-module.exports = { AGREED, matchesFor, agreedIn, together, decidedIn, preferLine, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };
+module.exports = { AGREED, differs, wouldTell, matchesFor, agreedIn, waitsIn, together, decidedIn, preferLine, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };

@@ -19,6 +19,7 @@ const goals = require('./goals');
 const find = require('./find');
 const inbox = require('./inbox');
 const evidence = require('./evidence');
+const places = require('../places');
 const questions = require('./questions');
 // Lazily: what is private is Dispatch's, and only read where its switch is on.
 const privately = () => require('./private/find');
@@ -31,6 +32,8 @@ const household = () => require('../household');
 const talk = () => ({ talks: require('./talk/talks'), run: require('./talk/run'), store: require('./talk/store'), view: require('./talk/view'), tell: require('./talk/tell') });
 
 const LOOK_MS = 30 * 60 * 1000;
+// A search that rests on something agreed goes on resting this much longer each time it is looked at.
+const RESTS_MS = 2 * 24 * 60 * 60 * 1000;
 const TELL_EVERY_MS = 3 * 60 * 60 * 1000;
 const BEFORE_END_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -112,11 +115,12 @@ function view(row, read, { now: at, paused }) {
   const waiting = buyer ? [] : read.offersOf(thingId(config), 'pending');
   const held = buyer ? config.agreed : read.offersOf(thingId(config), 'accepted').length > 0;
   const { open, settled, sent, name } = read.talking(row);
-  const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? '' : ' You accept.';
+  const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? ' You approve purchases.' : ' You accept.';
   const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${auto}`;
   let line;
-  if (over === 'fulfilled') line = buyer ? 'You bought one. I stopped looking.' : 'Sold.';
+  if (over === 'fulfilled') line = buyer ? `You bought one. I stopped looking${config.saved_search_id ? ', and its alert is off' : ''}.` : 'Sold.';
   else if (over === 'closed') line = 'It isn’t for sale any more.';
+  else if (over && buyer && !config.found && !row.run_count) line = 'Search ended. No matches.';
   else if (over) line = `${buyer ? 'Search ended' : 'Ended'} ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone), now)}.`;
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : 'Paused. Review it to start again.';
@@ -140,7 +144,7 @@ function view(row, read, { now: at, paused }) {
   return {
     id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, deal_id: row.id, revision: row.revision, link: dealLink(row),
     detail: {
-      sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
+      sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
       note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You approve before anything is bought. Nobody sees your limit.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Nobody sees your minimum.`,
     },
     lately: [], controls,
@@ -240,6 +244,8 @@ async function buyerPart(row, { now, at, live, all }) {
   // Said beside a price only when there is something to say.
   const evidenceLine = prices && prices.basis !== 'none' ? prices.line : null;
   const talked = found && !agreed ? await talkedAbout(row, now, evidenceLine) : null;
+  // An offer of theirs that waits can become a purchase any minute: the next one isn't put beside it. All that fits stays in the list.
+  const waits = Boolean(found) && !agreed && find.waitsIn(found);
   const ask = found ? [...found.ask, ...(draws ? found.private.ask : [])] : [];
   const photos = draws ? await privately().picturesOf([...shown, ...ask].filter((item) => item.private)) : null;
   // Which of the two a match is: only for an app that asked.
@@ -248,8 +254,8 @@ async function buyerPart(row, { now, at, live, all }) {
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
   const proposed = () => (best.private ? privately().proposalView(best, config, now, { why: [find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer }));
   return {
-    proposal: talked || (best ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
-    matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: best ? keep : null,
+    proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
+    matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
     none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
     offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
       ...(draws ? found.private.mine.map((offer) => privately().offerView(offer, now)) : [])],
@@ -273,7 +279,10 @@ async function talkedAbout(row, now, evidenceLine) {
   const listing = await require('./listing').read(thread.subject_id).catch(() => null);
   if (!listing || listing.status !== 'active') return null;
   const step = settled ? steps.get(thread.id).find((one) => one.revision === thread.agreed_revision) : steps.get(thread.id).at(-1);
-  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine });
+  // The seller changed the item since: those terms are off, and the discussion's own page shows both.
+  if (talkView.moved(listing, step)) return null;
+  const other = find.differs(listing, step.terms, await places.homeOf(row.user_id), row.config);
+  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine, other });
 }
 async function sellerPart(row, listing, { at, live }) {
   const board = live && listing ? await inbox.page(listing, { deal: { id: row.id, state: 'on', revision: row.revision, terms: row.config }, at }) : null;
@@ -397,12 +406,30 @@ async function askFor(row, found, { runRecord, stillOn }) {
 /** What was bought, for ending what else looked for it. */
 const bought = (found) => { const [one] = [...found.mine.map((offer) => ({ status: offer.status, thing: offer.listing })), ...(found.private?.mine || []).map((offer) => ({ status: offer.status, thing: offer.item.scope_packet.item_specs }))].filter((offer) => offer.status === 'completed'); return one ? { title: one.thing.title, category: one.thing.category } : null; };
 
+/** Bought: the alerts it came from stop with it (design, page 16). */
+async function met(row, found) {
+  await watches().met(row, bought(found));
+  if (!row.config.saved_search_id) return;
+  const { error } = await supabaseAdmin.from('SavedSearch').update({ notify_new_matches: false }).eq('id', row.config.saved_search_id).eq('user_id', row.user_id);
+  if (error) logger.warn('deals.alert_not_stopped', { ruleId: row.id, error: error.message });
+}
+
+/** Agreed on one while another offer of theirs still waits: said once, because a second yes would be a second purchase. */
+async function tellOther(row, found) {
+  const [other] = found.mine.filter((offer) => ['pending', 'countered'].includes(offer.status));
+  if (!other) return;
+  await standing.notify(row.user_id, {
+    title: 'You have another offer out', body: `You agreed on one. Your offer on ${clip(other.listing.title, 60)} still waits: take it back if you only want one.`, link: `pantopus://listings/${other.listing_id}`,
+    key: `deal:${row.id}:other:${other.id}`, ruleId: row.id, kind: 'deal_other_offer', expiresAt: Date.parse(other.expires_at),
+  });
+}
+
 async function runBuyer(row, now, kit) {
   const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
   const found = await find.matchesFor(row, { now });
   if (find.agreedIn(found, ['completed'])) {
     const done = await finish(row, 'fulfilled', kit);
-    if (done) await watches().met(row, bought(found));
+    if (done) await met(row, found);
     return done;
   }
   const kept = await keptBeside(row, found);
@@ -410,10 +437,15 @@ async function runBuyer(row, now, kit) {
   // Agreed on one: nothing more is looked for, asked or told while that stands.
   if (kept || find.agreedIn(found)) {
     const hidden = found.private?.mine.find((offer) => offer.status === 'accepted');
-    await kit.moveOn(row, { nextMs, config: { agreed: true, agreed_in: hidden?.ref.id || (kept ? row.config.agreed_in : null), fresh: null } }, now);
+    // It is met when the thing is theirs, which is often after the day they stop looking: until then it rests, and doesn't end. One of several that
+    // repeat ends with its own period.
+    const endsMs = row.config.repeat_id ? null : Math.max(Date.parse(row.ends_at), now + RESTS_MS);
+    if (await kit.moveOn(row, { nextMs, endsMs, config: { agreed: true, agreed_in: hidden?.ref.id || (kept ? row.config.agreed_in : null), fresh: null } }, now)) await tellOther(row, found);
     await household().tellReserved(row).catch((err) => logger.warn('deals.home_not_told', { ruleId: row.id, error: err.message }));
     return undefined;
   }
+  // What it rested on fell through, and the time they gave it is over.
+  if (Date.parse(row.config.until) <= now) return finish(row, 'ended', kit);
   await askFor(row, found, kit);
   await begin(row, now);
   const before = await told(row);

@@ -191,7 +191,7 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/accept
- * Seller accepts an offer.
+ * Seller accepts an offer. `terms_key`: which offer they read (`view.terms_key`); another one now answers 409 OFFER_CHANGED.
  */
 router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
   try {
@@ -203,6 +203,7 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
     const { offer } = await listingOfferService.acceptOffer({
       offerId: req.params.offerId,
       userId: req.user.id,
+      termsKey: typeof req.body?.terms_key === 'string' ? req.body.terms_key : null,
     });
     return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
