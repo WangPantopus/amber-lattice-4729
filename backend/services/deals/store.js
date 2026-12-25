@@ -33,13 +33,15 @@ const stateOf = (row) => (isOver(row) ? 'over' : row.enabled ? 'on' : 'paused');
 
 /** A person's deals, newest first; those over for a month are left out. Throws when unread. */
 async function mine(userId) {
-  const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND)
-    .order('created_at', { ascending: false }).limit(60);
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).is('config->>emptied', null)
+    .order('enabled', { ascending: false }).order('created_at', { ascending: false }).limit(60);
   if (error) throw new Error(`Deals read failed: ${error.message}`);
-  return (data || []).filter((row) => !isOver(row) || Math.max(Date.parse(row.updated_at), Date.parse(row.ends_at)) > Date.now() - KEEP_MS);
+  // What runs is never crowded out by what is over.
+  return (data || []).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).filter((row) => !isOver(row) || Math.max(Date.parse(row.updated_at), Date.parse(row.ends_at)) > Date.now() - KEEP_MS);
 }
 
-/** One of this person's deals, or null: anyone else's doesn't exist. */
+/** One of this person's deals, or null: anyone else's doesn't exist. One that has left their list (`config.emptied`,
+ * jobs/assistantAgentPurge.js) keeps no terms: it has no page, and a new instruction for the same task or item is written over it. */
 async function find(userId, id) {
   if (!isUuid(id)) return null;
   const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('id', id).eq('user_id', userId).eq('kind', KIND).maybeSingle();

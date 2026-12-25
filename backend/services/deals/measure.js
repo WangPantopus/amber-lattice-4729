@@ -15,8 +15,11 @@ const PAGE = 1000;
 const MOST = 5000;
 const LEAST = 5;
 const TOOK = ['accepted', 'completed'];
-const HIRED = ['assigned', 'in_progress', 'completed'];
-const TROUBLE = ['refund_pending', 'refunded_partial', 'refunded_full', 'disputed', 'canceled'];
+// How something that was agreed on went wrong, by the state of its payment, and by what a completed sale's record says.
+const PAID_BACK = { refund_pending: 'refunded', refunded_partial: 'refunded', refunded_full: 'refunded', disputed: 'disputed', canceled: 'cancelled' };
+const REVERSED = { refunded: 'refunded', part_refunded: 'refunded', disputed: 'disputed', cancelled: 'cancelled' };
+// Somebody was hired, also where it was called off afterwards; a helper who was let go again leaves no such time.
+const wasHired = (gig) => Boolean(gig?.accepted_at) && gig.status !== 'open';
 
 async function all(build, what) {
   const out = [];
@@ -45,12 +48,13 @@ function middle(numbers) {
 const share = (count, of) => ({ count, of, percent: of ? Math.round((count / of) * 100) : null });
 const by = (rows, key) => rows.reduce((map, row) => map.set(row[key], [...(map.get(row[key]) || []), row]), new Map());
 
-/** One role's way from an instruction to something finished. `made`: { matched, approvedAt, finished, trouble } for each instruction. */
+/** One role's way from an instruction to something finished. `made`: { matched, approvedAt, finished, trouble } for each instruction; `trouble`: how it went wrong. */
 function ladder(made) {
   const [matched, approved, finished] = [made.filter((one) => one.matched || one.approvedAt), made.filter((one) => one.approvedAt), made.filter((one) => one.finished)];
+  const ended = (how) => approved.filter((one) => one.trouble === how).length;
   return {
     instructions: made.length, negotiating: share(made.filter((one) => one.negotiates).length, made.length), from_repeating: share(made.filter((one) => one.repeats).length, made.length), found_something: share(matched.length, made.length), came_to_terms: share(approved.length, matched.length), finished: share(finished.length, approved.length),
-    went_wrong: share(approved.filter((one) => one.trouble).length, approved.length), minutes_to_terms: middle(approved.map((one) => Math.max(0, Math.round((one.approvedAt - one.since) / 60000)))),
+    went_wrong: share(approved.filter((one) => one.trouble).length, approved.length), cancelled: ended('cancelled'), refunded: ended('refunded'), disputed: ended('disputed'), minutes_to_terms: middle(approved.map((one) => Math.max(0, Math.round((one.approvedAt - one.since) / 60000)))),
   };
 }
 
@@ -72,13 +76,13 @@ async function measure({ days = 30, now = Date.now() } = {}) {
   ]);
   // The payment a task names, not one that was let go before it.
   const paid = new Map((await allIn([...gigs, ...jobs].map((gig) => gig.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status, amount_to_payee').in('id', ids), 'Payments')).map((row) => [row.id, row]));
-  const troubled = (gig) => TROUBLE.includes(paid.get(gig.payment_id)?.payment_status);
+  const troubleOf = (gig) => (gig ? PAID_BACK[paid.get(gig.payment_id)?.payment_status] || (gig.status === 'cancelled' ? 'cancelled' : null) : null);
   const [gigOf, bidsOf, jobsOf, offersOf, boughtBy] = [new Map(gigs.map((gig) => [gig.id, gig])), by(bids, 'gig_id'), by(jobs, 'accepted_by'), by(listings, 'listing_id'), by(bought, 'buyer_id')];
   const made = (row, more) => ({ since: Date.parse(row.created_at), negotiates: row.level === 'negotiate', repeats: Boolean(row.repeat_id), ...more });
   const within = (row, at) => at >= Date.parse(row.created_at) && at <= Date.parse(row.ends_at) + DAY_MS;
   const firstOffer = (offers) => offers.filter((offer) => TOOK.includes(offer.status)).sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at))[0];
-  const offerMade = (row, offers, found) => { const one = firstOffer(offers); return made(row, { matched: found, approvedAt: one ? Date.parse(one.responded_at || one.completed_at || one.updated_at) : null, finished: one?.status === 'completed' && !one.reversal, trouble: Boolean(one?.reversal) }); };
-  const gigMade = (row, gig, found) => { const hired = gig && HIRED.includes(gig.status) && gig.accepted_at; return made(row, { matched: found, approvedAt: hired ? Date.parse(gig.accepted_at) : null, finished: gig?.status === 'completed' && !troubled(gig), trouble: Boolean(gig) && troubled(gig) }); };
+  const offerMade = (row, offers, found) => { const one = firstOffer(offers); return made(row, { matched: found, approvedAt: one ? Date.parse(one.responded_at || one.completed_at || one.updated_at) : null, finished: one?.status === 'completed' && !one.reversal, trouble: REVERSED[one?.reversal] || null }); };
+  const gigMade = (row, gig, found) => { const trouble = troubleOf(gig); return made(row, { matched: found, approvedAt: wasHired(gig) ? Date.parse(gig.accepted_at) : null, finished: gig?.status === 'completed' && !trouble, trouble }); };
   const kinds = (row) => new Set(row.categories || []);
   const helped = of('helper').map((row) => { const mine = (jobsOf.get(row.user_id) || []).filter((gig) => kinds(row).has(canonicalGigCategory(gig.category) || gig.category) && within(row, Date.parse(gig.accepted_at))).sort((a, b) => Date.parse(a.accepted_at) - Date.parse(b.accepted_at)); return gigMade(row, mine[0], Number(row.found) > 0); });
   const agentSide = (thread, side) => (thread.steps || []).some((step) => step.side === side && step.origin === 'agent');
@@ -97,7 +101,7 @@ async function measure({ days = 30, now = Date.now() } = {}) {
   const finished = Object.values(roles).reduce((total, role) => total + role.finished.count, 0);
   return {
     days: span, since, roles,
-    without_an_instruction: { tasks: { posted: alone.length, hired: share(alone.filter((gig) => HIRED.includes(gig.status)).length, alone.length), finished: share(alone.filter((gig) => gig.status === 'completed').length, alone.filter((gig) => HIRED.includes(gig.status)).length) }, items: { posted: aloneItems.length, sold: share(aloneItems.filter((item) => item.status === 'sold').length, aloneItems.length) } },
+    without_an_instruction: { tasks: { posted: alone.length, hired: share(alone.filter(wasHired).length, alone.length), finished: share(alone.filter((gig) => gig.status === 'completed').length, alone.filter(wasHired).length) }, items: { posted: aloneItems.length, sold: share(aloneItems.filter((item) => item.status === 'sold').length, aloneItems.length) } },
     discussions: { all: threads.length, by_pantopus: share(spoken.length, threads.length), settled: share(spoken.filter((thread) => ['agreed', 'committed'].includes(thread.state)).length, spoken.length), passed: share(spoken.filter((thread) => thread.state === 'passed').length, spoken.length), taken_over: share(taken.length, spoken.length), turns: middle(spoken.map((thread) => thread.turns_used)) },
     // No part of a deal asks a model today. Once one does, which deals it was asked for has to be noted before a share can be said.
     model: { calls, finished_without_one: calls ? null : share(finished, finished) },

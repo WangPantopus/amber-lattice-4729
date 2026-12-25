@@ -4,6 +4,10 @@
 **The design:** [Revision 2](./design-revision-2.html), pages 6, 16 and 20. **The list to tick:** [01-checklist.md](./01-checklist.md), 06.6, 16.1, 16.2, 20.6 and 20.7. **What came before:** [07-items-contract.md](./07-items-contract.md), whose rules hold here too.
 **Server code:** `backend/services/deals/items/private/`, `backend/routes/privateItems.js`, beside `backend/services/dispatch/goods/`, which stays the owner of everything private.
 
+## Changes
+
+- **December 25, 2026:** a private offer has `accepted_by` too, as an offer on a listing does since that day (contract 07): `"you"` once it was said yes to, before that `null`. It is never `"pantopus"`: the automatic yes isn't offered for something private.
+
 ## 1. In short
 
 - Something for sale is a **public listing** or a **private match**, never both. A private match has no page anyone can open, no place in search or a count, and is shown only to verified neighbors it fits.
@@ -90,6 +94,7 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 
 **Private: the review (04A).** `POST /api/listings/private/preview` with the form: `title`, `description`, `category`, `condition`, `free`, `price_cents`, `min_net_cents` or `floor_cents` (with both, the higher price holds), `photo_file_ids`, `item`, `pickup_windows` (as in contract 07, section 4), `allow_runner`, `access_kind`.
 
+- The form asks for the minimum itself ("Minimum after fees"): it isn't the one of "Sell with Pantopus". Left empty, every offer under the asking price is turned away, and the form says so.
 - Photos for a private match are uploaded with `file_type=dispatch_photo`, as today: their addresses name nobody.
 - It answers `rows` (the first is "Who can see it · Private match"), `facts`, `others_see`, `runner_note`, `ends`, `problems` (`field`, `line`, `needs`), `button` and `steps`. "Turn away offers under $118" is what a minimum of $100 after fees means; without one, offers under the asking price are turned away.
 - **The button does `steps`, in order:** each is `{ method, path, body }`, and `{{response.dispatch.id}}` in a path is the id from the answer before it. Stop at the first refusal and show its `error`. The same steps again do nothing twice, and finish what stopped. There are two; a third deletes a post that shared the listing with pictures of its own.
@@ -98,7 +103,7 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 **Changing it later.** "Change who can see it" on the seller's page of either kind.
 
 1. `POST /api/listings/audience/review` with `{ from: { type: "listing" | "private", id }, to }`. Show `title`, everything in `ends`, then `changes` and `stays`. Looking changes nothing. With `problems`, the button is gray: something promised to somebody can't change.
-2. Then the form for the other kind, filled in from `form`, to be **read again as a whole**. Add its photos anew (`photos[]` has their addresses).
+2. Then the form for the other kind, filled in from `form`, to be **read again as a whole**. Add its photos anew (`photos[]` has their addresses): the app does it by itself while the form opens, and says which one couldn't be added. Right above that form's last button stands what ends, once more; to public it reads "Make it a public listing".
 3. To private: `POST …/private/preview` with `replaces: { listing_id, review_key }`, then its `steps`. To public: today's `POST /api/listings` with `replaces: { id, review_key }`.
 
 - **To public: `form.suggested` holds what was confirmed privately.** Show it as suggestions, as in contract 07, section 3.1. Nothing is sent as a fact that the seller didn't tap again.
@@ -126,9 +131,9 @@ Nothing is new here. If the owner allows it, the buyer may ask someone nearby to
 - A private match in a public page, a share link, structured data, a sitemap or a price comparison. `pantopus://dispatch/{id}` opens nothing for somebody it isn't for.
 - The words "dispatch" or "want".
 
-## 11. Screens to draw beside 03A, 03B, 04A and 04B
+## 11. Screens beside 03A, 03B, 04A and 04B
 
-In the order they are needed:
+Drawn on December 25, 2026 as 37 to 45 in [14-private-and-home-screens.html](./14-private-and-home-screens.html), with the rules beside each. In the order they are needed:
 
 1. The label "Private match" on a row, on 03B and in "Compare other desks", and the line under the list.
 2. "Who can see it" on the listing form: the choice, one that isn't offered, and what is missing for it.

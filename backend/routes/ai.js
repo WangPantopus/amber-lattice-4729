@@ -921,7 +921,8 @@ const dealPreviewSchema = Joi.object({
   revision: Joi.number().integer().min(1).allow(null),
 });
 
-router.post('/deals/preview', verifyToken, validate(dealPreviewSchema), dealsRoute(async (req, res) => {
+// What somebody looks for, their limit and where their task is stay out of a refusal, and out of the log.
+router.post('/deals/preview', verifyToken, validate(dealPreviewSchema, { hide: ['subject', 'terms', 'repeat'] }), dealsRoute(async (req, res) => {
   res.json(await deals.preview(req.user, req.body));
 }));
 

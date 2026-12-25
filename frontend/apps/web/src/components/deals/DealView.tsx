@@ -14,7 +14,7 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
 import { webPathForAppLink } from '@/lib/appLinks';
-import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import { TAKEN_CARE_OF_PATH, useDealPrivate } from '@/lib/takenCareOf';
 import ClockNote from './ClockNote';
 import DealControls, { useDealsChanged } from './DealControls';
 import ItemDealView from './items/ItemDealView';
@@ -26,8 +26,10 @@ import { FIND_WORK_PATH } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
 
 export function useDeal(id: string | null, enabled = true) {
+  // This page draws private matches; without that switch the server says nothing of them.
+  const drawsPrivate = useDealPrivate(enabled).on;
   return useQuery({
-    queryKey: [...DEAL_KEY, id], queryFn: () => deals.getDeal(String(id)), enabled: enabled && !!id && typeof window !== 'undefined' && !!getAuthToken(), staleTime: 0, refetchOnWindowFocus: true,
+    queryKey: [...DEAL_KEY, id, drawsPrivate], queryFn: () => deals.getDeal(String(id), { drawsPrivate }), placeholderData: (before) => (before?.id === id ? before : undefined), enabled: enabled && !!id && typeof window !== 'undefined' && !!getAuthToken(), staleTime: 0, refetchOnWindowFocus: true,
     retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500,
   });
 }
@@ -85,8 +87,26 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
   const other = deal as unknown as dealItems.ItemDeal;
   if (other.role === 'buyer' || other.role === 'seller') return <ItemDealView deal={other} titled={titled} busy={busy} readAt={read.dataUpdatedAt} updating={read.isFetching} onGone={onGone} onForget={remove ? () => { void forget(); } : null} forgetting={remove ?? null} />;
   const gigId = deal.terms.gig_id;
+  // What it said yes to stands first, also while it is paused or over: the poster may still pick (drawing 53).
+  const yeses = deal.yeses?.length ? (
+    <section aria-labelledby="deal-yeses" className="space-y-2.5" data-testid="deal.yeses">
+      <h3 id="deal-yeses" className="px-1 text-[19px] font-bold leading-7 text-app-text">I said yes to</h3>
+      <ul className="space-y-2.5">
+        {deal.yeses.map((one) => (
+          <li key={one.bid_id}>
+            <Link href={webPathForAppLink(one.link) ?? `/app/gigs/${encodeURIComponent(one.gig_id)}`} className={`block rounded-xl border border-app-border bg-app-surface px-3.5 py-3 transition hover:bg-app-hover ${FOCUS}`} data-testid="deal.yes" data-state={one.state}>
+              <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{one.title}<span aria-hidden> ›</span></span>
+              <span className="block text-[14px] leading-5 text-app-text-secondary">{one.line}</span>
+              <span className={`mt-0.5 block text-[14px] font-semibold leading-5 ${one.state === 'booked' ? 'text-app-success' : one.state === 'asked' ? 'text-app-warning' : 'text-primary-700'}`}>{one.state_line}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
   const talking = (
     <>
+      {yeses}
       {deal.talks?.length ? <DealTalks talks={deal.talks} helper={helper} /> : null}
       {deal.would_offer?.length && gigId ? <WouldOffer gigId={gigId} items={deal.would_offer} /> : null}
     </>
@@ -138,7 +158,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary" data-testid="deal.status">{deal.status_line}</p>
         {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
         <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="deal.sentence">{deal.sentence}</p>
-        {deal.state !== 'on' || !helper || negotiating ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
+        {deal.state !== 'on' || !helper || negotiating || yeses ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
       <ClockNote zone={deal.terms.zone} />
