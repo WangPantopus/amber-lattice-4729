@@ -87,7 +87,7 @@ internal data class Seen(
  * and everything in it; when the page has moved on, the sheet closes and [onStale] says why.
  */
 internal class TalkWriter(
-    private val gigId: String,
+    private val gigId: () -> String,
     private val talks: TalksRepository,
     private val saved: SavedStateHandle,
     private val scope: CoroutineScope,
@@ -154,7 +154,7 @@ internal class TalkWriter(
         val terms = now.draft.terms(writing.form)
         _ui.update { it.copy(working = true, problem = null) }
         scope.launch {
-            when (val result = talks.preview(gigId, terms, writing.talkId, writing.bidId)) {
+            when (val result = talks.preview(gigId(), terms, writing.talkId, writing.bidId)) {
                 is NetworkResult.Success -> _ui.update { it.copy(working = false, seen = Seen(terms, result.data)) }
                 is NetworkResult.Failure ->
                     if (result.error.code == CONFLICT) {
@@ -174,21 +174,25 @@ internal class TalkWriter(
         val now = _ui.value
         val writing = now.writing ?: return
         if (now.working) return
-        val step =
-            when (writing) {
-                is Writing.Offer -> TalkStep.Offer(now.seen?.terms ?: return)
-                is Writing.Ask -> TalkStep.Ask(writing.items.map { it.id }.filterNot { it in now.left }.ifEmpty { return })
-                is Writing.Answer -> {
-                    now.draft.problem(writing.question, writing.window)?.let { wrong ->
-                        _ui.update { it.copy(problem = wrong) }
-                        return
-                    }
-                    TalkStep.Answer(now.draft.reply(writing.question, writing.window))
-                }
-            }
+        val step = stepOf(now, writing) ?: return
         _ui.update { it.copy(working = true, problem = null, payouts = false) }
         scope.launch { came(writing, send(writing, step)) }
     }
+
+    /** What goes out, or null while something is missing: the sheet says what. */
+    private fun stepOf(
+        now: WriterUi,
+        writing: Writing,
+    ): TalkStep? =
+        when (writing) {
+            is Writing.Offer -> now.seen?.let { TalkStep.Offer(it.terms) }
+            is Writing.Ask -> writing.items.map { it.id }.filterNot { it in now.left }.takeIf { it.isNotEmpty() }?.let { TalkStep.Ask(it) }
+            is Writing.Answer -> {
+                val wrong = now.draft.problem(writing.question, writing.window)
+                if (wrong != null) _ui.update { it.copy(problem = wrong) }
+                TalkStep.Answer(now.draft.reply(writing.question, writing.window)).takeIf { wrong == null }
+            }
+        }
 
     private fun came(
         writing: Writing,

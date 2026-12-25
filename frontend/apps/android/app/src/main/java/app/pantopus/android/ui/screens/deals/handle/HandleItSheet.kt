@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.deals.handle
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.ui.components.CareRowDivider
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
@@ -19,19 +22,25 @@ import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.deals.ChoiceKind
+import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealLevels
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNumberRow
+import app.pantopus.android.ui.screens.deals.DealPermission
 import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
+import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealSegments
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.bid.otherClock
+import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Duration
@@ -65,6 +74,8 @@ data class MustRow(
     val short: String? = null,
     /** The job itself: left out while there is more to say. */
     val core: Boolean = false,
+    /** Something to bring, which the poster may have themself. */
+    val supply: Boolean = false,
 )
 
 /**
@@ -79,36 +90,50 @@ data class HandleItTerms(
     /** Null: the server's own time, 4 PM the day before. */
     val until: String? = null,
     val priority: DealPriority = DealPriority.BestValue,
+    /** "Negotiate for me", never chosen at first. */
+    val negotiate: NegotiateTerms = NegotiateTerms(),
 ) {
     val limitCents: Int? get() = limit.toIntOrNull()?.takeIf { it > 0 }?.times(100)
 
     fun toDto(asked: List<MustRow>): DealTermsDto =
-        DealTermsDto(
-            limitCents = limitCents,
-            must = must?.let { chosen -> asked.map { it.key }.filter { it in chosen } },
-            // Everything stays a must, also what the task asks for later, until one is taken away.
-            mustAll = must == null,
-            until = until,
-            priority = priority.wire,
+        negotiate.over(
+            DealTermsDto(
+                limitCents = limitCents,
+                must = must?.let { chosen -> asked.map { it.key }.filter { it in chosen } },
+                // Everything stays a must, also what the task asks for later, until one is taken away.
+                mustAll = must == null,
+                until = until,
+                priority = priority.wire,
+            ),
+            asked,
+            must,
         )
 
     override fun toString(): String = "HandleItTerms"
 
     /** For the screen's own saved state: what is typed survives the app being put away. */
-    fun toWords(): ArrayList<String> = arrayListOf(limit, until.orEmpty(), priority.wire, must?.joinToString(",") ?: ALL)
+    fun toWords(): ArrayList<String> =
+        arrayListOf(
+            limit,
+            until.orEmpty(),
+            priority.wire,
+            must?.joinToString(",") ?: ALL,
+            negotiate.toJson(),
+        )
 
     companion object {
         private const val ALL = "*"
-        private const val PARTS = 4
+        private const val PARTS = 5
 
         fun fromWords(words: List<String>?): HandleItTerms? =
             words?.takeIf { it.size == PARTS }?.let { (limit, until, priority) ->
-                val must = words.last()
+                val must = words[3]
                 HandleItTerms(
                     limit = limit,
                     must = must.takeUnless { it == ALL }?.split(",")?.filter { it.isNotEmpty() }?.toSet(),
                     until = until.ifEmpty { null },
                     priority = DealPriority.of(priority),
+                    negotiate = NegotiateTerms.fromJson(words.last()) ?: NegotiateTerms(),
                 )
             }
 
@@ -118,6 +143,7 @@ data class HandleItTerms(
                 must = terms.must?.toSet()?.takeUnless { terms.mustAll == true },
                 until = terms.until,
                 priority = DealPriority.of(terms.priority),
+                negotiate = NegotiateTerms.from(terms),
             )
     }
 }
@@ -145,8 +171,21 @@ data class HandleItUi(
     val online: Boolean = true,
     /** The task has a posted price: people say yes to it, and nobody bids. */
     val offers: Boolean = false,
-)
+    /** The ways to be helped; empty while there is only the first. */
+    val levels: List<DealLevelDto> = emptyList(),
+    /** With "Negotiate for me": the permission, as the server reads the terms on the screen. */
+    val reading: Reading = Reading(),
+    /** "Use these instructions" was tapped: now also what is missing is said. */
+    val tried: Boolean = false,
+) {
+    val negotiates: Boolean get() = terms.negotiate.on && levels.any { it.id == DealLevelDto.NEGOTIATE && it.offered }
 
+    /** What has to be right about the numbers, before the server is asked. */
+    val wrong: List<TermsProblem>
+        get() = if (negotiates) terms.negotiate.problems(asked, terms.must, terms.limitCents) else emptyList()
+}
+
+private const val OFFLINE_HERE = "You’re offline, so this can’t be saved right now."
 private const val USE = "use"
 private const val MANUAL = "manual"
 private const val MOST_LIMIT = 6
@@ -163,8 +202,10 @@ fun HandleItSheet(
     onUse: () -> Unit,
     onManual: () -> Unit,
     onClose: () -> Unit,
+    /** The permission couldn't be read: once more. */
+    onAgain: () -> Unit = {},
 ) {
-    var choosingMust by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<OpenRow?>(null) }
     var pickingUntil by rememberSaveable { mutableStateOf(false) }
     val terms = ui.terms
     DecisionSheet(
@@ -175,11 +216,12 @@ fun HandleItSheet(
                 title = DealWords.HANDLE_IT,
                 subtitle = "What can I do for you?",
                 warning =
-                    (ui.warning ?: "You’re offline, so this can’t be saved right now.".takeIf { !ui.online && ui.posted })
+                    (ui.warning ?: OFFLINE_HERE.takeIf { !ui.online && (ui.posted || ui.negotiates) })
                         ?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
-                primary = DecisionButton("Use these instructions", USE, busy = ui.busy, enabled = !ui.busy && (ui.online || !ui.posted)),
+                primary = DecisionButton("Use these instructions", USE, busy = ui.busy, enabled = ui.canUse),
                 quiet = listOf(DecisionButton(if (ui.editing) "Not now" else "Keep it manual", MANUAL, enabled = !ui.busy)),
-                ifNothing = DealWords.PROMISE,
+                // With a permission above it, the promise stands there too.
+                ifNothing = DealWords.PROMISE.takeUnless { ui.negotiates },
             ),
         onButton = { if (it.key == USE) onUse() else onManual() },
         onClose = onClose,
@@ -201,44 +243,50 @@ fun HandleItSheet(
                 )
             }
             DealGroup {
-                DealChoice(
-                    DealWords.ASSIST,
-                    DealWords.assistLine(ui.offers),
-                    chosen = true,
-                    onChoose = {},
-                    modifier = Modifier.testTag("handleIt.assist"),
-                )
-                DealRowsCard(
-                    rows =
-                        listOfNotNull(
-                            {
-                                DealNumberRow(
-                                    "Total limit, with fees",
-                                    terms.limit,
-                                    { typed -> onTerms(terms.copy(limit = typed.filter { it.isDigit() }.trimStart('0').take(MOST_LIMIT))) },
-                                    before = "$",
-                                    problem = ui.problemOf("limit_cents"),
-                                    tag = "handleIt.limit",
+                if (ui.levels.isEmpty()) {
+                    DealChoice(
+                        DealWords.ASSIST,
+                        DealWords.assistLine(ui.offers),
+                        chosen = true,
+                        onChoose = {},
+                        modifier = Modifier.testTag("handleIt.assist"),
+                    )
+                } else {
+                    DealLevels(ui.levels, if (ui.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST, {
+                        onTerms(terms.copy(negotiate = terms.negotiate.copy(on = it == DealLevelDto.NEGOTIATE)))
+                    }, tag = "handleIt")
+                }
+                val rows: List<Pair<OpenRow?, @Composable () -> Unit>> =
+                    listOfNotNull(
+                        null to {
+                            DealNumberRow(
+                                "Total limit, with fees",
+                                terms.limit,
+                                { typed -> onTerms(terms.copy(limit = typed.filter { it.isDigit() }.trimStart('0').take(MOST_LIMIT))) },
+                                before = "$",
+                                problem = ui.problemOf("limit_cents"),
+                                tag = "handleIt.limit",
+                            )
+                        },
+                        ui.negotiates.takeIf { it }?.let { null to { AimRows(ui, onTerms) } },
+                        ui.asked.takeIf { it.isNotEmpty() }?.let { asked ->
+                            OpenRow.Must to {
+                                DealRow(
+                                    "Must include",
+                                    mustWords(asked, terms.must),
+                                    Modifier.testTag("handleIt.must"),
+                                    onClick = { open = OpenRow.Must.takeUnless { it == open } },
+                                    does = if (open == OpenRow.Must) "Close" else "Choose",
                                 )
-                            },
-                            ui.asked.takeIf { it.isNotEmpty() }?.let { asked ->
-                                {
-                                    DealRow(
-                                        "Must include",
-                                        mustWords(asked, terms.must),
-                                        Modifier.testTag("handleIt.must"),
-                                        onClick = { choosingMust = !choosingMust },
-                                        does = if (choosingMust) "Close" else "Choose",
-                                    )
-                                }
-                            },
-                            until.takeUnless { choosingMust },
-                        ),
-                )
-                // The choices open under their own row, and the one after it moves down.
-                if (choosingMust) {
-                    MustChoices(ui, onTerms)
-                    DealRowsCard(rows = listOf(until))
+                            }
+                        },
+                    ) + (if (ui.negotiates) negotiateRows(ui, open) { open = it } else emptyList()) + (null to until)
+                // The choices open under their own row, and the ones after it move down.
+                val at = open?.let { row -> rows.indexOfFirst { it.first == row } } ?: -1
+                DealRowsCard(rows = rows.take(if (at < 0) rows.size else at + 1).map { it.second })
+                if (at >= 0) {
+                    if (open == OpenRow.Must) MustChoices(ui, onTerms) else open?.let { NegotiateChoices(ui, it, onTerms) }
+                    DealRowsCard(rows = rows.drop(at + 1).map { it.second })
                 }
                 ui.problemOf("until")?.let { DealProblem(it, Modifier.padding(horizontal = 2.dp)) }
                 DealLabel("What matters most", Modifier.padding(top = 4.dp))
@@ -248,13 +296,22 @@ fun HandleItSheet(
                     { onTerms(terms.copy(priority = it)) },
                     tag = "handleIt.priority",
                 )
-                DealNote("Only you see this limit. Helpers see the task and the time window.")
+                val read = ui.reading.read.takeIf { ui.negotiates }
+                if (ui.negotiates) {
+                    PermissionFor(ui.reading, onAgain)
+                } else {
+                    DealNote("Only you see this limit. Helpers see the task and the time window.")
+                }
                 DealCard(
                     "You’ll pick and pay.",
-                    if (ui.posted) "I’ll start now." else "I’ll start when you post the task.",
+                    listOfNotNull(
+                        if (ui.posted) "I’ll start now." else "I’ll start when you post the task.",
+                        read?.endsLine,
+                    ).joinToString(" "),
                     Modifier.testTag("handleIt.youPick"),
                     tone = DealTone.Info,
                 )
+                if (ui.negotiates) DealNote(DealWords.PROMISE)
                 ui.problemOf(null)?.let { DealProblem(it) }
             }
         },
@@ -272,10 +329,54 @@ fun HandleItSheet(
     }
 }
 
-private fun HandleItUi.problemOf(field: String?): String? =
-    problems.firstOrNull { problem ->
-        if (field != null) problem.field == field else problem.field !in setOf("until", "limit_cents")
-    }?.line
+/** Once "Use these instructions" is tapped, and before that for what is typed already. */
+internal fun HandleItUi.problemOf(field: String?): String? {
+    val own = wrong.filter { tried || it.field != NegotiateTerms.AIM || terms.negotiate.aim.isNotBlank() }
+    val said = own + problems + reading.takeIf { negotiates && tried }?.read?.found().orEmpty()
+    val amounts = setOf(NegotiateTerms.AIM, NegotiateTerms.LAST, NegotiateTerms.TRADES)
+    val placed = setOf("until", "limit_cents") + if (negotiates) amounts else emptySet()
+    return said.firstOrNull { if (field != null) it.field == field else it.field !in placed }?.line
+}
+
+/** The permission is read before it is given: with one, the button waits until it is about exactly what is on the screen. */
+private val HandleItUi.canUse: Boolean
+    get() = !busy && (online || !(posted || negotiates)) && (!negotiates || wrong.isNotEmpty() || (reading.settled && reading.read != null))
+
+@Composable
+private fun AimRows(
+    ui: HandleItUi,
+    onTerms: (HandleItTerms) -> Unit,
+) = Column {
+    val terms = ui.terms.negotiate
+    AmountRow(
+        "Aim for",
+        listOfNotNull("My first offer.", ui.reading.read?.typical?.line?.takeIf { it.isNotBlank() }).joinToString(" "),
+        terms.aim,
+        ui.problemOf(NegotiateTerms.AIM),
+        "handleIt.aim",
+    ) { onTerms(ui.terms.copy(negotiate = terms.copy(aim = it))) }
+    CareRowDivider(startsAtWords = false)
+    AmountRow(
+        "Last offer",
+        "My second and last one. It can stay empty.",
+        terms.last,
+        ui.problemOf(NegotiateTerms.LAST),
+        "handleIt.last",
+    ) { onTerms(ui.terms.copy(negotiate = terms.copy(last = it))) }
+}
+
+@Composable
+private fun PermissionFor(
+    reading: Reading,
+    onAgain: () -> Unit,
+) {
+    val read = reading.read
+    when {
+        read != null -> DealPermission(read, reading.settled, others = "What helpers see")
+        reading.failed != null -> DealSaid(reading.failed, Modifier.testTag("handleIt.unread"), DealAction(DealWords.TRY_AGAIN, onAgain))
+        else -> DealNote("One moment…")
+    }
+}
 
 @Composable
 private fun MustChoices(

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.deals.DealPlaceDto
+import app.pantopus.android.data.api.models.deals.DealSubjectDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.data.api.models.geo.GeoResolveRequest
@@ -40,9 +42,13 @@ import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.ReadBack
+import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.handle.DealPriority
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.handle.NegotiateTerms
+import app.pantopus.android.ui.screens.deals.permission
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -115,9 +121,23 @@ data class GigComposeUiState(
     val offersHandleIt: Boolean = false,
     /** The one sheet, open with what is typed in it; it counts only after "Use these instructions". */
     val handleItSheet: HandleItTerms? = null,
+    /** "Negotiate for me" (`deal_negotiation`), on a task that takes bids. */
+    val canNegotiate: Boolean = false,
+    /** What Pantopus could do with the sheet's terms, once the task is posted. */
+    val reading: Reading = Reading(),
+    val handleItTried: Boolean = false,
     /** What became of the instructions once the task was up. */
     val instructions: PostedInstructions = PostedInstructions.None,
 )
+
+/** Only a task that takes bids has something to negotiate. */
+internal val GigComposeUiState.offersToNegotiate: Boolean get() = canNegotiate && form.way == GigEngagementMode.Quotes
+
+/** What the helper is asked for, as the one sheet lists it; by its keys alone while the list isn't here yet. */
+internal fun GigComposeUiState.askedOfHelpers(): List<MustRow> =
+    includes?.asked(form.includes).orEmpty().ifEmpty {
+        form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) }
+    }
 
 /** The instructions of a task that has just been posted. */
 enum class PostedInstructions { None, Saving, Saved, Failed }
@@ -225,6 +245,8 @@ open class GigComposeViewModel
         /** The category and the words the list on show was read for. */
         private var includesFor: Pair<GigComposeCategory, String>? = null
         private val saver = deals?.let(::DealSaver)
+        private val readBack =
+            deals?.let { repo -> ReadBack(viewModelScope) { repo.preview(DealRole.Poster, it, draft = draftSubject(), asksAge = false) } }
 
         /** The deal that was made for the task just posted: an undo takes it along. */
         private var postedDeal: String? = null
@@ -250,6 +272,8 @@ open class GigComposeViewModel
                 }
             }
             viewModelScope.launch { now.dealsOn.collect { on -> _state.update { it.copy(offersHandleIt = on) } } }
+            viewModelScope.launch { now.talksOn.collect { on -> _state.update { it.copy(canNegotiate = on) } } }
+            viewModelScope.launch { readBack?.reading?.collect { read -> _state.update { it.copy(reading = read) } } }
         }
 
         /** The category's list, with the rows the task's words name. What the person tapped themself stays. */
@@ -306,11 +330,48 @@ open class GigComposeViewModel
         /** Open or not, the sheet is as it was after the app was put away. */
         private fun showHandleIt(terms: HandleItTerms?) {
             savedStateHandle[KEY_SHEET] = terms?.toWords()
-            _state.update { it.copy(handleItSheet = terms) }
+            _state.update { it.copy(handleItSheet = terms, handleItTried = it.handleItTried && terms != null) }
+            val state = _state.value
+            readBack?.follow(terms?.takeIf { it.negotiate.on && state.offersToNegotiate }?.toDto(state.askedOfHelpers()))
+        }
+
+        fun readInstructionsAgain() {
+            readBack?.again()
+        }
+
+        /** The task as it stands here, for what an instruction would mean: nothing of it is stored. */
+        private fun draftSubject(): DealSubjectDto {
+            val form = _state.value.form
+            val timed = form.scheduleType == GigComposeScheduleType.OneTime && form.scheduledStartISO != null
+            return DealSubjectDto(
+                type = DealSubjectDto.DRAFT,
+                category = form.category?.backendLabel ?: "Other",
+                requirements = form.includes.toPicks(),
+                estimatedDuration = form.length?.hours,
+                scheduleType = if (timed) "scheduled" else "flexible",
+                scheduledStart = form.scheduledStartISO.takeIf { timed },
+                timeWindowStart = form.scheduledStartISO.takeIf { timed },
+                timeWindowEnd = form.deadlineISO.takeIf { timed },
+                deadline = form.deadlineISO,
+                engagementMode = "quotes",
+                payType = "offers",
+                location = form.locationMode?.let { composedLocation(it, form) }?.let { DealPlaceDto(it.latitude, it.longitude) },
+            )
         }
 
         /** Kept with the draft: nothing is looked at, sent or started before "Post task". */
         fun useHandleIt() {
+            val state = _state.value
+            val terms = state.handleItSheet
+            if (terms != null && terms.negotiate.on && state.offersToNegotiate) {
+                val wrong = terms.negotiate.problems(state.askedOfHelpers(), terms.must, terms.limitCents)
+                val read = state.reading.read?.takeIf { state.reading.settled && it.problems.isEmpty() }
+                if (wrong.isNotEmpty() || read == null) {
+                    _state.update { it.copy(handleItTried = true) }
+                    return
+                }
+                savedStateHandle[KEY_AGREED] = ArrayList(read.permission)
+            }
             _state.update { it.copy(form = it.form.copy(handleIt = it.handleItSheet)) }
             closeHandleIt()
             persist()
@@ -332,9 +393,11 @@ open class GigComposeViewModel
             _state.update { it.copy(instructions = PostedInstructions.Saving) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val byHelper = state.form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys
-                    val asked = byHelper.map { MustRow(it, it) }
-                    val saved = by.save(DealRole.Poster, terms.toDto(asked), gigId)
+                    val negotiates = terms.negotiate.on && state.offersToNegotiate
+                    val asIs = if (negotiates) terms else terms.copy(negotiate = terms.negotiate.copy(on = false))
+                    // What was read on the sheet, word for word: anything else is read once more first.
+                    val agreed = savedStateHandle.get<ArrayList<String>>(KEY_AGREED)?.toList().takeIf { negotiates }
+                    val saved = by.save(DealRole.Poster, asIs.toDto(state.askedOfHelpers()), gigId, agreed = agreed)
                     val deal = (saved as? DealSaved.Done)?.dealId
                     // Taken back while they were being saved: they go with their task.
                     if (deal != null && _state.value.createdGigId != gigId) {
@@ -1585,6 +1648,8 @@ open class GigComposeViewModel
             private const val KEY_HANDLE_MUST = "composeGig2.handleItMust"
             private const val KEY_HANDLE_UNTIL = "composeGig2.handleItUntil"
             private const val KEY_HANDLE_PRIORITY = "composeGig2.handleItPriority"
+            private const val KEY_HANDLE_NEGOTIATE = "composeGig2.handleItNegotiate"
+            private const val KEY_AGREED = "composeGig2.handleItAgreed"
             private const val FIELD_INCLUDES = "includes"
             private const val KEY_ACCOUNT = "composeGig2.account"
             private val SAVES_A_DRAFT = setOf(GigComposeStep.BudgetMode, GigComposeStep.Review)
@@ -1839,6 +1904,7 @@ open class GigComposeViewModel
                     KEY_HANDLE_MUST to form.handleIt?.must?.let { ArrayList(it) },
                     KEY_HANDLE_UNTIL to form.handleIt?.until,
                     KEY_HANDLE_PRIORITY to form.handleIt?.priority?.wire,
+                    KEY_HANDLE_NEGOTIATE to form.handleIt?.negotiate?.takeIf { it.on }?.toJson(),
                     KEY_BENEFICIARY_ID to form.beneficiaryUserId,
                     KEY_BENEFICIARY_LABEL to form.beneficiaryLabel,
                 )
@@ -1906,6 +1972,7 @@ open class GigComposeViewModel
                                 must = read(KEY_HANDLE_MUST)?.let { stringList(KEY_HANDLE_MUST).toSet() },
                                 until = string(KEY_HANDLE_UNTIL),
                                 priority = DealPriority.of(string(KEY_HANDLE_PRIORITY)),
+                                negotiate = NegotiateTerms.fromJson(string(KEY_HANDLE_NEGOTIATE)) ?: NegotiateTerms(),
                             )
                         },
                     beneficiaryUserId = string(KEY_BENEFICIARY_ID),

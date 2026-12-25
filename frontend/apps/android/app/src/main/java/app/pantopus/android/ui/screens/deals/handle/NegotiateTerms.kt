@@ -1,0 +1,162 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals.handle
+
+import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.DealTradeDto
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
+import app.pantopus.android.ui.screens.deals.bid.typedDollars
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/** What Pantopus may ask a helper about (contract 05, section 7.1). */
+enum class AskAbout(
+    val wire: String,
+    val label: String,
+) {
+    Scope("scope", "What’s included"),
+    Supplies("supplies", "Supplies"),
+    Time("time", "The time"),
+    Duration("duration", "How long it takes"),
+}
+
+/**
+ * "Negotiate for me" for a poster, as it is typed (23A). Every number here is theirs alone: this class writes nothing of it as
+ * text, so it can't end up in a log or a report.
+ */
+data class NegotiateTerms(
+    val on: Boolean = false,
+    /** The first offer, and the second and last one; whole dollars or with cents. */
+    val aim: String = "",
+    val last: String = "",
+    /** What some more is worth, by requirement: only for one that isn't a must. */
+    val more: Map<String, String> = emptyMap(),
+    /** Supplies the poster has themself. */
+    val provide: Set<String> = emptySet(),
+    val questions: Set<String> = AskAbout.entries.map { it.wire }.toSet(),
+) {
+    val aimCents: Int? get() = dollarsToCents(aim)?.takeIf { it > 0 }
+    val lastCents: Int? get() = dollarsToCents(last)?.takeIf { it > 0 }
+
+    private fun moreCents(key: String): Int? = dollarsToCents(more[key].orEmpty())?.takeIf { it > 0 }
+
+    /** Laid over the terms both ways share. */
+    fun over(
+        terms: DealTermsDto,
+        asked: List<MustRow>,
+        must: Set<String>?,
+    ): DealTermsDto {
+        if (!on) return terms.copy(level = DealLevelDto.ASSIST)
+        val supplies = asked.filter { it.supply && it.key in provide }
+        val extra = asked.tradeable(must).filterNot { it in supplies }
+        return terms.copy(
+            level = DealLevelDto.NEGOTIATE,
+            targetCents = aimCents,
+            lastCents = lastCents,
+            trades =
+                extra.mapNotNull { row -> moreCents(row.key)?.let { DealTradeDto(DealTradeDto.INCLUDE, row.key, it) } } +
+                    supplies.map { DealTradeDto(DealTradeDto.SUPPLY, it.key) },
+            questions = AskAbout.entries.map { it.wire }.filter { it in questions },
+        )
+    }
+
+    /** What has to be right about the numbers, by its field: the server's own checks, said before anything is sent. */
+    @Suppress("CyclomaticComplexMethod") // One rule a line.
+    fun problems(
+        asked: List<MustRow>,
+        must: Set<String>?,
+        limitCents: Int?,
+    ): List<TermsProblem> {
+        if (!on) return emptyList()
+        val aims = aimCents
+        val lasts = lastCents
+        val extra = asked.tradeable(must).sumOf { moreCents(it.key) ?: 0 }
+        val limit = limitCents?.let { "$${typedDollars(it / CENTS)}" }
+        val wrong =
+            when {
+                aims == null -> AIM to "Say what to aim for. That’s the first offer I’d make."
+                limitCents != null && aims > limitCents -> AIM to "That’s over your $limit limit."
+                lasts != null && lasts < aims -> LAST to "Your last offer can’t be less than what you aim for."
+                lasts != null && limitCents != null && lasts > limitCents -> LAST to "That’s over your $limit limit."
+                limitCents != null && extra > 0 && (lasts ?: aims) + extra > limitCents ->
+                    TRADES to "With everything extra that could pass your $limit limit. Lower one of them."
+                else -> null
+            }
+        return listOfNotNull(wrong?.let { TermsProblem(it.first, it.second) })
+    }
+
+    // ---- What its rows say ----
+
+    fun moreWords(asked: List<MustRow>): String =
+        asked.filter { moreCents(it.key) != null }.joinToString(
+            "\n",
+        ) { "${it.short ?: it.label}: up to $${more[it.key]}" }.ifEmpty { "None" }
+
+    fun provideWords(asked: List<MustRow>): String =
+        asked.filter { it.supply && it.key in provide }
+            .map { it.short ?: it.label }
+            .reduceOrNull { all, one -> "$all + ${one.lowercase(Locale.US)}" } ?: "Nothing"
+
+    fun questionWords(): String =
+        when (questions.size) {
+            0 -> "Nothing"
+            1 -> AskAbout.entries.first { it.wire in questions }.label
+            else -> "${DealWords.numberFirst(questions.size)} things"
+        }
+
+    fun toJson(): String =
+        JSONObject()
+            .put("on", on)
+            .put("aim", aim)
+            .put("last", last)
+            .put("more", JSONObject(more))
+            .put("provide", JSONArray(provide.toList()))
+            .put("questions", JSONArray(questions.toList()))
+            .toString()
+
+    override fun toString(): String = "NegotiateTerms"
+
+    companion object {
+        const val AIM = "target_cents"
+        const val LAST = "last_cents"
+        const val TRADES = "trades"
+        private const val CENTS = 100.0
+
+        fun fromJson(text: String?): NegotiateTerms? =
+            text?.let {
+                runCatching {
+                    val json = JSONObject(it)
+                    val more = json.getJSONObject("more")
+                    NegotiateTerms(
+                        on = json.getBoolean("on"),
+                        aim = json.getString("aim"),
+                        last = json.getString("last"),
+                        more = more.keys().asSequence().map { key -> key.toString() }.associateWith(more::getString),
+                        provide = json.getJSONArray("provide").strings(),
+                        questions = json.getJSONArray("questions").strings(),
+                    )
+                }.getOrNull()
+            }
+
+        private fun JSONArray.strings(): Set<String> = (0 until length()).map(::getString).toSet()
+
+        fun from(terms: DealTermsDto): NegotiateTerms =
+            NegotiateTerms(
+                on = terms.level == DealLevelDto.NEGOTIATE,
+                aim = terms.targetCents.typed(),
+                last = terms.lastCents.typed(),
+                more =
+                    terms.trades.orEmpty().filter { it.kind == DealTradeDto.INCLUDE }.associate { it.key to it.upToCents.typed() },
+                provide = terms.trades.orEmpty().filter { it.kind == DealTradeDto.SUPPLY }.map { it.key }.toSet(),
+                questions = terms.questions?.toSet() ?: NegotiateTerms().questions,
+            )
+
+        private fun Int?.typed(): String = this?.takeIf { it > 0 }?.let { typedDollars(it / CENTS) }.orEmpty()
+    }
+}
+
+/** What some more can be paid for: the requirements that aren't a must. */
+internal fun List<MustRow>.tradeable(must: Set<String>?): List<MustRow> = if (must == null) emptyList() else filterNot { it.key in must }

@@ -1157,6 +1157,12 @@ class GigDetailViewModel
         /** This helper has suggested another price on this task before; it is allowed once. */
         private var priceSuggested = false
 
+        /** Somebody else's task that takes bids: its terms can be discussed. */
+        fun canDiscuss(): Boolean =
+            LaunchFeatures.openGigs &&
+                !viewerIsOwner &&
+                gigSnapshot()?.priceStyle !in setOf(GigPriceStyle.SET_PRICE, GigPriceStyle.NEED_NOW)
+
         /** True when the dock's main button says yes to the price. */
         fun canSayYes(): Boolean {
             val gig = rawGig ?: return false

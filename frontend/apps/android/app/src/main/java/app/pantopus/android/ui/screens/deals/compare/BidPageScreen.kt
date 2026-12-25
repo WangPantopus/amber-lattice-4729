@@ -2,28 +2,18 @@
 
 package app.pantopus.android.ui.screens.deals.compare
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
-import app.pantopus.android.data.api.models.deals.ComparedRowDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.autopilot.SentWords
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -38,11 +28,9 @@ import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.talk.TalkLink
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
-import app.pantopus.android.ui.theme.PantopusColors
-import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
 
 /** One bid: everything it includes and doesn't, its price, and what the poster can do with it. */
 @Composable
@@ -85,7 +73,13 @@ private fun BidFooter(
     routes: CompareRoutes,
 ) = DealFooter(
     primary = DealAction(bid.review.label, { viewModel.review(bid) }, enabled = bid.review.enabled && online, tag = "bid.review"),
-    quiet = bid.counter?.let { DealAction(it.label, { routes.onAskForChange(bid.id) }, tag = "bid.askForChange") },
+    quiet =
+        when {
+            // An offer for discussion, where it is there, stands in the older one's place.
+            bid.propose?.form != null -> DealAction(bid.propose?.label.orEmpty(), { viewModel.suggestChange(bid) }, tag = "bid.suggest")
+            bid.talk?.isLive == true -> null
+            else -> bid.counter?.let { DealAction(it.label, { routes.onAskForChange(bid.id) }, tag = "bid.askForChange") }
+        },
     why = bid.review.why?.takeUnless { bid.review.enabled } ?: DealWords.OFFLINE.takeIf { !online },
 )
 
@@ -129,6 +123,10 @@ private fun BidBody(
     DealGroup {
         bid.feeLine?.let { fee -> DealRowsCard(Modifier.testTag("bid.total"), listOf({ DealRow(fee.label, fee.value, strong = true) })) }
         bid.counterLine?.let { DealNote(it, Modifier.testTag("bid.counterLine")) }
+        bid.talk?.let { TalkLink(it.isLive, it.line, { routes.onTalk(it.id) }, Modifier.testTag("bid.talk")) }
+        if (bid.propose?.form != null && bid.propose?.canAsk.orEmpty().isNotEmpty()) {
+            CareTextAction("Ask what’s missing", { viewModel.askMissing(bid) }, Modifier.testTag("bid.ask"))
+        }
     }
     bid.message?.takeIf { it.isNotBlank() }?.let {
         DealGroup(Modifier.testTag("bid.message")) {

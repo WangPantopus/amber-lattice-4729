@@ -309,6 +309,9 @@ object DeepLinkRouter {
         /** One bid on it. */
         data class GigBid(val id: String, val bidId: String) : Destination
 
+        /** Offers for discussion between two people about it. Whatever the switches say, the server decides who may read it. */
+        data class GigTalk(val id: String, val talkId: String) : Destination
+
         /** What Pantopus does for them on one task, or while it looks for work (`deal_agent`). */
         data class Deal(val id: String) : Destination
 
@@ -964,7 +967,8 @@ object DeepLinkRouter {
             is Destination.Listing -> setOf(LaunchFeature.MARKETPLACE)
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
-            is Destination.GigBids, is Destination.GigBid, is Destination.Deal, Destination.FindWork -> setOf(LaunchFeature.OPEN_GIGS)
+            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, is Destination.Deal, Destination.FindWork ->
+                setOf(LaunchFeature.OPEN_GIGS)
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
@@ -1537,8 +1541,10 @@ object DeepLinkRouter {
             "gig", "gigs" -> {
                 val id = segments.getOrNull(1)
                 val bidId = segments.getOrNull(3)
+                val isTalk = segments.size == 4 && segments[2] == "talks" && LaunchFeatures.openGigs
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
+                    isTalk && !bidId.isNullOrBlank() -> Destination.GigTalk(id, bidId)
                     segments.getOrNull(2) != "bids" || !LaunchFeatures.openGigs -> Destination.Gig(id)
                     segments.size == 3 -> Destination.GigBids(id)
                     !bidId.isNullOrBlank() && segments.last() == bidId -> Destination.GigBid(id, bidId)

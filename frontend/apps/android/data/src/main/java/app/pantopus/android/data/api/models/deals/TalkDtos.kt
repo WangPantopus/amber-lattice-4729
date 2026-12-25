@@ -299,7 +299,9 @@ data class BidTalkDto(
     @Json(name = "waiting_on") val waitingOn: String? = null,
     val line: String = "",
     val link: String? = null,
-)
+) {
+    val isLive: Boolean get() = state in TalkDto.LIVE
+}
 
 /** `POST /api/gigs/{id}/talks/preview`: what an offer says and comes to. Stores nothing, tells nobody. */
 @JsonClass(generateAdapter = true)

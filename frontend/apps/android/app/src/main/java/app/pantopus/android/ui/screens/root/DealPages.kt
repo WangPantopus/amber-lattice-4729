@@ -30,6 +30,9 @@ import app.pantopus.android.ui.screens.deals.compare.CompareBidsViewModel
 import app.pantopus.android.ui.screens.deals.compare.CompareRoutes
 import app.pantopus.android.ui.screens.deals.handle.HandleItTaskSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItViewModel
+import app.pantopus.android.ui.screens.deals.talk.TalkRoutes
+import app.pantopus.android.ui.screens.deals.talk.TalkScreen
+import app.pantopus.android.ui.screens.deals.talk.TalkViewModel
 import app.pantopus.android.ui.screens.deals.work.DealRoutes
 import app.pantopus.android.ui.screens.deals.work.DealScreen
 import app.pantopus.android.ui.screens.deals.work.DealViewModel
@@ -45,6 +48,7 @@ import javax.inject.Inject
 object DealPages {
     private const val GIG = CompareBidsViewModel.GIG_KEY
     private const val BID = CompareBidsViewModel.BID_KEY
+    private const val TALK = TalkViewModel.TALK_KEY
     private const val DEAL = DealViewModel.DEAL_KEY
     private const val PURPOSE = BidFormViewModel.PURPOSE_KEY
     private const val REVIEW = DealViewModel.REVIEW_KEY
@@ -52,13 +56,14 @@ object DealPages {
     const val COMPARE = "gigs/{$GIG}/bids"
     const val BID_PAGE = "gigs/{$GIG}/bids/{$BID}"
     const val ASK = "gigs/{$GIG}/bids/{$BID}/change"
+    const val TALK_PAGE = "gigs/{$GIG}/talks/{$TALK}"
     const val BID_FORM = "gigs/{$GIG}/bid?$PURPOSE={$PURPOSE}"
     const val HANDLE_IT = "gigs/{$GIG}/handle-it"
     const val DEAL_PAGE = "deals/{$DEAL}?$REVIEW={$REVIEW}"
     const val FIND_WORK = "deals/find-work?$DEAL={$DEAL}"
 
     /** Compare bids and what opens over it: all are left at once when somebody is hired. */
-    internal val COMPARING = setOf(COMPARE, BID_PAGE, ASK)
+    internal val COMPARING = setOf(COMPARE, BID_PAGE, ASK, TALK_PAGE)
 
     fun compare(gigId: String) = "gigs/${Uri.encode(gigId)}/bids"
 
@@ -71,6 +76,11 @@ object DealPages {
         gigId: String,
         bidId: String,
     ) = bid(gigId, bidId) + "/change"
+
+    fun talk(
+        gigId: String,
+        talkId: String,
+    ) = "gigs/${Uri.encode(gigId)}/talks/${Uri.encode(talkId)}"
 
     fun bidForm(
         gigId: String,
@@ -146,6 +156,8 @@ internal fun rememberGigDealRoutes(
                 onCompare = { nav.openOnce(DealPages.compare(gigId)) },
                 onAskForChange = { bidId -> nav.openOnce(DealPages.ask(gigId, bidId)) },
                 onHandleIt = if (deals) ({ nav.openOnce(DealPages.handleIt(gigId)) }) else null,
+                onTalk = { talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
+                onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 said = page?.savedStateHandle?.getStateFlow<String?>(SAID, null) ?: MutableStateFlow(null),
                 onSaid = { page?.savedStateHandle?.set<String?>(SAID, null) },
             )
@@ -188,6 +200,7 @@ internal fun DeepLinkRouter.Destination.dealRoute(): String? =
     when (this) {
         is DeepLinkRouter.Destination.GigBids -> DealPages.compare(id)
         is DeepLinkRouter.Destination.GigBid -> DealPages.bid(id, bidId)
+        is DeepLinkRouter.Destination.GigTalk -> DealPages.talk(id, talkId)
         is DeepLinkRouter.Destination.Deal -> DealPages.deal(id)
         DeepLinkRouter.Destination.FindWork -> DealPages.findWork()
         else -> null
@@ -207,6 +220,7 @@ private fun textArguments(vararg keys: String) = keys.map { navArgument(it) { ty
 
 fun NavGraphBuilder.dealPages(nav: NavHostController) {
     comparePages(nav)
+    talkPage(nav)
     composable(
         route = DealPages.BID_FORM,
         arguments =
@@ -250,6 +264,8 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onEditSearch = { id -> nav.openOnce(DealPages.findWork(id)) },
                     onEditInstructions = { gigId -> nav.openOnce(DealPages.handleIt(gigId)) },
                     onAddHome = { nav.openOnce(addHomeRoute()) },
+                    onTalk = { gigId, talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
+                    onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 )
             }
         WhileDealing(needsDeals = true, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) { DealScreen(routes) }
@@ -291,6 +307,31 @@ private fun NavGraphBuilder.comparePages(nav: NavHostController) {
     }
 }
 
+/** Offers for discussion. Its own switch isn't asked for: one that is there can be read and ended with it off. */
+private fun NavGraphBuilder.talkPage(nav: NavHostController) =
+    composable(DealPages.TALK_PAGE, textArguments(TalkViewModel.GIG_KEY, TalkViewModel.TALK_KEY)) { entry ->
+        val gigId = entry.text(TalkViewModel.GIG_KEY)
+        val routes =
+            remember(nav, gigId) {
+                TalkRoutes(
+                    onBack = { nav.popBackStack() },
+                    onTask = { nav.toTask(gigId) },
+                    onCompare = { nav.toCompare(gigId) },
+                    onOpenLink = nav::openLink,
+                    onProfile = { handle -> nav.openOnce(publicProfileRoute(Uri.encode(handle))) },
+                    onDeal = { dealId -> nav.openOnce(DealPages.deal(dealId)) },
+                    onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
+                )
+            }
+        WhileDealing(needsDeals = false, onOff = routes.onTask) { TalkScreen(routes) }
+    }
+
+/** Compare bids in place of a discussion: the one underneath, or a new one. */
+private fun NavHostController.toCompare(gigId: String) {
+    popBackStack(DealPages.TALK_PAGE, inclusive = true)
+    openOnce(DealPages.compare(gigId))
+}
+
 @Composable
 private fun ComparePage(
     nav: NavHostController,
@@ -308,6 +349,8 @@ private fun ComparePage(
                 onBid = { bidId -> nav.openOnce(DealPages.bid(gigId, bidId)) },
                 onAskForChange = { bidId -> nav.openOnce(DealPages.ask(gigId, bidId)) },
                 onProfile = { userId -> nav.openOnce(publicProfileRoute(userId)) },
+                onTalk = { talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
+                onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 onHandleIt = if (deals) ({ nav.openOnce(DealPages.handleIt(gigId)) }) else null,
             )
         }

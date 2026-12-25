@@ -93,6 +93,7 @@ object DealWords {
     const val HANDLE_IT = "Let Pantopus handle it"
     const val HANDLE_IT_LINE = "Set a limit and choose when to ask you."
     const val ASSIST = "Assist me"
+    const val NEGOTIATE = "Negotiate for me"
     private const val ASSIST_LINE = "Compare bids and draft replies."
     const val PROMISE = "I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 

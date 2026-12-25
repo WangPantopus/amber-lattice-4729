@@ -137,7 +137,10 @@ private fun OfferSheet(
                 TimeRows(draft, form.taskWindow, asksLength = true) { writer.change(it) }
                 if (form.rows.isNotEmpty()) {
                     DealLabel("What’s included", Modifier.padding(top = 4.dp))
-                    AnswerRows(form.rows, draft.answers) { key, answer -> writer.change(draft.copy(answers = draft.answers + (key to answer))) }
+                    AnswerRows(
+                        form.rows,
+                        draft.answers,
+                    ) { key, answer -> writer.change(draft.copy(answers = draft.answers + (key to answer))) }
                 }
                 if (form.extras.isNotEmpty()) {
                     DealRowsCard(
@@ -226,7 +229,11 @@ private fun AskSheet(
                         enabled = !ui.working,
                     )
                 }
-                DealCard("${writing.name} gets one short question", "It has only what you tick here. You can ask once.", tone = DealTone.Info)
+                DealCard(
+                    "${writing.name} gets one short question",
+                    "It has only what you tick here. You can ask once.",
+                    tone = DealTone.Info,
+                )
             }
         },
     )
@@ -257,7 +264,10 @@ private fun AnswerSheet(
         picture = {
             DealGroup {
                 if (question.rows.isNotEmpty()) {
-                    AnswerRows(question.rows, draft.answers) { key, answer -> writer.change(draft.copy(answers = draft.answers + (key to answer))) }
+                    AnswerRows(
+                        question.rows,
+                        draft.answers,
+                    ) { key, answer -> writer.change(draft.copy(answers = draft.answers + (key to answer))) }
                 }
                 if (question.asksTime || question.asksLength) {
                     DealLabel(if (question.asksTime) "When" else "How long", Modifier.padding(top = 4.dp))
@@ -317,10 +327,24 @@ private fun TimeRows(
                 asksTime.takeIf { it }?.let {
                     {
                         // Only a task that spans days has a day to choose.
-                        DealRow("Day", day?.format(DAY) ?: "Choose", Modifier.testTag("offer.day"), onClick = open(Part.Day).takeIf { window.onlyDay == null })
+                        DealRow(
+                            "Day",
+                            day?.format(DAY) ?: "Choose",
+                            Modifier.testTag("offer.day"),
+                            onClick = open(Part.Day).takeIf { window.onlyDay == null },
+                        )
                     }
                 },
-                asksTime.takeIf { it }?.let { { DealRow("From", clock(time.from), Modifier.testTag("offer.from"), onClick = open(Part.From)) } },
+                asksTime.takeIf { it }?.let {
+                    {
+                        DealRow(
+                            "From",
+                            clock(time.from),
+                            Modifier.testTag("offer.from"),
+                            onClick = open(Part.From),
+                        )
+                    }
+                },
                 asksTime.takeIf { it }?.let { { DealRow("To", clock(time.to), Modifier.testTag("offer.to"), onClick = open(Part.To)) } },
                 (asksLength && !timed).takeIf { it }?.let {
                     {

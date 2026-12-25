@@ -74,13 +74,16 @@ internal data class TypedTime(
         window: TaskWindow,
         now: ZonedDateTime = ZonedDateTime.now(window.zone),
     ): String? {
-        if (from == null && to == null) return "Say from when until when on that day, too.".takeIf { day != null && window.onlyDay == null }
+        if (from == null && to == null) {
+            return "Say from when until when on that day, too.".takeIf { day != null && window.onlyDay == null }
+        }
         val (start, end) = (start(window) to end(window))
         return when {
             start == null || end == null -> "Choose the day, when it starts and when it ends."
             !end.isAfter(start) -> "The end has to be after the start."
             !start.isAfter(now) -> "That time has passed. Choose another one."
-            window.opens?.isAfter(start) == true || window.closes?.isBefore(end) == true -> "That’s outside the task’s time: ${window.words}."
+            window.opens?.isAfter(start) == true || window.closes?.isBefore(end) == true ->
+                "That’s outside the task’s time: ${window.words}."
             else -> null
         }
     }
@@ -185,7 +188,12 @@ internal data class OfferDraft(
                     val form = checkNotNull(BidForm.fromJson(json.getString("form")))
                     OfferDraft(
                         total = form.amount,
-                        time = TypedTime(said("day")?.let(LocalDate::parse), said("from")?.let(LocalTime::parse), said("to")?.let(LocalTime::parse)),
+                        time =
+                            TypedTime(
+                                said("day")?.let(LocalDate::parse),
+                                said("from")?.let(LocalTime::parse),
+                                said("to")?.let(LocalTime::parse),
+                            ),
                         minutes = json.optInt("minutes").takeUnless { json.isNull("minutes") },
                         answers = form.answers,
                         extras = form.extras,
@@ -236,6 +244,10 @@ internal fun TypedTime.startingAt(
     at: LocalTime,
     minutes: Int?,
 ): TypedTime {
-    val length = from?.let { start -> to?.let { ChronoUnit.MINUTES.between(start, it) } }?.takeIf { it > 0 } ?: (minutes ?: MINUTES_IN_HOUR).toLong()
+    val length =
+        from?.let {
+                start ->
+            to?.let { ChronoUnit.MINUTES.between(start, it) }
+        }?.takeIf { it > 0 } ?: (minutes ?: MINUTES_IN_HOUR).toLong()
     return copy(from = at, to = at.plusMinutes(length))
 }

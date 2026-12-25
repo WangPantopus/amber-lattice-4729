@@ -95,7 +95,7 @@ class TalkViewModel
 
         internal val writer =
             TalkWriter(
-                gigId,
+                { gigId },
                 talks,
                 saved,
                 viewModelScope,
@@ -228,11 +228,19 @@ class TalkViewModel
                     EDIT ->
                         talk.form?.let { form ->
                             val table = listOfNotNull(price.takeIf { offer != null }, offer?.timeLine?.substringAfter(" · "))
-                            Writing.Offer(key, "Suggest a change to $name", form, !talk.isHelper, talk.id, table = table.joinToString(" · ").ifEmpty { null })
+                            Writing.Offer(
+                                key,
+                                "Suggest a change to $name",
+                                form,
+                                poster = !talk.isHelper,
+                                talkId = talk.id,
+                                table = table.joinToString(" · ").ifEmpty { null },
+                            )
                         }
                     ASK ->
                         talk.canAsk.takeIf { it.isNotEmpty() }?.let { items ->
-                            Writing.Ask(key, name, "$name’s $price offer doesn’t say ${if (items.size == 1) "this" else "these"} yet.", items)
+                            val them = if (items.size == 1) "this" else "these"
+                            Writing.Ask(key, name, "$name’s $price offer doesn’t say $them yet.", items)
                         }
                     ANSWER -> talk.question?.let { Writing.Answer(key, it, price, TaskWindow.of(talk.form?.window, talk.timeZone)) }
                     else -> null

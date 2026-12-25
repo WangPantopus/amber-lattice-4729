@@ -1761,6 +1761,16 @@ private fun StickyDock(
             }
         }
         dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }
+        dock.note?.let {
+            Text(
+                text = it,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = PantopusColors.appTextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(start = Spacing.s5, end = Spacing.s5, bottom = Spacing.s3),
+            )
+        }
     }
 }
 

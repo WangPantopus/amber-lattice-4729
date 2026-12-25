@@ -46,12 +46,17 @@ class DealSaver(
         gigId: String? = null,
         ruleId: String? = null,
         revision: Int? = null,
+        /** What Pantopus may do, as it was read before: nothing else is ever turned on. */
+        agreed: List<String>? = null,
     ): DealSaved {
         val again = waiting?.takeIf { it.first == terms }?.second
         val card =
             again ?: when (val preview = deals.preview(role, terms, gigId, ruleId, revision)) {
                 is NetworkResult.Failure -> return refused(preview.error)
-                is NetworkResult.Success -> preview.data.cardId ?: return DealSaved.Problems(preview.data.found())
+                is NetworkResult.Success -> {
+                    if (agreed != null && agreed != preview.data.permission) return DealSaved.Refused(PERMISSION_CHANGED, changed = true)
+                    preview.data.cardId ?: return DealSaved.Problems(preview.data.found())
+                }
             }
         return turnOn(card, terms)
     }
@@ -84,5 +89,10 @@ class DealSaver(
         val CHANGED = setOf("DEAL_CHANGED", "CARD_EXPIRED", "TERMS_CHANGED")
     }
 }
+
+private const val PERMISSION_CHANGED = "What I may do has changed. Read it once more."
+
+/** What Pantopus may do, never does and shows others, word for word. */
+internal val DealPreviewResponse.permission: List<String> get() = allowed + never + listOfNotNull(othersSee)
 
 internal fun DealPreviewResponse.found(): List<TermsProblem> = problems.map { TermsProblem(it.field, it.line) }
