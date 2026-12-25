@@ -250,8 +250,10 @@ async function confirm(user, card, now = new Date()) {
   // Reviewed for the task as it was: one that asks for something else since is read again.
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
+  // For this instruction alone: whatever copies its terms to another one, a search that repeats for instance, takes no permission along.
+  const auto = deal.terms.role === 'helper' && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId } } : {};
   const fields = {
-    summary: deal.summary, config: { ...deal.terms, ...await foundNow(user, deal.terms, now), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
+    summary: deal.summary, config: { ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
   let saved;
   if (deal.rule_id) {
