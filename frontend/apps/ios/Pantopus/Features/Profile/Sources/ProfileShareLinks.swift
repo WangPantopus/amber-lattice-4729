@@ -254,7 +254,7 @@ struct ProfileShareLinkEditor: View {
             .navigationTitle(link == nil ? "New link" : link?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onClose) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onClose).disabled(working) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(link == nil ? "Make link" : "Save") { Task { await saveAll() } }
                         .disabled(trimmedName.isEmpty || working)
@@ -266,7 +266,8 @@ struct ProfileShareLinkEditor: View {
             }
             .mailClosesOnEscape("Cancel", dropsWords: working || trimmedName != (link?.name ?? ""), perform: onClose)
         }
-        .keepsTypedWords(working || trimmedName != (link?.name ?? ""))
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(trimmedName != (link?.name ?? ""), isBusy: working)
         .onAppear(perform: fill)
         .alert("Delete \(link?.name ?? "this link")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}

@@ -185,8 +185,9 @@ struct MomentMailItForm: View {
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task { if LaunchFeatures.mailExtras { await people.readIfNeeded() } }
-        // On a big screen a tap beside the sheet doesn't drop changed words, nor hide what becomes of the letter; Cancel does.
-        .keepsTypedWords(sent == nil && (busy || words != Self.firstWords(of: moment)))
+        // On a big screen a tap beside the sheet doesn't drop changed words; Cancel does. While the letter is being mailed the
+        // sheet stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(sent == nil && words != Self.firstWords(of: moment), isBusy: busy)
         .onAppear { MomentMailItPrompt.shared.shown = true }
         .mailClosesOnEscape("Cancel", dropsWords: busy || holdsWords, perform: onDone)
         .accessibilityIdentifier("together.mailIt")

@@ -406,6 +406,7 @@ private struct AssistantMemoryEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: cancel)
+                        .disabled(isSaving)
                         .accessibilityIdentifier("memory.editor.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -418,7 +419,8 @@ private struct AssistantMemoryEditor: View {
             }
         }
         .frame(idealHeight: formHeight)
-        .keepsTypedWords(text != row.fact)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(text != row.fact, isBusy: isSaving)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onAppear { focused = true }
         .onChange(of: text) { _, _ in error = nil }

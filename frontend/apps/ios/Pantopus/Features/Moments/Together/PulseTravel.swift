@@ -240,8 +240,9 @@ struct ReinventedPassOnSheet: View {
         }
         .padding(Spacing.s5)
         .background(Theme.Color.appBg)
-        // On a big screen a tap beside the sheet doesn't drop them, nor hide whether they went; Cancel does.
-        .keepsTypedWords(busy != nil || !words.isEmpty)
+        // On a big screen a tap beside the sheet doesn't drop them; Cancel does. While they are being sent the sheet stays, on a
+        // phone too: only it says when that failed.
+        .keepsTypedWords(!words.isEmpty, isBusy: busy != nil)
         .mailClosesOnEscape("Cancel", dropsWords: busy != nil || !words.isEmpty) { dismiss() }
     }
 

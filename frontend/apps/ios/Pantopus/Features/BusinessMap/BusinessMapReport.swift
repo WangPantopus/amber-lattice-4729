@@ -221,6 +221,7 @@ struct BusinessMapSuggestSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
+                            .disabled(sending)
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(sending ? "Sending…" : "Submit") { submit() }
@@ -236,7 +237,8 @@ struct BusinessMapSuggestSheet: View {
         .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("businessMap.suggestSheet")
         // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
-        .keepsTypedWords(submittedName == nil && (sending || !hasNothingTyped))
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(submittedName == nil && !hasNothingTyped, isBusy: sending)
         .closesOnEscape(submittedName == nil ? "Cancel" : "Done", enabled: submittedName != nil || (!sending && hasNothingTyped)) {
             dismiss()
         }

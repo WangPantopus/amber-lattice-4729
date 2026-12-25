@@ -47,6 +47,7 @@ struct GoodsSellSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close", action: onClose)
+                        .disabled(model.isPublishing)
                         .accessibilityIdentifier("goods.sell.close")
                 }
             }
@@ -54,7 +55,8 @@ struct GoodsSellSheet: View {
         .quoteCardHeight(height)
         // Page-wide on an iPad and only as tall as the step. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .keepsTypedWords(model.isWorking || holdsUnlisted)
+        // While it is being put up it stays, on a phone too: only it says when that failed. Reading the photos can be left.
+        .keepsTypedWords(model.isWorking || holdsUnlisted, isBusy: model.isPublishing)
         .accessibilityIdentifier("goods.sell")
         .closesOnEscape(enabled: !model.isWorking && !holdsUnlisted, perform: onClose)
         .task { await model.loadOptions() }

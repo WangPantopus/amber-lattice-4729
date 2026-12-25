@@ -852,7 +852,7 @@ struct GigCounterSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             HStack(spacing: Spacing.s2) {
-                SheetButton(title: "Cancel", style: .ghost, identifier: "gigDetail.counterSheet.cancel") {
+                SheetButton(title: "Cancel", style: .ghost, enabled: !submitting, identifier: "gigDetail.counterSheet.cancel") {
                     onDismiss()
                 }
                 SheetButton(
@@ -871,7 +871,8 @@ struct GigCounterSheet: View {
         .sendsOnCommandReturn("Send Counter", enabled: parsedAmount != nil, isSending: submitting) {
             Task { await submit() }
         }
-        .keepsTypedWords(!closesFreely)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape("Cancel", enabled: closesFreely, perform: onDismiss)
     }
 
@@ -1140,7 +1141,7 @@ struct GigRescheduleSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             HStack(spacing: Spacing.s2) {
-                SheetButton(title: "Back", style: .ghost, identifier: "gigDetail.rescheduleSheet.cancel") {
+                SheetButton(title: "Back", style: .ghost, enabled: !submitting, identifier: "gigDetail.rescheduleSheet.cancel") {
                     onDismiss()
                 }
                 SheetButton(
@@ -1159,7 +1160,8 @@ struct GigRescheduleSheet: View {
         .sendsOnCommandReturn("Reschedule Task", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }
         }
-        .keepsTypedWords(!closesFreely)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape("Back", enabled: closesFreely, perform: onDismiss)
     }
 
@@ -1695,7 +1697,7 @@ struct GigChangeOrderSheet: View {
                         .foregroundStyle(Theme.Color.error)
                 }
                 HStack(spacing: Spacing.s2) {
-                    SheetButton(title: "Cancel", style: .ghost, identifier: "gigDetail.changeSheet.cancel") {
+                    SheetButton(title: "Cancel", style: .ghost, enabled: !submitting, identifier: "gigDetail.changeSheet.cancel") {
                         onDismiss()
                     }
                     SheetButton(
@@ -1713,7 +1715,8 @@ struct GigChangeOrderSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.changeSheet")
         .sendsOnCommandReturn("Send Request", enabled: isValid, isSending: submitting) { Task { await submit() } }
-        .keepsTypedWords(!closesFreely)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape("Cancel", enabled: closesFreely, perform: onDismiss)
     }
 
@@ -1913,7 +1916,7 @@ struct GigRunningLateSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             HStack(spacing: Spacing.s2) {
-                SheetButton(title: "Back", style: .ghost, identifier: "gigDetail.runningLateSheet.cancel") {
+                SheetButton(title: "Back", style: .ghost, enabled: !submitting, identifier: "gigDetail.runningLateSheet.cancel") {
                     onDismiss()
                 }
                 SheetButton(
@@ -1930,7 +1933,8 @@ struct GigRunningLateSheet: View {
         .presentationDetentsFittingContentOnIPad([.height(340)])
         .accessibilityIdentifier("gigDetail.runningLateSheet")
         .sendsOnCommandReturn("Send", enabled: true, isSending: submitting) { Task { await submit() } }
-        .keepsTypedWords(submitting || !noteText.isEmpty)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!noteText.isEmpty, isBusy: submitting)
         .closesOnEscape("Back", enabled: !submitting && noteText.isEmpty, perform: onDismiss)
     }
 

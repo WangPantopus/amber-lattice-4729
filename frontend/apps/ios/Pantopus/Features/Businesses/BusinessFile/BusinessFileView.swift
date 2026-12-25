@@ -860,7 +860,7 @@ private struct BusinessFileAnswerSheet: View {
             .navigationTitle(line.response == nil ? "Your answer" : "Change your answer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(isSaving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(trimmed) }
                         .disabled(trimmed.isEmpty || isSaving)
@@ -869,8 +869,9 @@ private struct BusinessFileAnswerSheet: View {
             }
         }
         .frame(idealHeight: cardHeight)
-        .closesOnEscape("Cancel", enabled: text == line.response?.text ?? "", perform: onCancel)
-        .keepsTypedWords(isSaving || text != line.response?.text ?? "")
+        .closesOnEscape("Cancel", enabled: !isSaving && text == line.response?.text ?? "", perform: onCancel)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(text != line.response?.text ?? "", isBusy: isSaving)
         .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty, isSending: isSaving) { onSave(trimmed) }
     }
 }

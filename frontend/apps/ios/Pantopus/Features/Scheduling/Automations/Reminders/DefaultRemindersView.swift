@@ -42,7 +42,8 @@ struct DefaultRemindersView: View {
                 title: "Default reminders",
                 subhead: "Times come from each event you own. Per-event overrides stay.",
                 spansWindow: true,
-                escCloses: !holdsChanges,
+                escCloses: !holdsChanges && !model.isSaving,
+                closeWaits: model.isSaving,
                 onClose: close
             )
             content
@@ -50,7 +51,8 @@ struct DefaultRemindersView: View {
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
         .navigationBarBackButtonHidden(true)
-        .keepsTypedWords(holdsChanges)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .overlay(alignment: .bottom) { savedToast.besideFold() }
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.reminders")
