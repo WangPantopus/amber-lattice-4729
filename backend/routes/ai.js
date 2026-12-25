@@ -46,7 +46,8 @@ const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
 const dealStore = require('../services/deals/store');
-const { DealError, dealsRoute } = require('../services/deals/switches');
+const { DealError, dealsRoute, itemsOn } = require('../services/deals/switches');
+const itemFacts = require('../services/deals/items/facts');
 const takingCare = require('../services/ai/takingCare');
 const pauses = require('../services/ai/pauses');
 const { isFeatureEnabled } = require('../services/featureFlagService');
@@ -269,6 +270,16 @@ router.post('/draft/gig', verifyToken, aiDraftLimiter, draftBudget, validate(dra
 
 // ─── Single-turn Draft: Listing ─────────────────────────────────────────────
 
+/**
+ * Behind `deal_items`: the list of facts for what the draft describes, with the answers its words suggest (docs/product/deal-agent/
+ * 07-items-contract.md, section 3). They are for the seller to check: nothing is a fact until they confirm it.
+ */
+async function withItem(user, result, from) {
+  if (!result.draft?.category || !(await itemsOn(user))) return result;
+  const text = [result.draft.title, result.draft.description].filter(Boolean).join('\n');
+  return { ...result, item: itemFacts.catalogue({ category: result.draft.category, text, from }) };
+}
+
 router.post('/draft/listing', verifyToken, aiDraftLimiter, draftBudget, validate(draftListingSchema), asyncHandler(async (req, res) => {
   const { text, coarseLocation } = req.body;
   const result = await agentService.draftListing({
@@ -281,7 +292,7 @@ router.post('/draft/listing', verifyToken, aiDraftLimiter, draftBudget, validate
     return res.status(aiErrorStatus(result.error)).json(result);
   }
 
-  res.json(result);
+  res.json(await withItem(req.user, result, 'words'));
 }));
 
 // ─── Single-turn Draft: Listing Vision (Snap & Sell) ────────────────────────
@@ -300,7 +311,7 @@ router.post('/draft/listing-vision', verifyToken, aiDraftLimiter, draftBudget, v
     return res.status(aiErrorStatus(result.error)).json(result);
   }
 
-  res.json(result);
+  res.json(await withItem(req.user, result, 'photos'));
 }));
 
 // ─── Single-turn Draft: Post ────────────────────────────────────────────────
