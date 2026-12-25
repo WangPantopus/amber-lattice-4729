@@ -72,6 +72,9 @@ function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell;
 
   const page = read.data;
   const send = page?.actions.find((action) => action.kind === 'plan_tell' && action.room_id && action.client_message_id);
+  // The one nobody could tell about has arrived: they were told, and the next message has a number of its own.
+  const arrived = !!unsure && !sending && !!page?.told && !!send && send.client_message_id !== unsure.id;
+  useEffect(() => { if (!arrived) return; setUnsure(null); setWords(null); setProblem(null); drafts.delete(name); }, [arrived, drafts, name]);
   const change = page?.actions.find((action) => action.kind === 'plan_change');
   const text = unsure?.text ?? words ?? page?.text ?? '';
   // With no forecast to speak of there are no words to start from: they are the host's from the first letter.
@@ -131,6 +134,7 @@ function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell;
     if (change && !editing) others.push({ label: change.label, href: planChangePath(change, tell.planId), disabled: sending });
     const decision: DecisionView = {
       look: tell.about === 'table' ? LOOKS.peopleWaiting : LOOKS.people,
+      before: page.told?.line,
       title: page.title,
       line: page.line ?? undefined,
       facts,

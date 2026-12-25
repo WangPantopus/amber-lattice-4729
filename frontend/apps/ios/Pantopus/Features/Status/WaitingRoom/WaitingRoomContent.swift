@@ -174,6 +174,8 @@ public struct WaitingRoomContent: Sendable, Hashable {
     /// Why the claim isn't approved yet and what to do (identity check, document);
     /// empty when the server didn't say.
     public let approvalSteps: [WaitingRoomApprovalStep]
+    /// VERIFY2: an owner confirming with their ID. Its card takes the checklist's and the timeline's place.
+    public let ownerCard: WaitingRoomOwnerCard?
 
     public init(
         title: String,
@@ -190,7 +192,8 @@ public struct WaitingRoomContent: Sendable, Hashable {
         inlineActions: [WaitingRoomInlineAction],
         primaryCta: StatusCTA,
         secondaryCta: StatusCTA,
-        approvalSteps: [WaitingRoomApprovalStep] = []
+        approvalSteps: [WaitingRoomApprovalStep] = [],
+        ownerCard: WaitingRoomOwnerCard? = nil
     ) {
         self.title = title
         self.halo = halo
@@ -207,6 +210,7 @@ public struct WaitingRoomContent: Sendable, Hashable {
         self.primaryCta = primaryCta
         self.secondaryCta = secondaryCta
         self.approvalSteps = approvalSteps
+        self.ownerCard = ownerCard
     }
 }
 

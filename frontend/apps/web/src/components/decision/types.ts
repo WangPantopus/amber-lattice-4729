@@ -24,6 +24,8 @@ export interface Option { id: string; label: string; price?: string }
  */
 export interface DecisionView {
   look?: Look;
+  /** Done already, before anything is decided again ("You told them at 10:38 PM"). */
+  before?: string;
   title: string;
   line?: string;
   /** The exact words that go out. */

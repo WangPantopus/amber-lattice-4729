@@ -227,16 +227,20 @@ public final class MultipartUploader: @unchecked Sendable {
         scope: PrivateClaimEvidenceSession,
         uploadId: String,
         evidenceType: String,
-        file: MultipartFile
+        file: MultipartFile,
+        readByPerson: Bool = false
     ) async throws -> PrivateClaimEvidenceEnvelope {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let url = environment.apiBaseURL.appendingPathComponent("/api/upload/ownership-evidence/\(scope.homeId)/\(scope.claimId)")
         let filename = file.filename.replacingOccurrences(of: "[\\\"\\\\\\r\\n]", with: "_", options: .regularExpression)
         let part = MultipartFile(fieldName: "file", filename: filename, mimeType: file.mimeType, data: file.data)
+        var fields = ["upload_id": uploadId, "evidence_type": evidenceType]
+        // "Keeping your address private" (VERIFY2): the server never reads this one automatically.
+        if readByPerson { fields["read_by"] = "person" }
         let body = Self.buildBody(
             boundary: boundary,
             file: part,
-            fields: ["upload_id": uploadId, "evidence_type": evidenceType],
+            fields: fields,
             extendedFilenames: true
         )
         let (data, http) = try await performUpload(

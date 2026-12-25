@@ -395,6 +395,22 @@ struct PlaceDashboardView: View {
         if let claim {
             claimBanner(claim)
                 .padding(.top, Spacing.s3)
+        } else if let owner = viewModel.verifyOptions?.owner, viewModel.verifyOptions?.isV2 == true, owner.state == .waiting {
+            // The owner's 7 quiet days (VERIFY2), for someone who can already open their Home.
+            PlaceVerifyBanner(
+                icon: .badgeCheck,
+                message: owner.waitingSentence,
+                action: "Check claim status",
+                identifier: "place.ownerBanner",
+                // Readable on the banner in dark too.
+                ink: Theme.Color.primaryInkStrong,
+                onTap: viewModel.onOpenVerificationStatus
+            )
+            .padding(.top, Spacing.s3)
+        }
+        if viewModel.sale.stage != .none {
+            SaleQuestionCard(model: viewModel.sale, onMovedOut: viewModel.onMovedOut) { showVerify = true }
+                .padding(.top, Spacing.s3)
         }
     }
 
@@ -402,7 +418,7 @@ struct PlaceDashboardView: View {
     private func claimBanner(_ claim: OwnershipClaimDTO) -> some View {
         PlaceVerifyBanner(
             icon: .clock,
-            message: "Your claim is in review. \(claim.waitingLabel).",
+            message: claim.reviewSentence,
             action: "Check claim status",
             identifier: "place.claimBanner",
             onTap: viewModel.onOpenVerificationStatus
@@ -1056,6 +1072,7 @@ struct PlaceVerifyBanner: View {
     var message = "Verify your address to message homes near you and get your badge."
     var action = "Verify address"
     var identifier = "place.verifyBanner"
+    var ink = Theme.Color.primary900
     var onTap: () -> Void
 
     var body: some View {
@@ -1074,7 +1091,7 @@ struct PlaceVerifyBanner: View {
                         .font(.system(size: 14.5, weight: .semibold))
                         .kerning(-0.14)
                         .lineSpacing(2)
-                        .foregroundStyle(Theme.Color.primary900)
+                        .foregroundStyle(ink)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: 4) {
                         Text(action)

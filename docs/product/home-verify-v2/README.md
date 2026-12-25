@@ -21,7 +21,8 @@ apps were built to. The server is in `backend/services/homeVerifyV2.js`, `backen
 6. **After a sale.** When the county records a sale after someone was verified, they are asked if they still live there.
 
 Never, anywhere: "failed", "rejected" for an automatic check, who the owner of record is, whether anyone else is verified
-at the home, who objected, or which part of a check missed.
+at the home, that somebody objected or who, or which part of a check missed. The home's history counts too: the claimant can
+read it, so an objection writes nothing there.
 
 ## 2. Levels (unchanged names)
 

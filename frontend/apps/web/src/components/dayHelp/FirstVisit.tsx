@@ -26,7 +26,7 @@ export function FirstVisit({ picture, choices, onChoose, askHref }: { picture: R
 
 /** Asked only when the answer needs it, with what happens to it. The words can be the server's; the drawn ones otherwise. */
 export function WhereAreYou({ headingId, title = 'Where are you?', line = 'So we can find something close.', note = 'Used for this answer, then forgotten.', use = 'Use my location', type = 'Type a place',
-  field = 'A street, a place or a town', deniedWords = 'Your browser didn’t share your location. You can type a place instead.', finding, denied, busy = false, typed, onType, onUseLocation, onPlace, trouble }: {
+  field = 'A street, a place or a town', deniedWords = 'Your browser didn’t share your location. You can type a place instead.', finding, denied, busy = false, typed, onType, onUseLocation, onPlace, trouble, instead }: {
   headingId?: string; title?: string; line?: string | null; note?: string | null;
   use?: string;
   /** null: this answer needs a real location, so there is nothing to type. */
@@ -43,6 +43,8 @@ export function WhereAreYou({ headingId, title = 'Where are you?', line = 'So we
   onUseLocation: () => void; onPlace: (place: string) => void;
   /** Why the last try got no answer. */
   trouble?: ReactNode;
+  /** After a no, where there is nothing to type: what needs no place. The browser may not ask a second time. */
+  instead?: { label: string; href: string };
 }) {
   const place = typed ?? '';
   const ready = place.trim().length >= 2;
@@ -56,7 +58,8 @@ export function WhereAreYou({ headingId, title = 'Where are you?', line = 'So we
       </div>
       {denied ? <p role="status" className="text-[15px] text-app-text">{deniedWords}</p> : null}
       {trouble}
-      <button type="button" onClick={onUseLocation} disabled={finding || busy} className={`min-h-[52px] w-full gap-2 text-[17px] ${FILLED_BUTTON}`}><Navigation aria-hidden className="h-5 w-5" />{finding ? 'Finding you…' : use}</button>
+      {denied && instead ? <Link href={instead.href} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`}>{instead.label}</Link> : null}
+      <button type="button" onClick={onUseLocation} disabled={finding || busy} className={`min-h-[52px] w-full gap-2 text-[17px] ${denied && instead ? QUIET_BUTTON : FILLED_BUTTON}`}><Navigation aria-hidden className="h-5 w-5" />{finding ? 'Finding you…' : use}</button>
       {type === null ? null : typed !== null || denied ? (
         <form onSubmit={submit} className="flex flex-wrap gap-2.5">
           <label className="min-w-0 flex-1 basis-48"><span className="sr-only">{field}</span>

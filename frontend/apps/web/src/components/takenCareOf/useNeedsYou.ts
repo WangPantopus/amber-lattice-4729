@@ -48,6 +48,12 @@ const lookOf = (item: ai.NeedItem): Look => {
   return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
 };
 
+/** The page a link of this item opens. A booking's new time: the list, with that booking first. */
+function pageFor(item: ai.NeedItem, link: string | null | undefined): string | null {
+  const page = webPathForAppLink(link);
+  return page && item.type === 'booking_new_time' && item.subject?.id && page.includes('tab=bookings') ? `${page}&booking=${encodeURIComponent(item.subject.id)}` : page;
+}
+
 interface Shown { answer: ai.NeedsYouToday; homeId: string | null; readAt: number }
 
 export interface NeedsYou {
@@ -274,7 +280,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
       case 'open': {
-        const href = webPathForAppLink(action.link);
+        const href = pageFor(item, action.link);
         return href ? [{ ...button, href }] : [];
       }
       case 'task_done':
@@ -298,7 +304,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   };
   const needOf = (item: ai.NeedItem): Need => {
     const buttons = item.actions.flatMap((action, i) => buttonOf(item, action, i)).slice(0, 2);
-    const href = webPathForAppLink(item.link);
+    const href = pageFor(item, item.link);
     const only = href ? undefined : buttons.find((button) => button.onPress && !button.filled)?.onPress;
     return { id: item.id, type: item.type, group: item.group, look: lookOf(item), title: item.title, subtitle: item.subtitle, line: item.line, buttons, href, onOpen: only };
   };

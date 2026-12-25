@@ -340,8 +340,8 @@ function SkeletonRow() {
   );
 }
 
-/** `nothing`: what the hub shows in place of the plain line while nothing was ever booked. */
-export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}) {
+/** `nothing`: what the hub shows in place of the plain line while nothing was ever booked. `first`: the booking whose new time was tapped. */
+export default function MyBookingsList({ nothing, first = null }: { nothing?: ReactNode; first?: string | null } = {}) {
   const owner = useSchedulingOwner();
   const tz = useMemo(() => viewerTimezone(), []);
   const [tab, setTab] = useState<Tab>("upcoming");
@@ -404,7 +404,8 @@ export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}
   }, [bookings]);
 
   const active = tab === "upcoming" ? upcoming : past;
-  const newTimes = (bookings ?? []).filter((b) => b.new_time);
+  const newTimes = (bookings ?? []).filter((b) => b.new_time)
+    .sort((a, b) => Number(b.id === first) - Number(a.id === first) || a.start_at.localeCompare(b.start_at));
   const tabs = useRef<HTMLDivElement>(null);
   const afterAnswer = async () => {
     await new Promise<void>((resolve) => {

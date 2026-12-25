@@ -54,6 +54,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
   const yesLook = yes?.plain ? QUIET_BUTTON : view.business ? BUSINESS_BUTTON : FILLED_BUTTON;
   return (
     <div className="space-y-5" data-testid="decision">
+      {view.before ? <p className="mr-10 flex items-start gap-2.5 text-[16px] font-semibold leading-6 text-app-text" data-testid="decision.before"><Check aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-success" />{view.before}</p> : null}
       <div className="flex items-start gap-4">
         {view.look ? <Tile look={view.look} large /> : null}
         <div className="min-w-0 flex-1">
