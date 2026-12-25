@@ -37,7 +37,8 @@ struct TakenCareOfView: View {
     @State private var beside: Page?
     /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
     @State private var openedItself = false
-    /// Over the list, on a phone.
+    /// Over the list, on an iPhone. An iPad and a Duo, folded or open, keep it in the list's own place for it: unfolded, it
+    /// stands beside the list by itself.
     @State private var over: Page?
     @State private var memory: OpenedPage?
     @State private var askTopic: AIAskTopic?
@@ -84,20 +85,8 @@ struct TakenCareOfView: View {
         }
         .navigationDestination(item: $over) { page in
             screen(page) { over = nil }
-                // As wide as the list with its page beside it, so that it knows when both fit.
-                .readableColumnWidens(
-                    from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? ListBesideDetailWidth.minimumScreenWidth : .infinity
-                )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
-                // Unfolded, or the window made wide, with the page open: it goes beside the list.
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize,
-                          width >= ListBesideDetailWidth.minimumScreenWidth, over != nil else { return }
-                    beside = page
-                    openedItself = false
-                    over = nil
-                }
         }
         .navigationDestination(item: $memory) { _ in
             AssistantMemoryView { memory = nil }
@@ -271,7 +260,7 @@ struct TakenCareOfView: View {
 
     private func show(_ page: Page, isBeside: Bool) {
         guard !viewModel.hasJustClosed else { return }
-        if isBeside { open(page) } else { over = page }
+        if isBeside || WideLayout.mayBeBigScreen { open(page) } else { over = page }
     }
 
     @ViewBuilder

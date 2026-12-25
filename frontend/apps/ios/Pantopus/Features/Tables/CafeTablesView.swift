@@ -13,11 +13,11 @@ struct CafeTablesView: View {
     @State private var opened: String?
     /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
     @State private var openedItself = false
-    /// Over the list, on a phone.
+    /// Over the list, on an iPhone. An iPad and a Duo, folded or open, keep it in the list's own place for it: unfolded, it
+    /// stands beside the list by itself.
     @State private var over: String?
     private let onBack: () -> Void
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(businessId: String, onBack: @escaping () -> Void) {
         _model = State(initialValue: CafeTablesModel(businessId: businessId))
@@ -54,19 +54,8 @@ struct CafeTablesView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.load() } } }
         .navigationDestination(item: $over) { id in
             CafeTablePage(model: model, id: id) { over = nil }
-                // As wide as the list with its page beside it, so that it knows when both fit.
-                .readableColumnWidens(
-                    from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? ListBesideDetailWidth.minimumScreenWidth : .infinity
-                )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
-                // Unfolded, or the window made wide, with the request open: it goes beside the list.
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize,
-                          width >= ListBesideDetailWidth.minimumScreenWidth, over != nil else { return }
-                    open(id)
-                    over = nil
-                }
         }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("cafeTables.screen")
@@ -125,7 +114,7 @@ struct CafeTablesView: View {
                             line: line(row),
                             isOpen: isBeside && opened == row.id,
                             identifier: "cafeTables.row.\(row.state)"
-                        ) { if isBeside { open(row.id) } else { over = row.id } }
+                        ) { if isBeside || WideLayout.mayBeBigScreen { open(row.id) } else { over = row.id } }
                     }
                 }
             }
