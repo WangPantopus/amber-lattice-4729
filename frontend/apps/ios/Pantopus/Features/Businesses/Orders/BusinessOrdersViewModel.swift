@@ -34,6 +34,10 @@ final class BusinessOrdersViewModel {
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
+    /// The orders whose request for a refund waits, the first to end first; nil until they are asked for.
+    var refundAsks: [BusinessOrderDTO]?
+    var refundAsksFailed = false
+    private var refundAsksCount = 0
     private(set) var settings: CommerceSettingsDTO? {
         didSet {
             // The side menu says "Open for orders" beside the very button that pauses them.
@@ -45,7 +49,10 @@ final class BusinessOrdersViewModel {
     /// The server takes orders for later: they have a tab of their own.
     private(set) var takesSchedule = false
     var tab: BusinessOrdersTab = .placed {
-        didSet { if tab == .completed, !finishedLoaded { Task { await loadFinished() } } }
+        didSet {
+            if tab == .completed, !finishedLoaded { Task { await loadFinished() } }
+            if tab == .refundAsks, oldValue != tab { Task { await loadRefundAsks() } }
+        }
     }
 
     /// The order a notice opened the queue at.
@@ -74,7 +81,13 @@ final class BusinessOrdersViewModel {
     // MARK: - The tabs
 
     var tabs: [BusinessOrdersTab] {
-        BusinessOrdersTab.allCases.filter { $0 != .scheduled || takesSchedule }
+        BusinessOrdersTab.allCases.filter {
+            switch $0 {
+            case .scheduled: takesSchedule
+            case .refundAsks: refundAsksCount > 0 || tab == .refundAsks
+            default: true
+            }
+        }
     }
 
     /// A new order for later is under New, where it waits for an answer, and under Scheduled, with the day's others.
@@ -86,6 +99,7 @@ final class BusinessOrdersViewModel {
         case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
         case .ready: open.filter { $0.status == .ready }
         case .completed: finished
+        case .refundAsks: refundAsks ?? []
         }
     }
 
@@ -95,7 +109,11 @@ final class BusinessOrdersViewModel {
     }
 
     func count(_ tab: BusinessOrdersTab) -> Int? {
-        tab == .completed ? nil : orders(tab).count
+        switch tab {
+        case .completed: nil
+        case .refundAsks: refundAsksCount
+        default: orders(tab).count
+        }
     }
 
     var pausedUntil: Date? {
@@ -113,6 +131,7 @@ final class BusinessOrdersViewModel {
         await load()
         let waiting = orders(.placed).count
         await showFocused()
+        showWantedAsks()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.listen("business:order:new", isNew: true) }
             group.addTask { await self.listen("business:order:updated", isNew: false) }
@@ -151,8 +170,10 @@ final class BusinessOrdersViewModel {
             if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
             open = found
             takesSchedule = answer.counts?.scheduled != nil
+            refundAsksCount = answer.counts?.refundAsks ?? 0
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
+            if tab == .refundAsks { await loadRefundAsks() }
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled, state != .loaded else { return }
             state = .failed(message: Self.words(for: failure, or: "Couldn't load your orders."))
@@ -285,6 +306,7 @@ final class BusinessOrdersViewModel {
     }
 
     func put(_ order: BusinessOrderDTO) {
+        if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }
         if order.status.isOpen {

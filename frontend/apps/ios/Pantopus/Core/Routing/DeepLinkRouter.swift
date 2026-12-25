@@ -414,6 +414,12 @@ final class DeepLinkRouter {
         if case let .businessProfile(business) = destination, let link = StorefrontLink(url) {
             StorefrontOpening.want(link, business: business)
         }
+        // `…/orders?status=refund_asks`: the shop's orders, at the refunds somebody asked for.
+        if case let .businessOrders(business, nil) = destination,
+           let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+           query.contains(URLQueryItem(name: "status", value: "refund_asks")) {
+            BusinessRefundAsksWanted.shared.businessId = business
+        }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
