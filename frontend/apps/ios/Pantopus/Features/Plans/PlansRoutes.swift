@@ -115,6 +115,13 @@ final class PlansNavigator {
     var notice: String?
     /// A confirmation for the next plan screen that opens, as its toast (a skipped date's next one, Plans step 2).
     var toast: String?
+    /// The same for one plan alone, whose screen may be open beside the page that says it.
+    var said: Said?
+
+    struct Said: Equatable {
+        let planId: String
+        let words: String
+    }
 
     private init() {}
 }

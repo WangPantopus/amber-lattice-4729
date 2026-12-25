@@ -89,7 +89,7 @@ struct PlanChangeScreen: View {
         .tellsPlanPages(unsaved: opened != nil && opened != fields)
         .task { await load() }
         .modifier(AsksAboutTable(question: $tableQuestion) { words in
-            PlansNavigator.shared.toast = words
+            PlansNavigator.shared.said = words.map { .init(planId: planId, words: $0) }
             onBack()
         })
         .sheet(item: $placeDraft) { draft in

@@ -187,7 +187,7 @@ struct AskForTableSheet: View {
     }
 
     private var people: some View {
-        Stepper(value: $model.people, in: AskForTableModel.fewest...AskForTableModel.most) {
+        Stepper(value: $model.chosenPeople, in: AskForTableModel.fewest...AskForTableModel.most) {
             VStack(alignment: .leading, spacing: 2) {
                 label("How many people, with you?")
                 Text("\(model.people)")

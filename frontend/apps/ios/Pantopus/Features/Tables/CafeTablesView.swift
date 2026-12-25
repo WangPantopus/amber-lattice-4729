@@ -13,8 +13,11 @@ struct CafeTablesView: View {
     @State private var opened: String?
     /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
     @State private var openedItself = false
+    /// Over the list, on a phone.
+    @State private var over: String?
     private let onBack: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(businessId: String, onBack: @escaping () -> Void) {
         _model = State(initialValue: CafeTablesModel(businessId: businessId))
@@ -41,7 +44,7 @@ struct CafeTablesView: View {
                     .onChange(of: model.requests) { _, _ in fillSide(isBeside) }
                 }
             },
-            detail: { id in CafeTablePage(model: model, id: id) { open(nil) } },
+            detail: { id in CafeTablePage(model: model, id: id, onTouched: { openedItself = false }, onBack: { open(nil) }) },
             placeholder: { Color.clear }
         )
         .background(Theme.Color.appBg)
@@ -49,6 +52,18 @@ struct CafeTablesView: View {
         .task { await model.follow() }
         .refreshesOnStoreChange { await model.load() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.load() } } }
+        .navigationDestination(item: $over) { id in
+            CafeTablePage(model: model, id: id) { over = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                // Unfolded, or the window made wide, with the request open: it goes beside the list.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize,
+                          width >= ListBesideDetailWidth.minimumScreenWidth, over != nil else { return }
+                    open(id)
+                    over = nil
+                }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("cafeTables.screen")
     }
@@ -106,7 +121,7 @@ struct CafeTablesView: View {
                             line: line(row),
                             isOpen: isBeside && opened == row.id,
                             identifier: "cafeTables.row.\(row.state)"
-                        ) { open(row.id) }
+                        ) { if isBeside { open(row.id) } else { over = row.id } }
                     }
                 }
             }

@@ -22,6 +22,8 @@ final class CafeTablesModel {
     /// What was just answered may leave the list ("We can't"): its page can still say what happened.
     private var answered: CafeTableDTO?
     private(set) var busy: String?
+    /// Which request `busy` and `problem` are about: another one may be opened meanwhile.
+    private var about: String?
     private(set) var problem: String? {
         didSet {
             if let problem { UIAccessibility.post(notification: .announcement, argument: problem) }
@@ -39,6 +41,14 @@ final class CafeTablesModel {
 
     func request(_ id: String) -> CafeTableDTO? {
         requests?.first { $0.id == id } ?? (answered?.id == id ? answered : nil)
+    }
+
+    func busy(for id: String) -> String? {
+        about == id ? busy : nil
+    }
+
+    func problem(for id: String) -> String? {
+        about == id ? problem : nil
     }
 
     /// A second tap meant for what stood there before does nothing.
@@ -85,7 +95,15 @@ final class CafeTablesModel {
     @discardableResult
     func answer(_ request: CafeTableDTO, _ kind: TableActionDTO.Kind, _ body: CafeTableAnswerBody) async -> Bool {
         guard busy == nil else { return false }
+        let went = await send(request, kind, body)
+        // It answered everybody who waits, not this one alone.
+        if went, kind == .stop { await load() }
+        return went
+    }
+
+    private func send(_ request: CafeTableDTO, _ kind: TableActionDTO.Kind, _ body: CafeTableAnswerBody) async -> Bool {
         busy = kind.rawValue
+        about = request.id
         problem = nil
         reads += 1
         defer {
@@ -99,7 +117,8 @@ final class CafeTablesModel {
             tellOthers()
             return true
         } catch {
-            let refusal = (error as? StorefrontFailure)?.refusal
+            let failure = error as? StorefrontFailure
+            let refusal = failure?.isPlainNo == true ? failure?.refusal : nil
             guard let now: CafeTablesResponse = try? await StorefrontAPI.send(TableRequestEndpoints.cafe(businessId: businessId), api: api) else {
                 problem = refusal?.message ?? TableWords.unsure
                 return false
@@ -129,7 +148,8 @@ final class CafeTablesModel {
     }
 
     private func put(_ now: CafeTableDTO?, for request: CafeTableDTO) {
-        answered = now ?? request.saidNo
+        // Only what leaves the list with this answer: one still on it is always as the list says.
+        answered = now == nil ? request.saidNo : nil
         requests = requests?.compactMap { $0.id == request.id ? now : $0 }
     }
 
