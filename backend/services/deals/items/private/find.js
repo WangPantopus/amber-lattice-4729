@@ -204,6 +204,15 @@ async function tookBetween(userId, config, from, to) {
   return (await invitesOf(userId)).filter((one) => one.status !== 'pending' && answersGoal(one.item, config) && at(one) >= from && at(one) < to).map(({ invite }) => ({ cents: Number(invite.quote_cents) || 0 }));
 }
 
+/** Private things that are promised between two people: what this person promised, and what is kept for them: [{ title, link, sold }]. */
+async function promised(user) {
+  if (!(await privateOn(user))) return [];
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('id, route_mode, scope_packet, status').eq('origin_user_id', user.id).eq('dispatch_kind', 'item').in('route_mode', MODES).in('status', UNDER_WAY).limit(20);
+  if (error) throw new Error(`Promised private things read failed: ${error.message}`);
+  const mine = (await invitesOf(user.id)).filter((one) => one.status === 'accepted');
+  return [...(data || []).map((row) => ({ title: row.scope_packet?.item_specs?.title || 'something of yours', link: link(row.id), sold: true })), ...mine.map(({ item }) => ({ title: item.scope_packet.item_specs.title, link: link(item.id), sold: false }))];
+}
+
 // ─── In words ──────────────────────────────────────────────────────────────
 
 const packetOf = (item) => ({ total_cents: item.total, item_cents: item.total, delivery_cents: 0, handoff: 'pickup', window: item.slot && { start: new Date(item.slot.start).toISOString(), end: new Date(item.slot.end).toISOString(), zone: item.zone }, loading: null });
@@ -262,4 +271,4 @@ async function toldByWatch(userId, ids) {
   return new Set((data || []).map((row) => row.metadata.dispatch_id));
 }
 
-module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, mineOf, foundAlsoBy, tookBetween, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };
+module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, promised, mineOf, foundAlsoBy, tookBetween, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };

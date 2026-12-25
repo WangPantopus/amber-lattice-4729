@@ -11,6 +11,7 @@ const { pastDay } = require('../../ai/plainTimes');
 const { clip } = require('../../ai/assistantKit');
 const dealStore = require('../store');
 const words = require('../words');
+const { privateOn } = require('../switches');
 const { EVERY, periodAt, quietUntil } = require('./clock');
 const repeats = require('./repeats');
 
@@ -147,11 +148,13 @@ async function week(user, now) {
   const rows = (await repeats.mine(user.id)).filter((row) => Date.parse(row.created_at) <= since.toMillis() && (!dealStore.isOver(row) || Date.parse(row.updated_at) > since.toMillis()));
   if (!rows.length) return null;
   const decide = [];
+  // Private matches count with the public ones, for somebody who has them.
+  const hidden = await privateOn(user);
   const said = await Promise.all(rows.map(async (row) => {
     const { role } = row.config;
     const children = await repeats.childrenOf(row.id);
     const [runs, used] = await Promise.all([runsOf([row.id, ...children.slice(0, 60).map((one) => one.id)], since.toMillis()), repeats.usedIn(row, since.toMillis(), now.toMillis())]);
-    const found = new Set(runs.flatMap((run) => run.outcome?.listing_ids || run.outcome?.gig_ids || [])).size;
+    const found = new Set(runs.flatMap((run) => [...(run.outcome?.listing_ids || run.outcome?.gig_ids || []), ...(hidden ? run.outcome?.private_ids || [] : [])])).size;
     const started = runs.filter((run) => run.kind === 'deal_repeated').length;
     const lines = [role === 'poster' ? (started ? `Started on ${words.lower(repeats.count(role, started))}.` : 'No new task of these kinds.') : found ? `Found ${words.numberWord(found).toLowerCase()} that ${words.plural(found, 'fits', 'fit')}.` : 'Nothing new that fits.', used.count ? TOOK[role](used.count, used.cents) : null];
     const until = words.at(row.config.repeat.until, row.config.repeat.zone);

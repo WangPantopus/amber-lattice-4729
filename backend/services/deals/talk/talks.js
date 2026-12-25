@@ -16,7 +16,7 @@ const blockService = require('../../blockService');
 const gigEligibility = require('../../gigEligibility');
 const gigPriceRules = require('../../gigPriceRules');
 const pauses = require('../../ai/pauses');
-const { DealError, GIG_SCOPE, dealsOn } = require('../switches');
+const { DealError, GIG_SCOPE, dealsOn, gigsOpen } = require('../switches');
 const compare = require('../compare');
 const words = require('../words');
 const places = require('../places');
@@ -31,9 +31,9 @@ const OFFER_MS = 24 * 60 * 60 * 1000;
 const OPENED_A_DAY = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const talkOn = async (user) => (await Promise.all([GIG_SCOPE, NEGOTIATION].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+const talkOn = async (user) => gigsOpen() && (await Promise.all([GIG_SCOPE, NEGOTIATION].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 /** For a job: a switch that can't be read stops this run, and says nothing about the switch. */
-const talkOnOrThrow = async (user) => (await Promise.all([GIG_SCOPE, NEGOTIATION].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+const talkOnOrThrow = async (user) => gigsOpen() && (await Promise.all([GIG_SCOPE, NEGOTIATION].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 const off = () => new DealError(404, 'NEGOTIATION_OFF', 'Not found');
 
 async function accountOf(userId) {
@@ -300,6 +300,8 @@ async function withNewest(ctx, run) {
 async function takeOver(user, gigId, talkId) {
   const ctx = await open(user, gigId, talkId);
   const { thread } = await store.takeOver(ctx.thread.id, ctx.sender);
+  // Another open screen says that Pantopus answers here.
+  tell.changed(ctx.gig.id);
   return pageOf({ ...ctx, thread });
 }
 

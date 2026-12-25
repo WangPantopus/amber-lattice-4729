@@ -19,6 +19,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [10-learning-contract.md](./10-learning-contract.md) | Phase 6: preferences, "Repeat this" and the weekend plan, the server's fields and the apps' words |
 | [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
+| [14-checked-server.md](./14-checked-server.md) | Every line the server has a part in, read against the design and played: what is done, what was repaired, what is weak |
 
 ## How it is built
 
@@ -138,6 +139,20 @@ Where the design left something open, or the app already does it another way.
 | 104 | "Reserved" says what is looked for and for when, in the same words for a public thing and a private one, and never the price | A sentence that is different for a private thing would say that there is one. The agreed price says how the owner negotiates |
 | 105 | A search that repeats can't be shared | Each week starts a new one, and a yes for one shouldn't open the next |
 | 106 | Whatever ends it, whoever joined reads "This search has ended", without why, and it is for good: also when the owner comes back or shares again | A reason would tell something about the owner. Whoever may look should have been let in for this one |
+| 107 | A yes to an item’s offer names the offer that was read (`terms_key`). Another one now is refused, and shown | "Each approval covers that exact revision" (10). A discussion can change a waiting offer while a page stands open |
+| 108 | A bid can’t be taken once its own hours have passed, nor on another day than a task that says only when it starts | A bid can stay open for longer than the job is ahead. "On time" (2) is the poster’s day |
+| 109 | A task that moves more than two miles is another version: bids are confirmed again, and settled terms end | The helper counted the way there. A corrected house number or a nearer pin changes nothing. Beside decision 5 |
+| 110 | Settled terms end by themselves when the task or the item changes, and both can be told | "Any material change invalidates both approvals" (10) |
+| 111 | Pantopus never begins with somebody its owner has dealt with by hand on the same thing, also when that was countered, declined or taken back | Decision 18, carried to its end |
+| 112 | At a worse price, another hour is a step back and is refused | "A better price for the recipient or a concrete benefit they requested" (31) |
+| 113 | The owner of an instruction is told when the other one passes, and when Pantopus gives up, with the way to the last terms | "Show the owner the latest terms and alternatives" (31) |
+| 114 | A switch that goes off pauses every instruction that rests on it, at the next run of either job, and each waits to be read again | "Re-enabling never replays work that came due while disabled" (23). Decision 44 says the same of an automatic yes |
+| 115 | Thirty days after an instruction is over its private numbers, words and place go; its history stays a year | Decision 13, and "expire them with the goal" (15) |
+| 116 | A search that rests on something agreed doesn’t end by its clock: it ends when the thing is theirs, or when that falls through | The day it is collected is usually after the day to stop looking, and its alert would start again (16) |
+| 117 | While an offer of the buyer’s waits, the next match isn’t proposed and Pantopus begins no discussion. A second offer by hand is still possible, and the buyer is told of it when one is accepted | "A binding pending offer blocks alternatives until resolved" (12), and by hand wins |
+| 118 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
+| 119 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
+| 120 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
 
 ## Kept for later phases
 
