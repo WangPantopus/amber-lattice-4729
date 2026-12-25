@@ -183,7 +183,7 @@ interface PlansApi {
     suspend fun cancel(
         @Path("id") id: String,
         @Body body: CancelPlanBody,
-    ): Unit
+    ): PlanCancelReply
 
     /**
      * `POST /api/plans/:id/cancel` with `repeat: "keep"` (Plans step 2): cancels this date of a repeating plan only and

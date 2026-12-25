@@ -186,9 +186,13 @@ fun DecisionCard(
     ui: DecisionUi,
     onButton: (DecisionButton) -> Unit,
     modifier: Modifier = Modifier,
-) = CareCard(modifier.testTag("decision.card")) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        DecisionContent(ui, onButton, picture = null)
+    /** What they choose first, over the button: a time, and until when. */
+    extra: (@Composable () -> Unit)? = null,
+) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
+    CareCard(modifier.testTag("decision.card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            DecisionContent(ui, onButton, picture = null, extra = extra)
+        }
     }
 }
 
@@ -197,6 +201,7 @@ private fun ColumnScope.DecisionContent(
     ui: DecisionUi,
     onButton: (DecisionButton) -> Unit,
     picture: (@Composable () -> Unit)?,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
         if (!largestText) CareTile(ui.icon, ui.tone, size = 52.dp)
@@ -209,6 +214,7 @@ private fun ColumnScope.DecisionContent(
     ui.message?.let { SentWords(it) }
     DecisionQuestion(ui, onButton)
     DecisionFacts(ui)
+    extra?.invoke()
     DecisionNotes(ui)
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),

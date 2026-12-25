@@ -175,6 +175,8 @@ fun BusinessProfileScreen(
     opening: StorefrontOpening = StorefrontOpening(),
     /** An order was placed: its tracker, by the order's id. */
     onOpenOrder: (String) -> Unit = {},
+    /** A table was asked for: its own page, by the request's id. */
+    onOpenTable: ((String) -> Unit)? = null,
     /** Where the person verifies their home, for pay at pickup. */
     onVerifyHome: () -> Unit = {},
     viewModel: BusinessProfileViewModel = hiltViewModel(),
@@ -866,6 +868,8 @@ private fun Sections(
     storefrontActions: StorefrontActions? = null,
     onBuyGiftCard: () -> Unit = {},
     servicesPlace: StorefrontMenuPlace? = null,
+    /** "Ask for a table", where this person may ask. */
+    askForTable: (@Composable () -> Unit)? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -874,6 +878,8 @@ private fun Sections(
         categories = content.categories,
         modifier = Modifier.padding(top = if (content.isNewlyClaimed) Spacing.s2 else Spacing.s0),
     )
+
+    askForTable?.invoke()
 
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
