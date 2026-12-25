@@ -63,7 +63,9 @@ async function tellStep({ listing, thread }, made) {
   }
   if (thread.revision !== made.revision) return true;
   // Silent because an instruction answers: not told, so that a stop in the next minutes still brings it up.
-  if (await answersFor(thread, to)) return false;
+  // Nobody answers a pass: that is the end, and an instruction's owner hears of it.
+  if (made.intent !== 'pass' && await answersFor(thread, to)) return false;
+  if (made.intent === 'pass' && made.origin === 'agent') await notice(store.personOn(thread, by), thread, made.revision, { title: `No agreement with ${them}`, body: `${listing.title}. Open it to see the last terms.` });
   await notice(reader, thread, made.revision, made.intent === 'pass' ? { title: `${name} passed`, body: `${listing.title}. That discussion has ended.` }
     : { title: made.turn === 1 ? `${name} suggests terms: ${listing.title}` : `${name} suggests a change`, body: `${made.turn === 1 ? '' : `${listing.title}. `}For discussion: nothing is sold.` });
   return true;

@@ -74,7 +74,10 @@ async function tellStep(ctx, made) {
     return true;
   }
   if (thread.revision !== made.revision) return true;
-  if (await answersFor(thread, to)) return false;
+  // An instruction answers an offer. Nobody answers a pass: that is the end, and its owner hears of it.
+  if (made.intent !== 'pass' && await answersFor(thread, to)) return false;
+  // Pantopus gave up on the last terms: its owner sees them, and what else there is, and may see it differently (design, page 31).
+  if (made.intent === 'pass' && made.origin === 'agent') await notice(store.personOn(thread, by), thread, made.revision, { title: `No agreement with ${them}`, body: `${about}. Open it to see the last terms.` });
   const said = {
     proposal: { title: made.turn === 1 ? `${name} suggests terms for your task` : `${name} suggests a change`, body: `${about}. For discussion: nothing is booked.` },
     question: { title: `${name} has a question`, body: `${about}. Your answer completes your offer.` },

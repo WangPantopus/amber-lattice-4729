@@ -59,9 +59,9 @@ function posterStrategy(gig, config, target = config.target_cents) {
 }
 const helperStrategy = (config) => ({ covers: config.covers || [], target_cents_per_hour: config.target_cents_per_hour || null, last_cents_per_hour: config.last_cents_per_hour || null });
 
-/** Whether another waiting bid of the poster's is better than an offer, by their own priority. */
-function beatenBy(gig, bids, config, helperId, now) {
-  const { bid: best } = compare.pick(gig, bids.filter((bid) => bid.user_id !== helperId), config, { now });
+/** Whether another waiting bid of the poster's is better than an offer, by their own priority. `out`: who can't be taken any more, and beats nobody. */
+function beatenBy(gig, bids, config, helperId, now, out) {
+  const { bid: best } = compare.pick(gig, bids.filter((bid) => bid.user_id !== helperId), config, { now, out });
   const order = compare.orderOf(gig, config);
   return (offer) => Boolean(best) && order(best, { id: 'offer', created_at: new Date(now).toISOString(), ...packet.asBid(offer) }) < 0;
 }
@@ -186,7 +186,7 @@ async function decide(rule, ctx, now) {
     // Settled with someone: not another word to the others, a pass included. They may still be wanted.
     if ((await store.ofGig(gig.id)).some((thread) => thread.id !== ctx.thread.id && thread.state === 'agreed' && Date.parse(thread.expires_at) > now)) return { do: 'owner', why: 'taken' };
     const bids = compare.shown(await gigBidList.load(gig, { whole: true }));
-    return engine.forPoster({ gig, steps, strategy: posterStrategy(gig, config), allows: guard.forPoster(config, { feeCents: compare.POSTER_FEE_CENTS }), beaten: beatenBy(gig, bids, config, helperId, now) });
+    return engine.forPoster({ gig, steps, strategy: posterStrategy(gig, config), allows: guard.forPoster(config, { feeCents: compare.POSTER_FEE_CENTS }), beaten: beatenBy(gig, bids, config, helperId, now, await compare.unavailable(gig, bids)) });
   }
   return engine.forHelper({ steps, strategy: helperStrategy(config), ...(await helperFacts(rule, gig, now)) });
 }
@@ -277,13 +277,14 @@ async function openings(rule, gig, now, { target = rule.config.target_cents } = 
   const bids = compare.shown(await gigBidList.load(gig, { whole: true }));
   const had = new Set((await store.ofGig(gig.id)).map((thread) => store.personOn(thread, 'helper')));
   const order = compare.orderOf(gig, config);
-  const waiting = bids.filter((bid) => bid.status === 'pending' && !had.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !scope.isOutdated(gig, bid));
+  // One its poster countered by hand is between the two of them, also after a yes or a no to it (the README, 18).
+  const waiting = bids.filter((bid) => bid.status === 'pending' && !bid.countered_at && !had.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !scope.isOutdated(gig, bid));
   const [out, reach] = await Promise.all([compare.unavailable(gig, waiting), talks.reachable(gig, waiting.map((bid) => bid.user_id))]);
   // Five of those who can be answered and need it: nobody is kept waiting by someone who can't.
   return waiting.filter((bid) => reach.has(bid.user_id) && !out.has(bid.user_id)).sort(order).map((bid) => {
     const terms = packet.fromBid(gig, bid);
     const decision = engine.forPoster({
-      gig, steps: [{ side: 'helper', intent: 'proposal', terms }], strategy: posterStrategy(gig, config, target), allows: guard.forPoster({ ...config, target_cents: target }, { feeCents: compare.POSTER_FEE_CENTS }), beaten: beatenBy(gig, bids, config, bid.user_id, now),
+      gig, steps: [{ side: 'helper', intent: 'proposal', terms }], strategy: posterStrategy(gig, config, target), allows: guard.forPoster({ ...config, target_cents: target }, { feeCents: compare.POSTER_FEE_CENTS }), beaten: beatenBy(gig, bids, config, bid.user_id, now, out),
     });
     return { bid, terms, opening: { bid_id: bid.id, bid_updated_at: bid.updated_at, terms, digest: packet.digest(terms, bid.scope_version ?? 1) }, decision };
   }).filter(({ decision }) => ['ask', 'offer'].includes(decision.do)).slice(0, AT_ONCE);
@@ -351,6 +352,13 @@ async function beginPoster(rule, owner, now, room) {
   return begun;
 }
 
+/** Whether this helper ever bid on it by hand, also when it was taken back or passed over: then it is theirs to go on with. */
+async function everBid(gigId, userId) {
+  const { data, error } = await supabaseAdmin.from('GigBid').select('id').eq('gig_id', gigId).eq('user_id', userId).limit(1);
+  if (error) throw new Error(`Own bids read failed: ${error.message}`);
+  return data.length > 0;
+}
+
 async function beginHelper(rule, now, room) {
   if (room <= 0 || rule.config.start_talks === false) return 0;
   const { fits } = await work.matchesFor(rule, { now });
@@ -359,7 +367,7 @@ async function beginHelper(rule, now, room) {
     if (begun >= room) break;
     const gig = await compare.readGig(id);
     if (!view.talkable(gig) || (await store.ofPair(id, rule.user_id)) || !(await talks.talkOnOrThrow(await talks.accountOf(gig.user_id)))) continue;
-    if (await talks.helperRefusal(gig, rule.user_id)) continue;
+    if (await talks.helperRefusal(gig, rule.user_id) || await everBid(id, rule.user_id)) continue;
     const minutes = Number(gig.estimated_duration) > 0 ? Math.round(Number(gig.estimated_duration) * 60) : null;
     const whole = { schema: 1, currency: 'USD', total_cents: 100, duration_minutes: minutes, window: null, answers: scope.asked(gig).map((item) => ({ key: item.key, answer: 'included' })), extras: [], reason_codes: [] };
     const facts = await helperFacts(rule, gig, now);
