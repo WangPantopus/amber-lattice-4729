@@ -15,6 +15,7 @@ import type {
 } from '@pantopus/types';
 import { setPrivacySettings, useMe, usePrivacySettings } from '@/lib/me';
 import NeighborsSeeYouCard from '@/components/settings/NeighborsSeeYouCard';
+import UsageSharingCard from '@/components/settings/UsageSharingCard';
 
 type PrivacyForm = Pick<UserPrivacySettings, 'search_visibility' | 'show_gig_history' | 'show_neighborhood' | 'show_home_affiliation'>;
 
@@ -214,6 +215,9 @@ export default function PrivacySettingsPage() {
           >
             {saving ? 'Saving…' : 'Save Privacy Settings'}
           </button>
+
+          {/* Shown while the server knows the setting; it saves by itself, not with the button above. */}
+          {typeof saved?.usage_analytics === 'boolean' && <UsageSharingCard on={saved.usage_analytics} />}
 
           {/* Businesses that know me (Wave A, U1): shown while the server lists them (business_statement). */}
           <KnownBusinessesCard onOpen={() => router.push('/app/profile/settings/privacy/businesses')} />

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { searchFailedText } from '@/lib/searchText';
+import { locationAlreadyAllowed } from '@/lib/todayArea';
 
 export interface PostLocation {
   latitude: number;
@@ -35,6 +36,10 @@ interface PostLocationPickerProps {
   photoLocation?: { latitude: number; longitude: number } | null;
   /** Each new number opens the place list (the Sky's "Pin it at a place" in the composer). */
   openRequest?: number;
+  /** Starts on the device's place where the browser already lets the site read it. It never asks by itself. */
+  useDevice?: boolean;
+  /** Each new number reads the device's place, asking the browser if need be: the answer to a tap elsewhere. */
+  deviceRequest?: number;
 }
 
 type PickerMode = 'closed' | 'search';
@@ -170,7 +175,7 @@ function useDebounced(value: string, ms: number) {
 }
 
 export default function PostLocationPicker({
-  value, onChange, accentColor = '#0284c7', textColor, darkTextColor, photoLocation = null, openRequest = 0,
+  value, onChange, accentColor = '#0284c7', textColor, darkTextColor, photoLocation = null, openRequest = 0, useDevice = false, deviceRequest = 0,
 }: PostLocationPickerProps) {
   const [mode, setMode] = useState<PickerMode>('closed');
   const [query, setQuery] = useState('');
@@ -508,6 +513,18 @@ export default function PostLocationPicker({
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
+
+  // Once, as the picker shows with nothing picked.
+  const useGPS = useRef(handleUseGPS);
+  useEffect(() => { useGPS.current = handleUseGPS; });
+  const startsOnDevice = useDevice && !value;
+  const startedOnDevice = useRef(false);
+  useEffect(() => {
+    if (!startsOnDevice || startedOnDevice.current) return;
+    startedOnDevice.current = true;
+    void locationAlreadyAllowed().then((allowed) => { if (allowed) useGPS.current(); });
+  }, [startsOnDevice]);
+  useEffect(() => { if (deviceRequest > 0) useGPS.current(); }, [deviceRequest]);
 
   // Remove location
   const handleRemove = () => {

@@ -23,6 +23,7 @@ const { GeoCache } = require('../utils/geoCache');
 const placePreviewService = require('../services/placePreviewService');
 const lookupMoney = require('../services/place/lookupMoney');
 const lookupReading = require('../services/ai/lookupReading');
+const { nextAppealDeadline } = require('../data/appealPrograms');
 const homeRecordService = require('../services/homeRecord');
 const homeRecordAerial = require('../services/homeRecord/aerial');
 const { withinBudget } = require('../services/placeIntelligenceService');
@@ -1059,7 +1060,9 @@ router.get('/place', optionalAuth, classifyPlaceLookup, placeLookupLimiter, shar
     const preview = await placePreviewWithBallot(place);
     // The reading's ticket (SPEC 5.1a): issued only by a lookup a visitor made, never for a share-card render.
     const ticket = !req.placeLookup.shareCard && lookupReading.enabled() ? lookupReading.issueTicket(place) : null;
-    return res.json(ticket ? { ...preview, reading_ticket: ticket } : preview);
+    // When a county's value has to be questioned by, where the state prints a date (the property tax check offers a reminder).
+    const taxAppeal = nextAppealDeadline(place.state);
+    return res.json({ ...preview, ...(ticket ? { reading_ticket: ticket } : {}), ...(taxAppeal ? { tax_appeal: taxAppeal } : {}) });
   } catch (err) {
     console.error('[public/place] Error:', err.message);
     res.status(500).json({ error: 'Internal server error' });

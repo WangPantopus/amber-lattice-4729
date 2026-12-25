@@ -23,6 +23,7 @@ const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const { syncLocalProfileLocality } = require('../utils/identityProfiles');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { unlinkUsage } = require('../services/usageAnalytics');
 
 // ============================================================
 // Validation schemas
@@ -37,6 +38,7 @@ const updateSettingsSchema = Joi.object({
   show_gig_history: Joi.string().valid('public', 'followers', 'private'),
   show_neighborhood: Joi.string().valid('public', 'followers', 'private'),
   show_home_affiliation: Joi.string().valid('public', 'followers', 'private'),
+  usage_analytics: Joi.boolean(),
 }).min(1);
 
 const createBlockSchema = Joi.object({
@@ -97,6 +99,17 @@ router.patch('/settings', verifyToken, validate(updateSettingsSchema), async (re
     const userId = req.user.id;
     const updates = { ...req.body, updated_at: new Date().toISOString() };
 
+    // Turned off, "Share how I use Pantopus" also lets go of what was linked while it was on. First, so that a failure
+    // leaves the switch as it was instead of saying off over what is still linked.
+    if (req.body.usage_analytics === false) {
+      try {
+        await unlinkUsage(userId);
+      } catch (unlinkErr) {
+        logger.error('Error unlinking usage from the account', { error: unlinkErr.message, userId });
+        return res.status(500).json({ error: 'Failed to update privacy settings' });
+      }
+    }
+
     // Upsert — ensures row exists even if GET wasn't called first
     const { data: settings, error } = await supabaseAdmin
       .from('UserPrivacySettings')
@@ -138,6 +151,11 @@ router.patch('/settings', verifyToken, validate(updateSettingsSchema), async (re
         logger.error('Error syncing local profile locality', { error: localityErr.message, userId });
         return res.status(500).json({ error: 'Failed to update profile area visibility' });
       }
+    }
+
+    // What was reported while the change was being saved.
+    if (req.body.usage_analytics === false) {
+      void unlinkUsage(userId).catch((err) => logger.warn('Late usage stayed linked', { error: err.message, userId }));
     }
 
     await writeIdentityAuditLog({

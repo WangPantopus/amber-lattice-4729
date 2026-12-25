@@ -501,6 +501,8 @@ export interface UserPrivacySettings {
   show_gig_history: ProfileVisibilityLevel;
   show_neighborhood: ProfileVisibilityLevel;
   show_home_affiliation: ProfileVisibilityLevel;
+  /** "Share how I use Pantopus", off unless they turned it on. Absent from an older server: the setting isn't shown then. */
+  usage_analytics?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -514,6 +516,7 @@ export interface UpdatePrivacySettingsPayload {
   show_gig_history?: ProfileVisibilityLevel;
   show_neighborhood?: ProfileVisibilityLevel;
   show_home_affiliation?: ProfileVisibilityLevel;
+  usage_analytics?: boolean;
 }
 
 // ─── UserProfileBlock ───────────────────────────────────────

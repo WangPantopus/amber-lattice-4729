@@ -42,9 +42,10 @@ PRs, screenshots and chat. Preserve unrelated local work.
     Each kind of post has one name in the new Pulse; a new place that names a
     kind uses it. For a person with no home it never opens empty, and it asks
     for their location only on a tap.
-  - **Pulse, made simple:** only step 1 is approved. A writing screen of its own
-    for Posts, a friend's question pinned on top, fewer reactions and changes to
-    Close circle each need the founder's yes.
+  - **Pulse, made simple:** steps 1 and 2 are approved. Post opens on the words
+    as an Update, with the whole form behind "More options" (step 2, December 25).
+    A friend's question pinned on top, fewer reactions and changes to Close circle
+    each need the founder's yes.
   - **Today** has At home | Around you behind the backend's `AROUND_YOU`
     switch.
   - **Chats:** Back from anything a card or a link in a chat opened returns to that chat. Opened from anywhere else, the

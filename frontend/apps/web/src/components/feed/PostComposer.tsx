@@ -25,6 +25,7 @@ import type { SportsComposerMetadata, TopicKey } from '@/constants/feedTopics';
 import { SPORTS_COMPOSER_INLINE_INTENTS, SPORTS_SCOPE_LABELS } from '@/constants/feedTopics';
 import { usePostForm, type PostFormState, type ProfileVisibilityScope } from './composer/usePostForm';
 import IntentSelector, { INTENTS, type IntentDef } from './composer/IntentSelector';
+import ShortPostChoices from './composer/ShortPostChoices';
 import EventFields from './composer/EventFields';
 import SafetyAlertFields from './composer/SafetyAlertFields';
 import DealFields from './composer/DealFields';
@@ -196,6 +197,9 @@ const GLOBAL_AUDIENCE_OPTIONS: Record<PersonalPostAs, Array<{ value: Audience; l
     { value: 'household', label: 'Household', icon: Home },
   ],
 };
+
+/** The kinds that ask for more than words and a picture. */
+const KINDS_WITH_FIELDS = new Set<PostType>(['event', 'alert', 'deal', 'lost_found']);
 
 export interface PostComposerSubmitData {
   clientRequestId?: string;
@@ -381,9 +385,20 @@ export default function PostComposer({
         }
       : undefined
   ));
+  // The new Pulse's Post opens short (Pulse, made simple, step 2): the words, a photo, who sees it and where, as an
+  // Update. "More options" opens the whole form in its place, with everything kept.
+  const [shortSeed] = useState<Partial<PostFormState> | undefined>(() => (
+    studioBar && !isEdit && !quoting && !handoff?.penName ? { ...handoffSeed, expanded: true, selectedIntent: 'local_update' } : undefined
+  ));
+  const [short, setShort] = useState(!!shortSeed);
+  // The person took the place away: the short Post doesn't put it back by itself.
+  const [placeTakenAway, setPlaceTakenAway] = useState(false);
+  // Post was pressed without a place, which people nearby need: the two ways on are offered under the words.
+  const [askWhere, setAskWhere] = useState(false);
+  const [deviceRequest, setDeviceRequest] = useState(0);
   // Its audience is applied once, when the person's identities are in (they set the audience as they load).
   const handoffAudience = useRef(handoffSeed ? handoff?.audience ?? null : null);
-  const { state: f, setField, selectIntent, reset, addMedia, removeMedia, dismissPrecheck } = usePostForm(editSeed ?? quoteSeed ?? handoffSeed);
+  const { state: f, setField, selectIntent, reset, addMedia, removeMedia, dismissPrecheck } = usePostForm(editSeed ?? quoteSeed ?? shortSeed ?? handoffSeed);
   const [savingEdit, setSavingEdit] = useState(false);
   const createCommand = useRef<string | null>(null);
   const [identities, setIdentities] = useState<PostingIdentity[]>([]);
@@ -649,7 +664,7 @@ export default function PostComposer({
     ? 'Share something with your connections…'
     : canUseGlobalAudience && activePostAs === 'home' && selectedAudience === 'neighborhood'
     ? 'Share something with people near your home…'
-    : activeIntent?.placeholder || 'Share something with people near you…';
+    : !(short && f.selectedIntent === 'local_update') && activeIntent?.placeholder || 'Share something with people near you…';
 
   const resetPostAssist = postAssist.reset;
   const resetComposer = useCallback(() => {
@@ -764,6 +779,8 @@ export default function PostComposer({
       if (draft.lostFoundType === 'lost' || draft.lostFoundType === 'found') setField('lostFoundType', draft.lostFoundType);
       if (DRAFT_SAFETY_KINDS.includes(draft.safetyAlertKind)) setField('safetyKind', draft.safetyAlertKind);
       setField('expanded', true);
+      // A draft can carry a title, tags, a date: they show in the whole form.
+      setShort(false);
     } catch {
       // ignore parse errors
     }
@@ -774,8 +791,9 @@ export default function PostComposer({
   }, [f.selectedIntent]);
 
   useEffect(() => {
-    // The edit form lives in its own dialog and never collapses back to the purpose chips; nor does a quote.
-    if (isEdit || quoting) return;
+    // The edit form lives in its own dialog and never collapses back to the purpose chips; nor does a quote, nor the
+    // short Post, which never showed them.
+    if (isEdit || quoting || shortSeed) return;
     const handler = (e: MouseEvent) => {
       const target = e.target as Node;
       // The made-up name's screen opens over the page, outside the composer: it belongs to the composer.
@@ -792,7 +810,7 @@ export default function PostComposer({
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [isEdit, quoting, f.content, setField]);
+  }, [isEdit, quoting, shortSeed, f.content, setField]);
 
   /** Legacy UI used `public`; align with mobile + API (connections only). */
   useEffect(() => {
@@ -943,7 +961,8 @@ export default function PostComposer({
     }
 
     if (requiresExplicitLocation(targetPostAs, targetAudience) && !f.location) {
-      refuse('place', 'Choose a location before posting there.');
+      if (short) setAskWhere(true);
+      refuse('place', short ? undefined : 'Choose a location before posting there.');
       return;
     }
 
@@ -1133,7 +1152,7 @@ export default function PostComposer({
           style={{ borderColor: `${activeIntent.color}30` }}
         >
           {penMode && ownPen && <PostingAsBar name={ownPen.name} avatarUrl={ownPen.avatar_url} />}
-          <div className="flex items-center justify-between px-4 py-2.5" style={{ background: activeIntent.bgLight }}>
+          {!short && <div className="flex items-center justify-between px-4 py-2.5" style={{ background: activeIntent.bgLight }}>
             <div className="flex items-center gap-2">
               <span>{activeIntent.icon}</span>
               <span className="text-sm font-semibold" style={{ color: activeIntent.textColor }}>
@@ -1157,9 +1176,9 @@ export default function PostComposer({
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
-          {canUseGlobalAudience && selectedIdentity && (
+          {canUseGlobalAudience && selectedIdentity && !short && (
             <div className="space-y-3 border-b border-app px-4 py-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-surface-muted px-3 py-2 text-sm">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1272,7 +1291,7 @@ export default function PostComposer({
             </div>
           )}
 
-          {penNameOffered && penMe && (
+          {penNameOffered && penMe && !short && (
             <div className="border-b border-app px-4 py-3">
               <PostAsChoice
                 ownName={ownName}
@@ -1310,8 +1329,8 @@ export default function PostComposer({
                   if (submitError) setSubmitError(null);
                 }}
                 placeholder={contentPlaceholder}
-                rows={3}
-                className="flex-1 resize-none bg-transparent text-sm leading-relaxed text-app outline-none placeholder:text-app-muted"
+                rows={short ? 5 : 3}
+                className={`flex-1 resize-none bg-transparent leading-relaxed text-app outline-none placeholder:text-app-muted ${short ? 'text-base' : 'text-sm'}`}
                 maxLength={5000}
                 spellCheck
                 autoCorrect="on"
@@ -1326,7 +1345,7 @@ export default function PostComposer({
             )}
           </div>
 
-          {!isEdit && !penMode && (
+          {!isEdit && !penMode && !short && (
             <div className="px-4 pb-2">
               <PostAssist
                 assist={postAssist.assist}
@@ -1354,7 +1373,7 @@ export default function PostComposer({
             />
           )}
 
-          {f.selectedIntent && !isEdit && !penMode && (
+          {f.selectedIntent && !isEdit && !penMode && !short && (
             <div className="flex items-center gap-2 px-4 pb-2 text-sm">
               {/* This sets who sees the post on the author's profile; who gets it in the feed is the audience picker below. */}
               <span className="text-xs font-medium text-app-muted">Shown on your profile to:</span>
@@ -1378,7 +1397,7 @@ export default function PostComposer({
             </div>
           )}
 
-          {showPurposePicker && (
+          {showPurposePicker && !short && (
             <div className="px-4 pb-3">
               <p className="mb-2 text-xs font-semibold text-app">
                 {sportsTopicActive && !isNetworkSurface ? 'What kind of sports post?' : 'What is this post for?'}
@@ -1458,7 +1477,7 @@ export default function PostComposer({
             </div>
           )}
 
-          {(TITLE_POST_TYPES.includes(f.selectedIntent || '') || !!editPost?.title) && (
+          {(TITLE_POST_TYPES.includes(f.selectedIntent || '') || !!editPost?.title) && !short && (
             <input
               className="w-full border-b border-app bg-transparent px-4 py-2 text-sm font-semibold text-app outline-none placeholder:text-app-muted"
               placeholder="Title (optional)"
@@ -1510,14 +1529,14 @@ export default function PostComposer({
             />
           )}
           {/* A made-up-name post's edit changes the words only. */}
-          {['service_offer', 'ask_local', 'recommendation'].includes(f.selectedIntent || '') && !(isEdit && isMadeUp(editPost)) && (
+          {['service_offer', 'ask_local', 'recommendation'].includes(f.selectedIntent || '') && !(isEdit && isMadeUp(editPost)) && !short && (
             <ServiceOfferFields
               serviceCategory={f.serviceCategory}
               onServiceCategoryChange={(v) => setField('serviceCategory', v)}
             />
           )}
 
-          <div className="flex items-center gap-2 border-t border-app px-4 py-2">
+          {!short && <div className="flex items-center gap-2 border-t border-app px-4 py-2">
             <span className="text-app-muted">
               <Tag className="h-4 w-4" />
             </span>
@@ -1527,7 +1546,7 @@ export default function PostComposer({
               value={f.tags}
               onChange={(e) => setField('tags', e.target.value)}
             />
-          </div>
+          </div>}
 
           {!isNetworkSurface && !canUseGlobalAudience && !isEdit && !penMode && f.visibility === 'neighborhood' && (
             <div className="flex gap-3 border-t border-app px-4 py-2">
@@ -1570,10 +1589,45 @@ export default function PostComposer({
             />
           )}
 
+          {short && (
+            <ShortPostChoices
+              audience={selectedAudience}
+              audienceLabel={selectedAudienceLabel}
+              audiences={canUseGlobalAudience ? globalAudienceOptions : []}
+              onAudience={(value) => { setSelectedAudience(value); setSubmitError(null); }}
+              kind={activeIntent}
+              kinds={INTENTS.filter((intent) => allowedPostTypes.includes(intent.key))}
+              nameOf={nameOf}
+              onKind={(kind) => {
+                setField('selectedIntent', kind);
+                setSubmitError(null);
+                // These ask for more than words (a date, a phone, what happened): the whole form has the fields.
+                if (KINDS_WITH_FIELDS.has(kind)) setShort(false);
+              }}
+            />
+          )}
+
           <div className="space-y-2 border-t border-app bg-surface-muted/60 px-4 py-3">
             {submitError && (
               <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                 {submitError}
+              </div>
+            )}
+
+            {short && askWhere && needsLocation && !f.location && (
+              <div role="alert" className="rounded-xl border border-app bg-surface px-3 py-3" data-testid="short-post-where">
+                <p className="text-sm font-semibold text-app">Where is this?</p>
+                <p className="mt-0.5 text-[13px] text-app-secondary">People nearby see posts by place.</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setDeviceRequest((n) => n + 1)}
+                    className="min-h-[36px] rounded-full bg-primary-600 px-4 text-[13px] font-semibold text-white hover:bg-primary-700">
+                    Use my location
+                  </button>
+                  <button type="button" onClick={shareWithConnectionsInstead}
+                    className="min-h-[36px] rounded-full border border-app px-4 text-[13px] font-semibold text-app hover:bg-surface-raised">
+                    Only my connections
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1616,7 +1670,7 @@ export default function PostComposer({
               <div className="flex items-center">
                 <PostLocationPicker
                   value={f.location}
-                  onChange={(loc) => setField('location', loc)}
+                  onChange={(loc) => { setField('location', loc); if (!loc) setPlaceTakenAway(true); }}
                   accentColor={activeIntent.color}
                   textColor={activeIntent.textColor}
                   darkTextColor={activeIntent.darkTextColor}
@@ -1700,6 +1754,8 @@ export default function PostComposer({
                     onChange={(loc) => setField('location', loc)}
                     accentColor={activeIntent.color}
                     photoLocation={mediaLocations[0]}
+                    useDevice={short && needsLocation && !placeTakenAway}
+                    deviceRequest={deviceRequest}
                   />
                 )}
 
@@ -1707,17 +1763,28 @@ export default function PostComposer({
                   <span className="text-xs text-amber-700">Pick a location to post there.</span>
                 )}
 
-                <span className="text-[10px] tabular-nums text-app-muted">{f.content.length}/5000</span>
+                {!short && <span className="text-[10px] tabular-nums text-app-muted">{f.content.length}/5000</span>}
               </div>
 
               <div className="ml-auto flex items-center gap-2">
-                <button
-                  onClick={isEdit ? onCancelEdit : onCancel ?? resetComposer}
-                  disabled={isEdit && savingEdit}
-                  className="px-3 py-1.5 text-xs font-medium text-app-muted transition hover:text-app"
-                >
-                  Cancel
-                </button>
+                {short ? (
+                  <button
+                    type="button"
+                    data-testid="short-post-more"
+                    onClick={() => setShort(false)}
+                    className="min-h-[36px] px-2 text-[13px] font-semibold text-app-link hover:underline"
+                  >
+                    More options
+                  </button>
+                ) : (
+                  <button
+                    onClick={isEdit ? onCancelEdit : onCancel ?? resetComposer}
+                    disabled={isEdit && savingEdit}
+                    className="px-3 py-1.5 text-xs font-medium text-app-muted transition hover:text-app"
+                  >
+                    Cancel
+                  </button>
+                )}
                 {isEdit ? (
                   <button
                     onClick={handleSaveEdit}
@@ -1732,10 +1799,11 @@ export default function PostComposer({
                     onClick={() => void handlePost()}
                     data-testid="composerPostButton"
                     disabled={!f.content.trim() || isPosting || placeRefused || penPlaceRefused || postAssist.assist.kind === 'writing'}
-                    className="max-w-full truncate rounded-lg px-4 py-1.5 text-xs font-semibold text-white transition-all hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                    style={{ background: penMode ? '#1e293b' : activeIntent.color }}
+                    className={`max-w-full truncate rounded-lg font-semibold text-white transition-all hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
+                      short ? 'min-h-[44px] bg-primary-600 px-6 text-sm' : 'px-4 py-1.5 text-xs'}`}
+                    style={short ? undefined : { background: penMode ? '#1e293b' : activeIntent.color }}
                   >
-                    {isPosting ? 'Posting…' : postAsLabel ?? activeIntent.cta}
+                    {isPosting ? 'Posting…' : short ? 'Post' : postAsLabel ?? activeIntent.cta}
                   </button>
                 )}
               </div>
