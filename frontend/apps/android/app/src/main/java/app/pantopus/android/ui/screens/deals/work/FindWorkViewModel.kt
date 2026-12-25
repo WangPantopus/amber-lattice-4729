@@ -1,0 +1,139 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals.work
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.DealRole
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.standing
+import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.deals.DealSaved
+import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.handle.TermsProblem
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+data class FindWorkUi(
+    val terms: WorkTerms = WorkTerms(),
+    /** The day the server ends it on when none is chosen. */
+    val untilShown: String? = null,
+    /** A search that runs, or is paused, is changed; null: a new one. */
+    val dealId: String? = null,
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+    /** Refused with a reason that a second try doesn't change. */
+    val refused: String? = null,
+    val busy: Boolean = false,
+    val problems: List<TermsProblem> = emptyList(),
+    val warning: String? = null,
+    /** They have the same search already: the way to it. */
+    val existing: String? = null,
+    /** On, as the server said: its own page. */
+    val openDeal: String? = null,
+) {
+    fun problem(field: String): String? = problems.firstOrNull { it.field == field }?.line
+
+    val until: String? get() = terms.until ?: untilShown
+}
+
+/**
+ * "Find work for me" (09A; docs/product/deal-agent/02-pilot-contract.md, section 9). It opens on the server's own first
+ * terms, or on those of a search that is changed. Nothing looks for anything before "Find matching jobs".
+ */
+@HiltViewModel
+class FindWorkViewModel
+    @Inject
+    constructor(
+        private val deals: DealsRepository,
+        private val switches: DealSwitches,
+        private val saved: SavedStateHandle,
+        network: NetworkMonitor,
+    ) : ViewModel() {
+        private val dealId: String? = saved[DEAL_KEY]
+        private var revision: Int? = null
+        private val saver = DealSaver(deals)
+
+        val online: StateFlow<Boolean> = network.isOnline
+        private val _ui = MutableStateFlow(FindWorkUi(dealId = dealId))
+        val ui: StateFlow<FindWorkUi> = _ui.asStateFlow()
+
+        init {
+            load()
+        }
+
+        fun load(warning: String? = null) {
+            _ui.update { it.copy(loading = true, failed = false) }
+            viewModelScope.launch {
+                val terms: DealTermsDto?
+                var refused: String? = null
+                if (dealId != null) {
+                    val page = (deals.page(dealId) as? NetworkResult.Success)?.data?.takeIf { it.role == DealPageResponse.ROLE_HELPER }
+                    revision = page?.revision
+                    terms = page?.terms
+                } else {
+                    // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet.
+                    val first = deals.preview(DealRole.Helper, DealTermsDto(), asksAge = false)
+                    terms = (first as? NetworkResult.Success)?.data?.terms
+                    refused = (first as? NetworkResult.Failure)?.error?.standing
+                }
+                if (terms == null) switches.refresh()
+                _ui.update { ui ->
+                    val typed = WorkTerms.fromJson(saved[TERMS])
+                    ui.copy(
+                        terms = typed ?: terms?.let { WorkTerms.from(it).copy(until = if (dealId == null) null else it.until) } ?: ui.terms,
+                        untilShown = terms?.until,
+                        loading = false,
+                        failed = terms == null,
+                        refused = refused,
+                        warning = warning,
+                    )
+                }
+            }
+        }
+
+        fun change(terms: WorkTerms) {
+            _ui.update { it.copy(terms = terms, problems = emptyList(), warning = null, existing = null) }
+            saved[TERMS] = terms.toJson()
+        }
+
+        fun find() {
+            val now = _ui.value
+            if (now.busy) return
+            _ui.update { it.copy(busy = true, warning = null, problems = emptyList(), existing = null) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    when (val result = saver.save(DealRole.Helper, now.terms.toDto(), ruleId = dealId, revision = revision)) {
+                        is DealSaved.Done -> {
+                            saved.remove<String>(TERMS)
+                            _ui.update { it.copy(busy = false, openDeal = result.dealId) }
+                        }
+                        is DealSaved.Problems -> _ui.update { it.copy(busy = false, problems = result.list) }
+                        is DealSaved.Exists -> _ui.update { it.copy(busy = false, warning = result.words, existing = result.dealId) }
+                        is DealSaved.Refused -> {
+                            if (result.off) switches.refresh()
+                            _ui.update { it.copy(busy = false, warning = result.words) }
+                            if (result.changed && dealId != null) load(result.words)
+                        }
+                    }
+                }
+            }
+        }
+
+        companion object {
+            const val DEAL_KEY = "dealId"
+            private const val TERMS = "work.terms"
+        }
+    }
