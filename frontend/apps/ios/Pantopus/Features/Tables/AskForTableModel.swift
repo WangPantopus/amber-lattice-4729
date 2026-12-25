@@ -171,7 +171,9 @@ final class AskForTableModel {
     func look() async {
         guard !isBusy, let place else { return }
         let when = plan?.startsAt ?? ISO8601DateFormatter().string(from: at)
-        var ask = TableAskBody(businessId: target.businessId, locationId: place.id, at: when, people: people, planId: plan?.id ?? (isOpen ? nil : given?.planId))
+        // Before their plans are read, the one this was opened from is known all the same.
+        let forPlan = plan?.id ?? (isOpen ? nil : given?.planId)
+        var ask = TableAskBody(businessId: target.businessId, locationId: place.id, at: when, people: people, planId: forPlan)
         isBusy = true
         problem = nil
         defer { isBusy = false }

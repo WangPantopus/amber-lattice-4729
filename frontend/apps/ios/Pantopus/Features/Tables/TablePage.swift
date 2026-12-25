@@ -68,7 +68,8 @@ final class TablePageModel {
             guard mine == reads, busy == nil else { return }
             show(answer.request)
             // The old table is given back already: asking again went through, or stopped halfway. Either way, once more.
-            if let again, again.from == id, answer.request.known?.waits != true, answer.request.known != .taken { await askAgain(again.body) }
+            let isOver = answer.request.known?.waits != true && answer.request.known != .taken
+            if let again, again.from == id, isOver { await askAgain(again.body) }
         } catch {
             guard mine == reads, !Task.isCancelled, !(error is CancellationError) else { return }
             if (error as? StorefrontFailure)?.refusal?.status == 404 { isGone = true } else { couldNotRead = true }
@@ -107,7 +108,8 @@ final class TablePageModel {
     }
 
     func confirmed(_ action: TableActionDTO) {
-        guard busy == nil, !TableMoves.isTooSoon(after: askedAt), let move = faster == nil ? TableMove(action.known) : .letGo else { return }
+        guard busy == nil, !TableMoves.isTooSoon(after: askedAt) else { return }
+        guard let move = faster == nil ? TableMove(action.known) : .letGo else { return }
         Task { await run(move, action) }
     }
 

@@ -72,7 +72,8 @@ struct MailLetter: Hashable {
         let total = MailDates.money(cents: invoice.totalCents ?? 0, currency: invoice.currency)
         if invoice.refundNote != nil, (invoice.refundedCents ?? 0) == 0 { return RefundNote.sent }
         guard refund == .partial || invoice.refundNote != nil else { return "\(refund.label) · \(total)" }
-        return "\(InvoiceRefund.partial.label) · \(MailDates.money(cents: invoice.refundedCents ?? 0, currency: invoice.currency)) of \(total)"
+        let back = MailDates.money(cents: invoice.refundedCents ?? 0, currency: invoice.currency)
+        return "\(InvoiceRefund.partial.label) · \(back) of \(total)"
     }
 
     /// The letter just opened on this page: its trail's Opened step gets the time.
