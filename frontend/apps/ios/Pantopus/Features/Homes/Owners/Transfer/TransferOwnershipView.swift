@@ -193,7 +193,7 @@ public struct TransferOwnershipView: View {
                 parties: viewModel.confirmSheetParties,
                 recipientName: viewModel.recipientEmail,
                 homeAddress: viewModel.homeAddress,
-                coOwnerNames: viewModel.coOwnerNames,
+                coOwnerNames: viewModel.approver,
                 biometryLabel: viewModel.biometryLabel,
                 isAuthenticating: viewModel.sheetPhase == .authenticating,
                 isCard: isCard,

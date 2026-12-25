@@ -65,7 +65,7 @@ struct MemberWorkingHoursSheet: View {
         }
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the week drawn sits beside its hours; no taller than what it holds.
-        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        .presentationSizingPageFittedOnIPad(model.isReadOnly ? [.medium] : [.large], dragIndicator: .visible)
         // While it is being saved it stays, on a phone too: only it says when that failed.
         .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .task { await model.load() }
@@ -114,10 +114,10 @@ struct MemberWorkingHoursSheet: View {
                             + "These are a start: they count once you save them."
                     )
                     .accessibilityIdentifier("memberHoursNeverSet")
-                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    .schedulingSection(.leading, order: -1, isFirst: true)
                 }
                 weekPicture
-                tzChip.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                tzChip.schedulingSection(.trailing, order: 0, spacing: Spacing.s3, isFirst: !model.neverSet)
                 if let exception = model.upcomingException {
                     datedCard(
                         icon: exception.isBlocked ? .ban : .calendarClock,
