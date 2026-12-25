@@ -137,6 +137,7 @@ struct OrderBookShopView: View {
                     .allowsHitTesting(false)
                 TextField("Search food, items, services, or businesses\u{2026}", text: $model.query)
                     .focused($fieldFocused)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .onSubmit { Task { await model.search() } }
                     .font(.system(size: 15))

@@ -59,6 +59,34 @@ data class BookingDto(
     @Json(name = "with_name") val withName: String? = null,
     /** In the answer to cancelling it: what became of its money. */
     @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
+    /** Another time the business suggested (`booking_new_time`; contract 14, section 9). */
+    @Json(name = "new_time") val newTime: BookingNewTimeDto? = null,
+)
+
+/** A new time to take or not, in the server's words. An answer counts only for [startAt]. */
+@JsonClass(generateAdapter = true)
+data class BookingNewTimeDto(
+    /** "Gutter cleaning, new time". */
+    val title: String = "",
+    val line: String = "",
+    val facts: List<String> = emptyList(),
+    /** "If you do nothing, it stays on Thursday." */
+    @Json(name = "nothing_line") val nothingLine: String? = null,
+    @Json(name = "start_at") val startAt: String,
+    val actions: List<BookingNewTimeActionDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BookingNewTimeActionDto(
+    /** `booking_new_time_yes` ("Take Monday") or `booking_new_time_no` ("Keep Thursday"). */
+    val kind: String = "",
+    val label: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class BookingNewTimeAnswer(
+    @Json(name = "start_at") val startAt: String,
+    val accept: Boolean,
 )
 
 /** One attendee on a booking (seats / RSVP). */

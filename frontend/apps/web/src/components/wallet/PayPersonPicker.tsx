@@ -53,7 +53,7 @@ export default function PayPersonPicker({ mode, onClose }: { mode: PayMode; onCl
         <div className="sticky -top-4 z-10 -mt-4 bg-surface pb-2 pt-4">
           <label className="flex items-center gap-2 rounded-xl border border-app-border bg-app-surface-muted px-3 py-2">
             <Search className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
-            <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your connections"
+            <input autoCorrect="off" ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your connections"
               className="min-w-0 flex-1 bg-transparent text-sm text-app-text placeholder:text-app-text-muted focus:outline-none" />
           </label>
         </div>

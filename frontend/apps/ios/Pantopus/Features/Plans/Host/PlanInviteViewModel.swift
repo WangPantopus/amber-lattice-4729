@@ -32,6 +32,8 @@ final class PlanInviteViewModel {
     private(set) var phase: Phase = .loading
     /// People the host can invite, for the search text.
     private(set) var people: [PlanInviteCandidateDTO] = []
+    /// The last search of them couldn't be read.
+    private(set) var peopleProblem: String?
     /// The invitations already sent.
     private(set) var list: PlanInviteListDTO?
     /// Chosen to invite, in the order chosen.
@@ -87,8 +89,12 @@ final class PlanInviteViewModel {
             let found: PlanInvitePeopleResponse = try await api.request(PlansEndpoints.invitePeople(planId: planId, query: text))
             guard text == searchText else { return }
             people = found.people
+            peopleProblem = nil
         } catch {
-            return
+            guard !Task.isCancelled, text == searchText else { return }
+            // The people for the last words aren't these words'.
+            people = []
+            peopleProblem = SearchFailure.words(for: error)
         }
     }
 
@@ -96,6 +102,7 @@ final class PlanInviteViewModel {
         if let sent: PlanInviteListDTO = try? await api.request(PlansEndpoints.invites(planId: planId)) { list = sent }
         if let found: PlanInvitePeopleResponse = try? await api.request(PlansEndpoints.invitePeople(planId: planId, query: searchText)) {
             people = found.people
+            peopleProblem = nil
         }
     }
 

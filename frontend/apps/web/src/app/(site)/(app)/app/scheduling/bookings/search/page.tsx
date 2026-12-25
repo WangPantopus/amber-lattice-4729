@@ -220,6 +220,7 @@ export default function BookingsSearchPage() {
               <path strokeLinecap="round" d="m21 21-4.3-4.3" />
             </svg>
             <input
+              autoCorrect="off"
               value={filters.q}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
               placeholder="Search by name or email"

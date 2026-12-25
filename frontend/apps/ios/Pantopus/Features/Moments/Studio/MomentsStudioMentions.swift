@@ -39,11 +39,9 @@ final class MomentsStudioConnections {
         guard reading == .idle || reading == .failed else { return }
         reading = .reading
         do {
-            let response: RelationshipsListResponse = try await APIClient.shared.request(
-                RelationshipsEndpoints.list(status: "accepted", limit: 200)
-            )
+            let connections = try await RelationshipsEndpoints.allAccepted { try await APIClient.shared.request($0) }
             var seen = Set<String>()
-            people = response.relationships.compactMap { relationship in
+            people = connections.compactMap { relationship in
                 guard let user = relationship.otherUser, seen.insert(user.id).inserted else { return nil }
                 let name = Self.name(user)
                 return name.isEmpty ? nil : MomentsStudioMention(id: user.id, name: name)
@@ -75,7 +73,7 @@ extension MomentsComposerModel {
         guard offersMentions, let at = caption.lastIndex(of: "@") else { return nil }
         if at != caption.startIndex, !caption[caption.index(before: at)].isWhitespace { return nil }
         let query = caption[caption.index(after: at)...]
-        guard query.count <= 30, query.allSatisfy({ $0.isLetter || $0 == " " || $0 == "." || $0 == "'" || $0 == "-" }) else {
+        guard query.count <= 30, query.allSatisfy({ $0.isLetter || $0 == " " || $0 == "." || "'\u{2019}-".contains($0) }) else {
             return nil
         }
         // A name already picked and followed by its space is finished, and so is what comes after it.
@@ -121,12 +119,8 @@ struct MomentsStudioMentionPicker: View {
     private let connections = MomentsStudioConnections.shared
 
     private var matches: [MomentsStudioMention] {
-        let typed = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let found = connections.people.filter { person in
-            let name = person.name.lowercased()
-            return typed.isEmpty || name.hasPrefix(typed) || name.split(separator: " ").contains { $0.hasPrefix(typed) }
-        }
-        return Array(found.prefix(6))
+        let words = SearchWords(query)
+        return Array(connections.people.lazy.filter { words.begin($0.name) }.prefix(6))
     }
 
     private var full: Bool {

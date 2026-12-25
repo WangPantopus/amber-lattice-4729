@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.scheduling.BlockResponse
 import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
+import app.pantopus.android.data.api.models.scheduling.BookingNewTimeAnswer
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPayDto
 import app.pantopus.android.data.api.models.scheduling.BookingReasonRequest
@@ -92,6 +93,7 @@ import app.pantopus.android.data.api.models.scheduling.UpdateSlugRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateWorkflowRequest
 import app.pantopus.android.data.api.models.scheduling.VisitResponse
 import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -674,6 +676,13 @@ interface SchedulingApi {
     /** `GET /api/scheduling/my-bookings`. */
     @GET("api/scheduling/my-bookings")
     suspend fun getMyBookings(): GetBookingsResponse
+
+    /** `POST /api/scheduling/my-bookings/:id/new-time` — takes, or doesn't, the time that was on the screen. */
+    @POST("api/scheduling/my-bookings/{id}/new-time")
+    suspend fun answerNewTime(
+        @Path("id") id: String,
+        @Body body: BookingNewTimeAnswer,
+    ): ResponseBody
 
     /** `POST /api/scheduling/my-bookings/:id/manage` — the same token each time, so it isn't kept. */
     @POST("api/scheduling/my-bookings/{id}/manage")

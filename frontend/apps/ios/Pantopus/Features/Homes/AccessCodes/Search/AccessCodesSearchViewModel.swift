@@ -60,9 +60,9 @@ final class AccessCodesSearchViewModel {
     /// from the searchable text. An empty query yields no results so the
     /// shell renders the recent phase.
     var results: [HomeAccessSecretDTO] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return [] }
-        return corpus.filter { Self.searchableText(for: $0).contains(needle) }
+        let words = SearchWords(query)
+        guard !words.isEmpty else { return [] }
+        return corpus.filter { words.match(Self.searchableText(for: $0)) }
     }
 
     /// Every code, for a search that opens on all of them (a big screen).

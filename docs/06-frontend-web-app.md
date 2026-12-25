@@ -523,16 +523,16 @@ Lightweight zustand-style stores for ephemeral UI state:
 
 | Setting | Value |
 |---------|-------|
-| **Server URL** | `API_BASE_URL` (same-origin on web) |
-| **Auth** | `{ token: authToken }` in handshake |
-| **Transports** | `['websocket', 'polling']` (WebSocket first, polling fallback) |
-| **withCredentials** | `true` (send cookies as fallback auth) |
+| **Server URL** | `API_BASE_URL`, straight to the API; the site's own address when that way is closed (`src/lib/liveConnection.ts`) |
+| **Auth** | Direct: a one-time pass from `POST /api/auth/live-pass`, new for every connection. Through the site: the httpOnly cookie |
+| **Transports** | Direct: `['websocket']`. Through the site: `['polling', 'websocket']` |
+| **Falls back to the site** | At once when a first connection fails, after 5 s without an answer, 15 s after a working one is lost; then for 10 minutes |
 | **Reconnection attempts** | `Infinity` |
-| **Reconnection delay** | 2 s initial, 30 s max (exponential backoff) |
+| **Reconnection delay** | About 0.5 s, then a second or more as an outage lasts, 30 s at most |
 
 ### Token Synchronization
 
-The SocketProvider polls `getAuthToken()` from the API package every 1 second. If the token changes (e.g., after a refresh), the socket disconnects and reconnects with the new token. If the token is cleared (logout), the socket disconnects entirely.
+The SocketProvider listens for session changes in this tab (`onTokenChange`) and in others (the `storage` event). A new session gets a new connection. When the session is cleared (logout), the socket disconnects entirely. The server ends a connection when the sign-in behind it runs out or is revoked; the page then renews the sign-in and connects again.
 
 ### Socket Events Catalog
 

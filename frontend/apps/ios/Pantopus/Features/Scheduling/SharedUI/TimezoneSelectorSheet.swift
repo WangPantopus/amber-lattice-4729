@@ -54,7 +54,7 @@ public struct TimezoneSelectorSheet: View {
             searchField
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.s2) {
-                    if query.isEmpty {
+                    if SearchWords(query).isEmpty {
                         defaultList
                     } else {
                         searchResults
@@ -169,12 +169,7 @@ public struct TimezoneSelectorSheet: View {
     }
 
     private var filteredIdentifiers: [String] {
-        let needle = query.lowercased().replacingOccurrences(of: " ", with: "_")
-        return Array(
-            SchedulingTime.ianaIdentifiers
-                .filter { $0.lowercased().contains(needle) }
-                .prefix(60)
-        )
+        TimeZoneSearch.identifiers(matching: query, first: Self.common)
     }
 
     private var overriddenBanner: some View {

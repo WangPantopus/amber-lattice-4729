@@ -35,14 +35,15 @@ const pool = poolFor(path.join(__dirname, 'wordSearchWorker.js'), {
 /**
  * The rows of one search file that match an FTS5 query. Null when it isn't answered by `until`, when too many searches
  * are already waiting, or when the thread failed: the caller goes on with what it has.
- * @param {{ file: string, files: string[], match: string, limit: number, until: number }} ask  `files`: the live search
- *   files; each worker closes any other it still has open
+ * @param {{ file: string, files: string[], match: string, limit: number, keep: number, query: string, state?: string|null,
+ *   city?: string|null, until: number }} ask  `files`: the live search files; each worker closes any other it still has open.
+ *   `keep`: at most this many of up to `limit` that match, the names nearest to `query` (in this state and town) first
  * @returns {Promise<number[]|null>}
  */
-async function rowIds({ file, files, match, limit, until }) {
+async function rowIds({ file, files, match, limit, keep, query, state, city, until }) {
   const span = tracing.startChildSpan('business_catalog.word_search');
   try {
-    const result = await pool.ask({ file, files, match, limit }, until);
+    const result = await pool.ask({ file, files, match, limit, keep, query, state, city }, until);
     tracing.endSpan(span, result === null);
     return result;
   } catch (err) {

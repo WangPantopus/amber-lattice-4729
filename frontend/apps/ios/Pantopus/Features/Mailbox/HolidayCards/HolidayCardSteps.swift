@@ -238,6 +238,12 @@ struct HolidayCardToStep: View {
                 .foregroundStyle(MailPaper.warningInk)
                 .padding(.horizontal, Spacing.s1)
                 .fixedSize(horizontal: false, vertical: true)
+            Button("Try again") { viewModel.searchAgain() }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(linkInk)
+                .frame(minHeight: 44)
+                .mailWordHighlight()
+                .accessibilityIdentifier("sendCardSearchRetry")
         case let .found(people) where people.isEmpty:
             hint("No one by that name. Check the spelling, or send it to their email.")
         case let .found(people):

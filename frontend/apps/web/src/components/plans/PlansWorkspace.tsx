@@ -345,6 +345,7 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
               {area.showAreaPicker && (
                 <div className="mt-2 space-y-1">
                   <input
+                    autoCorrect="off"
                     className={fieldClass}
                     aria-label="Search area"
                     placeholder="Search city or area"

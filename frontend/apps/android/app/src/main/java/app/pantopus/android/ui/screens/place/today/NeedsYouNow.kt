@@ -39,6 +39,7 @@ import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.components.wordyLabels
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.ideas.TodayIdea
 import app.pantopus.android.ui.theme.PantopusColors
@@ -213,6 +214,7 @@ private fun NeedsYouLeadCard(
                             )
                         }
                     },
+                    wordy = wordyLabels(item.buttons.map { it.label }),
                 )
             }
         }

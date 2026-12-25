@@ -373,7 +373,7 @@ private fun RecipientSearchField(
         },
         singleLine = true,
         // Done ends the edit, which lets the no-match card show.
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         colors = pantopusTextFieldColors(),
         modifier =

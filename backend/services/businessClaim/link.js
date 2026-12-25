@@ -52,11 +52,12 @@ function catalogRefOf(value) {
   return /^[A-Za-z0-9:_-]{3,80}$/.test(id) ? { pantopusId: id } : null;
 }
 
-/** Is this catalog or map place already proved by another business? */
+/** Is this catalog or map place already proved by another business? A deleted one no longer holds it. */
 async function placeLinkedElsewhere(businessUserId, { pantopusId, osmRef }) {
   const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
   const { data, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_user_id')
+    .select('business_user_id, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq(path, pantopusId || osmRef)
     .not('attributes->claim', 'is', null)
     .neq('business_user_id', businessUserId)
@@ -170,7 +171,8 @@ async function unlinkRecord(businessUserId, recordId) {
 async function lostPlaceRace(businessUserId, { pantopusId, osmRef }, mine) {
   const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
   const { data, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_user_id, attributes')
+    .select('business_user_id, attributes, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq(path, pantopusId || osmRef)
     .not('attributes->claim', 'is', null)
     .neq('business_user_id', businessUserId);

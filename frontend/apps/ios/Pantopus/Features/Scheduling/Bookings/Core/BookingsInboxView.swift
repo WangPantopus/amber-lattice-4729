@@ -233,10 +233,11 @@ struct BookingsInboxView: View {
         HStack(spacing: Spacing.s2) {
             Icon(.search, size: 15, color: Theme.Color.appTextMuted)
                 .allowsHitTesting(false)
-            TextField("Search by name", text: text)
+            TextField("Search by name or email", text: text)
                 .font(Theme.Font.small)
                 .focused($searchFocused)
                 .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Task { await viewModel.submitSearch() } }
                 .accessibilityIdentifier("scheduling.bookingsInbox.search")

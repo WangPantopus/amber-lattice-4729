@@ -100,6 +100,7 @@ function LinkMailDrawer({
         {/* Search */}
         <div className="px-3 py-2 border-b border-app-border-subtle flex-shrink-0">
           <input
+            autoCorrect="off"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

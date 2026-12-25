@@ -255,7 +255,8 @@ private fun HomeTaskGigField(
         onValueChange = onChange,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().testTag("homeTaskGig.$tag").semantics { contentDescription = label },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        // An address is searched as typed: the keyboard makes "we" of "SE".
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = tag != "address", keyboardType = keyboard, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
     )
 }

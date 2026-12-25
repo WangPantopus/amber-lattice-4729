@@ -291,8 +291,9 @@ async function listedToEat(where, now, enough, ours, until) {
 }
 
 /** Leaves out the listed places that are one of these businesses: the same name in the same spot, or claimed by one. */
-function besides(spoken, claimed) {
-  return (places) => places.filter((place) => !claimed.has(osmListingIdFromRef(place.place_id))
+function besides(spoken, { claimed, waiting }) {
+  const theirs = (id) => claimed.has(id) && !waiting?.has(id);
+  return (places) => places.filter((place) => !theirs(osmListingIdFromRef(place.place_id))
     && !spoken.some((one) => metersApart(one.center, { lat: place.latitude, lng: place.longitude }) < SAME_PLACE_M && namesAgree(one.name, place.name)));
 }
 
@@ -308,7 +309,7 @@ function besides(spoken, claimed) {
 async function toEat({ user, where, now, opens = null, shown = [], until }) {
   const enough = shown.length + 2;
   const [{ ideas: businesses, spoken }, ex] = await Promise.all([foodBusinesses(user, where, now, opens, enough), exclusions.current()]);
-  const { age, places, fitting, unread } = await listedToEat(where, now, enough, besides(spoken, ex.claimed), until).catch((err) => {
+  const { age, places, fitting, unread } = await listedToEat(where, now, enough, besides(spoken, ex), until).catch((err) => {
     if (!businesses.length) throw err;
     return { age: { day: null }, places: [], fitting: [], unread: true };
   });

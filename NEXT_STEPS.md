@@ -1466,6 +1466,18 @@ You asked whether we hold every US business and what is broken on the server sid
 - **Not built, for you to choose:** SKU and barcode, a count per size or color, a count per location, tax per item or per location. Most need a new table.
 - **Left as they are:** "Open now" finds only listings whose hours we have (about 3%). A search for a plumber or another trade that works from home finds it only when the middle of its ZIP is in view. Item search knows a business's main location only. A register connected again doubles two items that have the same name.
 
+## Search, checked everywhere (added December 24)
+
+*Finished: [see it](docs/next-steps/done.md#search-checked-everywhere-added-december-24).*
+
+You asked on December 24 that every search work as designed and be simple: an address, a person, a post, a business, a task, a plan, your mail, your home. It is on by itself, with no switch. It needs one database migration, `20261224121500_search_words`.
+
+- [ ] **Yours, on real phones:** type an address on the Pulse map, press Search, and see the map go there. Then type a name with an apostrophe (O'Brien, Joe's) in Mail and in Messages.
+- Not checked here: Google's and Apple's real maps on phones, and the address service with a real key on our own server (a stand-in answered with rows like the real ones).
+- Left as they are: words from inside a message are found only in the order they were written ("faucet part", not "part faucet"); people and names in Messages are found either way.
+- Tasks and the Marketplace match every word but don't forgive typing mistakes, as people and businesses do. A business inbox searches only the conversations it has loaded, and says so.
+- Two more, both in features that are off for now: on the phones the Marketplace searches when you press Search, not as you type; and the Tasks search box offers "areas", which it can't look up.
+
 ## Upgrades due (added December 21)
 
 - [ ] **Next.js 16 for the website**, before January 31, when security fixes for version 15 end. A session has been on this since December 21.

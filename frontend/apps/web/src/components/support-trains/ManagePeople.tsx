@@ -74,6 +74,7 @@ function PersonPicker({
       onSubmit={submit}
     >
       <input
+        autoCorrect="off"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search your connections"

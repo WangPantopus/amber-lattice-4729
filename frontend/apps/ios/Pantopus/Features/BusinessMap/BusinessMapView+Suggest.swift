@@ -56,7 +56,7 @@ extension BusinessMapView {
                 room: suggestRoom,
                 onPickItem: pickSuggestion,
                 onPickRecent: pickRecent,
-                onSubmit: search
+                onSubmit: searchTyped
             )
             .padding(.top, Self.suggestTop)
             .transition(.opacity)
@@ -95,16 +95,19 @@ extension BusinessMapView {
     }
 
     func pickSuggestion(_ item: BusinessMapSuggestItem) {
-        suggest.close()
-        Keyboard.close()
         switch item {
         case let .localPlace(place):
             Task {
-                guard let coord = await suggest.resolve(place.completion) else { return }
+                guard let coord = await suggest.find(place) else { return }
+                suggest.close()
+                Keyboard.close()
                 let full = place.subtitle.isEmpty ? place.title : "\(place.title), \(place.subtitle)"
                 locateAddress(label: full, shortLabel: place.title, coordinate: coord, isAddress: place.isAddress)
             }
         case let .remote(s):
+            suggest.forgetFind()
+            suggest.close()
+            Keyboard.close()
             pickRemoteSuggestion(s)
         }
     }
@@ -177,6 +180,7 @@ extension BusinessMapView {
     }
 
     func pickRecent(_ item: BusinessMapRecentSearch) {
+        suggest.forgetFind()
         suggest.close()
         Keyboard.close()
         if item.kind == "address" || item.kind == "place", let lat = item.latitude, let lng = item.longitude {
@@ -208,7 +212,32 @@ extension BusinessMapView {
         if height == .full { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
+    /// Return: on words that name a place the map goes there, as on a tap on its row; on any other the businesses are
+    /// searched.
+    func submit() {
+        let words = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !list.findsItems else { return search() }
+        Task {
+            let named = await suggest.place(named: words)
+            // The person typed on meanwhile, or cleared the box.
+            guard words == list.text.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            if let named {
+                pickSuggestion(.localPlace(named))
+            } else if TypedPlace(words).isAddressOrZip {
+                suggest.saysNotFound()
+            } else {
+                search()
+            }
+        }
+    }
+
+    /// "Search for …" under the suggestions: an address is somewhere to go here too.
+    private func searchTyped() {
+        if TypedPlace(list.text).isAddressOrZip { submit() } else { search() }
+    }
+
     func search() {
+        suggest.forgetFind()
         suggest.close()
         widenedTo = nil
         Keyboard.close()
@@ -223,6 +252,7 @@ extension BusinessMapView {
     }
 
     func clearSearch() {
+        suggest.forgetFind()
         suggest.close()
         list.clearSearch(in: map.box)
         map.show(search: nil)

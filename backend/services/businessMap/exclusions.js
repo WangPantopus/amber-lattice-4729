@@ -3,7 +3,8 @@
 // The listings the business map leaves out or corrects beyond the catalog's own rules (CONTRACT.md §4, §8;
 // business-catalog-v2 Step 2):
 //   - claimed: a Pantopus business holds the listing's id (attributes.catalog_ids.pantopus_id, after a claim); its own
-//     marker stands for it.
+//     marker stands for it. While that business has no marker (a draft, an unpublished page, no point yet) the listing stays,
+//     unless the business keeps an address private (`waiting`). A deleted business claims nothing any more.
 //   - suppressed: an admin accepted a report of kind closed, not_a_business, duplicate or remove_my_listing, or a
 //     Pantopus home is at the address of a storefront pinned from a public permit, a suggestion or a correction (./homesAt.js).
 //   - overrides: an admin accepted a wrong_place report with corrected fields or saved a direct listing override.
@@ -21,6 +22,9 @@ const { shapeSubmission } = require('./submissions');
 const { listingsAtHomes } = require('./homesAt');
 
 const TTL_MS = 60 * 1000;
+const RETRY_MS = 5 * 1000;
+// A copy this old, on a server nobody asked for a while, is waited for like the first.
+const MOST_OLD_MS = 10 * 60 * 1000;
 const HIDING_KINDS = ['closed', 'not_a_business', 'duplicate', 'remove_my_listing'];
 const PAGE = 1000;
 const OVERRIDE_SELECT = [
@@ -37,10 +41,13 @@ const SUBMISSION_SELECT = [
 ].join(', ');
 
 // { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
-//   suppressed: Set(id), twice: Set(id) (suppressed only as another row's double), overrides: Map(id → Override), submissions: Map(id → Submission),
+//   waiting: Set(id) (claimed, with no marker of the business to stand for it), suppressed: Set(id), twice: Set(id) (suppressed only as another row's double), overrides: Map(id → Override), submissions: Map(id → Submission),
 //   where: Map(id → { geohash6, group, pinnable }), taken: [{ name, street, lat, lng }] }
 let state = null;
 let loading = null;
+// Raised by invalidate(): what was read before it is no longer enough, and stays only for when the next read fails.
+let generation = 0;
+let failedAt = 0;
 let syncSubscribed = false;
 
 async function readAll(build) {
@@ -124,17 +131,8 @@ async function readApprovedSubmissions(supabaseAdmin) {
 async function load() {
   // eslint-disable-next-line global-require
   const supabaseAdmin = require('../../config/supabaseAdmin');
-  const [claims, osmClaims, reports, overrideRows, submissionRows] = await Promise.all([
-    readAll(() => supabaseAdmin.from('BusinessProfile')
-      .select('business_user_id, pantopus_id:attributes->catalog_ids->>pantopus_id')
-      .not('attributes->catalog_ids->>pantopus_id', 'is', null)
-      .not('attributes->claim', 'is', null)
-      .order('business_user_id')),
-    readAll(() => supabaseAdmin.from('BusinessProfile')
-      .select('business_user_id, osm_ref:attributes->catalog_ids->>osm_ref')
-      .not('attributes->catalog_ids->>osm_ref', 'is', null)
-      .not('attributes->claim', 'is', null)
-      .order('business_user_id')),
+  const [allClaims, reports, overrideRows, submissionRows] = await Promise.all([
+    readAll(() => supabaseAdmin.rpc('business_map_claims')),
     readAll(() => supabaseAdmin.from('BusinessListingReport')
       .select('pantopus_id, kind')
       .eq('status', 'accepted')
@@ -143,6 +141,11 @@ async function load() {
     readOverrides(supabaseAdmin),
     readApprovedSubmissions(supabaseAdmin),
   ]);
+  // A deleted business holds nothing, but an address it kept private stays private.
+  // Of two that hold one listing, the one that is on the map stands for it.
+  const kept = allClaims.filter((c) => c.live || c.address_private).sort((a, b) => Number(b.on_map) - Number(a.on_map));
+  const claims = kept.filter((c) => c.pantopus_id);
+  const osmClaims = kept.filter((c) => c.osm_ref);
   const atHomes = await listingsAtHomes([...submissionRows, ...overrideRows.map((o) => ({
     pantopus_id: o.pantopus_id, street: o.override_street, state: o.override_state, zipcode: o.override_zipcode,
   }))]);
@@ -155,12 +158,18 @@ async function load() {
   const resolved = await catalog.resolveIds(rawIds);
   const idOf = (raw) => resolved.get(raw)?.id || raw;
   const claimed = new Map();
-  for (const c of claims) if (c.pantopus_id && !claimed.has(idOf(c.pantopus_id))) claimed.set(idOf(c.pantopus_id), c.business_user_id);
+  const waiting = new Set();
+  const claim = (id, c) => {
+    if (claimed.has(id)) return;
+    claimed.set(id, c.business_user_id);
+    if (!c.on_map && !c.address_private) waiting.add(id);
+  };
+  for (const c of claims) claim(idOf(c.pantopus_id), c);
   const byBusiness = new Map([...claimed].map(([id, business]) => [business, id]));
   for (const c of osmClaims) {
     const osmId = osmRefToListingId(c.osm_ref);
     if (!osmId) continue;
-    if (!claimed.has(osmId)) claimed.set(osmId, c.business_user_id);
+    claim(osmId, c);
     if (!byBusiness.has(c.business_user_id)) byBusiness.set(c.business_user_id, osmId);
   }
   const suppressed = new Set([...reports.map((r) => r.pantopus_id), ...atHomes].map(idOf));
@@ -189,7 +198,7 @@ async function load() {
   for (const [id, place] of submissions) {
     if (suppressed.has(id) || claimed.has(id) || overrides.has(id)) taken.push({ id, name: place.name, street: place.street, lat: place.lat, lng: place.lng });
   }
-  const says = { claimed, byBusiness, suppressed, twice, overrides, submissions, where, taken };
+  const says = { claimed, byBusiness, waiting, suppressed, twice, overrides, submissions, where, taken };
   return { version: versionOf(says), at: Date.now(), release: catalog.status().release, ...says };
 }
 
@@ -222,15 +231,13 @@ function ensureSyncListener() {
   }
 }
 
-/** The current exclusions & overrides (read again after a minute, on notify, or when the catalog file changed). */
-async function current() {
-  ensureSyncListener();
-  const release = catalog.status().release;
-  if (state && Date.now() - state.at < TTL_MS && state.release === release) return state;
+function reload() {
   if (!loading) {
+    const asked = generation;
     loading = load()
-      .then((next) => { state = next; return next; })
+      .then((next) => { state = { ...next, generation: asked }; failedAt = 0; return state; })
       .catch((err) => {
+        failedAt = Date.now();
         logger.warn('business_map.exclusions_failed', { error: err.message });
         // Keep what was known; with nothing known yet, fail rather than show a listing a report took down.
         if (state) return state;
@@ -241,15 +248,34 @@ async function current() {
   return loading;
 }
 
+/**
+ * The current exclusions & overrides. A copy a few minutes old is answered at once while the next one is read; only the first
+ * read, a change somebody just made (invalidate), a new catalog file and a copy older than that are waited for.
+ */
+async function current() {
+  ensureSyncListener();
+  const release = catalog.status().release;
+  const usable = () => state && state.generation === generation && state.release === release;
+  if (usable() && Date.now() - state.at < MOST_OLD_MS) {
+    if (Date.now() - state.at >= TTL_MS && Date.now() - failedAt >= RETRY_MS) reload().catch(() => {});
+    return state;
+  }
+  // The database didn't answer a moment ago: what was known then, without making every request wait for it again.
+  if (state && Date.now() - failedAt < RETRY_MS) return state;
+  const read = await reload();
+  // A read that began before the change doesn't have it.
+  return usable() || Date.now() - failedAt < RETRY_MS ? state || read : reload();
+}
+
 /** Forget the exclusions snapshot and evict affected L1 caches (claim, accepted report, override or catalog swap). */
 function invalidate(pantopusId = null) {
-  state = null;
+  generation += 1;
   cache.invalidateCard(pantopusId);
   cache.clearMapCaches();
 }
 
-/** Is this live id hidden from the map's listings (claimed or suppressed)? */
-const hides = (ex, id) => Boolean(ex?.claimed?.has(id) || ex?.suppressed?.has(id));
+/** Is this live id hidden from the map's listings (its business's own marker stands for it, or it is suppressed)? */
+const hides = (ex, id) => Boolean((ex?.claimed?.has(id) && !ex.waiting?.has(id)) || ex?.suppressed?.has(id));
 
 /**
  * Spatial index of active non-hidden overrides with coordinates, grouped by geohash-5 prefix.
