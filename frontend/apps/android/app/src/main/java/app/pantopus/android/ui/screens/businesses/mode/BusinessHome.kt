@@ -59,6 +59,8 @@ data class BusinessHomeRoutes(
     val onOpenPayouts: () -> Unit,
     /** The order whose customer asks for the money back, in its queue. */
     val onOpenOrder: (orderId: String?) -> Unit = {},
+    /** Tables asked for: the one there is, or the list. */
+    val onOpenTables: (requestId: String?) -> Unit = {},
 )
 
 /** The sheet a Home button opened. */
@@ -160,6 +162,9 @@ private fun waitingLines(
         waiting.refunds?.let { asks ->
             BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.refunds") { routes.onOpenOrder(asks.orderId) }
                 .takeIf { BusinessSub.Orders in shown }
+        },
+        waiting.tables?.let { asks ->
+            BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.tables") { routes.onOpenTables(asks.requestId) }
         },
         BusinessWaitingLine(
             text = if (waiting.bookings == 1) "1 booking request" else "${waiting.bookings} booking requests",

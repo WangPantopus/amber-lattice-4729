@@ -62,6 +62,9 @@ import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_NO
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_YES
+import app.pantopus.android.ui.screens.tables.AskFirst
+import app.pantopus.android.ui.screens.tables.TableQuestion
+import app.pantopus.android.ui.screens.tables.letGoQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -97,6 +100,8 @@ data class TellAsk(
 class NeedsPlanWays(
     val onTell: (TellAsk) -> Unit,
     val onChange: (planId: String, startsAt: String?, place: Boolean) -> Unit,
+    /** "Ask somewhere else": where businesses are found. */
+    val onElsewhere: () -> Unit,
 )
 
 /** Today and the page behind "2 more" share one [NeedsNow]. */
@@ -124,6 +129,7 @@ class NeedsYouActions internal constructor(
     private val onOpenLink: (String) -> Unit,
     private val onPickupDays: () -> Unit,
     private val plan: NeedsPlanWays,
+    private val onAskLetGo: (TableQuestion) -> Unit,
     private val onAskCantCome: (AINeedsTodayItemDto, AINeedsActionDto) -> Unit,
 ) {
     /** The buttons this build knows; one it doesn't is left out. */
@@ -154,6 +160,8 @@ class NeedsYouActions internal constructor(
             WEEK_NOT_NOW -> action.weekId != null
             NEW_TIME_YES, NEW_TIME_NO -> action.bookingId != null && action.startAt != null
             PLAN_TELL, PLAN_CHANGE -> action.planId != null
+            TABLE_TAKE, TABLE_LET_GO -> action.requestId != null
+            TABLE_ELSEWHERE -> true
             else -> false
         }
 
@@ -171,6 +179,13 @@ class NeedsYouActions internal constructor(
             NEW_TIME_YES, NEW_TIME_NO -> needs.answerNewTime(item, action, accept = action.kind == NEW_TIME_YES)
             PLAN_TELL -> plan.onTell(TellAsk(action.planId.orEmpty(), action.about ?: "weather", action.requestId))
             PLAN_CHANGE -> plan.onChange(action.planId.orEmpty(), action.startsAt, action.place)
+            TABLE_TAKE -> needs.moveTable(item, action)
+            // It can't be taken back, so it asks once, as the table's own page does.
+            TABLE_LET_GO -> onAskLetGo(letGoQuestion(offered = action.label != "Let it go") { needs.moveTable(item, action) })
+            TABLE_ELSEWHERE -> {
+                needs.wantTable(action)
+                plan.onElsewhere()
+            }
         }
     }
 
@@ -187,7 +202,10 @@ class NeedsYouActions internal constructor(
         const val WEEK_NOT_NOW = "week_not_now"
         const val PLAN_TELL = "plan_tell_open"
         const val PLAN_CHANGE = "plan_change"
-        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO)
+        const val TABLE_TAKE = "table_take"
+        const val TABLE_LET_GO = "table_let_go"
+        const val TABLE_ELSEWHERE = "table_elsewhere"
+        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO, TABLE_TAKE, TABLE_LET_GO)
     }
 }
 
@@ -235,8 +253,12 @@ fun rememberNeedsYouActions(
             },
         )
     }
+    var letsGo by remember { mutableStateOf<TableQuestion?>(null) }
+    letsGo?.let { AskFirst(it, onClose = { letsGo = null }) }
     return remember(needs, undoMillis, onOpenLink, onPickupDays, plan) {
-        NeedsYouActions(needs, undoMillis, onOpenLink, onPickupDays, plan) { item, action -> cantCome = item to action }
+        NeedsYouActions(needs, undoMillis, onOpenLink, onPickupDays, plan, onAskLetGo = { letsGo = it }) { item, action ->
+            cantCome = item to action
+        }
     }
 }
 
@@ -367,14 +389,16 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "mail" -> PantopusIcon.Mail
         "pickup_tomorrow", "home_ask_back" -> PantopusIcon.Trash2
         "your_week" -> PantopusIcon.CalendarDays
+        "table_answer", "table_no", "table_lost" -> PantopusIcon.Utensils
+        "table_request" -> PantopusIcon.Store
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }
 
 internal fun needsNowTone(type: String): CareTone =
     when (type) {
-        "business_orders", "refund_asked" -> CareTone.Business
-        "order_ready", "order_help" -> CareTone.Amber
+        "business_orders", "refund_asked", "table_request" -> CareTone.Business
+        "order_ready", "order_help", "table_lost" -> CareTone.Amber
         "pickup_tomorrow", "home_ask_back" -> CareTone.Home
         else -> CareTone.Sky
     }

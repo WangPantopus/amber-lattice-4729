@@ -72,6 +72,9 @@ data class AINeedsActionDto(
     /** With `plan_change`: the time to fill in, or its list of places. */
     @Json(name = "starts_at") val startsAt: String? = null,
     val place: Boolean = false,
+    /** With `table_elsewhere`: what to ask another café for. */
+    val at: String? = null,
+    val people: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)

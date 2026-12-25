@@ -100,18 +100,24 @@ fun rememberTakenCareHost(
     val host = remember(nav, gate) { TakenCareHost(on, takingCare, simplerTodayRoutes(nav), takenCareRoutes(nav)) }
     LaunchedEffect(menuOpen, host.on) { if (menuOpen && host.on) gate.menuOpened() }
     if (host.on) EverythingPausedQuestion(gate)
+    LetTheTableGoQuestion(gate)
     return host
 }
 
-private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
+internal fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
 /**
  * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were
  * tapped on, so Back returns there; the app's own way for these links, made for notifications, moves to another tab.
  */
-private fun NavHostController.openLink(link: String) {
+internal fun NavHostController.openLink(link: String) {
     val to = DeepLinkRouter.resolveString(link)
-    val route = if (to == DeepLinkRouter.Destination.YourWeek) TakenCarePages.WEEK else to.planRoute() ?: takenCareLinkRoute(to)
+    val route =
+        when (to) {
+            DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
+            is DeepLinkRouter.Destination.Table -> TablePages.table(to.requestId)
+            else -> to.planRoute() ?: takenCareLinkRoute(to)
+        }
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
 
@@ -136,10 +142,11 @@ private fun takenCareRoutes(nav: NavHostController) =
     )
 
 /** What a plan's buttons open from Needs you: the sheet that tells its group, and its own change screen, filled in. */
-private fun NavHostController.planWays() =
+internal fun NavHostController.planWays() =
     NeedsPlanWays(
         onTell = { tell -> openOnce(TakenCarePages.tell(tell.planId, tell.about, tell.requestId)) },
         onChange = { id, startsAt, place -> openOnce(PlansRoutes.change(id, startsAt, place)) },
+        onElsewhere = { openOnce(TablePages.ELSEWHERE) },
     )
 
 private fun simplerTodayRoutes(nav: NavHostController) =

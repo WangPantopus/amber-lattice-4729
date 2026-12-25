@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.root
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -8,7 +9,10 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.ai.AITakenCareRepository
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.data.api.models.tables.TableActionDto
+import app.pantopus.android.data.api.models.tables.TableQuestionDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.PausedAsk
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.screens.place.today.NeedsNow
@@ -36,12 +40,38 @@ class TakenCareGateViewModel
         private val needs: NeedsNow,
         private val repo: AITakenCareRepository,
         private val pausedAsk: PausedAsk,
+        private val tables: TableRequestsRepository,
     ) : ViewModel() {
         val on: StateFlow<Boolean> = feature.on
 
         /** What Pantopus takes care of, as Needs you's last answer said it. */
         val takingCare: StateFlow<AITakingCareLineDto?> =
             needs.state.map { it.takingCare }.stateIn(viewModelScope, SharingStarted.Eagerly, needs.state.value.takingCare)
+
+        /** "Let the table go too?", after a plan with a table moved or was canceled. */
+        val tableQuestion: StateFlow<TableQuestionDto?> = tables.question
+
+        private val _tableProblem = MutableStateFlow<String?>(null)
+
+        /** Letting it go didn't get through: the question stays and says so. */
+        val tableProblem: StateFlow<String?> = _tableProblem.asStateFlow()
+        private var lettingGo = false
+
+        fun keepTable() {
+            _tableProblem.value = null
+            tables.questionAnswered()
+        }
+
+        fun letTableGo(action: TableActionDto) {
+            val id = action.requestId ?: return keepTable()
+            if (lettingGo) return
+            lettingGo = true
+            viewModelScope.launch {
+                val moved = tables.move(id, action.kind)
+                lettingGo = false
+                if (moved.problem == null) keepTable() else _tableProblem.value = moved.problem
+            }
+        }
 
         /** Something was turned on while everything is paused. */
         val asksToResume: StateFlow<Boolean> = pausedAsk.open
@@ -87,5 +117,24 @@ internal fun EverythingPausedQuestion(gate: TakenCareGateViewModel) {
         ),
         onYes = gate::resumeEverything,
         onNo = gate::notNow,
+    )
+}
+
+/** Pantopus never lets a table go by itself: closing the question keeps it. */
+@Composable
+internal fun LetTheTableGoQuestion(gate: TakenCareGateViewModel) {
+    val question by gate.tableQuestion.collectAsStateWithLifecycle()
+    val problem by gate.tableProblem.collectAsStateWithLifecycle()
+    val asked = question ?: return
+    val go = asked.actions.firstOrNull { TableRequestsRepository.isMove(it.kind) }
+    if (go == null) {
+        LaunchedEffect(asked) { gate.keepTable() }
+        return
+    }
+    val keep = asked.actions.firstOrNull { it.kind == "keep" }?.label ?: "Keep it"
+    CareQuestion(
+        AICareConfirmDto(asked.title, problem ?: asked.line, go.label, keep),
+        onYes = { gate.letTableGo(go) },
+        onNo = gate::keepTable,
     )
 }

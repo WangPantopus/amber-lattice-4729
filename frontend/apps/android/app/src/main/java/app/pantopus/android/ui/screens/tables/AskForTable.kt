@@ -142,8 +142,9 @@ private fun When(
 ) = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     if (ui.plans.isNotEmpty()) {
         Labeled("What is it for?") {
+            val theirs = ui.plans.map { PlanChoice(it.id, listOfNotNull(it.title, it.whenWords()).joinToString(" · ")) }
             PlanChoiceGroup(
-                choices = ui.plans.map { PlanChoice(it.id, listOfNotNull(it.title, it.whenWords()).joinToString(" · ")) } + PlanChoice(OTHER, "Another day or time"),
+                choices = theirs + PlanChoice(OTHER, "Another day or time"),
                 isSelected = { it.id == (ui.plan?.id ?: OTHER) },
                 onSelect = { choice -> viewModel.forPlan(ui.plans.firstOrNull { it.id == choice.id }) },
             )
@@ -192,7 +193,8 @@ private fun DayAndTime(
             enabled = !ui.busy,
         )
         // On the chosen day: two places can change their clocks at different times.
-        val here = (ui.at ?: LocalDateTime.now()).let { it.atZone(zone).toOffsetDateTime().offset == it.atZone(ZoneId.systemDefault()).toOffsetDateTime().offset }
+        val then = ui.at ?: LocalDateTime.now()
+        val here = then.atZone(zone).offset == then.atZone(ZoneId.systemDefault()).offset
         if (!here) Text("The time at ${ui.place?.name.orEmpty()}.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
     }
     if (picks) {
@@ -211,7 +213,11 @@ private fun DayAndTime(
 private fun People(
     count: Int,
     onCount: (Int) -> Unit,
-) = Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+) = Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
     Text(
         "How many people, with you?",
         fontSize = 15.sp,

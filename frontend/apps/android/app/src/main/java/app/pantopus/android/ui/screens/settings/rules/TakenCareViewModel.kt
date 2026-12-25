@@ -17,6 +17,7 @@ import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.store.Stored
+import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
@@ -46,6 +47,9 @@ private const val UNSURE = "We couldn't tell if that went through."
 /** Opens the sheet that tells a plan's group; nothing is sent before the tap there. */
 internal const val TELL_GROUP = "plan_tell_open"
 
+/** Letting a held table go can't be taken back: it asks once. */
+internal const val TABLE_LET_GO = "table_let_go"
+
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
 internal val AICareControlDto.isKnown: Boolean
     get() =
@@ -53,6 +57,7 @@ internal val AICareControlDto.isKnown: Boolean
             "open" -> link?.let(DeepLinkRouter::canRoute) == true
             "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
             TELL_GROUP -> planId != null || id != null
+            "table_withdraw", TABLE_LET_GO -> id != null
             else -> false
         }
 
@@ -81,6 +86,7 @@ class TakenCareViewModel
         private val feature: TakenCareFeature,
         private val chatItems: ChatItemRepository,
         private val orders: StorefrontOrdersRepository,
+        private val tables: TableRequestsRepository,
         network: NetworkMonitor,
         savedState: SavedStateHandle,
     ) : ViewModel() {
@@ -160,6 +166,7 @@ class TakenCareViewModel
             val id = control.id ?: return
             if (_work.value.control != null) return
             _work.update { it.copy(control = workKey(row, control)) }
+            if (TableRequestsRepository.isMove(control.kind)) return moveTable(id, control.kind)
             viewModelScope.launch {
                 val result =
                     when (control.kind) {
@@ -185,6 +192,24 @@ class TakenCareViewModel
                 if (error != null && error != NetworkError.NotFound) {
                     val otherwise = if (control.kind == TAKE_BACK_REFUND) UNSURE else NOT_SAVED
                     say(error.message.takeIf { (error.code ?: 0) in REFUSALS && it.isNotBlank() } ?: otherwise, ToastKind.Error)
+                }
+                readNow(force = true)
+                _work.update { it.copy(control = null) }
+            }
+        }
+
+        private fun moveTable(
+            id: String,
+            kind: String,
+        ) {
+            viewModelScope.launch {
+                val moved = tables.move(id, kind)
+                val problem = moved.problem
+                if (problem == null) {
+                    repo.sayOnTheList(moved.request?.title ?: "Taken back")
+                    if (thingId != null) _gone.value = true
+                } else {
+                    say(problem, ToastKind.Error)
                 }
                 readNow(force = true)
                 _work.update { it.copy(control = null) }

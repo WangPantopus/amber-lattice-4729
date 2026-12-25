@@ -133,6 +133,7 @@ import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
+import app.pantopus.android.ui.screens.tables.AskForTable
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -374,6 +375,10 @@ fun BusinessProfileScreen(
                         onRetryReviews = viewModel::retryReviews,
                         onDockHeightChanged = { dockHeightPx = it },
                         upcomingPlans = upcomingPlans,
+                        askForTable =
+                            onOpenTable?.takeUnless { current.content.viewerOnTeam }?.let { open ->
+                                { AskForTable(current.content.businessId, current.content.header.displayName, onAsked = open) }
+                            },
                         onOpenPlan = onOpenPlan,
                         onAskForQuote =
                             { serviceId: String? ->
@@ -692,6 +697,8 @@ internal fun BusinessProfileLoadedFrame(
     onDockHeightChanged: (Int) -> Unit = {},
     // The business's upcoming plans (B6); the owner preview has none, so its page is unchanged.
     upcomingPlans: List<PlanDto> = emptyList(),
+    // "Ask for a table", where this person may ask; the owner preview has none.
+    askForTable: (@Composable () -> Unit)? = null,
     onOpenPlan: (String) -> Unit = {},
     // "Ask for a quote" (Wave C), about a service by its id or in general; null leaves the page as it was.
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
@@ -759,6 +766,7 @@ internal fun BusinessProfileLoadedFrame(
                     onReport = onReport,
                     onRetryReviews = onRetryReviews,
                     upcomingPlans = upcomingPlans,
+                    askForTable = askForTable,
                     onOpenPlan = onOpenPlan,
                     onAskForQuote = onAskForQuote,
                     onBookService = onBookService,

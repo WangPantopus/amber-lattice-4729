@@ -218,6 +218,8 @@ fun CareThingScreen(
                                 when {
                                     control.onlyOpens -> routes.open(control)
                                     control.confirm != null -> asks = control
+                                    control.kind == TABLE_LET_GO ->
+                                        asks = control.copy(confirm = AICareConfirmDto("Let the table go?", null, "Let it go", "Keep it"))
                                     else -> viewModel.run(shown, control)
                                 }
                             }
