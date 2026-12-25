@@ -87,15 +87,15 @@ Where the design left something open, or the app already does it another way.
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 | 58 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
-| 59 | A helper's automatic yes is an ordinary bid that waits. It can be taken back until the poster picks | The poster picks and pays (21, 5A). Nobody is held to something they never saw |
-| 60 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
-| 61 | It never answers a job that asks for something in words alone, a job for a child, or a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
-| 62 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends. A yes whose hours were booked by something else is taken back | The number is what they can take on. Something went wrong that they should look at first (2) |
-| 63 | Reserving a task's offer is a tap of its own, for two hours, once for each offer | Without a hold the helper waits for nothing in hand, so it has to be short, and nobody is kept waiting twice (21, 5B) |
-| 64 | Two hours from the server's clock, to the next five minutes. A second tap, another device or a checkout that was left never moves the end | "A retry cannot restart the clock" (13), and "2:30 PM" is a time people say |
-| 65 | While one is reserved, booking somebody else asks the poster to let go first | One winner (12), and nobody is dropped by a tap that didn't say so |
-| 66 | In the Marketplace an accepted offer is the reservation: its week stays, and the buyer can let it go until something is charged | It has one winner, an end and a notice already. "A buyer can find and cancel a reservation" (21) |
-| 67 | A person may say yes over their own limit, after being asked once more | By hand wins; the limit is theirs |
+| 72 | A helper's automatic yes is an ordinary bid that waits. It can be taken back until the poster picks | The poster picks and pays (21, 5A). Nobody is held to something they never saw |
+| 73 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
+| 74 | It never answers a job that asks for something in words alone, a job for a child, or a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
+| 75 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends. A yes whose hours were booked by something else is taken back | The number is what they can take on. Something went wrong that they should look at first (2) |
+| 76 | Reserving a task's offer is a tap of its own, for two hours, once for each offer | Without a hold the helper waits for nothing in hand, so it has to be short, and nobody is kept waiting twice (21, 5B) |
+| 77 | Two hours from the server's clock, to the next five minutes. A second tap, another device or a checkout that was left never moves the end | "A retry cannot restart the clock" (13), and "2:30 PM" is a time people say |
+| 78 | While one is reserved, booking somebody else asks the poster to let go first | One winner (12), and nobody is dropped by a tap that didn't say so |
+| 79 | In the Marketplace an accepted offer is the reservation: its week stays, and the buyer can let it go until something is charged | It has one winner, an end and a notice already. "A buyer can find and cancel a reservation" (21) |
+| 80 | A person may say yes over their own limit, after being asked once more | By hand wins; the limit is theirs |
 
 ## Kept for later phases
 

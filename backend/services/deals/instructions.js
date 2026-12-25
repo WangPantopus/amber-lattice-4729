@@ -32,12 +32,13 @@ const goals = require('./items/goals');
 const board = () => require('./items/board');
 // What a person let Pantopus remember (docs/product/deal-agent/10-learning-contract.md): it fills in a form or breaks a tie, and is null without its switch.
 const learn = () => ({ use: require('./learn/use'), ...require('./learn') });
+const repeats = () => require('./learn/repeats');
 const ITEM_ROLES = ['buyer', 'seller'];
 const isItem = (role) => ITEM_ROLES.includes(role);
 const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer: goals.buyerSchema, seller: goals.sellerSchema };
 // Fields that only exist with that switch. `undefined` is "not said", which is where a preference may stand in; null is "none".
 const LEARNED = Joi.array().max(8).items(Joi.object({ id: Joi.string().max(120).required(), memory_id: Joi.string().uuid().required(), field: Joi.string().max(40).required() }));
-const LEARNS = { poster: { prefer_time: Joi.string().valid(...Object.keys(DAYPARTS)).allow(null), learned: LEARNED }, helper: { learned: LEARNED }, buyer: { prefer: Joi.string().valid('delivery', 'pickup').allow(null), learned: LEARNED }, seller: { learned: LEARNED } };
+const LEARNS = { poster: { prefer_time: Joi.string().valid(...Object.keys(DAYPARTS)).allow(null), learned: LEARNED }, helper: { learned: LEARNED, plan: require('./learn/weekend').schema.allow(null) }, buyer: { prefer: Joi.string().valid('delivery', 'pickup').allow(null), learned: LEARNED }, seller: { learned: LEARNED } };
 const schemaFor = (role, live) => (live ? SCHEMAS[role].keys(LEARNS[role]) : SCHEMAS[role]);
 /** Whether this person has the switches for this side. */
 const roleOn = (user, role) => (isItem(role) ? itemDealsOn(user) : dealsOn(user));
@@ -81,11 +82,17 @@ const sameSearch = (a, b) => searchKey(a) === searchKey(b);
 
 /** Whether a new one may start: not the same search twice, and at most five. Asked at the preview and again when it is turned on. */
 async function roomFor(userId, wanted) {
-  const rows = (await store.mine(userId)).filter((one) => !store.isOver(one));
-  const same = wanted.role === 'helper' ? rows.find((one) => one.config.role === 'helper' && sameSearch(one.config, wanted))
-    : wanted.role === 'buyer' && rows.find((one) => one.config.role === 'buyer' && goals.sameGoal(one.config, wanted));
-  if (same) throw new DealError(409, 'DEAL_EXISTS', 'You already have this search.', { rule_id: same.id });
-  if (rows.length >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
+  const all = (await store.mine(userId)).filter((one) => !store.isOver(one));
+  // Something that repeats counts once, whatever it has started.
+  const rows = all.filter((one) => !one.config.repeat_id);
+  const repeating = (await repeats().mine(userId)).filter((one) => !store.isOver(one)).length;
+  // One plan for a weekend: two would each suggest the same hours.
+  const planned = wanted.plan && all.find((one) => one.config.plan?.weekend_of === wanted.plan.weekend_of);
+  if (planned) throw new DealError(409, 'DEAL_EXISTS', 'You already have a plan for that weekend.', { rule_id: planned.id });
+  const same = wanted.role === 'helper' ? !wanted.plan && all.find((one) => one.config.role === 'helper' && !one.config.plan && sameSearch(one.config, wanted))
+    : wanted.role === 'buyer' && all.find((one) => one.config.role === 'buyer' && goals.sameGoal(one.config, wanted));
+  if (same) throw new DealError(409, 'DEAL_EXISTS', 'You already have this search.', { rule_id: same.config.repeat_id || same.id });
+  if (rows.length + repeating >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
 }
 
 /** Two people who manage one business's task: only one instruction speaks for it, or the helper would hear two voices. */
@@ -137,9 +144,10 @@ async function previewListingDraft(user, { subject, given, raw, live }, now) {
   };
 }
 
-async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
+async function preview(user, { role, subject = null, terms: raw = {}, repeat = null, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   const live = await learn().use.liveFor(user);
+  if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now);
   if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live }, now);
   const { value: given, error } = schemaFor(role, live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
@@ -183,6 +191,79 @@ async function beside(user, read, live, now, { kind = null } = {}) {
     logger.warn('learning.suggestion_unread', { userId: user.id, error: err.message });
     return { uses, suggestion: null };
   }
+}
+
+/** The terms as they stand in an instruction, read again: nothing is filled in for what isn't said. */
+async function readAgain(user, { role, subject, given }, now) {
+  const live = await learn().use.liveFor(user);
+  const { value, error } = schemaFor(role, live).validate(given, { stripUnknown: true });
+  if (error) throw new Error(`Terms of a repeating deal can't be read: ${error.message}`);
+  // "Repeating a search gives no authority to commit": a permission to say yes is for one search, given for it.
+  return understood(user, { role, subject, given: { ...value, auto: null }, raw: { categories: null, loading: null, ...given }, live }, now);
+}
+
+/**
+ * The same sheet for something that comes again ("Repeat this", 10-learning-contract.md, section 8): `repeat` is its clock and its caps, `terms` those
+ * of each one. A poster's is about tasks that aren't there yet, so it has no subject.
+ */
+async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now) {
+  if (!live) throw OFF.learning();
+  if (!repeats().ROLES.includes(role) || raw?.plan) throw new DealError(400, 'CANT_REPEAT', 'This can’t be repeated.');
+  const [{ value: given, error }, { value: clock, error: clockError }] = [schemaFor(role, live).validate(raw || {}, { stripUnknown: true }), repeats().schema.validate(repeat, { stripUnknown: true })];
+  if (error || clockError) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: (error || clockError).details[0]?.path?.[0] ?? null });
+  const row = ruleId ? await repeats().find(user.id, ruleId) : null;
+  if (ruleId && (!row || row.config.role !== role)) throw notFound();
+  if (row && revision != null && row.revision !== revision) throw changed();
+  // A sheet that only picks the words and checks the prices: no task is behind it.
+  const draft = role === 'poster' ? draftGig(user, { category: clock.categories[0] || 'Other', requirements: [] }) : null;
+  const read = await understood(user, { role, subject: null, given: { ...given, auto: null }, raw, draft, live }, now);
+  const sheet = repeats().sheet(read, clock, now);
+  if (!row) await repeats().roomFor(user.id, sheet.terms);
+  const next = row ? row.revision + 1 : 1;
+  const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
+  const cardId = sheet.problems.length ? null : await storeCard(user.id, {
+    title: sheet.title, expiresAt, deal: { repeat: true, rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: { ...sheet.terms, ...(role === 'poster' ? { since: row?.config.since || now.toISOString() } : {}) }, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
+  });
+  return {
+    card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, repeats: true, title: sheet.title, terms: sheet.terms, summary: sheet.summary, allowed: sheet.allowed, never: sheet.never, others_see: sheet.others_see, ends_line: sheet.ends_line, problems: sheet.problems,
+    levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now)),
+  };
+}
+
+/** Turning that on: as it was read, or not at all. */
+async function confirmRepeat(user, card, now) {
+  const { deal, id: cardId } = card.payload;
+  const row = await repeats().find(user.id, card.result?.ref || deal.rule_id || cardId);
+  if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
+  if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
+  const live = await learn().use.liveFor(user);
+  if (!live || !(await roleOn(user, deal.terms.role))) throw OFF.learning();
+  if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
+  if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
+  if ((deal.terms.learned || []).some((item) => !live.has(item.id))) throw new DealError(409, 'TERMS_CHANGED', 'What I remember changed. Read the instructions once more.');
+  if (deal.rule_id && !row) throw notFound();
+  if (!row) await repeats().roomFor(user.id, deal.terms);
+  const { saved, first } = await repeats().save(user, { card, deal, row, now });
+  const settled = await require('./learn/prefs').settle(user.id, saved).catch((err) => { logger.warn('repeats.not_settled', { ruleId: saved.id, error: err.message }); return null; });
+  await markUsed(card, saved.id, now);
+  logger.info('deals.repeating', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
+  return { status: first ? 201 : 200, rule: ruleView(settled || saved) };
+}
+/** The card is used: what was private is kept once, in the deal itself. */
+async function markUsed(card, savedId, now) {
+  const { error } = await supabaseAdmin.from('AgentStep').update({
+    status: 'done', done_at: now.toISOString(), updated_at: now.toISOString(), result: { ref: savedId },
+    payload: { id: card.payload.id, card: CARD, title: card.payload.title, expires_at: card.payload.expires_at, deal: { rule_id: savedId, ...(card.payload.deal.repeat ? { repeat: true } : {}) } },
+  }).eq('id', card.id);
+  if (error) logger.warn('deals.card_mark_failed', { ruleId: savedId, error: error.message });
+}
+/** The rows of what repeats, as its sheet had them. */
+async function said(row) {
+  const now = words.at(Date.now(), row.config.repeat.zone);
+  const { role } = row.config;
+  const one = { ...row.config, until: row.config.repeat.until, by: null, must: null };
+  const { summary } = role === 'buyer' ? goals.buyerWords(one, now) : role === 'helper' ? terms.helperWords(one, now) : terms.posterWords(draftGig({ id: row.user_id }, { category: row.config.repeat.categories[0], requirements: [] }), one, now);
+  return { summary: summary.filter((item) => !['Stop looking', 'Search ends', 'Compare until', 'Must include'].includes(item.label)) };
 }
 
 /** The labeled price a poster can aim from, or null: "Typical for about an hour: $40 to $70. Our estimate, for the work alone." */
@@ -230,6 +311,7 @@ async function foundNow(user, config, now) {
 
 async function confirm(user, card, now = new Date()) {
   const { deal, id: cardId } = card.payload;
+  if (deal.repeat) return confirmRepeat(user, card, now);
   // A card that was used keeps only which deal it made.
   if (!(await (deal.terms ? roleOn(user, deal.terms.role) : dealsOn(user).then((on) => on || itemDealsOn(user))))) throw OFF.deals();
   const targetId = card.result?.ref || deal.rule_id || cardId;
@@ -237,6 +319,7 @@ async function confirm(user, card, now = new Date()) {
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
   if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
+  // Read by itself, one that a repeating one started becomes a deal of its own: it keeps nothing of that.
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
@@ -273,30 +356,27 @@ async function confirm(user, card, now = new Date()) {
     if (error) throw new Error(`Deal save failed: ${error.message}`);
     saved = data;
   }
-  const { error: markError } = await supabaseAdmin.from('AgentStep').update({
-    status: 'done', done_at: now.toISOString(), updated_at: now.toISOString(), result: { ref: saved.id },
-    // What was private is kept once, in the deal itself.
-    payload: { id: cardId, card: CARD, title: card.payload.title, expires_at: card.payload.expires_at, deal: { rule_id: saved.id } },
-  }).eq('id', card.id);
-  if (markError) logger.warn('deals.card_mark_failed', { userId: user.id, error: markError.message });
+  await markUsed(card, saved.id, now);
   if (live) saved = await require('./learn/prefs').settle(user.id, saved);
   logger.info('deals.turned_on', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
   return { status: deal.rule_id ? 200 : 201, rule: ruleView(saved) };
 }
 
-const ruleView = (row) => ({ id: row.id, kind: store.KIND, role: row.config.role, revision: row.revision, state: store.stateOf(row), enabled: row.enabled, ends_at: row.ends_at });
+const ruleView = (row) => ({ id: row.id, kind: row.kind || store.KIND, role: row.config.role, revision: row.revision, state: store.stateOf(row), enabled: row.enabled, ends_at: row.ends_at });
 
 /** PATCH /api/ai/rules/:id for a deal: only off. Turning it on is reading it again and confirming. */
 async function change(row, body) {
   if (body.enabled !== false) throw new DealError(409, 'REVIEW_FIRST', 'Read it once more before you start it again.', { revision: row.revision });
   if (!row.enabled) return { rule: ruleView(row) };
-  const saved = await store.change(row, { enabled: false, paused_reason: null });
+  const saved = row.kind === repeats().KIND ? await repeats().pause(row) : await store.change(row, { enabled: false, paused_reason: null });
   if (!saved) throw changed();
   return { rule: ruleView(saved) };
 }
 
 /** POST /api/ai/deals/:id/end: over for good. It stays in Off for a month. */
 async function end(user, id) {
+  const repeating = await repeats().find(user.id, id);
+  if (repeating) return { rule: ruleView(await repeats().end(repeating)) };
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
   if (store.isOver(row)) return { rule: ruleView(row) };
@@ -309,6 +389,7 @@ async function end(user, id) {
 async function remove(row) {
   const { error: previews } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', row.user_id).eq('origin', 'chat').eq('kind', 'deal_preview');
   if (previews) throw new Error(`Deal previews delete failed: ${previews.message}`);
+  if (row.kind === repeats().KIND) { await repeats().remove(row); return; }
   const { error } = await supabaseAdmin.from('AgentRule').delete().eq('id', row.id).eq('user_id', row.user_id).eq('kind', store.KIND);
   if (error) throw new Error(`Deal delete failed: ${error.message}`);
 }
@@ -327,6 +408,11 @@ async function historyOf(row, now) {
 
 /** GET /api/ai/deals/:id */
 async function page(user, id, at = new Date()) {
+  const repeating = await repeats().find(user.id, id);
+  if (repeating) {
+    if (!(await learn().use.liveFor(user))) throw OFF.learning();
+    return require('./learn/repeatRows').page(user, repeating, at);
+  }
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
   if (!(await roleOn(user, row.config.role))) throw OFF.deals();
@@ -341,7 +427,7 @@ async function page(user, id, at = new Date()) {
   const found = helper && row.enabled && !paused && !store.isOver(row) ? await work.matchesFor(row, { now: at.getTime() }) : null;
   // The line at the top counts what the list below it shows.
   const counted = found ? { ...row, config: { ...config, found: found.fits.length } } : row;
-  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused }), historyOf(row, now)]);
+  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused, schedule: found?.schedule || null }), historyOf(row, now)]);
   // Seen: Needs you stops saying so, and its row has the same count. Not a change of the terms, so the revision stays.
   if (found && (config.fresh || config.found !== found.fits.length)) {
     const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, found: found.fits.length, fresh: null }, updated_at: new Date().toISOString() })
@@ -359,13 +445,13 @@ async function page(user, id, at = new Date()) {
   return {
     ...(helper ? { yeses } : {}),
     id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
-    title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
+    title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Say yes for me', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Say yes for me', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: over ? null : helper && config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
+    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
@@ -373,8 +459,10 @@ async function page(user, id, at = new Date()) {
     none: found && !count ? {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
+    // 10B, for a weekend plan: what is paid, booked and only suggested, each by itself.
+    ...(config.plan ? { schedule: found?.schedule ? require('./learn/weekend').view(found.schedule, config, now) : null } : {}),
     // What the sheet opens with; its owner's alone.
-    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined }, summary: said ? said.summary : [],
+    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined, booked_ids: undefined }, summary: said ? said.summary : [],
     controls: view.controls, history, link: gig ? `pantopus://gigs/${gig.id}/bids` : null,
   };
 }
@@ -392,4 +480,7 @@ async function forTask(user, gigId) {
   return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
 }
 
-module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, DAY_MS };
+/** One of this person's, of either kind, for the routes of standing rules. */
+const findAny = async (userId, id) => await store.find(userId, id) || repeats().find(userId, id);
+
+module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, readAgain, foundNow, said, findAny, DAY_MS };

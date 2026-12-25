@@ -383,7 +383,7 @@ async function runSeller(row, now, kit) {
 async function finish(row, reason, kit, about = null) {
   const done = await store.finish(row, reason);
   if (!done) return undefined;
-  if (reason === 'ended') await kit.runRecord(row, 'deal_item_ended', 'Ended', { about: about || (row.config.role === 'buyer' ? goals.buyerTitle(row.config) : 'Something you sell'), role: row.config.role });
+  if (reason === 'ended' && !row.config.repeat_id) await kit.runRecord(row, 'deal_item_ended', 'Ended', { about: about || (row.config.role === 'buyer' ? goals.buyerTitle(row.config) : 'Something you sell'), role: row.config.role });
   return 'finished';
 }
 

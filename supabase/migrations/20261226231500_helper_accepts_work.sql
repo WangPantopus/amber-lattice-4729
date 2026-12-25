@@ -46,7 +46,7 @@ DECLARE r public."AgentRule"; g public."Gig"; b public."GigBid"; t public."DealT
 BEGIN
  SELECT * INTO r FROM public."AgentRule" WHERE id = p_rule_id AND kind = 'deal' FOR UPDATE;
  IF NOT FOUND OR NOT r.enabled OR r.revision <> p_rule_revision OR r.ends_at <= clock_timestamp() OR r.config->>'role' IS DISTINCT FROM 'helper'
-   OR coalesce(r.config->'auto'->>'most_jobs' !~ '^[1-5]$', true) OR r.config->'auto'->>'rule_id' IS DISTINCT FROM r.id::text THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
+   OR coalesce(r.config->'auto'->>'most_jobs' !~ '^[1-5]$', true) OR r.config->'auto'->>'rule_id' IS DISTINCT FROM r.id::text OR jsonb_typeof(r.config->'plan') = 'object' THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
  SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = r.user_id FOR SHARE;
  IF paused IS NOT NULL THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
  most := (r.config->'auto'->>'most_jobs')::integer;

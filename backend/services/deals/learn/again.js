@@ -18,13 +18,19 @@ const CHANGED_DAYS = 365;
 const DID = { poster: 'Done', helper: 'You did it', buyer: 'Bought', seller: 'Sold' };
 const reasonsOf = (role, answer) => REASONS_FOR[role].map((id) => ({ id, label: REASONS[id][answer] }));
 
+/** After a yes: "Repeat this" opens the sheet with what kind of thing it was, and nothing else of it. No price, no person. */
+function repeatOf(item) {
+  const start = { buyer: item.kind && { terms: { kind: item.kind, ...(item.way ? { handoff: item.way } : {}) }, repeat: { every: 'month' } }, helper: { terms: { categories: [item.category] }, repeat: { every: 'week' } }, poster: { terms: {}, repeat: { every: 'month', categories: [item.category] } } }[item.role];
+  return start ? { label: 'Repeat this', role: item.role, ...start, link: `pantopus://deals/new?role=${item.role}&repeat=1` } : null;
+}
+
 function view(item, now, zone, said = null) {
   const at = words.at(item.at, zone);
   const day = at.hasSame(now, 'day') ? 'today' : words.longDay(at, now);
   return {
     type: item.type, id: item.id, role: item.role, title: 'Would you choose this again?', about: `${clip(item.title, 80)} · ${DID[item.role]} ${day}`, line: 'Only you see your answer. It isn’t a review.',
     answers: [{ answer: 'yes', label: 'Yes' }, { answer: 'no', label: 'No' }], reasons_title: { yes: 'What was good about it?', no: 'What wasn’t right?' }, reasons: { yes: reasonsOf(item.role, 'yes'), no: reasonsOf(item.role, 'no') },
-    problem: { label: 'Something went wrong?', link: item.link }, answer: said ? { answer: said.answer, reasons: said.reasons } : null,
+    problem: { label: 'Something went wrong?', link: item.link }, answer: said ? { answer: said.answer, reasons: said.reasons } : null, repeat: said?.answer === 'yes' ? repeatOf(item) : null,
   };
 }
 

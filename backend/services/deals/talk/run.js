@@ -35,6 +35,7 @@ const items = () => ({ run: require('../items/talk/run'), talks: require('../ite
 const aboutItem = (thread) => thread.subject_kind === 'listing';
 const ITEM_ROLES = ['buyer', 'seller'];
 
+const { quietFor } = require('../learn/clock');
 const ANSWER_AFTER_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AT_ONCE = 5;
@@ -414,6 +415,8 @@ async function runTalks({ now = Date.now() } = {}) {
   const owners = new Map();
   /** { owner, spent } while they may be spoken for, else null. Read once a run. */
   const ownerOf = (rule) => {
+    // In the quiet hours of something that repeats nobody is answered, whatever the answer would be; it waits for the morning.
+    if (quietFor(rule.config, now)) return null;
     if (!owners.has(rule.id)) {
       owners.set(rule.id, (async () => {
         const owner = await talks.accountOf(rule.user_id);

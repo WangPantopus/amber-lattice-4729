@@ -620,7 +620,7 @@ async function dealItems(read) {
     ...found.matches.map((item) => {
       const link = `pantopus://deals/${item.deal_id}`;
       return {
-        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${item.title === 'Weekend work' ? 'weekend' : 'search'}`, subtitle: null, line: null,
+        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${['Weekend work', 'Weekend plan'].includes(item.title) ? 'weekend' : 'search'}`, subtitle: null, line: null,
         deadline: null, hideAfter: null, link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See them', link)],
       };
     }),

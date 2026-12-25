@@ -243,7 +243,7 @@ async function sayYes(row, sent, now, left) {
 /** One helper's permission: settled bids first, then jobs that fit. Answers how many it sent. */
 async function consider(row, now = Date.now()) {
   const { config } = row;
-  if (!row.enabled || config.auto?.rule_id !== row.id || dealStore.isOver(row) || await pauses.isPaused(row.user_id)) return 0;
+  if (!row.enabled || config.plan || config.auto?.rule_id !== row.id || dealStore.isOver(row) || await pauses.isPaused(row.user_id)) return 0;
   const owner = await talks.accountOf(row.user_id);
   if (!owner) throw new Error('Owner read failed');
   if (!(await autoOnOrThrow(owner))) { await withdraw(row, 'off'); return 0; }
