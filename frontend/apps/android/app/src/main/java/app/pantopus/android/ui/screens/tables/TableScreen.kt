@@ -86,6 +86,7 @@ class TableViewModel
         private var changedAt = 0L
 
         init {
+            tables.justAsked(id)?.let(::show)
             // "Let it go" was answered in the question over this page.
             viewModelScope.launch { tables.changed.collect { if (it.id == id) show(it) } }
         }
@@ -131,12 +132,15 @@ class TableViewModel
             read()
         }
 
-        fun press(kind: String) {
+        fun press(
+            kind: String,
+            change: String? = null,
+        ) {
             if (_ui.value.busy != null || !online.value) return
             reading?.cancel()
             _ui.update { it.copy(busy = kind, problem = null, reading = false) }
             viewModelScope.launch {
-                val moved = tables.move(id, kind)
+                val moved = tables.move(id, kind, change)
                 moved.request?.let(::show)
                 _ui.update { it.copy(busy = null, problem = moved.problem.takeUnless { moved.asks }) }
             }
@@ -162,6 +166,19 @@ class TableViewModel
                     saved[TABLE_ID_KEY] = now.id
                     show(now)
                 }
+                _ui.update { it.copy(busy = null, problem = moved.problem) }
+            }
+        }
+
+        /** "Keep it", though the plan has moved. */
+        fun keep(action: TableActionDto) {
+            val change = action.change ?: return
+            if (_ui.value.busy != null || !online.value) return
+            reading?.cancel()
+            _ui.update { it.copy(busy = action.kind, problem = null, reading = false) }
+            viewModelScope.launch {
+                val moved = tables.keep(id, change)
+                moved.request?.let(::show)
                 _ui.update { it.copy(busy = null, problem = moved.problem) }
             }
         }
@@ -207,7 +224,8 @@ private fun TableRoutes.follow(
                 if (table != null) viewModel.turnTo(table) else onOpenLink(link)
             }
         ASK_AGAIN -> viewModel.askAgain(action)
-        else -> viewModel.press(action.kind)
+        TableRequestsRepository.KEEP -> viewModel.keep(action)
+        else -> viewModel.press(action.kind, action.change)
     }
 }
 
@@ -278,6 +296,7 @@ private fun TableActionDto.isKnown(): Boolean =
         ELSEWHERE -> true
         OPEN -> link?.let(DeepLinkRouter::canRoute) == true
         ASK_AGAIN -> at != null
+        TableRequestsRepository.KEEP -> change != null
         else -> TableRequestsRepository.isMove(kind)
     }
 
@@ -289,7 +308,11 @@ private fun tableUi(
     val warning =
         when {
             !online -> DecisionFact(PantopusIcon.WifiOff, OFFLINE_LOOK)
-            else -> ui.problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
+            // "The hold ended today at 10:43 AM" is the page's own title already.
+            else ->
+                ui.problem
+                    ?.takeUnless { it.trimEnd('.') == request.title.trimEnd('.') }
+                    ?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
         }
     if (ui.hasEnded) {
         return DecisionUi(
@@ -321,7 +344,7 @@ private fun standsUi(
     val first = known.firstOrNull { it.style == "filled" } ?: known.firstOrNull()
 
     fun button(action: TableActionDto): DecisionButton {
-        val sends = action.kind == ASK_AGAIN || TableRequestsRepository.isMove(action.kind)
+        val sends = action.kind in setOf(ASK_AGAIN, TableRequestsRepository.KEEP) || TableRequestsRepository.isMove(action.kind)
         val busy = ui.busy == action.kind
         return DecisionButton(
             if (busy) "Saving…" else action.label,

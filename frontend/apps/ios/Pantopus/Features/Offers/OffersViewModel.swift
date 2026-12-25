@@ -485,8 +485,10 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Poster accepts a received bid: `POST .../bids/:bidId/accept`;
     /// paid gigs return PaymentSheet params → present → `finalize-accept`
     /// (or `abort-accept` on explicit cancellation). Mirrors the gig-detail flow.
-    public func confirmAccept() async {
-        guard let dto = acceptCandidate else { return }
+    /// The dialog passes the offer it presented, here as in Reject and Withdraw:
+    /// its dismissal clears the candidate before this runs.
+    public func confirmAccept(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? acceptCandidate else { return }
         acceptCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -527,8 +529,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
     }
 
     /// Poster rejects a received bid — `POST .../bids/:bidId/reject`.
-    public func confirmReject() async {
-        guard let dto = rejectCandidate else { return }
+    public func confirmReject(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? rejectCandidate else { return }
         rejectCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -545,8 +547,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Bidder withdraws their own sent offer —
     /// `DELETE /api/gigs/:gigId/bids/:bidId` with `reason=other`, exactly
     /// as RN's `withdrawBid(gigId, bidId, 'other')`.
-    public func confirmWithdraw() async {
-        guard let dto = withdrawCandidate else { return }
+    public func confirmWithdraw(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? withdrawCandidate else { return }
         withdrawCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)

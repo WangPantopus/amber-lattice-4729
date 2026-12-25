@@ -34,6 +34,7 @@ struct RootTabEnvironment: Equatable {
 
 /// A tab's root inside its hosting controller, with the environment passed on.
 struct RootTabHostedRoot: View {
+    let tab: RootTab
     let root: AnyView
     let environment: RootTabEnvironment
     /// The tab's cards and item screens match their zoom here (`ItemZoomTransition`).
@@ -43,6 +44,7 @@ struct RootTabHostedRoot: View {
         root
             .environment(environment.auth)
             .environment(environment.tabs)
+            .environment(\.hostedTab, tab)
             .environment(AppLockManager.shared)
             .environment(\.scenePhase, environment.scenePhase)
             // The window these tabs are in, for what opens in one window only (`AppScenes`).
@@ -196,7 +198,7 @@ final class RootTabContainerController: UIViewController {
         if environment != self.environment {
             self.environment = environment
             for (tab, host) in hosts {
-                if let root = roots[tab] { host.rootView = RootTabHostedRoot(root: root, environment: environment) }
+                if let root = roots[tab] { host.rootView = RootTabHostedRoot(tab: tab, root: root, environment: environment) }
             }
         }
         scrollWatcher.tabs = environment.tabs
@@ -347,7 +349,7 @@ final class RootTabContainerController: UIViewController {
         makeRoot: @MainActor (RootTab) -> AnyView
     ) -> UIHostingController<RootTabHostedRoot> {
         let root = makeRoot(tab)
-        let host = UIHostingController(rootView: RootTabHostedRoot(root: root, environment: environment))
+        let host = UIHostingController(rootView: RootTabHostedRoot(tab: tab, root: root, environment: environment))
         host.additionalSafeAreaInsets = insets
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addChild(host)

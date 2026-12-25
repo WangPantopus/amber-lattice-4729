@@ -43,6 +43,7 @@ class TakenCareGateViewModel
         private val pausedAsk: PausedAsk,
         private val tables: TableRequestsRepository,
         away: HomeWhileAwayFeature,
+        val firstVisit: FirstVisitHold,
     ) : ViewModel() {
         val homeWhileAway: StateFlow<Boolean> = away.on
 
@@ -64,8 +65,18 @@ class TakenCareGateViewModel
         /** It is on its way: the question waits for what becomes of it. */
         val lettingGo: StateFlow<Boolean> = _lettingGo.asStateFlow()
 
+        /** Closed without an answer: it stands in Needs you until there is one. */
         fun keepTable() {
             if (!_lettingGo.value) nextTable()
+        }
+
+        /** "Keep it" is an answer: sent, so nobody is asked twice. If it doesn't arrive, Needs you asks again. */
+        fun keepTable(action: TableActionDto?) {
+            if (_lettingGo.value) return
+            val id = action?.requestId
+            val change = action?.change
+            if (id != null && change != null) viewModelScope.launch { tables.keep(id, change) }
+            nextTable()
         }
 
         private fun nextTable() {
@@ -150,10 +161,11 @@ internal fun LetTheTableGoQuestion(gate: TakenCareGateViewModel) {
         LaunchedEffect(asked) { gate.keepTable() }
         return
     }
-    val keep = asked.actions.firstOrNull { it.kind == "keep" }?.label ?: "Keep it"
+    val keep = asked.actions.firstOrNull { it.kind == "keep" }
     CareQuestion(
-        AICareConfirmDto(asked.title, problem ?: asked.line, if (working) "Saving…" else go.label, keep),
+        AICareConfirmDto(asked.title, problem ?: asked.line, if (working) "Saving…" else go.label, keep?.label ?: "Keep it"),
         onYes = { gate.letTableGo(go) },
-        onNo = gate::keepTable,
+        onNo = { gate.keepTable(keep) },
+        onDismiss = { gate.keepTable() },
     )
 }

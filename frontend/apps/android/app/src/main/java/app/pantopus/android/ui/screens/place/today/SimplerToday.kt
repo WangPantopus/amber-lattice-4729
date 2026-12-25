@@ -62,6 +62,8 @@ import app.pantopus.android.ui.screens.away.AtHomeLine
 import app.pantopus.android.ui.screens.away.HomeClock
 import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
+import app.pantopus.android.ui.screens.place.detail.SHORT_CARD_HEIGHT
+import app.pantopus.android.ui.screens.place.detail.isLowScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_NO
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_YES
 import app.pantopus.android.ui.screens.tables.AskFirst
@@ -167,6 +169,7 @@ class NeedsYouActions internal constructor(
             TABLE_TAKE, TABLE_LET_GO -> action.requestId != null
             TABLE_ELSEWHERE -> true
             TABLE_ASK_AGAIN -> action.requestId != null
+            TABLE_KEEP -> action.requestId != null && action.change != null
             else -> false
         }
 
@@ -175,7 +178,10 @@ class NeedsYouActions internal constructor(
         action: AINeedsActionDto,
     ) {
         when (action.kind) {
-            OPEN -> action.link?.let(onOpenLink)
+            OPEN -> {
+                needs.opening(item)
+                action.link?.let(onOpenLink)
+            }
             TASK_DONE -> needs.done(item, action, undoMillis)
             // Leaving a plan tells its host: the plan's own page asks first, and so does this.
             STILL_COMING -> if (action.coming == false) onAskCantCome(item, action) else needs.stillComing(item, action)
@@ -185,6 +191,7 @@ class NeedsYouActions internal constructor(
             PLAN_TELL -> plan.onTell(TellAsk(action.planId.orEmpty(), action.about ?: "weather", action.requestId))
             PLAN_CHANGE -> plan.onChange(action.planId.orEmpty(), action.startsAt, action.place)
             TABLE_TAKE -> needs.moveTable(item, action)
+            TABLE_KEEP -> needs.keepTable(item, action)
             // It can't be taken back, so it asks once, as the table's own page does.
             TABLE_LET_GO -> onAskLetGo(letGoQuestion(offered = action.label != "Let it go") { needs.moveTable(item, action) })
             // It gives the old table back, which its own page says first: from here nothing is asked.
@@ -198,7 +205,12 @@ class NeedsYouActions internal constructor(
 
     /** What a tap on the item itself does, on the house's door too: its link, or the page its button shows. Never "Done". */
     fun open(item: AINeedsTodayItemDto): (() -> Unit)? =
-        item.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
+        item.link?.takeIf(DeepLinkRouter::canRoute)?.let { link ->
+            {
+                needs.opening(item)
+                onOpenLink(link)
+            }
+        }
             ?: item.actions.firstOrNull { known(it) && it.kind !in SENDS }?.let { action -> { run(item, action) } }
 
     private companion object {
@@ -213,7 +225,8 @@ class NeedsYouActions internal constructor(
         const val TABLE_LET_GO = "table_let_go"
         const val TABLE_ELSEWHERE = "table_elsewhere"
         const val TABLE_ASK_AGAIN = "table_ask_again"
-        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO, TABLE_TAKE, TABLE_LET_GO)
+        const val TABLE_KEEP = "table_keep"
+        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO, TABLE_TAKE, TABLE_LET_GO, TABLE_KEEP)
     }
 }
 
@@ -408,7 +421,7 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "mail" -> PantopusIcon.Mail
         "pickup_tomorrow", "home_ask_back" -> PantopusIcon.Trash2
         "your_week" -> PantopusIcon.CalendarDays
-        "table_answer", "table_no", "table_lost" -> PantopusIcon.Utensils
+        "table_answer", "table_no", "table_lost", "table_unfit" -> PantopusIcon.Utensils
         "chat_ask" -> PantopusIcon.MessageCircle
         "plan_invite" -> PantopusIcon.CalendarDays
         "table_request" -> PantopusIcon.Store
@@ -567,11 +580,15 @@ fun SkyShape(
     /** The picture with the house needs a little more room than the card without one: the page doesn't jump when it comes. */
     house: Boolean = false,
 ) {
+    val height =
+        when {
+            house -> 212.dp
+            isLowScreen() -> SHORT_CARD_HEIGHT.dp
+            else -> 188.dp
+        }
     Box(
         modifier =
-            modifier.fillMaxWidth().height(
-                if (house) 212.dp else 188.dp,
-            ).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
+            modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(18.dp)).background(PantopusColors.appBorder),
         contentAlignment = Alignment.Center,
     ) {
         if (failed) PantopusIconImage(PantopusIcon.CloudOff, null, size = 34.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)

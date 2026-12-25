@@ -69,14 +69,15 @@ public struct MailTaskListView: View {
         view.confirmationDialog(
             viewModel.convertTarget?.title ?? "",
             isPresented: DialogPlace.button(id).isPresented(viewModel.convertTarget?.id) { viewModel.convertTarget = nil },
-            titleVisibility: .visible
-        ) {
+            titleVisibility: .visible,
+            presenting: viewModel.convertTarget
+        ) { row in
             Button("Post as Task") {
-                Task { await viewModel.confirmConvert() }
+                Task { await viewModel.confirmConvert(row) }
             }
             .accessibilityIdentifier("mailTaskList_convert_confirm")
             Button("Close", role: .cancel) { viewModel.convertTarget = nil }
-        } message: {
+        } message: { _ in
             Text(convertMessage)
         }
     }

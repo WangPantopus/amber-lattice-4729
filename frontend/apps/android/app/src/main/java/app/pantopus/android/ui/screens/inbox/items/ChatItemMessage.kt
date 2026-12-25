@@ -31,6 +31,7 @@ import app.pantopus.android.data.api.models.chats.ChatItemActionDto
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.screens.inbox.conversation.ChatConversationViewModel
 import app.pantopus.android.ui.screens.inbox.conversation.ChatItemBubble
+import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -94,6 +95,7 @@ internal fun ChatItemMessage(
     val answering by model.answering.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var asking by remember(item.messageId) { mutableStateOf<ChatItemActionDto?>(null) }
+    var confirms by remember(item.messageId) { mutableStateOf<ChatItemActionDto?>(null) }
 
     LaunchedEffect(item.messageId, item.card, item.revision) { model.appeared(item) }
     DisposableEffect(item.messageId) { onDispose { model.left(item.messageId) } }
@@ -121,7 +123,7 @@ internal fun ChatItemMessage(
                     if (model.justAnswered(item.messageId)) return@press
                     model.refuse(item.messageId, null)
                     when (action.needs) {
-                        null -> model.answer(item, action)
+                        null -> model.answerOrAsk(item, action) { confirms = action }
                         "quote" -> host.onSendQuote?.invoke()
                         "location" ->
                             scope.launch {
@@ -138,6 +140,7 @@ internal fun ChatItemMessage(
                 }
             },
     )
+    AsksFirst(confirms, onYes = { model.answer(item, it) }, onClose = { confirms = null })
     asking?.let { action ->
         ChatItemAnswerSheet(
             action = action,
@@ -151,6 +154,24 @@ internal fun ChatItemMessage(
     }
 }
 
+/** The server's own question before an answer that can't be taken back: "Tell Maya you can't after all?" */
+@Composable
+private fun AsksFirst(
+    action: ChatItemActionDto?,
+    onYes: (ChatItemActionDto) -> Unit,
+    onClose: () -> Unit,
+) {
+    val words = action?.confirm ?: return
+    CareQuestion(
+        words,
+        onYes = {
+            onClose()
+            onYes(action)
+        },
+        onNo = onClose,
+    )
+}
+
 /** Whether a message's card is there to see, not still being read. */
 @Composable
 internal fun chatItemShows(item: ChatItemBubble): Boolean {
@@ -158,6 +179,12 @@ internal fun chatItemShows(item: ChatItemBubble): Boolean {
     val entries by host.viewModel.entries.collectAsStateWithLifecycle()
     return item.card != null || entries[item.messageId]?.card != null
 }
+
+private fun ChatItemsViewModel.answerOrAsk(
+    item: ChatItemBubble,
+    action: ChatItemActionDto,
+    ask: () -> Unit,
+) = if (action.confirm == null) answer(item, action) else ask()
 
 @Composable
 private fun Words(text: String) {

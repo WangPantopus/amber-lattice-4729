@@ -114,7 +114,7 @@ public struct RatingDistribution: View {
 
     private var accessibilityLabel: String {
         guard hasReviews else { return "No reviews yet" }
-        return "Rated \(formattedAverage) out of 5 stars from \(count) reviews"
+        return "Rated \(formattedAverage) out of 5 stars from \(count) review\(count == 1 ? "" : "s")"
     }
 }
 

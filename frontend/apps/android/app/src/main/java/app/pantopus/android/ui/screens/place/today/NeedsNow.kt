@@ -20,9 +20,11 @@ import app.pantopus.android.data.plans.PlanTellRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.data.tables.TableRequestsRepository
+import app.pantopus.android.data.tables.TableRequestsRepository.Companion.isRefusal
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.data.week.YourWeekRepository
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.NewTimeFirst
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.newTimeWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -336,7 +338,9 @@ class NeedsNow
             scope.launch {
                 val result = tasks.updateHomeTask(done.homeId, done.taskId, UpdateHomeTaskRequest(status = "done"))
                 if (asked != account) return@launch
-                if (result is NetworkResult.Failure) {
+                val error = (result as? NetworkResult.Failure)?.error
+                if (error != null && (error.isRefusal || !leftTheList(done.item))) {
+                    if (asked != account) return@launch
                     sent -= done.item
                     _state.update { it.copy(hidden = it.hidden - done.item, message = NEEDS_NOT_SAVED) }
                     changed()
@@ -372,7 +376,9 @@ class NeedsNow
             scope.launch {
                 val result = send()
                 if (asked != account) return@launch
-                val error = (result as? NetworkResult.Failure)?.error
+                // An answer that was lost says nothing about the tap: the list, read again, does.
+                val error = (result as? NetworkResult.Failure)?.error?.takeIf { it.isRefusal || !leftTheList(item.id) }
+                if (asked != account) return@launch
                 _state.update { it.copy(busy = null, message = error?.let(words)) }
                 if (error != null) {
                     if (readsAgain) {
@@ -387,6 +393,18 @@ class NeedsNow
                 mayMove = true
                 read(force = true)
             }
+        }
+
+        /** The newest list no longer has it, so what was sent has arrived; also false when it couldn't be read. */
+        private suspend fun leftTheList(item: String): Boolean {
+            val stored = repo.needsToday(homeId, OPENS, force = true, item)
+            val now = stored.data?.takeIf { stored.failure == null && it.view != null } ?: return false
+            return (listOfNotNull(now.lead) + now.more).none { it.id == item }
+        }
+
+        /** What a tap on it is about to open: a booking with a new time stands first among the others there. */
+        fun opening(item: AINeedsTodayItemDto) {
+            if (item.type == "booking_new_time") NewTimeFirst.bookingId = item.subject?.id
         }
 
         /** "Not now" on Your week: it leaves this list for the week. The page itself stays. */
@@ -419,13 +437,27 @@ class NeedsNow
             val id = action.requestId ?: return
             var problem: String? = null
             answer(item, action, words = { problem ?: NEEDS_NOT_SAVED }, readsAgain = true) {
-                val moved = tables.move(id, action.kind)
+                val moved = tables.move(id, action.kind, action.change)
                 // When the café was faster its question comes up by itself, over whatever is on show.
                 problem = moved.problem
                 // Another time was taken and the plan still says the old one: the table's own page offers to change it.
                 if (problem == null && moved.request?.actions.orEmpty().any { it.kind == "plan_change" }) {
                     _state.update { it.copy(opens = "pantopus://tables/$id") }
                 }
+                if (problem == null) NetworkResult.Success(Unit) else NetworkResult.Failure(NetworkError.ClientError(CONFLICT, problem))
+            }
+        }
+
+        /** "Keep it": the table stays although its plan changed, and the item goes. */
+        fun keepTable(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+        ) {
+            val id = action.requestId ?: return
+            val change = action.change ?: return
+            var problem: String? = null
+            answer(item, action, words = { problem ?: NEEDS_NOT_SAVED }, readsAgain = true) {
+                problem = tables.keep(id, change).problem
                 if (problem == null) NetworkResult.Success(Unit) else NetworkResult.Failure(NetworkError.ClientError(CONFLICT, problem))
             }
         }

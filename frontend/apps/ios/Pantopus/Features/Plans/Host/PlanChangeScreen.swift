@@ -23,8 +23,7 @@ struct PlanChangeScreen: View {
     @State private var start = Date()
     @State private var end = Date()
     @State private var monthPlace: PlanMonthPlace = .inRow
-    @State private var isSaving = false
-    @State private var error: String?
+    @State private var saving = PlanChangeSaving()
     /// The H6 picker's draft, for moving a public plan.
     @State private var placeDraft: PlanComposerModel?
     @State private var newPlace: PlanPlaceOptionDTO?
@@ -51,7 +50,7 @@ struct PlanChangeScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Change the time", plan: plan?.card.title, leading: .back, onLeading: onBack)
+            PlanNavBar(title: words?.title ?? "Change the time", plan: plan?.card.title, leading: .back, onLeading: onBack)
             ScrollView {
                 PlanPageSections(column: PlanPageWidth.dateColumn) {
                     if let card = plan?.card {
@@ -60,7 +59,7 @@ struct PlanChangeScreen: View {
                         details(card)
                         Group {
                             if asksStillComing(card) { warning(card) }
-                            if asksStillComing(card) { preview(card) }
+                            if asksStillComing(card) { PlanChangePushPreview(push: pushWords(card)) }
                         }
                         .planPageSection(warningColumn(card), order: 2, spacing: Spacing.s5)
                     } else {
@@ -68,18 +67,20 @@ struct PlanChangeScreen: View {
                         Shimmer(width: nil, height: WideLayout.isPad ? 320 : 120, cornerRadius: Radii.xl)
                             .planPageSection(.leading, order: 0)
                         // What else the plan has comes in beside the time.
-                        if WideLayout.isBigScreen, error == nil {
+                        if WideLayout.isBigScreen, saving.error == nil {
                             Shimmer(width: nil, height: 120, cornerRadius: Radii.xl)
                                 .planPageSection(.trailing, order: 1, spacing: Spacing.s5)
                         }
                     }
-                    if let error, plan == nil {
+                    if let error = saving.error, plan == nil {
                         PlanChangeErrorLine(text: error).planPageSection(.leading, order: 3, spacing: Spacing.s5)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
+                .allowsHitTesting(!saving.isSaving)
+                .disabled(saving.isUnsure)
             }
             if let card = plan?.card { footer(card) }
         }
@@ -141,6 +142,7 @@ struct PlanChangeScreen: View {
             .accessibilityLabel("Where: \(newPlace?.name ?? plan?.place?.name ?? card.area.label)")
             .accessibilityHint("Choose another place")
             .accessibilityIdentifier("planChangePlace")
+            PlanWasLine(text: words?.wasPlace)
         }
     }
 
@@ -189,6 +191,7 @@ struct PlanChangeScreen: View {
                     .accessibilityIdentifier("planBusinessLocation.\(location.id)")
                 }
             }
+            PlanWasLine(text: words?.wasPlace)
         }
     }
 
@@ -234,11 +237,7 @@ struct PlanChangeScreen: View {
             .padding(.horizontal, 14)
             .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-            if let original = card.startsAtDate, abs(original.timeIntervalSince(start)) >= 60 {
-                Text("Was \(PlanFormat.timeBefore(original, now: start, timezone: card.timezone))")
-                    .planFont(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
+            PlanWasLine(text: words?.wasTime)
         }
     }
 
@@ -266,16 +265,19 @@ struct PlanChangeScreen: View {
     private func footer(_ card: PlanCardDTO) -> some View {
         VStack(spacing: Spacing.s2) {
             // A refusal shows over Save: under the warning and the push preview it would be below the fold.
-            if let error { PlanChangeErrorLine(text: error) }
-            Button(action: save) {
-                PlanButtonLabel(title: asksStillComing(card) ? "Save and ask them" : "Save", kind: .primary, isLoading: isSaving)
+            if let error = saving.error { PlanChangeErrorLine(text: error) }
+            Button(action: saving.isUnsure ? checkAgain : save) {
+                PlanButtonLabel(title: saveLabel(card), kind: .primary, isLoading: saving.isSaving)
             }
             .planButton(.primary)
-            .disabled(isSaving)
-            .accessibilityIdentifier("planChangeSave")
-            if let original = card.startsAtDate, !times.isPicking {
-                Button("Keep \(PlanFormat.timeBefore(original, now: start, timezone: card.timezone))", action: onBack)
+            .disabled(saving.isSaving)
+            .accessibilityIdentifier(saving.isUnsure ? "planChangeCheckAgain" : "planChangeSave")
+            // Not while nobody knows whether the change is in: it would promise the old time.
+            if !saving.isUnsure, card.startsAtDate != nil, !times.isPicking, let keep = words?.keep {
+                Button(keep, action: onBack)
                     .planButton(.text, size: .extraSmall)
+                    .disabled(saving.isSaving)
+                    .accessibilityIdentifier("planChangeKeep")
             }
         }
         .padBottomActionWidth()
@@ -286,13 +288,16 @@ struct PlanChangeScreen: View {
         .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 
+    private func saveLabel(_ card: PlanCardDTO) -> String {
+        saving.isUnsure ? "Check again" : asksStillComing(card) ? "Save and ask them" : "Save"
+    }
+
     private func save() {
-        guard !isSaving else { return }
-        isSaving = true
-        error = nil
+        guard let plan, !saving.holdsTheForm else { return }
+        saving.error = nil
         var body = UpdatePlanBody()
         // The times go only when they changed: a change to how it repeats alone moves nothing.
-        if !times.isPicking, start != plan?.card.startsAtDate || end != plan?.card.endsAtDate {
+        if !times.isPicking, start != plan.card.startsAtDate || end != plan.card.endsAtDate {
             body.startsAt = PlanTime.string(start)
             body.endsAt = PlanTime.string(end)
         }
@@ -309,55 +314,55 @@ struct PlanChangeScreen: View {
             )
         }
         body.businessLocationId = newLocationId
-        if let card = plan?.card { room.apply(to: &body, card: card) }
+        room.apply(to: &body, card: plan.card)
         if let problem = times.apply(to: &body) {
-            isSaving = false
-            error = problem
-            return
+            return saving.error = problem
         }
-        if plan?.card.changesGift == true, let problem = gift.apply(to: &body) {
-            isSaving = false
-            error = problem
-            return
+        if plan.card.changesGift, let problem = gift.apply(to: &body) {
+            return saving.error = problem
         }
-        if plan?.card.changesChipIn == true, let problem = chipIn.apply(to: &body) {
-            isSaving = false
-            error = problem
-            return
+        if plan.card.changesChipIn, let problem = chipIn.apply(to: &body) {
+            return saving.error = problem
         }
         if let newLink {
             // The server's check first, with its sentence.
             guard let parsed = PlanOnlineLink.parse(newLink) else {
-                isSaving = false
-                error = PlanOnlineCopy.linkProblem
-                return
+                return saving.error = PlanOnlineCopy.linkProblem
             }
             body.place = .online(link: parsed.link)
         }
+        Task { [body] in
+            if let saved = await saving.send(body, to: plan, provesNearby: newPlace != nil) { leave(with: saved) }
+        }
+    }
+
+    private func checkAgain() {
         Task {
-            // Moving a public plan needs the same fresh nearby proof as posting one.
-            let location = DeviceLocationProvider.shared
-            if newPlace != nil, location.canLocateWithoutAsking,
-               let fix = await location.requestCurrent(timeoutSeconds: 4) {
-                body.gps = PlanGPSBody(latitude: fix.latitude, longitude: fix.longitude, timestamp: Date())
-            }
-            do {
-                let saved: PlanDetailDTO = try await APIClient.shared.request(PlansEndpoints.update(id: planId, body))
-                PlansStoreReads.changed(planId: planId)
-                isSaving = false
-                opened = fields
-                leave(asking: saved.tableQuestion)
-            } catch {
-                isSaving = false
-                self.error = PlanErrors.sentence(for: error)
-            }
+            if let saved = await saving.checkAgain() { leave(with: saved) }
         }
     }
 }
 
 private extension PlanChangeScreen {
-    func leave(asking question: TableQuestionDTO?) {
-        if question?.letsGo == nil { onBack() } else { tableQuestion = question }
+    func leave(with saved: PlanDetailDTO) {
+        opened = fields
+        if saved.tableQuestion?.letsGo == nil { onBack() } else { tableQuestion = saved.tableQuestion }
+    }
+
+    /// What was changed so far, in the page's words.
+    var words: PlanChangeWords? {
+        guard let plan, let opened else { return nil }
+        let card = plan.card
+        let isLonger = !times.isPicking && abs(end.timeIntervalSince(start) - opened.end.timeIntervalSince(opened.start)) >= 60
+        var words = PlanChangeWords(
+            card: card,
+            start: times.isPicking ? card.startsAtDate ?? start : start,
+            oldPlace: card.isOnline ? nil : card.businessPlace?.name ?? plan.place?.name,
+            placeChanged: placeChanged,
+            otherChanged: isLonger || !fields.isSame(besidesWhenAndWhere: opened)
+        )
+        words.isSuggested = ask != PlanChangeAsk()
+        return words
     }
 
     /// Where the warning and the push show the moment the time moves: under the times, or, where a month stands over
@@ -388,36 +393,6 @@ private extension PlanChangeScreen {
         .accessibilityElement(children: .combine)
     }
 
-    func preview(_ card: PlanCardDTO) -> some View {
-        let push = pushWords(card)
-        return VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text.planOverline("What they'll get")
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Pantopus · now").planFont(.footnote).foregroundStyle(Theme.Color.appTextSecondary)
-                Text(push.title).planFont(.smallStrong).foregroundStyle(Theme.Color.appText)
-                Text(push.body)
-                    .planFont(.small)
-                    .foregroundStyle(Theme.Color.appText)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.Color.appSurfaceRaised))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-            VStack(spacing: 0) {
-                Text("Still coming").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 13)
-                Divider().overlay(Theme.Color.appBorder)
-                Text("Can't make it").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 13)
-            }
-            .planFont(.body)
-            .foregroundStyle(Theme.Color.appText)
-            .padding(.horizontal, Spacing.s4)
-            .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurfaceRaised))
-            .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-        }
-        .accessibilityElement(children: .combine)
-    }
-
     /// The push the server sends, word for word (board H11; Android shows the same).
     func pushWords(_ card: PlanCardDTO) -> (title: String, body: String) {
         let calendar = PlanFormat.calendar(for: card.timezone)
@@ -439,7 +414,7 @@ extension PlanChangeScreen {
         // Once: coming back from the Repeats screen runs `.task` again, and the times and the pattern stay as edited.
         guard plan == nil else { return }
         guard let detail = try? await PlansStoreReads.detail(id: planId) else {
-            error = "We couldn't load this plan."
+            saving.error = "We couldn't load this plan."
             return
         }
         if let owner = detail.card.business { business = await PlanComposerHostAs.business(owner.userId) }
@@ -481,6 +456,10 @@ extension PlanChangeScreen {
         let chipIn: PlanChipInDraft?
         let times: PlanTimesEdit
         let gift: PlanGiftDraft?
+
+        func isSame(besidesWhenAndWhere other: Fields) -> Bool {
+            repeats == other.repeats && room == other.room && chipIn == other.chipIn && times == other.times && gift == other.gift
+        }
     }
 
     private var fields: Fields {

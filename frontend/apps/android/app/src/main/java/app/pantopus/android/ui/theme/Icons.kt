@@ -515,6 +515,7 @@ enum class PantopusIcon(
     // [app.pantopus.android.ui.screens.homes.maintenance.MaintenanceCategoryPalette].
     Fan("fan"),
     CloudRain("cloud-rain"),
+    CloudRainWind("cloud-rain-wind"),
 
     // A10.3 Today briefing — weather + transit glyphs from `today-frames.jsx`.
     Snowflake("snowflake"),
@@ -1042,6 +1043,7 @@ internal fun PantopusIcon.source(): IconSource =
         // ships a wrench glyph).
         PantopusIcon.Fan -> IconSource.Material(Icons.Filled.Air)
         PantopusIcon.CloudRain -> IconSource.Material(Icons.Filled.Grain)
+        PantopusIcon.CloudRainWind -> IconSource.Drawable(R.drawable.ic_lucide_cloud_rain_wind)
         // A10.3 Today briefing.
         PantopusIcon.Snowflake -> IconSource.Material(Icons.Filled.AcUnit)
         PantopusIcon.Wind -> IconSource.Material(Icons.Filled.Air)

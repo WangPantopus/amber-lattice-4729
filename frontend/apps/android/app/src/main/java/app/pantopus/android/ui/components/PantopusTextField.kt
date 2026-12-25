@@ -246,7 +246,7 @@ private fun PantopusTextFieldPreview() {
 
 /** The field's words and cursor, kept as BasicTextField keeps a plain String, with a say in where the cursor starts. */
 @Composable
-private fun rememberTyped(
+internal fun rememberTyped(
     value: String,
     cursorAtEnd: Boolean,
     onValueChange: (String) -> Unit,

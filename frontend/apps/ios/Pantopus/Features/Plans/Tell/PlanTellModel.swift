@@ -33,6 +33,8 @@ final class PlanTellModel {
     }
 
     private(set) var isEditing = false
+    /// "Edit the message" was just tapped: the cursor goes into the words.
+    private(set) var askedToEdit = false
     private(set) var isSending = false
     private(set) var problem: String? {
         didSet {
@@ -74,6 +76,7 @@ final class PlanTellModel {
             isEditing = false
         }
         copied = nil
+        askedToEdit = false
         gone = nil
         couldNotRead = false
         page = nil
@@ -86,6 +89,8 @@ final class PlanTellModel {
             let fresh: PlanTellDTO = try await StorefrontAPI.send(PlansEndpoints.tell(ask), api: api)
             guard mine == reads else { return }
             page = fresh
+            // The answer that was lost: they were told, and the server has a new id for whatever comes next.
+            if let unsure, fresh.told != nil, fresh.send?.clientMessageId != unsure.id { forget() }
             // With no forecast to speak of the words are the host's from the first letter.
             if words.isEmpty, unsure == nil { isEditing = fresh.text.isEmpty }
         } catch {
@@ -115,6 +120,7 @@ final class PlanTellModel {
             copied = words
         }
         isEditing = true
+        askedToEdit = true
         movedAt = Date()
     }
 

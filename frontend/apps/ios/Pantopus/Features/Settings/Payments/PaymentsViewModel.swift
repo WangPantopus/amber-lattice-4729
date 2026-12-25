@@ -523,7 +523,7 @@ public final class PaymentsViewModel {
         var parts: [String] = []
         if let date = shortDate(entry.createdAt) { parts.append(date) }
         if entry.refundNote != nil {
-            parts.append(RefundNote.sent)
+            parts.append(RefundNote.cameBack)
         } else if let status = entry.status, !status.isEmpty {
             parts.append(humanised(status))
         }

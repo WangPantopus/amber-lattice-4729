@@ -40,7 +40,7 @@ import javax.inject.Inject
 const val SUGGESTIONS_TITLE = "Suggestions from Pantopus"
 
 /** What Suggestions are (contract §3.4): the notice's words under its title, and the Settings switch's caption. */
-const val SUGGESTIONS_CAPTION = "A morning brief with buttons, and at most two nudges a day, never during quiet hours."
+const val SUGGESTIONS_CAPTION = "A morning brief with buttons, and at most two suggestions a day, never during quiet hours."
 
 /**
  * The one-time Suggestions notice (AI assistant phase 2 contract §3.4), built like [BriefingNotice]: it asks while the

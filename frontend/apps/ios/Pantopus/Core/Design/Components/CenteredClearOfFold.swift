@@ -214,6 +214,63 @@ extension View {
     }
 }
 
+// MARK: - Buttons below the crease
+
+extension EnvironmentValues {
+    /// The Duo half folded on a table: where the crease runs across a page that scrolls, from the top of what it scrolls.
+    @Entry var creaseInPage: ClosedRange<CGFloat>?
+}
+
+extension View {
+    /// On a page's `ScrollView`: tells what it scrolls where the crease is.
+    func readsCreaseForButtons() -> some View {
+        modifier(CreaseReader())
+    }
+
+    /// On what the `ScrollView` scrolls: the ground its buttons are measured on.
+    func buttonsClearOfCrease() -> some View {
+        coordinateSpace(.named(BelowCrease.page))
+    }
+
+    /// On a page's buttons: read above the crease, tap below it. Moved down only where the crease would run through them, or
+    /// they stood above it with their words; everywhere else nothing changes.
+    func belowCrease() -> some View {
+        modifier(BelowCrease())
+    }
+}
+
+private struct CreaseReader: ViewModifier {
+    @State private var fold: CGRect?
+
+    func body(content: Content) -> some View {
+        content
+            .readsActiveFold($fold)
+            .environment(\.creaseInPage, fold.flatMap { $0.width > $0.height ? $0.minY...$0.maxY : nil })
+    }
+}
+
+private struct BelowCrease: ViewModifier {
+    static let page = "belowCrease.page"
+    /// Buttons that end this far above the crease aren't near it.
+    private static let near: CGFloat = 24
+    @Environment(\.creaseInPage) private var crease
+    /// Where they stand by themselves, and how tall they are: neither changes with the room put above them.
+    @State private var top: CGFloat = 0
+    @State private var height: CGFloat = 0
+
+    private var room: CGFloat {
+        guard let crease, top < crease.upperBound, top + height > crease.lowerBound - Self.near else { return 0 }
+        return crease.upperBound - top + 16
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .padding(.top, room)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.page)).minY } action: { top = $0 }
+    }
+}
+
 #if compiler(>=6.4)
 /// The hinge is a division region. Lying open it is inactive (and left out here); half folded it is active. Its
 /// frame takes in its margins, the room Apple asks to keep clear beside it.

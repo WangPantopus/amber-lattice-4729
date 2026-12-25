@@ -154,7 +154,7 @@ final class StorefrontCheckoutModel {
         do {
             let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.confirmCard(orderId: orderId), api: api)
             finish(answer.order)
-        } catch let failure as StorefrontFailure where failure.refusal != nil {
+        } catch let failure as StorefrontFailure where failure.settlesOrder {
             // Never held, or let go since: nothing was charged and a new order can start.
             bags.setAttempt(nil, businessId: businessId)
             _ = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), as: StorefrontOrderResponse.self, api: api)

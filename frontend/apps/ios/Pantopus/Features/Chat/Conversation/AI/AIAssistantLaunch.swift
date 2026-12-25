@@ -69,7 +69,7 @@ public struct AIAssistantLaunch: Hashable, Sendable {
     }
 }
 
-/// Siri's words, handed to the assistant thread in the app's memory (never in a link). A
+/// Siri's words, or a search's, handed to the assistant thread in the app's memory (never in a link). A
 /// launch waits a minute at most, and only for the account that made it.
 @MainActor
 final class AIAssistantLaunchInbox {
@@ -88,6 +88,13 @@ final class AIAssistantLaunchInbox {
         defer { pending = nil }
         guard let pending, pending.userId == userId, Date().timeIntervalSince(pending.at) < 60 else { return nil }
         return pending.launch
+    }
+
+    /// Opens the assistant on something to do, from a screen of the app: words typed in a search.
+    func open(_ launch: AIAssistantLaunch) {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return }
+        pending = Pending(launch: launch, userId: user.id, at: Date())
+        DeepLinkRouter.shared.handle(path: "/assistant")
     }
 
     /// Opens the assistant with Siri's words; nil (Start a plan with no words) opens Host a plan.

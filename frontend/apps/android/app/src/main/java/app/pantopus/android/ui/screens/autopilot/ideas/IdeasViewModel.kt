@@ -66,6 +66,8 @@ data class IdeasState(
     val canAnother: Boolean = false,
     /** For an order: the answer it was asked from. */
     val under: IdeaAnswerDto? = null,
+    /** It needs the person's own words and has nothing to show first: Ask Pantopus opens, once. */
+    val asksPantopus: Boolean = false,
 ) {
     /** Without the words typed: a place is never in a log. */
     override fun toString(): String = "IdeasState(want=$want, answer=$answer, busy=$busy)"
@@ -262,6 +264,8 @@ class IdeasViewModel
             _state.value = IdeasState()
         }
 
+        fun askOpened() = _state.update { it.copy(asksPantopus = false) }
+
         /** The words an idea's "Ask Pantopus" puts in its box, not sent. */
         fun handWords(text: String?) = words.hand(text)
 
@@ -310,6 +314,12 @@ class IdeasViewModel
             }
             if (got.asks) {
                 _state.update { it.copy(question = got, trouble = null) }
+                return
+            }
+            if (got.state == "ask" && got.atOnce) {
+                words.hand(null, got.message?.title, got.message?.line)
+                close()
+                _state.update { it.copy(asksPantopus = true) }
                 return
             }
             asked = Ask(ask.where, ask.shown + listOfNotNull(got.idea?.id), got.asked ?: ask.order)

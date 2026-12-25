@@ -51,7 +51,7 @@ public extension BusinessInvoiceDTO {
 
     /// The word for it, for the payer: the server's own once their bank sent it back, when "Refunded" isn't the whole of it.
     var refundLabel: String? {
-        refundNote == nil ? refund?.label : label ?? RefundNote.sent
+        refundNote == nil ? refund?.label : label ?? RefundNote.cameBack
     }
 }
 

@@ -34,14 +34,20 @@ public enum TableRequestEndpoints {
         Endpoint(method: .get, path: "\(base)/\(id)", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
-    /// `POST /api/table-requests/:id/take`, `/let-go` or `/withdraw`.
-    public static func move(id: String, _ move: TableMove) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/\(move.rawValue)")
+    /// `POST /api/table-requests/:id/take`, `/let-go` or `/withdraw`. `change`: "Take it for 10:00 AM", though the plan is at
+    /// another time now.
+    public static func move(id: String, _ move: TableMove, change: JSONValue? = nil) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/\(move.rawValue)", body: change.map { ["change": $0] })
     }
 
     /// `POST /api/table-requests/:id/ask-again`: the same café at the plan's new time, and the old table goes back.
     public static func askAgain(id: String, _ body: TableAgainBody) -> Endpoint {
         Endpoint(method: .post, path: "\(base)/\(id)/ask-again", body: body)
+    }
+
+    /// `POST /api/table-requests/:id/keep`: the table stays as it is, though its plan has changed.
+    public static func keep(id: String, change: JSONValue) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/keep", body: ["change": change])
     }
 
     /// `GET /api/businesses/:id/table-requests`, for the café's team.

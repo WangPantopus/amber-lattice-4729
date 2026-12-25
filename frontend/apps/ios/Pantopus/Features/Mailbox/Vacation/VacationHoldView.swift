@@ -43,8 +43,27 @@ public struct VacationHoldView: View {
                         }
                         .padding(.top, Spacing.s8)
                     } else {
+                        if let home = viewModel.homeLine {
+                            Text(home)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, Spacing.s4)
+                                .padding(.top, Spacing.s3)
+                                .accessibilityIdentifier("vacationHoldHomeLine")
+                        }
                         switch viewModel.mode {
                         case let .scheduling(draft):
+                            if viewModel.isForAway {
+                                VacationCardHelper(HomeAwaySentences.datesFor)
+                                    .accessibilityIdentifier("vacationHoldForAway")
+                            }
+                            if viewModel.choosesHome {
+                                VacationCard { VacationHomeRow(model: viewModel) }
+                                    .padding(.top, 14)
+                            }
                             VacationSchedulingBody(
                                 draft: draft,
                                 dateError: viewModel.dateError,
@@ -82,10 +101,14 @@ public struct VacationHoldView: View {
         .accessibilityIdentifier("vacationHold")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.loadIfNeeded() }
+        .task { await viewModel.loadHomes() }
         .navigationDestination(item: $atHome) { _ in
             HomeAwayPage(onDates: { atHome = nil }, onBack: { atHome = nil })
         }
-        .onAppear { Analytics.track(.screenVacationHoldViewed) }
+        .onAppear {
+            Analytics.track(.screenVacationHoldViewed)
+            if HomeAwayDates.takeAsk() { viewModel.isForAway = true }
+        }
         .sheet(item: $viewModel.pickingDate) { field in
             if case let .scheduling(draft) = viewModel.mode {
                 VacationDatePickerSheet(

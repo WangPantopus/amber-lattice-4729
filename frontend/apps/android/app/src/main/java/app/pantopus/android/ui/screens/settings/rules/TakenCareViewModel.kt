@@ -43,7 +43,10 @@ private const val TAKEN_BACK = "Yours again"
 /** Asking a shop for money back (contract 14, section 10): its id is the order. */
 private const val TAKE_BACK_REFUND = "take_back_refund"
 private const val NOT_SAVED = "That didn't save. Try again."
-private const val UNSURE = "We couldn't tell if that went through."
+internal const val UNSURE = "We couldn't tell if that went through."
+
+/** A thing that was deleted, or ended, meanwhile. */
+internal const val NOT_HERE = "That isn't here any more."
 
 /** Opens the sheet that tells a plan's group; nothing is sent before the tap there. */
 internal const val TELL_GROUP = "plan_tell_open"
@@ -73,7 +76,12 @@ data class TakenCareWork(
     val all: String? = null,
     /** The control at work, by its thing and kind. */
     val control: String? = null,
+    /** The last tap's answer was lost, and the page couldn't be read since: nobody can say what became of it. */
+    val unsure: Boolean = false,
 )
+
+/** What the page says of a tap whose answer was lost. */
+private enum class Told { Worked, DidNot, Unknown }
 
 /**
  * Taken care of, and the page about each thing (`taken_care_of`; docs/product/autopilot-v2/10-first-part-contract.md,
@@ -121,7 +129,7 @@ class TakenCareViewModel
         /** The page appeared, or the person pulled it. */
         fun load() {
             // What was just done on a thing's own page, which has closed.
-            if (thingId == null) repo.takeWords()?.let { say(it, ToastKind.Success) }
+            if (thingId == null) repo.takeWords()?.let { say(it, if (it == NOT_HERE) ToastKind.Neutral else ToastKind.Success) }
             read(force = true)
         }
 
@@ -132,13 +140,39 @@ class TakenCareViewModel
             viewModelScope.launch { readNow(force) }
         }
 
-        private suspend fun readNow(force: Boolean) {
+        private suspend fun readNow(force: Boolean): Stored<AITakenCareResponse> {
             looks.update { it + 1 }
             val stored = repo.page(force)
             if (stored.failure == NetworkError.NotFound) feature.serverSaysOff()
+            stored.data?.takeIf { stored.failure == null }?.let { data ->
+                // It is on the page now, whatever became of the last tap.
+                _work.update { it.copy(unsure = false) }
+                leaveIfGone(data)
+            }
+            return stored
         }
 
-        fun pauseAll() = all("Pausing…", done = null) { repo.pause() }
+        /** Deleted or ended somewhere else while its page is open: no button here does anything any more. */
+        private fun leaveIfGone(data: AITakenCareResponse) {
+            val id = thingId ?: return
+            if (data.thing(id) != null) {
+                seen = true
+                return
+            }
+            if (!seen || _gone.value || _work.value.control != null) return
+            repo.sayOnTheList(NOT_HERE)
+            _gone.value = true
+        }
+
+        /** This page has shown its thing. One opened after the thing had gone says so itself. */
+        private var seen = false
+
+        private fun AITakenCareResponse.thing(id: String): AICareRowDto? = (comingUp + off).firstOrNull { it.id == id }
+
+        fun pauseAll() = all("Pausing…", done = null, worked = { it.paused != null }) { repo.pause() }
+
+        fun resumeAll() =
+            all("Resuming…", done = "Everything is back on. Nothing is sent late.", worked = { it.paused == null }) { repo.resume() }
 
         /** From the question that names the deals: true only once the server has said that it is paused. */
         suspend fun pauseAllNow(): Boolean =
@@ -147,32 +181,43 @@ class TakenCareViewModel
                     is NetworkResult.Success -> result.data.paused != null
                     is NetworkResult.Failure -> {
                         if (result.error == NetworkError.NotFound) feature.serverSaysOff()
-                        // It may have gone through: the page says how it is now.
-                        readNow(force = true)
-                        page.value.data?.paused != null
+                        // It may have gone through: the page, read again, decides.
+                        whatThePageSays { it.paused != null } == Told.Worked
                     }
                 }
             }
-
-        fun resumeAll() = all("Resuming…", done = "Everything is back on. Nothing is sent late.") { repo.resume() }
 
         private fun all(
             working: String,
             done: String?,
+            worked: (AITakenCareResponse) -> Boolean,
             send: suspend () -> NetworkResult<AITakenCareResponse>,
         ) {
             if (_work.value.all != null) return
-            _work.update { it.copy(all = working) }
+            _work.update { it.copy(all = working, unsure = false) }
             viewModelScope.launch {
-                when (val result = send()) {
-                    is NetworkResult.Success -> done?.let { say(it, ToastKind.Success) }
-                    is NetworkResult.Failure -> {
-                        if (result.error == NetworkError.NotFound) feature.serverSaysOff()
-                        say(NOT_SAVED, ToastKind.Error)
+                val error = (send() as? NetworkResult.Failure)?.error
+                if (error == NetworkError.NotFound) feature.serverSaysOff()
+                val told =
+                    when {
+                        error == null -> Told.Worked
+                        (error.code ?: 0) in REFUSALS -> Told.DidNot
+                        else -> whatThePageSays(worked)
                     }
+                _work.update { it.copy(all = null, unsure = told == Told.Unknown) }
+                when (told) {
+                    Told.Worked -> done?.let { say(it, ToastKind.Success) }
+                    Told.DidNot -> say(NOT_SAVED, ToastKind.Error)
+                    Told.Unknown -> Unit
                 }
-                _work.update { it.copy(all = null) }
             }
+        }
+
+        /** The answer was lost, which says nothing about the tap: the page, read again, decides. */
+        private suspend fun whatThePageSays(worked: (AITakenCareResponse) -> Boolean): Told {
+            val stored = readNow(force = true)
+            val now = stored.data?.takeIf { stored.failure == null } ?: return Told.Unknown
+            return if (worked(now)) Told.Worked else Told.DidNot
         }
 
         @Suppress("CyclomaticComplexMethod") // one branch for each button
@@ -182,7 +227,7 @@ class TakenCareViewModel
         ) {
             val id = control.id ?: return
             if (_work.value.control != null) return
-            _work.update { it.copy(control = workKey(row, control)) }
+            _work.update { it.copy(control = workKey(row, control), unsure = false) }
             if (TableRequestsRepository.isMove(control.kind)) return moveTable(id, control.kind)
             viewModelScope.launch {
                 val result =
@@ -200,19 +245,43 @@ class TakenCareViewModel
                         else -> NetworkResult.Success(Unit)
                     }
                 val error = (result as? NetworkResult.Failure)?.error
-                // Already gone counts as done: the page is read again either way.
-                val ends = control.kind in ENDS_IT && (error == null || error == NetworkError.NotFound)
-                if (ends && control.kind == TAKE_BACK) repo.sayOnTheList(TAKEN_BACK)
-                if (ends && control.kind == TAKE_BACK_REFUND) repo.sayOnTheList("Taken back")
-                if (ends && thingId != null) _gone.value = true
-                // A refusal says why ("You already have a weekly plan…"); anything else, that it didn't save.
-                if (error != null && error != NetworkError.NotFound) {
-                    val otherwise = if (control.kind == TAKE_BACK_REFUND) UNSURE else NOT_SAVED
-                    say(error.message.takeIf { (error.code ?: 0) in REFUSALS && it.isNotBlank() } ?: otherwise, ToastKind.Error)
+                val gone = error == NetworkError.NotFound
+                val refused = (error?.code ?: 0) in REFUSALS && !gone
+                val stored = readNow(force = true)
+                val now = stored.data?.takeIf { stored.failure == null }
+                val told =
+                    when {
+                        error == null || gone -> Told.Worked
+                        refused -> Told.DidNot
+                        now == null -> Told.Unknown
+                        // The answer was lost: a row that no longer offers this very button has done it.
+                        now.thing(row.id)?.controls?.contains(control) == true -> Told.DidNot
+                        else -> Told.Worked
+                    }
+                _work.update { it.copy(control = null, unsure = told == Told.Unknown) }
+                // The whole page is off for this person: it closes by itself.
+                if (stored.failure == NetworkError.NotFound) return@launch
+                when {
+                    // Already gone counts as done, for a button that ends it.
+                    told == Told.Worked && control.kind in ENDS_IT -> leave(control.kind)
+                    gone -> if (thingId != null) leaveWith(NOT_HERE) else say(NOT_HERE, ToastKind.Neutral)
+                    // A refusal says why ("You already have a weekly plan…"); anything else, that it didn't save.
+                    told == Told.DidNot -> say(error?.message?.takeIf { refused && it.isNotBlank() } ?: NOT_SAVED, ToastKind.Error)
+                    // It ended somewhere else while this was on its way.
+                    else -> now?.let(::leaveIfGone)
                 }
-                readNow(force = true)
-                _work.update { it.copy(control = null) }
             }
+        }
+
+        private fun leave(kind: String) {
+            val words = mapOf(TAKE_BACK to TAKEN_BACK, TAKE_BACK_REFUND to "Taken back")[kind]
+            if (thingId != null) leaveWith(words) else words?.let { say(it, ToastKind.Success) }
+        }
+
+        /** Back to the list, which says it once. */
+        private fun leaveWith(words: String?) {
+            words?.let(repo::sayOnTheList)
+            _gone.value = true
         }
 
         private fun moveTable(
@@ -228,8 +297,9 @@ class TakenCareViewModel
                 } else {
                     say(problem, ToastKind.Error)
                 }
-                readNow(force = true)
+                val stored = readNow(force = true)
                 _work.update { it.copy(control = null) }
+                stored.data?.takeIf { stored.failure == null }?.let(::leaveIfGone)
             }
         }
 

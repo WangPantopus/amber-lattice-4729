@@ -270,7 +270,7 @@ extension UniversalSearchView {
     }
 
     /// Launch cuts #4 / #1 / #6: the idle copy names only the sources still
-    /// searched ("Find people and homes nearby." with all three hidden).
+    /// searched ("Find people and homes nearby…" with all three hidden), and what else can be typed.
     static var idleSubcopy: String {
         let names = [
             LaunchFeatures.openGigs ? "tasks" : nil,
@@ -282,7 +282,7 @@ extension UniversalSearchView {
         let list = names.count > 2
             ? names.dropLast().joined(separator: ", ") + ", and " + names[names.count - 1]
             : names.joined(separator: " and ")
-        return "Find \(list) nearby."
+        return "Find \(list) nearby, or go somewhere in Pantopus: try \u{201C}my receipts\u{201D} or \u{201C}garbage day\u{201D}."
     }
 }
 

@@ -88,6 +88,7 @@ import app.pantopus.android.sharein.ShareInShortcuts
 import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.keepsKeyboardWhileScrolling
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.inbox.conversation.ai.AiAsksLine
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiContextStrip
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiStarterRow
 import app.pantopus.android.ui.screens.inbox.group.GroupSheet
@@ -195,6 +196,7 @@ fun ChatConversationScreen(
     val isDeletingAi by viewModel.isDeletingAi.collectAsStateWithLifecycle()
     val aiContext by viewModel.aiContext.collectAsStateWithLifecycle()
     val aiStarters by viewModel.aiStarters.collectAsStateWithLifecycle()
+    val aiAsks by viewModel.aiAsks.collectAsStateWithLifecycle()
     // Nearby Plans (A4): a plan room shows its plan under the header and closes after the plan.
     val planChat =
         rememberPlanChat(
@@ -741,7 +743,10 @@ fun ChatConversationScreen(
                     )
                     // The empty thread offers them in its welcome instead.
                     val aiThreadIdle = state is ChatConversationUiState.Loaded && !isAiStreaming
-                    if (conversationMode == ChatConversationMode.AiAssistant && aiStarters.isNotEmpty() && aiThreadIdle) {
+                    val asks = aiAsks
+                    if (asks != null) {
+                        AiAsksLine(asks)
+                    } else if (conversationMode == ChatConversationMode.AiAssistant && aiStarters.isNotEmpty() && aiThreadIdle) {
                         AiStarterRow(starters = aiStarters, onTap = viewModel::sendAiStarter)
                     }
                     Composer(

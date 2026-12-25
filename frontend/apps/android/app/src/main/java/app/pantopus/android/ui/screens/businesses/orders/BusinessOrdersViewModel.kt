@@ -576,7 +576,7 @@ class BusinessOrdersViewModel
                     else ->
                         problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
                             // It isn't as they saw it any more: the same button would only be refused again.
-                            ?: RefundStep.Moved(problem.message)
+                            ?: RefundStep.Moved(problem.refundedSince?.trimEnd('.') ?: problem.message)
                 }
             _ui.update {
                 it.copy(working = it.working - orderId, refund = step, sheetError = problem.message.takeIf { step == null })
@@ -612,7 +612,7 @@ class BusinessOrdersViewModel
                         sheetError = words.takeUnless { closes },
                     )
                 }
-                if (closes) _notices.emit(OrdersNotice(words ?: "$name knows you can't.", bad = words != null))
+                if (closes) _notices.emit(OrdersNotice(words ?: "$name was told that you can't.", bad = words != null))
             }
         }
 

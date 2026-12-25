@@ -50,6 +50,11 @@ class TakenCareFeature
         /** The simpler Today is on for the signed-in person (off while signed out). */
         val on: StateFlow<Boolean> = _on.asStateFlow()
 
+        private val _asked = MutableStateFlow(false)
+
+        /** The server has been asked for this account, whatever came of it: [on] is as good as it gets for now. */
+        val asked: StateFlow<Boolean> = _asked.asStateFlow()
+
         /** How many times it has turned on: what was read before the latest may still be in the old shape. */
         @Volatile var turns: Int = 0
             private set
@@ -71,6 +76,7 @@ class TakenCareFeature
                     if (id == userId) return@collect
                     reading?.cancel()
                     known = false
+                    _asked.value = false
                     userId = id
                     pausedAsk.reset()
                     set(id != null && prefs.getBoolean(id, false))
@@ -103,12 +109,15 @@ class TakenCareFeature
             if (reading?.isActive == true) return
             reading =
                 scope.launch {
-                    val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled ?: return@launch
+                    val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled
                     // An account switch while the read ran: its answer isn't this account's.
                     if (userId != id) return@launch
-                    known = true
-                    prefs.edit().putBoolean(id, answer).apply()
-                    set(answer)
+                    if (answer != null) {
+                        known = true
+                        prefs.edit().putBoolean(id, answer).apply()
+                        set(answer)
+                    }
+                    _asked.value = true
                 }
         }
 
