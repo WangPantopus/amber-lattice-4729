@@ -57,7 +57,9 @@ sessions for the web, iPhone and Android don't edit the same rows. Everything is
 # Phase 3: offers for discussion and "Negotiate for me"
 
 Seen on December 25, 2026 at 1280 and 390 wide with two people, on a local backend with the job that answers for Pantopus run by hand.
-Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-six-screens.html). Behind `deal_negotiation`, off.
+Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-six-screens.html). Behind `deal_negotiation`, off. Two
+fresh reviewers then used the running pages beside the design; 31 points, all of the website's repaired. The second one scanned about 150
+answers with "Negotiate for me" on both sides: nothing of the other person's instruction was in them.
 
 | Line | Where on the web | Seen |
 |---|---|---|
@@ -84,6 +86,8 @@ Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-
 | Why something wasn't sent stands over a sheet's buttons, not under its form | Under the form it was out of sight on a phone, and the button seemed to do nothing |
 | The round chat button isn't on these pages. Messages stay in the bar at the top | It covered the answers |
 | The helper's task page asks for a discussion also while the switch is off | One that is under way has to be found and ended |
+| Where the reader's clock is another one than the task's, a discussion, an offer's preview, Compare bids and a deal say "Times are at the task: Pacific Time." | "Open until 8:54 AM" was read three hours early in New York |
+| Need now only looked at in the quick composer gives the chosen day back | It turned the task into "As soon as possible" without a word |
 | Deals, discussions and take-home pay are left whole out of the development log | A list of private fields is out of date with the next field |
 
 ## Not checked, and still weak

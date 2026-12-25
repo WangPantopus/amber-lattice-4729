@@ -10,6 +10,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isPayoutError } from '@/components/gigs/priceWords';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import ClockNote from './ClockNote';
 import ExtrasBody from './ExtrasBody';
 import { extrasOf } from './bid';
 import { lengthChoices, offerDraft, offerGig, offerProblem, offerTerms, type OfferDraft } from './offer';
@@ -125,6 +126,7 @@ export default function OfferSheet({ gigId, start, onClose, onSend, onStale }: {
     <div className="space-y-3.5" data-testid="offer.preview">
       <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{seen.preview.title}</h2>
       <OfferCard by="You, for discussion" offer={seen.preview.offer} testId="offer.card" />
+      <ClockNote zone={start?.form.time_zone} />
       <TalkMoney money={seen.preview.money} />
       <Note testId="offer.turns">{seen.preview.turns_line}</Note>
       <Note>{seen.preview.note}</Note>

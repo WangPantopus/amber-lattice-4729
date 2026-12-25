@@ -18,6 +18,7 @@ import { toast } from '@/components/ui/toast-store';
 import { askingAdult } from '@/lib/askingAdult';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { useDealAgent } from '@/lib/takenCareOf';
+import ClockNote from './ClockNote';
 import OfferCard, { By, OwnReason } from './OfferCard';
 import OfferSheet, { type OfferStart } from './OfferSheet';
 import { Caption, InfoCard, Note } from './parts';
@@ -192,6 +193,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{talk.status.label}</p>
         <p className="break-words text-[16px] leading-6 text-app-text">{talk.status.line}</p>
       </div>
+      <ClockNote zone={talk.time_zone} />
       {notice ? <InfoCard tone="warn" title={notice.words} status testId="talk.notice">{notice.payout ? <Link href="/app/settings/payments" className={TEXT_BUTTON}>Open payments</Link> : null}</InfoCard> : null}
 
       {earlier.length ? (
