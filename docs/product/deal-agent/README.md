@@ -16,8 +16,10 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
 | [08-private-matches-contract.md](./08-private-matches-contract.md) | Phase 4B: private matches beside public listings, one search, one inbox, who can see it |
 | [09-commitment-contract.md](./09-commitment-contract.md) | Phase 5, parts 5A and 5B: a helper lets Pantopus accept work, and reserving by hand |
+| [10-learning-contract.md](./10-learning-contract.md) | Phase 6: preferences, "Repeat this" and the weekend plan, the server's fields and the apps' words |
 | [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
+| [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 
 ## How it is built
 
@@ -89,6 +91,19 @@ Where the design left something open, or the app already does it another way.
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 | 58 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
+| 59 | A preference decides only between two that are otherwise equal, and 08B says so: "When two cost the same, I put the one with delivery first." The design's example says "I ranked delivered items first" | "Use preferences for tie-breaks and form defaults" (22); a sum somebody would pay more for delivery has to be their own word for that search (11) |
+| 60 | Negotiating never reads a preference. A field that one had filled in and its owner confirmed is their own word from then on, as if they had typed it | It would shape an offer the other side reads (22) |
+| 61 | A source that is turned off puts aside what came from it, and leaves it in the list | "Remove derived ranking inputs" (22), while the privacy page says that only the person deletes what is remembered |
+| 62 | Forgetting a tie-breaker lets the search go on; forgetting what had filled in a field pauses it | "Pause any dependent automation needing a new choice" (15) |
+| 63 | "No thanks" is final until they ask for it again; "Just this time" and forgetting wait for two newer choices | "Respect refusals" (22), and nobody is asked again from the same evidence |
+| 64 | Nothing about work with children is ever suggested or kept | The privacy page keeps such facts private, and nobody asked for this one |
+| 65 | Something that repeats starts ordinary deals, one for each period, and has one row for all of them | One goal makes one purchase (12.1), and every guard there is holds without a second set |
+| 66 | Its caps are counted from purchases, bookings and tasks, by the moment they were agreed, not kept as a number. Reading it again keeps its first day | An edit, a pause or a search by hand could start a number again |
+| 67 | Twelve weeks at first, at most twenty-six, and never by itself | "No automatic renewal" (2); weekly plans have twelve |
+| 68 | A poster's is for tasks they post themselves. It never posts one | "Posting is still explicit" (2) |
+| 69 | A weekend plan only suggests; it doesn't negotiate. Between two jobs it leaves the time asked for and the way there and back | 10A: "Ask before booking each job"; 10B's hour between two jobs is thirty minutes of each |
+| 70 | "Paid so far" is what arrived. Finished work that isn't paid yet has a line of its own | "Show projected and settled earnings separately" (22) |
+| 71 | Where a poster names no price, the schedule counts the smallest bid that reaches the helper's minimum, and says so | Nothing is guessed, and the target can't be reached with a wish |
 | 72 | A helper's automatic yes is an ordinary bid that waits. It can be taken back until the poster picks | The poster picks and pays (21, 5A). Nobody is held to something they never saw |
 | 73 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
 | 74 | It never answers a job that asks for something in words alone, has a description longer than 240 characters, is for a child, or comes from a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
