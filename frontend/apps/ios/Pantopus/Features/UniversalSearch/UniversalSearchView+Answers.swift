@@ -47,12 +47,30 @@ extension UniversalSearchView {
                 viewModel.keepSearch()
                 onGoTo(place)
             }
+            // On one side of the half-folded Duo's crease.
+            .besideFold()
             // The margin inside the reading width: its card ends where a result's does.
             .padding(.horizontal, Spacing.s4)
             .readableWidth()
             .frame(maxWidth: .infinity)
             .padding(.top, Spacing.s3)
         }
+    }
+
+    /// The words found these and nothing else: one short line under them, and the page scrolls, so on a small phone with the
+    /// keyboard up every row can be reached.
+    var onlyAnswers: some View {
+        ScrollView {
+            answers
+            Text("Nothing else found for these words.")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .padding(.vertical, Spacing.s6)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("universalSearchEmpty")
     }
 
     /// Once the words are known to ask for no screen of ours.
@@ -62,6 +80,7 @@ extension UniversalSearchView {
                 fieldFocused = false
                 onAsk(words)
             }
+            .besideFold()
             .readableWidth()
             .frame(maxWidth: .infinity)
         }

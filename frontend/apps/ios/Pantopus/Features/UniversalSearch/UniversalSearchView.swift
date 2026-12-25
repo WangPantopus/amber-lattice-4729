@@ -239,13 +239,17 @@ public struct UniversalSearchView: View {
         case let .loaded(sections):
             resultsSection(sections)
         case .empty:
-            promptSection(
-                identifier: "universalSearchEmpty",
-                headline: viewModel.beaconsUnavailable ? "Beacon search is off" : hasAnswer ? "Nothing else found" : "No results found",
-                subcopy: viewModel.beaconsUnavailable
-                    ? "Beacon discovery isn't enabled on this server yet. Try another tab."
-                    : "Try a different search term or category."
-            )
+            if hasAnswer {
+                onlyAnswers
+            } else {
+                promptSection(
+                    identifier: "universalSearchEmpty",
+                    headline: viewModel.beaconsUnavailable ? "Beacon search is off" : "No results found",
+                    subcopy: viewModel.beaconsUnavailable
+                        ? "Beacon discovery isn't enabled on this server yet. Try another tab."
+                        : "Try a different search term or category."
+                )
+            }
         case let .error(message):
             VStack(spacing: Spacing.s0) {
                 answers
