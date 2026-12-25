@@ -131,7 +131,7 @@ async function moneyFor(listing, terms, { role, deal }) {
   const money = await offers.sellerMoney(listing.user_id, terms.total_cents);
   const least = config?.role === 'seller' ? config.min_net_cents : null;
   // The least is for the item: what the delivery brings in is for bringing it.
-  const under = least != null && offers.netFor(terms, money.fee_pct) < least;
+  const under = least != null && offers.netFor(terms, money.rate) < least;
   return { rows: [{ label: 'Offer', value: words.dollars(terms.total_cents) }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }],
     line: least == null ? null : under ? `That’s under your ${words.dollars(least)} minimum.` : `Over your ${words.dollars(least)} minimum.`, tone: under ? 'warn' : 'info', warnings: [] };
 }
