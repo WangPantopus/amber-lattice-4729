@@ -112,10 +112,10 @@ object PlacePresentation {
 
     fun money(n: Double?): String? {
         if (n == null || n.isNaN() || n.isInfinite()) return null
-        return "$" + "%,d".format(Math.round(n))
+        return "$" + String.format(Locale.US, "%,d", Math.round(n))
     }
 
-    fun grouped(n: Int): String = "%,d".format(n)
+    fun grouped(n: Int): String = String.format(Locale.US, "%,d", n)
 
     // Instants arrive either as UTC ("…Z") or with an offset ("…-07:00");
     // OffsetDateTime handles both (and fractional seconds), Instant only "Z".

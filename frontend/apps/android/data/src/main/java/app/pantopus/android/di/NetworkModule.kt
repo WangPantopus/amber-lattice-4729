@@ -105,7 +105,6 @@ import app.pantopus.android.data.api.services.HomeRecordApi
 import app.pantopus.android.data.api.services.HomeSettingsApi
 import app.pantopus.android.data.api.services.HomeTaskMediaApi
 import app.pantopus.android.data.api.services.HomeTasksApi
-import app.pantopus.android.data.api.services.HomeVerificationApi
 import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.api.services.HubApi
 import app.pantopus.android.data.api.services.IdeasApi
@@ -699,9 +698,6 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideHomeGuestPassesApi(retrofit: Retrofit): HomeGuestPassesApi = retrofit.create(HomeGuestPassesApi::class.java)
-
-    @Provides @Singleton
-    fun provideHomeVerificationApi(retrofit: Retrofit): HomeVerificationApi = retrofit.create(HomeVerificationApi::class.java)
 
     @Provides @Singleton
     fun provideHomeFastVerifyApi(retrofit: Retrofit): HomeFastVerifyApi = retrofit.create(HomeFastVerifyApi::class.java)
