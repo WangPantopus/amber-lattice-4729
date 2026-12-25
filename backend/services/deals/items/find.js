@@ -126,13 +126,14 @@ function orderFor(priority, prefer) {
 /**
  * Everything about a goal now: { fits, ask, outside, mine, noHome }, best first. `mine`: this person's own open offers on such items.
  * Rules alone: the same items and the same goal always give the same answer. `plain`: without what they let Pantopus remember, for whoever writes
- * to a seller: a preference never shapes an offer. All of it is public; what is private stands beside it in `private` (private/find.js), or null
+ * to a seller: a preference never shapes an offer. `others`: for the people the owner lives with (../household.js), as if the owner had asked nobody and
+ * offered nothing. All of it is public; what is private stands beside it in `private` (private/find.js), or null
  * without that switch. `strict`: a job stops when that can't be read; a page does without.
  */
-async function matchesFor(row, { now = Date.now(), plain = false, strict = true } = {}) {
+async function matchesFor(row, { now = Date.now(), plain = false, strict = true, others = false } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
-  const beside = await privately().matchesFor(row, { now, home, mustsOf, strict }).catch((err) => {
+  const beside = await privately().matchesFor(row, { now, home, mustsOf, strict, others }).catch((err) => {
     if (strict) throw err;
     logger.warn('deals.private_matches_unread', { ruleId: row.id, error: err.message });
     return { unread: true, fits: [], ask: [], outside: [], mine: [], line: 'Private matches couldn’t be checked right now.' };
@@ -140,8 +141,8 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true 
   if (!home) return { fits: [], ask: [], outside: [], mine: [], noHome: true, home: null, private: beside };
   const near = await nearby(row.user_id, home, terms, now);
   const ids = near.map(({ listing }) => listing.id);
-  const [heard, own] = await Promise.all([questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
-  const offered = new Set(own.map((offer) => offer.listing_id));
+  const [heard, own] = await Promise.all([others ? new Map() : questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
+  const offered = new Set(others ? [] : own.map((offer) => offer.listing_id));
   const prefer = plain ? null : await require('../learn/use').tieOf(row, 'item_way');
   const all = near.filter(({ listing }) => !offered.has(listing.id));
   const judgeAll = (way) => all.map((one) => judge(one, home, terms, heard.get(one.listing.id), now, way));
