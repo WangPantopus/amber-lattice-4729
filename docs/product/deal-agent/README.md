@@ -149,6 +149,8 @@ Where the design left something open, or the app already does it another way.
 | 114 | "Back on sale" within a minute of a buyer's confirmation is refused | The tap was about an item that hadn't been sold yet |
 | 115 | A buyer whose card is held can confirm although one blocked the other | A block would else keep both the thing and the money |
 | 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
+| 117 | The person who looks at a problem can let go, set a new time, ask again, give back or say that the sale stands, each with a line in a log: who, when, and why for whatever decides something, written before it is tried. There is no word for charging | Nobody confirms for the buyer (13, section 8), and whoever asks later has to see who decided what |
+| 118 | The list has names, what was said by a button and the deadlines, and not what the two wrote to each other | It is enough to begin, and their messages are theirs. Who needs more asks them |
 
 ## Kept for later phases
 
