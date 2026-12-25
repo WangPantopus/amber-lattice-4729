@@ -287,20 +287,49 @@ struct CompareBidsView: View {
 
     /// What Pantopus does for this task: the instructions it has, or the way to give some.
     private func handle(_ page: GigCompareResponse) -> some View {
-        let isOn = page.deal?.state == "on" || page.recommendation != nil || page.noPick != nil
-        let isPaused = page.deal?.state == "paused"
-        return DealCard(
-            title: isOn ? "Assist me" : isPaused ? "Review and start again" : "Let Pantopus handle it",
-            line: isOn ? "Compare bids and draft replies."
-                : isPaused ? "Your instructions are paused." : "Set a limit and choose when to ask you.",
-            tone: isOn ? .plain : .info,
-            opens: true,
-            identifier: "compareBids.letPantopus"
-        ) {
-            let known = page.deal.flatMap { $0.state == "over" ? nil : $0.id }
-            instructing = LetPantopusModel(gigId: model.gigId, ruleId: known)
+        LetPantopusCard(page: page, identifier: "compareBids.letPantopus") {
+            instructing = LetPantopusModel(gigId: model.gigId, ruleId: page.liveDeal?.id)
         }
         .padding(.top, Spacing.s2)
+    }
+}
+
+extension GigCompareResponse {
+    /// The instructions this task has; ones that are over are given anew.
+    var liveDeal: Deal? {
+        deal.flatMap { $0.state == "over" ? nil : $0 }
+    }
+}
+
+/// "Let Pantopus handle it" for a task that is posted, by the instructions it has: on Compare bids and on the task's page.
+struct LetPantopusCard: View {
+    let page: GigCompareResponse
+    let identifier: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        switch page.liveDeal?.state {
+        case "on":
+            DealCard(title: "Assist me", line: "Compare bids and draft replies.", opens: true, identifier: identifier, action: onOpen)
+        case "paused":
+            DealCard(
+                title: "Review and start again",
+                line: "Your instructions are paused.",
+                tone: .info,
+                opens: true,
+                identifier: identifier,
+                action: onOpen
+            )
+        default:
+            DealCard(
+                title: "Let Pantopus handle it",
+                line: "Set a limit and choose when to ask you.",
+                tone: .info,
+                opens: true,
+                identifier: identifier,
+                action: onOpen
+            )
+        }
     }
 }
 

@@ -68,24 +68,56 @@ struct GigDealSheets: ViewModifier {
     }
 }
 
-/// Over the poster's list of bids: all of them side by side.
+/// Over the poster's list of bids: all of them side by side, and what Pantopus may do for this task.
 struct GigCompareEntry: View {
     let viewModel: GigDetailViewModel
     @Binding var pages: GigDealPages
+    @State private var page: GigCompareResponse?
+    @State private var instructing: LetPantopusModel?
 
-    private var hasBids: Bool {
-        viewModel.ownerBids.contains { ["pending", "countered", "pending_payment"].contains($0.status?.lowercased() ?? "pending") }
+    /// Another bid, or one that changed: what is said here is read again.
+    private var bidsKey: [String] {
+        viewModel.ownerBids.map { "\($0.id)|\($0.status ?? "")|\($0.counterStatus ?? "")|\($0.bidAmount ?? 0)" }
     }
 
     var body: some View {
-        DealCard(
-            title: "Compare bids",
-            line: hasBids ? "See what each one includes, side by side." : "You\u{2019}ll get a notification when someone answers.",
-            tone: .info,
-            opens: true,
-            identifier: "gigDetail.compareBids"
-        ) { pages.comparing = OpenedPage() }
-            .padding(.horizontal, Spacing.s5)
-            .padding(.top, 22)
+        VStack(spacing: Spacing.s3) {
+            DealCard(title: "Compare bids", line: line, tone: .info, opens: true, identifier: "gigDetail.compareBids") {
+                pages.comparing = OpenedPage()
+            }
+            if let page, DealAgentFlags.shared.isOn {
+                LetPantopusCard(page: page, identifier: "gigDetail.letPantopus") {
+                    instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page.liveDeal?.id)
+                }
+            }
+        }
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, 22)
+        .task(id: bidsKey) { await read() }
+        .onChange(of: pages.comparing) { before, after in if before != nil, after == nil { Task { await read() } } }
+        .sheet(item: $instructing) { sheet in
+            LetPantopusSheet(
+                model: sheet,
+                onUse: { _ in
+                    instructing = nil
+                    Task { await read() }
+                },
+                onManual: { instructing = nil },
+                onClose: { instructing = nil }
+            )
+        }
+    }
+
+    /// "Two bids for Saturday. Review by Friday at 4 PM."
+    private var line: String {
+        guard let page else { return "See what each one includes, side by side." }
+        if page.bids.isEmpty { return page.empty?.line ?? "You\u{2019}ll get a notification when someone answers." }
+        return ["\(page.title).", page.reviewLine].compactMap(\.self).joined(separator: " ")
+    }
+
+    private func read() async {
+        if let fresh: GigCompareResponse = try? await APIClient.shared.request(GigScopeEndpoints.compare(gigId: viewModel.gigId)) {
+            page = fresh
+        }
     }
 }
