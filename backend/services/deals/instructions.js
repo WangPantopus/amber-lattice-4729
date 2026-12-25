@@ -121,7 +121,7 @@ function draftGig(user, { title, category, requirements, location, device_zone: 
 }
 
 /** The same preview for a draft. It never has a card, so it can't be turned on: that takes a task that is there. */
-async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null }, now = new Date()) {
+async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null, said = [] }, now = new Date()) {
   const { value: given, error } = schemaFor('poster', live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
   const { type: _type, ...task } = subject;
@@ -132,31 +132,31 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
   const { gig_id: _id, scope_version: _version, task_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never,
-    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now)),
+    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now, { said })),
   };
 }
 
 /** The seller's sheet beside the form for a listing: what the terms would mean. Posting it, then reading the same terms once more, turns it on. */
-async function previewListingDraft(user, { subject, given, raw, live }, now) {
+async function previewListingDraft(user, { subject, given, raw, live, said = [] }, now) {
   const read = await understood(user, { role: 'seller', subject, given, raw, live }, now);
   await roomFor(user.id, read.terms);
   const { listing_id: _id, item_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
-    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind })),
+    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind, said })),
   };
 }
 
-async function preview(user, { role, subject = null, terms: sent = {}, repeat = null, share_home: shared, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
+async function preview(user, { role, subject = null, terms: sent = {}, repeat = null, share_home: shared, said = [], rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   const live = await learn().use.liveFor(user);
   // Something that repeats, and a weekend plan, ask before each one: a permission to agree by itself isn't read there, so the sheet never says it.
   const raw = live && (repeat || sent?.plan) ? { ...sent, auto: null } : sent;
-  if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now);
-  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live }, now);
+  if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live, said }, now);
+  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live, said }, now);
   const { value: given, error } = schemaFor(role, live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
-  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given, raw, live }, now);
+  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given, raw, live, said }, now);
   let row = null;
   if (ruleId) {
     row = await store.find(user.id, ruleId);
@@ -178,7 +178,7 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(atHome ? { household: { choice: atHome.choice, options: atHome.options, existing: atHome.existing } } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind, said })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
     ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
@@ -202,7 +202,12 @@ async function homeSheet(user, given) {
  * What a sheet shows of learning, only with its switch: `uses`, what a remembered preference filled in or decides, and `suggestion`, one that could be
  * remembered for what this sheet asks. Unread, the sheet is as it is without it.
  */
-async function beside(user, read, live, now, { kind = null } = {}) {
+async function beside(user, read, live, now, { kind = null, said = [] } = {}) {
+  const learned = await learnedBeside(user, read, live, now, { kind });
+  // What fills the short sheet (sheet.js): where a value could come from, never one that was put in for them.
+  return { ...learned, ...(await require('./sheet').of(read, { said, uses: learned.uses })) };
+}
+async function learnedBeside(user, read, live, now, { kind }) {
   if (!live) return {};
   const { role } = read.terms;
   const wanted = { buyer: (one) => one.key === 'item_way' && read.terms.handoff === 'either' && !read.terms.prefer && one.scope === sizeOf(read.terms.kind), helper: (one) => one.key === 'job_kind' && !read.terms.categories.includes(one.value), poster: (one) => one.key === 'task_time' && !read.terms.prefer_time, seller: (one) => one.key === 'sale_loading' && !('private_id' in read.terms) && !read.terms.loading && sizeOf(kind) === 'large' }[role];
@@ -228,7 +233,7 @@ async function readAgain(user, { role, subject, given }, now) {
  * The same sheet for something that comes again ("Repeat this", 10-learning-contract.md, section 8): `repeat` is its clock and its caps, `terms` those
  * of each one. A poster's is about tasks that aren't there yet, so it has no subject.
  */
-async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now) {
+async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, said = [] }, now) {
   if (!live) throw OFF.learning();
   if (!repeats().ROLES.includes(role) || raw?.plan) throw new DealError(400, 'CANT_REPEAT', 'This can’t be repeated.');
   const [{ value: given, error }, { value: clock, error: clockError }] = [schemaFor(role, live).validate(raw || {}, { stripUnknown: true }), repeats().schema.validate(repeat, { stripUnknown: true })];
@@ -250,7 +255,7 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, repeats: true, title: sheet.title, terms: sheet.terms, summary: sheet.summary, allowed: sheet.allowed, never: sheet.never, others_see: sheet.others_see, ends_line: sheet.ends_line, problems: sheet.problems,
-    levels: read.levels, ...(await atHome()), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now)),
+    levels: read.levels, ...(await atHome()), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now, { said })),
   };
 }
 
