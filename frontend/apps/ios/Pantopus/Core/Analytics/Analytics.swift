@@ -251,13 +251,6 @@ public enum AnalyticsResult: String, Sendable {
 /// PostHog product-analytics vendor. In Debug builds the event also lands
 /// in the Xcode console for quick verification.
 public enum Analytics {
-    /// Boot the analytics vendor. Call once from `AppDelegate` at launch,
-    /// alongside `Observability.shared.start`.
-    @MainActor
-    static func start(environment: AppEnvironment) {
-        PostHogAnalytics.shared.start(environment: environment)
-    }
-
     public static func track(_ event: AnalyticsEvent) {
         #if DEBUG
         let propsDescription = event.properties.isEmpty
@@ -273,15 +266,10 @@ public enum Analytics {
         }
     }
 
-    /// Associate (or, with `nil`, clear) the app user id on the analytics
-    /// vendor. Mirror of `Observability.identify`; pass the user id only —
-    /// never email / name — so the vendor stays pseudonymous.
+    /// Who is signed in (`nil`: nobody). The vendor runs only for someone who
+    /// shares how they use Pantopus (`UsageSharing`).
     @MainActor
     static func identify(userId: String?) {
-        if let userId {
-            PostHogAnalytics.shared.identify(userId: userId)
-        } else {
-            PostHogAnalytics.shared.reset()
-        }
+        UsageSharing.shared.accountChanged(to: userId)
     }
 }

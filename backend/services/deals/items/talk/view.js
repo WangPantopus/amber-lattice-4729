@@ -181,7 +181,7 @@ async function page({ listing, thread, steps, role, agent, why = [], on = true, 
     id: thread.id, listing_id: listing.id, title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: standing(listing, thread, steps, { role, name, now, sent, on }),
     waiting_on: turnOf(thread, steps, role, { live, on }), answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null, steps: stepViews(listing, steps, { role, name, now }), on_table: table.revision,
     turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
-    note: live ? `For discussion. Nothing is sold until ${role === 'buyer' ? 'you send an offer and they accept it' : `${name} sends an offer and you accept it`}.` : null,
+    note: live ? `For discussion. Nothing is sold until ${sent ? (role === 'buyer' ? `${name} accepts your offer` : 'you accept their offer') : role === 'buyer' ? 'you send an offer and they accept it' : `${name} sends an offer and you accept it`}.` : null,
     // From here on, the reader's own.
     money: live ? await moneyFor(listing, table.terms, { role, deal: agent?.rule }) : null, form: live && on && thread.state === 'open' && left > 0 ? formFor(listing, lastOffer(steps).terms, { role, at, home }) : null,
     send: live && sends && role === 'buyer' && agreed && !sent ? { method: 'POST', path: `/api/listings/${listing.id}/offers`, body: { talk: { id: thread.id, revision: thread.agreed_revision } }, review: { title: offers.buyerTitle(agreed.terms, now), rows: offers.rowsOf(listing, agreed.terms, { reader: 'buyer', now }), note: 'If accepted, you agree to these terms. Payment is a separate step.' } } : null,
@@ -197,7 +197,7 @@ function listItem(listing, thread, steps, { role, them, sent = null, on = true, 
   const live = isLive(thread, now);
   return {
     id: thread.id, listing_id: listing.id, title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
-    line: `${words.dollars(lastOffer(steps).terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : 'on the table'}`, status_line: standing(listing, thread, steps, { role, name, now, sent, on }).line, link: link(thread),
+    line: `${words.dollars(lastOffer(steps).terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : live ? 'on the table' : 'was the last offer'}`, status_line: standing(listing, thread, steps, { role, name, now, sent, on }).line, link: link(thread),
   };
 }
 

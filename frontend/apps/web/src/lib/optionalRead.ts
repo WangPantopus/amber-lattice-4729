@@ -6,6 +6,15 @@ export function isRefusal(error: unknown): boolean {
   return status === 403 || status === 404;
 }
 
+/**
+ * The server is older than the website and doesn't have this address yet: its plain "Route not found", never a missing
+ * thing's own 404. The website is released first, and the server follows about an hour later.
+ */
+export function isServerBehind(error: unknown): boolean {
+  const e = error as { statusCode?: number; data?: { error?: string } } | null;
+  return e?.statusCode === 404 && e.data?.error === 'Route not found';
+}
+
 /** What [read] answers, null when the server's answer is no. Any other failure stays one. */
 export async function orNothing<T>(read: () => Promise<T>): Promise<T | null> {
   try {

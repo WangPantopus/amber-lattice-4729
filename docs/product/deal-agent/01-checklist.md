@@ -264,6 +264,7 @@ Parts 5A and 5B only, built and tried against a real local database on December 
   - 08.6 and 21.3: both read the same end, and the owner has a receipt. Without a hold there is no free half hour after one.
   - 21.4: two devices, two instructions, a yes and a "let go" at the very end, a missed notice, a new month and a restart are played. A cap over a month isn't, as there is none.
 - **5C, first piece, for a card held by hand:** of 13.1 the "confirm, cancel or firm, complete" half, 13.2's thirty minutes from the server's confirmation, 13.3 without the hiding of the address, and 13.5's "Unknown". One row decides, either side cancels, the buyer confirms with what to look at, the code, "Something is wrong", "Checking payment". The results are in section 10 of the storage page.
+- **5C, fourth piece:** the person at Pantopus, with a list, deadlines and a log (contract 09, section 5.2). Its page isn't drawn.
 - **Not built:** 13.4, the automatic hold itself, and 07B of 25.1: the next pieces, by [the approved rules](./13-spending-rules.md). 5D, a hold for hiring, waits for a word of its own.
 
 ## Phase 4A, the server: what is done

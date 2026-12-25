@@ -328,7 +328,12 @@ data class NavigationDrawerSwitchTarget(
     val pictureUrl: String? = null,
     /** A business's page is live; null when the server doesn't say. */
     val isPublished: Boolean? = null,
-)
+) {
+    companion object {
+        /** A business that a link opened before the person's businesses could be read; its name follows with them. */
+        fun unread(businessId: String) = NavigationDrawerSwitchTarget(id = businessId, title = "Your business", subtitle = "Business")
+    }
+}
 
 /** What a tap in the switcher asks the host for. */
 sealed interface NavigationDrawerSwitchChoice {
