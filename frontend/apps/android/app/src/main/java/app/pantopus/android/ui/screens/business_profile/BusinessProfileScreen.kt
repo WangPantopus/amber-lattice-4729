@@ -253,15 +253,18 @@ fun BusinessProfileScreen(
     // The menu's heading and most of a screen under it.
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val menuView = with(density) { Rect(0f, -Spacing.s12.toPx(), 1f, (screenHeight * MENU_VIEW).toPx()) }
+    // The one Saved asked for. From further down a long catalog it is asked for again whenever the page was read without it.
+    val toMark = opening.itemId.takeIf { opening.marksItem }
+    val sellsIt = (state as? BusinessProfileUiState.Loaded)?.content?.let { shown -> shown.services.any { it.id == toMark } }
+    LaunchedEffect(sellsIt) {
+        if (toMark == null || sellsIt == null) return@LaunchedEffect
+        if (!sellsIt) viewModel.findFurther(listOf(toMark))
+        marked = toMark
+    }
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
     LaunchedEffect(loadedId, storefront != null) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
-        if (opening.marksItem) {
-            viewModel.findFurther(listOfNotNull(opening.itemId))
-            marked = opening.itemId
-            return@LaunchedEffect
-        }
-        if (opened || loaded.viewerOnTeam) return@LaunchedEffect
+        if (opened || opening.marksItem || loaded.viewerOnTeam) return@LaunchedEffect
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
             if (opening.suggested != null) {
