@@ -9,6 +9,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [01-checklist.md](./01-checklist.md) | Every line of it, numbered, with its phase and who builds it |
 | [02-pilot-contract.md](./02-pilot-contract.md) | Phases 1 and 2: the server's fields and the apps' words |
 | [03-seven-screens.html](./03-seven-screens.html) | The pilot's screens the design describes but doesn't draw |
+| [04-storage-proposal.md](./04-storage-proposal.md) | What phase 3 has to store, and the smallest way |
 
 ## How it is built
 
