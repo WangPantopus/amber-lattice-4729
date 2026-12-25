@@ -6,6 +6,7 @@ import * as api from '@pantopus/api';
 import type { ProfileShelfObject } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
 import Screen from './Screen';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 const MAX = 5;
 const WAITING = 'Wait for the pictures to finish adding.';
@@ -76,9 +77,9 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
     list.filter((i) => i.fresh && i.fileId).forEach((i) => { Promise.resolve().then(() => api.files.deleteFile(i.fileId!)).catch(() => {}); });
   };
 
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if (changed && !window.confirm('Leave without saving your shelf?')) return;
+    if (changed && !(await askFirst({ title: 'Leave without saving your shelf?', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
     dropFresh(itemsRef.current);
     onClose();
   };
@@ -154,7 +155,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title="Your shelf"

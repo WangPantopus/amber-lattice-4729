@@ -13,6 +13,7 @@ import { InkGlyph } from './ink';
 import CreditsField, { type QueuedCredit } from './CreditsField';
 import { toast } from '@/components/ui/toast-store';
 import { overline } from './blocks';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 /** What the editor opens on: a new piece, one started from a job or plan Pantopus saw, or a piece to change. */
 export type PieceEditorStart = { kind: 'new' } | { kind: 'offer'; offer: ProfilePieceOffer } | { kind: 'edit'; piece: Piece };
@@ -441,9 +442,9 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
 
   const dirty = JSON.stringify({ title, kind, month, place, words, role, skills, audience, pinned, hidden, items: items.map((i) => i.fileId ?? i.key), links: links.map((l) => l.url) })
     !== JSON.stringify({ ...initial, items: initialItems.map((i) => i.fileId), links: initialLinks.map((l) => l.url) });
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if ((dirty || queued.length > 0) && !window.confirm('Leave without saving? What you added here won’t be kept.')) return;
+    if ((dirty || queued.length > 0) && !(await askFirst({ title: 'Leave without saving?', description: 'What you added here won’t be kept.', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
     dropUploads(items.map((i) => i.fileId));
     // Credits or a proof already changed on a saved piece: read it again on the way out.
     if (editing && pieceTouched.current) { onSaved({ id: editing.id }); return; }
@@ -455,7 +456,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     if (placeRead.error) { setError(placeRead.error); return; }
     if (uploading) { setError(WAITING); return; }
     if (!editing && draft && queued.length > 0
-      && !window.confirm('Save it as a draft? The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.')) return;
+      && !(await askFirst({ title: 'Save it as a draft?', description: 'The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.', confirmLabel: 'Save as a draft', cancelLabel: 'Not now', givesUp: true }))) return;
     setSaving(draft ? 'draft' : 'work');
     setError(null);
     try {
@@ -483,7 +484,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     if (!editing) return;
     // Only a piece with people named on it says they come off (no credits, no word about them).
     const named = Array.isArray(editing.credits) && editing.credits.length > 0;
-    if (!window.confirm(`Remove “${editing.title}” from your Work? It goes from your page${named ? ', and anyone named on it comes off' : ''}.`)) return;
+    if (!(await askFirst({ title: `Remove “${editing.title}” from your Work?`, description: `It goes from your page${named ? ', and anyone named on it comes off' : ''}.`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     setSaving('remove');
     setError(null);
     try {
@@ -549,7 +550,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title={editing ? 'Change piece' : 'New piece'}

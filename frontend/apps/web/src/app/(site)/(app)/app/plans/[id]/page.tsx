@@ -631,9 +631,15 @@ export default function PlanPage() {
           <button
             disabled={busy}
             className={secondaryClass}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm('Block ' + plan.host.display_name + '? Their plans will be hidden from you.')
+                await askFirst({
+                  title: 'Block ' + plan.host.display_name + '?',
+                  description: 'Their plans will be hidden from you.',
+                  confirmLabel: 'Block',
+                  cancelLabel: 'Not now',
+                  variant: 'destructive',
+                })
               )
                 action.mutate(async () => {
                   await blocks.blockUser(plan.host.user_id);
