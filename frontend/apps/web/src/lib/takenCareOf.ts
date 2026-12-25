@@ -43,6 +43,10 @@ const DEAL_AGENT_KEPT = 'pantopus.dealAgent';
 const NEGOTIATION_KEPT = 'pantopus.dealNegotiation';
 /** And for `deal_items`. */
 const DEAL_ITEMS_KEPT = 'pantopus.dealItems';
+/** And for `deal_private`: that private matches can be drawn, never whether there is one. */
+const PRIVATE_KEPT = 'pantopus.dealPrivate';
+/** And for `deal_household`: that a search can be shared at home, never whether one is. */
+const HOUSEHOLD_KEPT = 'pantopus.dealHousehold';
 
 function keptFor(key: string): string | null {
   try {
@@ -136,11 +140,26 @@ export const useDealItems = (enabled = true): { on: boolean; known: boolean } =>
   const items = useKeptSwitch('deal_items', DEAL_ITEMS_KEPT, enabled && launchFeatures.marketplace);
   return launchFeatures.marketplace ? items : { on: false, known: true };
 };
+/**
+ * Private matches beside public listings (`deal_private`; docs/product/deal-agent/08-private-matches-contract.md, section 2). The server also asks for
+ * Dispatch, and answers 404 without it: whatever is drawn from an answer isn't there then.
+ */
+export const useDealPrivate = (enabled = true): { on: boolean; known: boolean } => {
+  const items = useDealItems(enabled);
+  const hidden = useKeptSwitch('deal_private', PRIVATE_KEPT, enabled && items.on);
+  return items.on ? hidden : { on: false, known: items.known };
+};
 /** "Find it for me" and "Sell with Pantopus": `deal_agent` beside `deal_items` and the page that shows and stops them. */
 export const useItemDeals = (enabled = true): { on: boolean; known: boolean } => {
   const items = useDealItems(enabled);
   const deals = useInnerSwitch('deal_agent', DEAL_AGENT_KEPT, enabled && items.on);
   return items.on ? deals : { on: false, known: items.known };
+};
+/** A search shared with the people one lives with (`deal_household`; docs/product/deal-agent/11-household-search-contract.md, section 2). */
+export const useHomeSearches = (enabled = true): { on: boolean; known: boolean } => {
+  const deals = useItemDeals(enabled);
+  const home = useKeptSwitch('deal_household', HOUSEHOLD_KEPT, enabled && deals.on);
+  return deals.on ? home : { on: false, known: deals.known };
 };
 /** A deal's own page and its rows: a task's, a search's, a buyer's or a seller's. */
 export const useAnyDeal = (enabled = true): { on: boolean; known: boolean } => {
@@ -150,5 +169,6 @@ export const useAnyDeal = (enabled = true): { on: boolean; known: boolean } => {
 /** For code outside rendering (which links to open): the last answers on this device. */
 export const dealItemsOn = (): boolean => launchFeatures.marketplace && typeof window !== 'undefined' && !!keptFor(DEAL_ITEMS_KEPT);
 export const itemDealsOn = (): boolean => dealItemsOn() && takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT);
+export const homeSearchesOn = (): boolean => itemDealsOn() && !!keptFor(HOUSEHOLD_KEPT);
 export const gigScopeOn = (): boolean => launchFeatures.openGigs && typeof window !== 'undefined' && !!keptFor(GIG_SCOPE_KEPT);
 export const dealAgentOn = (): boolean => gigScopeOn() && takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT);

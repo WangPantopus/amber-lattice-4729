@@ -272,7 +272,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
       {page.coming_up.length ? (
         <Section title="Coming up" testId="takenCareOf.comingUp">
           <RowList>
-            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.home_line ? <>{row.line}<br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               // The one thing to do about it now, such as reading the terms that are settled.
               under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} /> : undefined}
               tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
@@ -290,7 +290,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
         <Section title="Off" testId="takenCareOf.off">
           <RowList>
             {page.off.map((row) => (
-              <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+              <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
                 // A button that opens a page has a long name: under the words, where a phone has room for it.
                 trailing={quick(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)}
                 under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind))

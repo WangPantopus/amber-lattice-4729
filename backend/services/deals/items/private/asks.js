@@ -95,7 +95,7 @@ async function put(row, userId, fresh) {
       const states = Object.values(people).map((one) => one.s);
       // Skipped before: they'd rather not say, whoever asks.
       const skipped = states.includes('skipped');
-      if (!skipped && !states.includes('asked')) news.push({ fact, round: states.length });
+      if (!skipped && !states.includes('asked')) news.push({ fact });
       asks[fact.key] = { ...people, [userId]: { s: skipped ? 'skipped' : 'asked', at } };
     }
     return { ...packet, asks };
@@ -103,7 +103,8 @@ async function put(row, userId, fresh) {
   if (news.length) {
     await notices.toOwner(saved, {
       type: 'dispatch_item_update', title: news.length === 1 ? news[0].fact.question : `${words.numberWord(news.length)} questions about your ${notices.titleOf(saved)}`,
-      body: news.length === 1 ? `${notices.titleOf(saved)}. ${WAITS}.` : news.map((one) => one.fact.question).join(' '), idempotencyKey: `private-ask:${saved.id}:${news.map((one) => `${one.fact.key}.${one.round}`).sort().join('+')}`,
+      body: news.length === 1 ? `${notices.titleOf(saved)}. ${WAITS}.` : news.map((one) => one.fact.question).join(' '), // The time, not a number: the notice reaches its owner's app as it is stored, and how many asked is never said.
+      idempotencyKey: `private-ask:${saved.id}:${news.map((one) => one.fact.key).sort().join('+')}:${Date.now()}`,
     });
   }
   return saved;

@@ -180,7 +180,7 @@ async function notifyOffer(gig, bid, { idempotencyKey = null } = {}) {
 async function lapseOffers({ gigId = null, userId = null } = {}) {
   const now = new Date().toISOString();
   let query = supabaseAdmin.from('GigBid').update({ status: 'expired', updated_at: now })
-    .eq('status', 'pending').not('expires_at', 'is', null).lt('expires_at', now);
+    .in('status', ['pending', 'countered']).not('expires_at', 'is', null).lt('expires_at', now);
   if (gigId) query = query.eq('gig_id', gigId);
   if (userId) query = query.eq('user_id', userId);
   const { data: lapsed, error } = await query.select('id, gig_id, user_id, posted_price');

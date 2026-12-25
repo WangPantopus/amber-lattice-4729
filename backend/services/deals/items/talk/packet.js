@@ -42,11 +42,12 @@ function reasonsBetween(before, after) {
   ].filter(Boolean);
 }
 
-/** Whether a sender's later offer is worth a turn: a better price for the other one, or loading, another way or another time they can use. */
+/** Whether a sender's later offer is worth a turn: a better price for the other one, or loading; or, at the same price, another way or another
+ * time they can use. Another time at a worse price is a step back (design, page 31). */
 function isBetterFor(recipient, before, after) {
   if (recipient === 'seller' ? after.total_cents > before.total_cents : after.total_cents < before.total_cents) return true;
   if (after.loading !== before.loading && after.loading === (recipient === 'seller' ? 'buyer' : 'seller')) return true;
-  return after.handoff !== before.handoff || !sameTime(before, after);
+  return after.total_cents === before.total_cents && (after.handoff !== before.handoff || !sameTime(before, after));
 }
 
 /** The difference between two offers in plain words, for one reader: ["$40 more", "You load it"]. */
