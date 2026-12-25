@@ -9,7 +9,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X, ShoppingBag } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -622,6 +622,24 @@ export default function ReinventedPulse() {
     studioMaking.current = null;
     setCreating(true);
   }, []);
+  // The assistant's "Create Post", and "Ask on Pulse" (`?compose=1`): the Post opens with the words they left for it
+  // (PostComposer reads `ai_post_draft`), and the word leaves the address. In two steps, so that it is asked for once the
+  // window that shows it is listening, also when the page was opened at this address.
+  const composeAsked = useSearchParams()?.get('compose') === '1';
+  const [postAsked, setPostAsked] = useState(false);
+  useEffect(() => {
+    if (!composeAsked) return;
+    const query = new URLSearchParams(window.location.search);
+    query.delete('compose');
+    const rest = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    setPostAsked(true);
+  }, [composeAsked]);
+  useEffect(() => {
+    if (!postAsked) return;
+    setPostAsked(false);
+    openFeedComposer({ momentSwitch: true });
+  }, [postAsked]);
   useEffect(() => {
     const toStudio = (event: Event) => {
       const { draft, making } = (event as CustomEvent<PulseStudioOpenDetail>).detail;

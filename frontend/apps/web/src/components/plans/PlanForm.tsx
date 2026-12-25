@@ -625,7 +625,8 @@ function PlanEditor({
               {effectivePlace === 'home' && (
                 <label className={inputLabel}>
                   Your home
-                  <select className={fieldClass} name="home" defaultValue="" required>
+                  {/* Drawn again once the homes are in; the only one there is needs no choosing. */}
+                  <select key={hostHomes.length} className={fieldClass} name="home" defaultValue={hostHomes.length === 1 ? hostHomes[0].id : ''} required>
                     <option value="">Choose your home</option>
                     {hostHomes.map((h) => (
                       <option key={h.id} value={h.id}>
@@ -637,7 +638,7 @@ function PlanEditor({
                     <span role="status" className="text-sm text-app-secondary">
                       {myHomes.data?.homes.length
                         ? 'Your home can’t be used for a plan yet: it is still being verified, or has no place on the map. Choose “At a public place” above.'
-                        : 'You don’t have a home on Pantopus yet. Choose “At a public place” above, or add your home first.'}
+                        : <>You don’t have a home on Pantopus yet. Choose “At a public place” above, or <Link href="/app/homes/new" className="font-semibold text-primary-600 hover:underline">add your home</Link> and come back to this plan.</>}
                     </span>
                   ) : (
                     <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
