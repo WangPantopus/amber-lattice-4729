@@ -78,7 +78,8 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 | When | Who | What it takes | What happens |
 |---|---|---|---|
 | Before the bank has answered the hold | either | one tap | It isn't sent if it still can be stopped. Else the hold is let go the moment it is known |
-| The first 30 minutes | either | one tap, no reason | The hold is let go. No address was shown and nobody has set off |
+| The first 30 minutes, while an agreed hour is still ahead | either | one tap, no reason | The hold is let go. No address was shown and nobody has set off |
+| Without an agreed hour, from the first minute (a card held by hand) | buyer | one tap, after 30 minutes with a reason | The seller is asked "Do you still have it?": the buyer can already be at the door ([17](./17-founder-review.md), 1.2) |
 | After that, until the handover time begins | either | one tap and a reason | The hold is let go at once. It is noted as a late cancellation |
 | From then on | seller | one tap and a reason | The hold is let go at once: it is the seller's own loss |
 | From then on | buyer | one tap and a reason | The seller is asked **"Do you still have it?"** "Yes": the hold is let go at once. "No, they have it": it stays, and a person looks (section 9). No answer: it is let go a day after the agreed time |
