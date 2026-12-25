@@ -192,13 +192,15 @@ final class HomeAwayModel {
 
     /// The one tap that sends something, with its words on the screen.
     func send() async {
-        guard busy == nil, !hasJustMoved, let row = askedRow, let action = askedAction, let person = askedPerson, person.says != nil else { return }
+        guard busy == nil, !hasJustMoved, let row = askedRow, let action = askedAction,
+              let person = askedPerson, person.says != nil else { return }
         let went: Bool
         if action.known == .ask, let id = page?.id {
             let endpoint = HomeAwayEndpoints.ask(id: id, rowId: row.id, userId: person.userId)
             went = await run(Self.sending, inSheet: row.id) { [api] in try await StorefrontAPI.send(endpoint, api: api) }
         } else if action.known == .give, let homeId = action.homeId, let taskId = action.taskId {
-            let endpoint = HomesEndpoints.updateTask(homeId: homeId, taskId: taskId, request: UpdateHomeTaskRequest(assignedTo: person.userId))
+            let change = UpdateHomeTaskRequest(assignedTo: person.userId)
+            let endpoint = HomesEndpoints.updateTask(homeId: homeId, taskId: taskId, request: change)
             went = await run(Self.sending, inSheet: row.id) { [api] in
                 let _: Anything = try await StorefrontAPI.send(endpoint, api: api)
                 return nil
@@ -247,7 +249,8 @@ final class HomeAwayModel {
 
     func leaveOff() {
         guard busy == nil, !hasJustMoved, let id = page?.turnOn?.id ?? page?.id else { return }
-        Task { await run(HomeAwaySentences.leaveOff) { [api] in try await StorefrontAPI.send(HomeAwayEndpoints.leaveOff(id: id), api: api) } }
+        let endpoint = HomeAwayEndpoints.leaveOff(id: id)
+        Task { await run(HomeAwaySentences.leaveOff) { [api] in try await StorefrontAPI.send(endpoint, api: api) } }
     }
 
     private struct Anything: Decodable {}

@@ -187,9 +187,13 @@ struct HomeAwayView: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(plans, id: \.self) { plan in
                     if plan != plans.first { TakenCareDivider() }
-                    TakenCareRow(look: .of("plan_requests"), title: plan.title, line: plan.line, opens: plan.link != nil, identifier: "away.plan") {
-                        if let link = plan.link { open(link) }
-                    }
+                    TakenCareRow(
+                        look: .of("plan_requests"),
+                        title: plan.title,
+                        line: plan.line,
+                        opens: plan.link != nil,
+                        identifier: "away.plan"
+                    ) { if let link = plan.link { open(link) } }
                 }
             }
         }

@@ -14,9 +14,7 @@ struct HomeAwaySheet: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .decision(Binding(get: { decision }, set: { if $0 == nil, model.busy != HomeAwayModel.sending { model.asking = nil } })) { _, tap in
-                tapped(tap)
-            }
+            .decision(shown) { _, tap in tapped(tap) }
             .alert(
                 model.pausing.map { HomeAwaySentences.pause($0.title) } ?? "",
                 isPresented: Binding(get: { model.pausing != nil }, set: { if !$0 { model.pausing = nil } }),
@@ -27,6 +25,11 @@ struct HomeAwaySheet: ViewModifier {
             } message: { _ in
                 Text(HomeAwaySentences.pauseBody)
             }
+    }
+
+    /// Not closed while it sends: nobody would see that it failed.
+    private var shown: Binding<Decision?> {
+        Binding(get: { decision }, set: { if $0 == nil, model.busy != HomeAwayModel.sending { model.asking = nil } })
     }
 
     private func tapped(_ tap: DecisionTap) {
@@ -98,7 +101,8 @@ struct HomeAwaySheet: ViewModifier {
         let isOnline = NetworkMonitor.shared.isOnline
         if model.isUnsure {
             let isChecking = model.busy == HomeAwayModel.checking
-            return [Decision.Act(id: "check", title: isChecking ? "Checking\u{2026}" : "Check again", isBusy: isChecking, isEnabled: isOnline)]
+            let title = isChecking ? "Checking\u{2026}" : "Check again"
+            return [Decision.Act(id: "check", title: title, isBusy: isChecking, isEnabled: isOnline)]
         }
         let isSending = model.busy == HomeAwayModel.sending
         let send = Decision.Act(
@@ -112,7 +116,9 @@ struct HomeAwaySheet: ViewModifier {
 
     private func note(_ person: HomeAwayDTO.Person) -> Decision.Note? {
         if !NetworkMonitor.shared.isOnline { return Decision.Note(words: HomeAwaySentences.offline, tone: .warning, icon: .wifiOff) }
-        let words = model.isUnsure ? HomeAwaySentences.unsure(person.name) : model.problem ?? (person.says == nil ? HomeAwaySentences.noWords : nil)
+        let words = model.isUnsure
+            ? HomeAwaySentences.unsure(person.name)
+            : model.problem ?? (person.says == nil ? HomeAwaySentences.noWords : nil)
         return words.map { Decision.Note(words: $0, tone: .warning, icon: .alertCircle) }
     }
 }
