@@ -33,6 +33,9 @@ const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
 // With forecast checks on the page, they stop too.
 const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('check-backs and plan alerts', 'check-backs, plan alerts and forecast checks for your plans');
+// With a search or a comparison that waits, those too, and that they don't come back by themselves.
+const withDeals = (line, deals) => (deals.coming.some((one) => one.state === 'paused')
+  ? `${line.replace('Weekly and repeating plans', 'Searches, comparisons, weekly and repeating plans')} Review each search or comparison before it starts again.` : line);
 const PAUSED_ROW = 'Paused with everything else';
 const PAUSED_NOTE = 'Everything is paused. Resume to start it again.';
 const DONE_UNREAD = "We couldn't load what was done.";
@@ -559,7 +562,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
   return {
     as_of: iso(at),
     time_zone: zone,
-    paused: found.paused ? { since: iso(found.paused), line: found.checks ? PAUSED_WITH_CHECKS : PAUSED_LINE } : null,
+    paused: found.paused ? { since: iso(found.paused), line: withDeals(found.checks ? PAUSED_WITH_CHECKS : PAUSED_LINE, found.deals) } : null,
     count: countOf(found),
     empty: Boolean(done) && !comingUp.length && !off.length && !doneToday.length && !hasEarlier,
     coming_up: comingUp,
