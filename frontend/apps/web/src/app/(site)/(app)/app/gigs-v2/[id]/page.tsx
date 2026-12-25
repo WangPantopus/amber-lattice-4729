@@ -826,7 +826,7 @@ function GigDetailV2Content() {
               isWorker={iAmWorker} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
           )}
 
-          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard gigId={gigId!} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />}
+          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard gigId={gigId!} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />}
 
           {scoped && !isMyGig && (
             <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
@@ -843,6 +843,7 @@ function GigDetailV2Content() {
                 onAcceptOffer={handleAcceptOffer}
                 onDeclineOffer={handleDeclineOffer}
                 loading={offersLoading}
+                acceptLabel={scope ? 'See this bid' : undefined}
               />
             </div>
           )}

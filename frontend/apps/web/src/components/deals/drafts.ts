@@ -31,6 +31,8 @@ function write<T>(store: Storage, key: string, user: string, data: T): boolean {
 export const readDraft = <T>(name: string, user: string) => (typeof window === 'undefined' ? null : read<T>(localStorage, PREFIX + name, user));
 /** False when this browser refuses to keep it (a private window). */
 export const saveDraft = <T>(name: string, user: string, data: T): boolean => write(localStorage, PREFIX + name, user, data);
+/** When what is kept was saved, or null: another tab may have saved since. */
+export const draftStamp = (name: string, user: string): number | null => readDraft(name, user)?.savedAt ?? null;
 export function dropDraft(name: string): void {
   try { localStorage.removeItem(PREFIX + name); } catch { /* storage refused: nothing was kept */ }
 }

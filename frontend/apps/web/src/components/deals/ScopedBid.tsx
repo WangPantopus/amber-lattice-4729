@@ -201,11 +201,11 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
     }
   };
   const row = sheet?.kind === 'answer' ? asked.find((item) => item.key === sheet.key) : undefined;
-  const label = fixed ? `Review your yes to ${money(gig.price)}` : suggesting ? (total ? `Review ${dollarsOf(total)}` : 'Review your price') : total ? `Review ${dollarsOf(total)} bid` : 'Review bid';
+  const label = fixed ? `Review ${money(gig.price)} offer` : suggesting ? (total ? `Review ${dollarsOf(total)} offer` : 'Review your offer') : total ? `Review ${dollarsOf(total)} bid` : 'Review bid';
   return (
     <form className="space-y-3.5" data-testid="bidForm" onSubmit={(event) => { event.preventDefault(); review(); }}>
       <div>
-        <h3 className="text-[19px] font-bold leading-6 text-app-text">{suggesting ? 'Suggest a different price' : fixed ? `Say yes to ${money(gig.price)}` : 'Send a bid'}</h3>
+        <h3 className="text-[19px] font-bold leading-6 text-app-text">{suggesting ? 'Suggest a different price' : fixed ? 'Send an offer' : 'Send a bid'}</h3>
         <p className="text-[15px] text-app-text-secondary">{[gig.title, day].filter(Boolean).join(' · ')}</p>
       </div>
       {kept ? (
@@ -228,7 +228,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
         </div>
         {fixed ? <Lines rows={[{ label: 'Their price', value: money(gig.price) }]} /> : (
           <FieldRow label={suggesting ? 'Your price' : 'Total bid'}>
-            {(field) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={field} inputMode="decimal" autoComplete="off" value={draft.amount} onChange={(event) => change({ amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-28 min-w-0 text-right max-[260px]:w-24 ${FIELD}`} data-testid="bid.amount" /></span>}
+            {(field) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={field} inputMode="decimal" autoComplete="off" value={draft.amount} onChange={(event) => change({ amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-28 min-w-0 text-right max-[260px]:w-20 max-[260px]:!px-2 ${FIELD}`} data-testid="bid.amount" /></span>}
           </FieldRow>
         )}
       </div>
@@ -262,7 +262,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
               onClear={() => { const { [row.key]: _gone, ...rest } = draft.answers; change({ answers: rest }); setSheet(null); }} />
           ) : sheet.kind === 'extras' ? <ExtrasBody id={id} list={list?.extras ?? []} value={draft.extras} total={total} onSave={(next) => { change({ extras: next }); setSheet(null); }} onBack={() => setSheet(null)} />
             : sheet.kind === 'trip' && preview ? <TripBody id={id} trip={preview.trip} onBack={() => setSheet({ kind: 'review' })} onUse={(trip) => { change({ trip }); setSheet({ kind: 'review' }); }} />
-              : <ReviewBody id={id} preview={preview} error={error} onRetry={retry} onEditTrip={() => setSheet({ kind: 'trip' })} onSend={() => { void send(); }} onEdit={() => setSheet(null)} sending={sending} failure={failure} />
+              : <ReviewBody id={id} offer={gig.style === 'set_price'} preview={preview} error={error} onRetry={retry} onEditTrip={() => setSheet({ kind: 'trip' })} onSend={() => { void send(); }} onEdit={() => setSheet(null)} sending={sending} failure={failure} />
         ),
       }} />
     </form>
@@ -365,8 +365,8 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   };
 
   const takeBack = async () => {
-    if (!waiting || !(await askFirst({ title: quotes ? 'Take your bid back?' : 'Take it back?', description: 'The poster won’t see it any more. You can send another while the task is open.', confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
-    await run('back', () => gigs.withdrawBid(gigId, waiting.id), 'You took your bid back.', (now) => !now || !WAITING.includes(now.status));
+    if (!waiting || !(await askFirst({ title: quotes ? 'Take your bid back?' : 'Take your offer back?', description: 'The poster won’t see it any more. You can send another while the task is open.', confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    await run('back', () => gigs.withdrawBid(gigId, waiting.id), setPrice ? 'You took your offer back.' : 'You took your bid back.', (now) => !now || !WAITING.includes(now.status));
   };
   const include = waiting?.counter_include ?? [];
   const accept = () => run('accept', () => gigs.acceptCounter(gigId, String(waiting?.id), include.map((item) => item.key)), 'You said yes. They still pick and pay.', (now) => now?.counter_status === 'accepted');
@@ -390,7 +390,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   );
   return (
     <section id="your-bid" tabIndex={-1} className={`scroll-mt-20 outline-none ${box}`} aria-label="Your bid" data-testid="scopedBid">
-      {moved || outdated ? <InfoCard tone="warn" title={outdated ? 'The task changed. Check your bid.' : 'The task changed. Check what it includes now.'} line={outdated ? 'The poster can’t take it until you send it again.' : undefined} status testId="bid.moved" /> : null}
+      {moved || outdated ? <InfoCard tone="warn" title={outdated ? (setPrice ? 'The task changed. Check your offer.' : 'The task changed. Check your bid.') : 'The task changed. Check what it includes now.'} line={outdated ? 'The poster can’t take it until you send it again.' : undefined} status testId="bid.moved" /> : null}
       {asks && !open ? (
         <div className="space-y-3" data-testid="bid.asked">
           <h3 className="text-[19px] font-bold leading-6 text-app-text">They ask for {money(waiting.counter_amount)}</h3>
@@ -411,7 +411,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
             <div className="flex flex-wrap gap-2.5">
               {setPrice && waiting.is_suggested_price
                 ? <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${FILLED_BUTTON}`}>Do it for {money(gig.price)} instead</button>
-                : <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${outdated ? FILLED_BUTTON : QUIET_BUTTON}`} data-testid="bid.change">{outdated ? 'Check your bid' : 'Change bid'}</button>}
+                : <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${outdated ? FILLED_BUTTON : QUIET_BUTTON}`} data-testid="bid.change">{outdated ? (setPrice ? 'Check your offer' : 'Check your bid') : setPrice ? 'Change it' : 'Change bid'}</button>}
               <button type="button" onClick={() => { void takeBack(); }} disabled={busy !== null || offline} className={`flex-1 basis-32 ${DANGER_BUTTON}`} data-testid="bid.takeBack">{busy === 'back' ? 'Saving…' : 'Take it back'}</button>
             </div>
           ) : null}

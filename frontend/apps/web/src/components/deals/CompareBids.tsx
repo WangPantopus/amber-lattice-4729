@@ -41,18 +41,18 @@ function Face({ person, size = 44 }: { person: deals.ComparedBid['person']; size
 }
 
 /** One bid in the list. On a wide page the short lines, on a phone the whole ones. */
-function BidRow({ gigId, bid, open, picked, wide }: { gigId: string; bid: deals.ComparedBid; open: boolean; picked: boolean; wide: boolean }) {
+function BidRow({ gigId, bid, open, picked, wide, inPlace }: { gigId: string; bid: deals.ComparedBid; open: boolean; picked: boolean; wide: boolean; /** Another one is open beside the list: this takes its place, and Back still leaves the page. */ inPlace: boolean }) {
   const { person } = bid;
   const on = wide ? open : picked;
   return (
     <li>
-      <Link href={bidPath(gigId, bid.id)} aria-current={open ? 'page' : undefined} data-bid={bid.id} data-testid="compare.bid"
+      <Link href={bidPath(gigId, bid.id)} replace={inPlace} aria-current={open ? 'page' : undefined} data-bid={bid.id} data-testid="compare.bid"
         className={`block rounded-xl border-2 p-3 transition ${on ? 'border-primary-600 bg-primary-50' : 'border-app-border bg-app-surface hover:bg-app-hover'} ${FOCUS}`}>
         <span className="flex items-start gap-3">
           <Face person={person} />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="break-words text-[16px] font-bold leading-6 text-app-text">{person.name}</span>
+              <span className="min-w-0 text-[16px] font-bold leading-6 text-app-text [overflow-wrap:anywhere]">{person.name}</span>
               {wide ? <span className="text-[15px] font-bold text-primary-700">{bid.total_short}</span> : null}
             </span>
             <span className="block text-[14px] leading-5 text-app-text-secondary">{wide ? person.rating_short : person.rating_line}</span>
@@ -63,9 +63,10 @@ function BidRow({ gigId, bid, open, picked, wide }: { gigId: string; bid: deals.
           {wide ? null : <span className={`flex items-center justify-between gap-3 text-[15px] font-bold leading-5 ${on ? 'text-primary-700' : 'text-app-text'}`}>{bid.total_line}{on ? <Check aria-hidden className="h-5 w-5 shrink-0" strokeWidth={2.75} /> : null}</span>}
           {(wide ? bid.scope_short : bid.scope_line) ? (
             <span className="mt-0.5 flex items-start gap-1.5 text-[14px] leading-5 text-app-text-secondary">
-              {wide && bid.scope_state === 'complete' ? <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-app-success" strokeWidth={2.75} /> : null}<span className="min-w-0 break-words">{wide ? bid.scope_short : bid.scope_line}</span>
+              {wide && bid.scope_state === 'complete' && bid.review.enabled ? <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-app-success" strokeWidth={2.75} /> : null}<span className="min-w-0 break-words">{wide ? bid.scope_short : bid.scope_line}</span>
             </span>
           ) : null}
+          {bid.counter_line ? <span className="mt-0.5 block text-[14px] leading-5 text-app-text-secondary">{bid.counter_line}</span> : null}
           {bid.review.enabled || !bid.review.why ? null : <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">{bid.review.why}</span>}
         </span>
       </Link>
@@ -95,7 +96,7 @@ function BidDetail({ gigId, bid, onAsk }: { gigId: string; bid: deals.ComparedBi
       <div>
         {bid.person.badges.length ? <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{bid.person.badges.join(' · ')}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <h2 id="compare-bid" tabIndex={-1} className="break-words text-[22px] font-bold leading-8 text-app-text outline-none">{bid.person.name}</h2>
+          <h2 id="compare-bid" tabIndex={-1} className="min-w-0 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">{bid.person.name}</h2>
           {profile ? <Link href={profile} className={TEXT_BUTTON} data-testid="compare.profile">View profile</Link> : null}
         </div>
         <p className="text-[15px] leading-6 text-app-text-secondary">{bid.person.rating_line}</p>
@@ -117,6 +118,7 @@ function BidDetail({ gigId, bid, onAsk }: { gigId: string; bid: deals.ComparedBi
         </div>
       ) : null}
       <Lines rows={[...bid.extras, { ...bid.fee_line, strong: true }]} testId="compare.total" />
+      {bid.counter_line ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="compare.counterLine">{bid.counter_line}</p> : null}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button type="button" disabled={!bid.review.enabled || offline} aria-describedby={bid.review.why ? 'compare-why' : undefined} data-testid="compare.review"
@@ -147,15 +149,16 @@ export default function CompareBids({ gigId }: { gigId: string }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [profiles, setProfiles] = useState(false);
   const [instructing, setInstructing] = useState(false);
-  const gig = useQuery({ queryKey: [...COMPARE_KEY, gigId, 'task'], queryFn: () => gigs.getGigById(gigId), enabled: allowed && instructing });
+  const gig = useQuery({ queryKey: [...COMPARE_KEY, gigId, 'task'], queryFn: () => gigs.getGigById(gigId), enabled: allowed });
+  // On a set price people make offers, not bids.
+  const setPrice = (gig.data as unknown as { price_style?: string } | undefined)?.price_style === 'set_price';
+  const name = setPrice ? 'Compare helpers' : 'Compare bids';
   const asked = ((gig.data as unknown as { requirements?: deals.RequirementRow[] } | undefined)?.requirements ?? []).filter((row) => row.by !== 'poster');
   const lostTask = instructing && gig.isError;
   useEffect(() => { if (lostTask) { setInstructing(false); toast.error(NOT_LOADED); } }, [lostTask]);
   const refused = codeOf(read.error) === 'GIG_SCOPE_OFF';
   useEffect(() => { if (refused) void client.invalidateQueries({ queryKey: ['featureFlag', 'gig_scope'] }); }, [refused, client]);
 
-  const open = page && named ? page.bids.find((bid) => bid.id === named) ?? null : null;
-  const pick = page?.recommendation ? page.bids.find((bid) => bid.id === page.recommendation?.bid_id) ?? null : null;
   const askingBid = page?.bids.find((bid) => bid.id === asking) ?? null;
 
   // The keyboard goes to the opened bid's name, and back to its row.
@@ -188,6 +191,13 @@ export default function CompareBids({ gigId }: { gigId: string }) {
     <InfoCard tone="plain" title={hidden ? 'This isn’t here.' : reasonOf(read.error)} line={hidden ? 'It may be someone else’s task, or it’s gone.' : undefined} testId="compare.hidden"><Link href={hidden ? '/app/my-gigs' : task} className={TEXT_BUTTON}>{hidden ? 'Your tasks' : 'Back to the task'}</Link></InfoCard>
   ) : <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="compare.error" />;
 
+  const paying = page?.bids.find((bid) => bid.status === 'pending_payment') ?? null;
+  /** While one is being paid for, another can't be taken: said on it, instead of a refusal at the payment step. */
+  const asItStands = (bid: deals.ComparedBid): deals.ComparedBid => (paying && paying.id !== bid.id && bid.review.enabled
+    ? { ...bid, review: { ...bid.review, enabled: false, why: `Finish or cancel ${paying.person.name}’s booking first.` }, counter: null } : bid);
+  const bids = (page?.bids ?? []).map(asItStands);
+  const open = named ? bids.find((bid) => bid.id === named) ?? null : null;
+  const pick = bids.find((bid) => bid.id === page?.recommendation?.bid_id) ?? null;
   const theList = !page ? null : page.empty ? (
     <div className="space-y-4" data-testid="compare.empty">
       <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} />
@@ -196,7 +206,7 @@ export default function CompareBids({ gigId }: { gigId: string }) {
   ) : (
     <div className="space-y-3.5">
       {wide ? <p className="px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{page.subject_line}</p> : <h2 className="px-1 text-[21px] font-bold leading-7 text-app-text">{page.title}</h2>}
-      <ul ref={list} onKeyDown={arrows} className="space-y-3" aria-label={page.title}>{page.bids.map((bid) => <BidRow key={bid.id} gigId={gigId} bid={bid} open={bid.id === named} picked={bid.id === pick?.id} wide={wide} />)}</ul>
+      <ul ref={list} onKeyDown={arrows} className="space-y-3" aria-label={page.title}>{bids.map((bid) => <BidRow key={bid.id} gigId={gigId} bid={bid} open={bid.id === named} picked={bid.id === pick?.id} wide={wide} inPlace={wide && !!named} />)}</ul>
       {page.recommendation ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="compare.pick" /> : null}
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="compare.noPick" /> : null}
       {page.review_line ? <Note testId="compare.reviewBy">{page.review_line}</Note> : null}
@@ -208,13 +218,13 @@ export default function CompareBids({ gigId }: { gigId: string }) {
     </div>
   );
   const detail = open ? <BidDetail key={open.id} gigId={gigId} bid={open} onAsk={() => setAsking(open.id)} />
-    : page && named ? <InfoCard tone="plain" title="This bid isn’t here any more." line="It was taken back, or passed on." status testId="compare.gone"><button type="button" onClick={() => router.replace(bidsPath(gigId))} className={`${TEXT_BUTTON} lg:hidden`}>See the bids</button></InfoCard>
-      : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="compare.choose">Choose a bid to see everything it includes.</p>;
+    : page && named ? <InfoCard tone="plain" title={`This ${setPrice ? 'offer' : 'bid'} isn’t here any more.`} line="It ran out, was taken back, or you passed on it." status testId="compare.gone"><button type="button" onClick={() => router.replace(bidsPath(gigId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard>
+      : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="compare.choose">{setPrice ? 'Choose an offer to see everything it includes.' : 'Choose a bid to see everything it includes.'}</p>;
   const sideBySide = !!page && page.bids.length > 0;
   return (
     <div className={sideBySide ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
       <div className={named && !failed ? 'hidden lg:block' : ''}>
-        <PageFrame title="Compare bids" back={task} testId="compare.screen" action={wide && sideBySide ? <span className="text-[15px] font-semibold text-primary-700" data-testid="compare.count">{page?.count_line}</span> : null}>
+        <PageFrame title={name} back={task} testId="compare.screen" action={wide && sideBySide ? <span className="text-[15px] font-semibold text-primary-700" data-testid="compare.count">{page?.count_line}</span> : null}>
           {page ? <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
           {problem ?? (page ? theList : <RowsWaiting rows={3} label="Loading the bids" />)}
         </PageFrame>
@@ -222,14 +232,14 @@ export default function CompareBids({ gigId }: { gigId: string }) {
       {(sideBySide || (named && !failed)) ? (
         <div className={`${named ? '' : 'hidden lg:block'} lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:min-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-app-border`}>
           {wide ? <div className="mx-auto max-w-2xl px-6 py-8" data-testid="compare.pane">{page ? detail : <RowsWaiting rows={3} label="Loading" />}</div>
-            : <PageFrame title="Compare bids" back={bidsPath(gigId)} onBack={toList} testId="compare.pane">{page ? <><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} />{detail}</> : <RowsWaiting rows={3} label="Loading" />}</PageFrame>}
+            : <PageFrame title={name} back={bidsPath(gigId)} onBack={toList} testId="compare.pane">{page ? <><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} />{detail}</> : <RowsWaiting rows={3} label="Loading" />}</PageFrame>}
         </div>
       ) : null}
       <AskForChange gigId={gigId} bid={askingBid} onClose={() => setAsking(null)} />
       <DecisionSheet onClose={() => setProfiles(false)} opened={profiles && page ? {
         kind: 'other', name: 'profiles', body: (id) => (
           <div className="space-y-3">
-            <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Who sent a bid</h2>
+            <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{setPrice ? 'Who made an offer' : 'Who sent a bid'}</h2>
             <RowList>{page.bids.map((bid) => <Row key={bid.id} lead={<Face person={bid.person} size={40} />} title={bid.person.name} line={bid.person.rating_line} href={profileOf(bid)} />)}</RowList>
           </div>
         ),
