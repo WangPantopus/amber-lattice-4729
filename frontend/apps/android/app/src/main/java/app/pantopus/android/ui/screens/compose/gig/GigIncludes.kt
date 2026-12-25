@@ -13,13 +13,13 @@ import app.pantopus.android.data.api.models.deals.RequirementOfferDto
 import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.components.CareRowsPlaceholder
-import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.handle.MustRow
@@ -135,12 +135,7 @@ private fun SupplierLine(
     val it = if (SEVERAL.containsMatchIn(offer.label.lowercase().substringAfter(' '))) "them" else "it"
     val now = if (owned) "You have $it." else "The helper brings $it."
     val other = if (owned) "The helper brings $it" else "I have $it"
-    Row(modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 2.dp)) {
-        CareTextAction(
-            "$now $other ›",
-            onChange,
-            Modifier.testTag("gigIncludes.${offer.key}.by"),
-            saidAs = "$now Change to: $other",
-        )
+    Row(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp)) {
+        DealNoteAction(now, other, onChange, Modifier.testTag("gigIncludes.${offer.key}.by"), saidAs = "$now Change to: $other")
     }
 }

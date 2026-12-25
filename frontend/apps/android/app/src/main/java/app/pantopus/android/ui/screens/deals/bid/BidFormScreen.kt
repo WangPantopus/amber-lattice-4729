@@ -25,7 +25,6 @@ import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
-import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
@@ -37,6 +36,7 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealNumberRow
 import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
@@ -184,7 +184,7 @@ private fun SendABid(
             }
         }
         PantopusTextField(
-            label = if (ui.purpose == BidPurpose.Suggest) "Why?" else "Your note",
+            label = if (ui.purpose == BidPurpose.Suggest) "Why?" else "Your note to the poster",
             value = ui.form.note,
             onValueChange = viewModel::setNote,
             minLines = 2,
@@ -397,8 +397,7 @@ private fun ReviewBody(
             )
         }
         shown.warnings.forEach { DealCard(it.line, null, Modifier.testTag("bidReview.warning.${it.kind}"), tone = DealTone.Warn) }
-        shown.note?.let { DealNote(it) }
-        CareTextAction("Edit estimate ›", onEditTrip, Modifier.testTag("bidReview.editEstimate"), saidAs = "Edit estimate")
+        DealNoteAction(shown.note, "Edit estimate", onEditTrip, Modifier.testTag("bidReview.editEstimate"))
     }
 }
 

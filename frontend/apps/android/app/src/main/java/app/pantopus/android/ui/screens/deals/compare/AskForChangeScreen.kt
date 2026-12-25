@@ -116,6 +116,7 @@ private fun AskBody(
                             before = "$",
                             placeholder = "$",
                             decimal = true,
+                            strong = true,
                             tag = "ask.amount",
                         )
                     },

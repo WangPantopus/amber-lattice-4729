@@ -217,6 +217,13 @@ fun HandleItSheet(
                                     )
                                 }
                             },
+                        ),
+                )
+                // The choices open under their own row.
+                if (choosingMust) MustChoices(ui, onTerms)
+                DealRowsCard(
+                    rows =
+                        listOf(
                             {
                                 DealRow(
                                     "Compare until",
@@ -235,7 +242,6 @@ fun HandleItSheet(
                         ),
                 )
                 ui.problemOf("until")?.let { DealProblem(it, Modifier.padding(horizontal = 2.dp)) }
-                if (choosingMust) MustChoices(ui, onTerms)
                 DealLabel("What matters most", Modifier.padding(top = 4.dp))
                 DealSegments(
                     DealPriority.entries.map { it to it.label },

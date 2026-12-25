@@ -135,6 +135,7 @@ internal fun RequirementSheet(
 
 /** What else can be paid for: how many of each, and what they cost together. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun ExtrasSheet(
     offered: List<ExtraOfferDto>,
     form: BidForm,
@@ -147,6 +148,7 @@ internal fun ExtrasSheet(
     var kept by rememberSaveable { mutableStateOf(BidForm(extras = form.extras).toJson()) }
     val typed = remember(kept) { BidForm.fromJson(kept)?.extras.orEmpty() }
     val change = { key: String, extra: TypedExtra -> kept = BidForm(extras = typed + (key to extra)).toJson() }
+    val unpriced = offered.firstOrNull { it.maxQuantity > 1 && typed[it.key]?.let { one -> one.quantity > 0 && one.cents == null } == true }
     val sum = typed.values.sumOf { it.cents ?: 0 }
     val tooMuch = total != null && sum > 0 && sum >= Math.round(total * 100)
     DecisionSheet(
@@ -156,7 +158,7 @@ internal fun ExtrasSheet(
                 tone = CareTone.Sky,
                 title = "Other paid extras",
                 subtitle = EXTRAS_ARE_IN,
-                primary = DecisionButton("Save", SAVE, enabled = !tooMuch),
+                primary = DecisionButton("Save", SAVE, enabled = !tooMuch && unpriced == null),
                 quiet = listOf(DecisionButton("No extras", CLEAR)),
             ),
         onButton = { onSave(if (it.key == SAVE) typed.filterValues { one -> one.cents != null } else emptyMap()) },
@@ -174,24 +176,27 @@ internal fun ExtrasSheet(
                                         CountRow(
                                             it.label,
                                             now.quantity,
-                                            1..it.maxQuantity,
+                                            0..it.maxQuantity,
                                             tag = "bid.extra.${it.key}",
-                                        ) { count -> change(it.key, now.copy(quantity = count)) }
+                                        ) { count -> change(it.key, if (count == 0) TypedExtra() else now.copy(quantity = count)) }
                                     }
                                 },
-                                {
-                                    DealNumberRow(
-                                        if (offer.maxQuantity > 1) "Price for all of them" else offer.label,
-                                        now.amount,
-                                        { change(offer.key, now.copy(amount = cleanDollars(it))) },
-                                        before = "$",
-                                        decimal = true,
-                                        tag = "bid.extraPrice.${offer.key}",
-                                    )
+                                offer.takeIf { it.maxQuantity == 1 || now.quantity > 0 }?.let {
+                                    {
+                                        DealNumberRow(
+                                            if (offer.maxQuantity > 1) "Price for all of them" else offer.label,
+                                            now.amount,
+                                            { change(offer.key, now.copy(amount = cleanDollars(it))) },
+                                            before = "$",
+                                            decimal = true,
+                                            tag = "bid.extraPrice.${offer.key}",
+                                        )
+                                    }
                                 },
                             ),
                     )
                 }
+                unpriced?.let { DealNote("Give a price for “${it.label}”.", Modifier.testTag("bid.extras.unpriced")) }
                 if (tooMuch) DealProblem("The extras are part of your total, so they have to be less than it.")
             }
         },

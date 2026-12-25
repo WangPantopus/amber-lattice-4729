@@ -76,7 +76,7 @@ internal fun CategoriesSheet(
                 icon = PantopusIcon.Tag,
                 tone = CareTone.Sky,
                 title = "Which kinds of jobs?",
-                subtitle = "Up to $MOST_KINDS. ${picked.size} chosen.",
+                subtitle = if (picked.isEmpty()) "Choose up to $MOST_KINDS." else "${picked.size} chosen, $MOST_KINDS at most.",
                 primary = DecisionButton("Save", SAVE, enabled = picked.isNotEmpty()),
                 quiet = listOf(DecisionButton("Not now", NOT_NOW)),
             ),

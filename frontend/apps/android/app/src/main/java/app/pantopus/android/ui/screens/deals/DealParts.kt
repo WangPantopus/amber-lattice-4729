@@ -49,12 +49,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
@@ -151,6 +154,37 @@ fun DealNote(
     textAlign = align,
     modifier = modifier.padding(horizontal = 2.dp),
 )
+
+/** A quiet sentence that ends in something to tap: "The helper brings them. I have them ›". */
+@Composable
+fun DealNoteAction(
+    text: String?,
+    action: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** What a screen reader says in place of it all. */
+    saidAs: String? = null,
+) {
+    val words =
+        buildAnnotatedString {
+            text?.let { append("$it ") }
+            withStyle(SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)) { append("$action ›") }
+        }
+    val said = saidAs ?: listOfNotNull(text, action).joinToString(" ")
+    Text(
+        words,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        color = PantopusColors.appTextSecondary,
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 2.dp, vertical = 4.dp)
+                .semantics { contentDescription = said },
+    )
+}
 
 /** A group of things that belong together, closer than the page's own parts. */
 @Composable
@@ -371,7 +405,7 @@ private const val WAITS = 0.45f
 
 /** A row whose value is typed in its place: "Total limit, with fees   $ 90". */
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "CyclomaticComplexMethod")
 fun DealNumberRow(
     label: String,
     value: String,
@@ -383,6 +417,8 @@ fun DealNumberRow(
     decimal: Boolean = false,
     problem: String? = null,
     enabled: Boolean = true,
+    /** The sum it all comes to: larger, and in the app's color. */
+    strong: Boolean = false,
     tag: String = "",
 ) {
     val field = remember { FocusRequester() }
@@ -390,7 +426,10 @@ fun DealNumberRow(
     // The cursor stands after what is there already.
     var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     if (typed.text != value) typed = TextFieldValue(value, TextRange(value.length))
-    val style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText, textAlign = TextAlign.End)
+    val ink = if (strong) PantopusColors.primary700 else PantopusColors.appText
+    val size = if (strong) 17.sp else 16.sp
+    val weight = if (strong) FontWeight.Bold else FontWeight.Normal
+    val style = TextStyle(fontSize = size, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.End)
     val box: @Composable (Modifier) -> Unit = { place ->
         Row(
             modifier =
@@ -419,7 +458,7 @@ fun DealNumberRow(
                 keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
                 modifier =
                     Modifier
-                        .widthIn(min = 34.dp, max = 110.dp)
+                        .widthIn(min = if (value.isEmpty()) 34.dp else 12.dp, max = 110.dp)
                         .width(IntrinsicSize.Max)
                         .focusRequester(field)
                         .onFocusChanged { typing = it.isFocused }
@@ -444,7 +483,7 @@ fun DealNumberRow(
     Column {
         if (largestText) {
             Column(row.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText)
+                Text(label, fontSize = size, fontWeight = weight, lineHeight = 22.sp, color = ink)
                 box(Modifier.fillMaxWidth())
             }
         } else {
@@ -453,7 +492,7 @@ fun DealNumberRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(label, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText, modifier = Modifier.weight(1f))
+                Text(label, fontSize = size, fontWeight = weight, lineHeight = 22.sp, color = ink, modifier = Modifier.weight(1f))
                 box(Modifier)
             }
         }

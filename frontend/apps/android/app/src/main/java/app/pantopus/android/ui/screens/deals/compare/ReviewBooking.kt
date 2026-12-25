@@ -47,7 +47,8 @@ internal fun ReviewBookingSheet(
                         bid.feeLine?.let { fee -> { DealRow(fee.label, fee.value, strong = true) } },
                     ),
             )
-            bid.scopeLine?.let { DealNote(it) }
+            // The row above says the time already.
+            bid.scopeLine?.removePrefix("${bid.timeLine?.substringAfterLast(" · ")} · ")?.let { DealNote(it) }
         }
     },
 )

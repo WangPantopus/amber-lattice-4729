@@ -229,7 +229,15 @@ internal fun ReviewTaskStep(
         DealRowsCard(
             rows =
                 listOfNotNull(
-                    { DealRow("Kind of work", form.category?.label ?: "Other") },
+                    {
+                        DealRow(
+                            "Kind of work",
+                            form.category?.label ?: "Other",
+                            Modifier.testTag("gigPicker.row.category"),
+                            onClick = { vm.presentPicker(GigPickerSheet.Category) },
+                            does = "Choose another",
+                        )
+                    },
                     { DealRow("Price", priceWords(form), Modifier.testTag("gigReview.price")) },
                     {
                         DealRow(
@@ -249,9 +257,9 @@ internal fun ReviewTaskStep(
         )
         if (showsIncluded) included.forEach { DealNote("• $it") }
     }
+    // The task's other details are for everyone too, so they stand here, not under what only the poster sees.
+    GigComposeOptionsBlock(form = form, vm = vm, withCategory = false)
     OnlyYouSeeThis(state, vm)
-    // E.1 — optional composer fields backed by the picker sheets.
-    GigComposeOptionsBlock(form = form, vm = vm)
 }
 
 /** "Get bids", or the price and who gets it. */
@@ -297,7 +305,8 @@ private fun OnlyYouSeeThis(
             DealRowsCard(rows = listOf({ DealRow("Held when someone accepts", "${form.priceValue?.let(::gigMoney)} on ${it.label}") }))
         }
     }
-    DealNote("Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one.")
+    val until = if (form.way == GigEngagementMode.InstantAccept) "someone accepts" else "you pick one"
+    DealNote("Nothing is posted until you tap Post task. Helpers see your area, never your address, until $until.")
 }
 
 /** After the post: whether the instructions are saved too. The task itself is up either way. */

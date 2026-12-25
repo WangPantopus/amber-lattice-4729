@@ -36,6 +36,7 @@ import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.gigs.asksForBids
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.theme.PantopusColors
@@ -76,7 +77,7 @@ internal fun GigPriceFields(
     holdCard: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        PriceStepQuestion("How long will it take?")
+        PriceStepQuestion(if (DealSwitches.isScopeOn) "How long?" else "How long will it take?")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -87,7 +88,7 @@ internal fun GigPriceFields(
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        PriceStepQuestion(if (DealSwitches.isScopeOn) "How to set the price" else "How do you want to find someone?")
+        if (DealSwitches.isScopeOn) DealLabel("How to set the price") else PriceStepQuestion("How do you want to find someone?")
         ways.forEach { way ->
             RadioRow(
                 label = way.labelFor(category),

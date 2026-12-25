@@ -23,7 +23,8 @@ import java.util.TimeZone
 
 /** An extra as it is typed: how many, and what they cost together. */
 data class TypedExtra(
-    val quantity: Int = 1,
+    /** None until one is added; a thing that comes only once has no count. */
+    val quantity: Int = 0,
     val amount: String = "",
 ) {
     val cents: Int? get() = dollarsToCents(amount)?.takeIf { it > 0 }
@@ -65,7 +66,7 @@ data class BidForm(
         BidScopeDto(
             version = version,
             answers = asked.map { BidAnswerDto(it.key, answers[it.key] ?: BidAnswerDto.UNSURE) },
-            extras = extras.mapNotNull { (key, extra) -> extra.cents?.let { BidExtraDto(key, extra.quantity, it) } },
+            extras = extras.mapNotNull { (key, extra) -> extra.cents?.let { BidExtraDto(key, extra.quantity.coerceAtLeast(1), it) } },
         )
 
     companion object {
@@ -219,16 +220,15 @@ internal fun String?.zoned(zone: ZoneId = ZoneId.systemDefault()): ZonedDateTime
 /** The clock at the task: that is the one a helper's time is meant in. */
 internal val GigDto.zone: ZoneId get() = timeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
-/** "Pacific time", when the phone's own clock says something else than the one at the task. */
+/** "Pacific Time", when the phone's own clock says something else than the one at the task. */
 internal fun GigDto.otherClock(): String? = zone.otherClock()
 
 internal fun ZoneId.otherClock(now: Instant = Instant.now()): String? =
     takeIf { it.rules.getOffset(now) != ZoneId.systemDefault().rules.getOffset(now) }
-        ?.let { TimeZone.getTimeZone(it).getDisplayName(false, TimeZone.LONG, Locale.US).replace(" Standard Time", " time") }
+        ?.let { TimeZone.getTimeZone(it).getDisplayName(false, TimeZone.LONG, Locale.US).replace(" Standard Time", " Time") }
 
 /** "Pacific Time", from the server's name of the task's clock; null where the phone's own says the same. */
-internal fun String?.otherClockName(): String? =
-    this?.let { runCatching { ZoneId.of(it) }.getOrNull() }?.otherClock()?.replace(" time", " Time")
+internal fun String?.otherClockName(): String? = this?.let { runCatching { ZoneId.of(it) }.getOrNull() }?.otherClock()
 
 /** "Sat, Jan 2 · 10–11 AM", or null while there is none. */
 internal fun BidForm.timeWords(gig: GigDto): String? {
@@ -245,5 +245,6 @@ internal fun GigDto.titleAndDay(now: Instant = Instant.now()): String {
     val at = (timeWindowStart ?: scheduledStart).zoned(zone) ?: return title
     val days = java.time.temporal.ChronoUnit.DAYS.between(now.atZone(at.zone).toLocalDate(), at.toLocalDate())
     val day = at.format(DateTimeFormatter.ofPattern(if (days in 0..6) "EEEE" else "EEEE, MMMM d", Locale.US))
-    return "$title · $day"
+    // "Clear the leaves Saturday" says its day already.
+    return if (title.trim().endsWith(day, ignoreCase = true)) title.trim() else "$title · $day"
 }

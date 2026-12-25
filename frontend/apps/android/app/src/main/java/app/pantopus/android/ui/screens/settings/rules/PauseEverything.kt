@@ -118,12 +118,20 @@ internal fun PauseEverythingSheet(
                     listOfNotNull(
                         // What stops couldn't be read; stopping it all is still possible.
                         DecisionButton("See what stops", "again", enabled = online && !ui.pausing).takeIf { ui.failed },
-                        DecisionButton(shown?.no?.ifEmpty { null } ?: "Keep running", "no", enabled = !ui.pausing),
+                        // Nobody knows now whether it still runs, so the way out promises nothing.
+                        DecisionButton(
+                            if (ui.unconfirmed) "Close" else shown?.no?.ifEmpty { null } ?: "Keep running",
+                            "no",
+                            enabled = !ui.pausing,
+                        ),
                     ),
             ),
         onButton = {
             when {
-                it.key == "no" -> onClose()
+                it.key == "no" -> {
+                    if (ui.unconfirmed) taken.load()
+                    onClose()
+                }
                 it.key == "again" -> viewModel.read()
                 else -> viewModel.pause(taken::pauseAllNow)
             }

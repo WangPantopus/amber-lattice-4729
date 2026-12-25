@@ -235,7 +235,11 @@ private fun FindWorkForm(
     DealGroup {
         DealChoice(
             "Use my estimates",
-            "Start with twice the straight-line distance. I can edit the trip before I bid.",
+            if (terms.estimates) {
+                "Start with twice the straight-line distance. I can edit the trip before I bid."
+            } else {
+                "Travel isn’t counted. I can add the trip before I bid."
+            },
             chosen = terms.estimates,
             onChoose = { viewModel.change(terms.copy(estimates = !terms.estimates)) },
             modifier = Modifier.testTag("findWork.estimates"),

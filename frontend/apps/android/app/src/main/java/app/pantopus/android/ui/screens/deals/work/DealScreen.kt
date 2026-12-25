@@ -244,7 +244,8 @@ private fun Standing(page: DealPageResponse) {
     }
     val rows = page.summary.ifEmpty { page.rows }
     if (page.state != DealPageResponse.OVER) DealRows(rows, Modifier.testTag("deal.summary"))
-    if (page.state == DealPageResponse.ON) page.promise?.let { DealNote(it) }
+    // Its line can end with the same words.
+    page.promise?.takeIf { page.state == DealPageResponse.ON && it !in page.line.orEmpty() }?.let { DealNote(it) }
 }
 
 @Composable
@@ -273,7 +274,11 @@ private fun MatchCard(
                 append(why)
             } else {
                 match.priceLine?.let { append("$it. ") }
-                match.payLine?.let { withStyle(SpanStyle(color = PantopusColors.success, fontWeight = FontWeight.SemiBold)) { append(it) } }
+                match.payLine?.let {
+                    // Green is for pay that is known; what a bid would have to be is only said.
+                    val known = SpanStyle(color = PantopusColors.success, fontWeight = FontWeight.SemiBold)
+                    if (it.startsWith("About")) withStyle(known) { append(it) } else append(it)
+                }
             }
         }
     if (said.isNotBlank()) Text(said, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
