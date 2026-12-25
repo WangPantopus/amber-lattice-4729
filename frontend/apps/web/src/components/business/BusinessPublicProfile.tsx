@@ -16,7 +16,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  *   - Tab content with published blocks rendered
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -42,6 +42,7 @@ import StorefrontProvider, { useStorefront } from '@/components/storefront/Store
 import { queryKeys } from '@/lib/query-keys';
 import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
+import SaveProductButton, { SavedProductsProvider } from '@/components/saved/SaveProduct';
 import OnlyAt from './shared/OnlyAt';
 import { storeLine } from '@/components/storefront/storeWords';
 import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
@@ -114,17 +115,26 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       ? `page:${initialSlug}`
       : 'overview'
   ));
-  // "View item" on a business's reply or Moment links here with ?item=: its tab opens at that item, once.
+  // "View item" on a business's reply or Moment, and a saved item, link here with ?item=: its tab opens at that item, once.
   const [linkedItemId, setLinkedItemId] = useState<string | null>(null);
+  // One from further down a catalog too long for its page.
+  const [linkedItem, setLinkedItem] = useState<CatalogItem | null>(null);
+  const shownCatalog = useMemo(() => (linkedItem && !catalog.some((item) => item.id === linkedItem.id) ? [...catalog, linkedItem] : catalog), [catalog, linkedItem]);
   const itemLinkRead = useRef(false);
   useEffect(() => {
     if (itemLinkRead.current || catalog.length === 0) return;
     itemLinkRead.current = true;
     const itemId = new URLSearchParams(window.location.search).get('item');
-    if (!itemId || !catalog.some((item) => item.id === itemId)) return;
-    setLinkedItemId(itemId);
-    setActiveTab('catalog');
-  }, [catalog]);
+    if (!itemId) return;
+    const open = () => { setLinkedItemId(itemId); setActiveTab('catalog'); };
+    if (catalog.some((item) => item.id === itemId)) { open(); return; }
+    if (catalogTotal <= catalog.length) return;
+    api.businesses.getPublicCatalogItems(username, 0, [itemId]).then(({ items }) => {
+      if (!items[0]) return;
+      setLinkedItem(items[0]);
+      open();
+    }).catch(() => { /* The page opens at its top; "Show more" has it. */ });
+  }, [catalog, catalogTotal, username]);
   // "How was your visit?" notices link here with ?review=1: the Reviews tab opens, with the sheet when there's something to review.
   const [reviewAsked, setReviewAsked] = useState(false);
   // A link that asks to order (a Moment's chip, a mail coupon, a search) opens on the menu.
@@ -423,7 +433,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const socials = socialLinksOf(profile.social_links);
 
   return (
-    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={catalog} catalogTotal={catalogTotal}
+    <SavedProductsProvider businessId={String(business.id)} viewerId={currentUser?.id ? String(currentUser.id) : undefined}>
+    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={shownCatalog} catalogTotal={catalogTotal}
       locations={locations} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
     <div
       className="bg-app-surface-raised min-h-screen"
@@ -734,7 +745,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} locations={locations} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
+          <CatalogTab catalog={shownCatalog} locations={locations} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -759,6 +770,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       </div>
     </div>
     </StorefrontProvider>
+    </SavedProductsProvider>
   );
 }
 
@@ -941,8 +953,9 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
               <div
                 key={item.id}
                 ref={item.id === linkedItemId ? linkedItem : undefined}
-                className={`rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
+                className={`relative rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
               >
+                <SaveProductButton item={item} />
                 {item.image_url ? (
                   <Image src={item.image_url} alt={item.name} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
                 ) : (

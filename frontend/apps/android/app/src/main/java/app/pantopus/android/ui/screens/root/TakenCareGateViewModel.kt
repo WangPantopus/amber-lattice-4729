@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
 import app.pantopus.android.data.api.models.tables.TableActionDto
 import app.pantopus.android.data.api.models.tables.TableQuestionDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.away.HomeWhileAwayFeature
 import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.PausedAsk
 import app.pantopus.android.data.takencare.TakenCareFeature
@@ -41,7 +42,10 @@ class TakenCareGateViewModel
         private val repo: AITakenCareRepository,
         private val pausedAsk: PausedAsk,
         private val tables: TableRequestsRepository,
+        away: HomeWhileAwayFeature,
     ) : ViewModel() {
+        val homeWhileAway: StateFlow<Boolean> = away.on
+
         val on: StateFlow<Boolean> = feature.on
 
         /** What Pantopus takes care of, as Needs you's last answer said it. */

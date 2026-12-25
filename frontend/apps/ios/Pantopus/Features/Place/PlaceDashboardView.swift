@@ -751,7 +751,12 @@ struct PlaceDashboardView: View {
         case .civic: PlaceGlanceSummary.civic(intel.groups.flatMap(\.sections))
         case .identity:
             // What the group holds for this viewer (`identityRows`).
-            PlaceGlanceSummary.identity(sections, letters: claim == nil, verify: showsVerify(intel), mirror: claim == nil)
+            PlaceGlanceSummary.identity(
+                sections,
+                letters: offersLetters(intel, claim: claim),
+                verify: showsVerify(intel),
+                mirror: claim == nil
+            )
         case .block, .costs: PlaceGlanceSummary.topics(sections)
         }
         // Nothing to read yet: a lock says why (the rows' own reason), else it isn't available.
@@ -918,12 +923,17 @@ struct PlaceDashboardView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Letters and passes prove where someone lives: the server gives a guest or service provider none.
+    private func offersLetters(_ intel: PlaceIntelligence, claim: OwnershipClaimDTO?) -> Bool {
+        claim == nil && intel.viewer?.role != "nonresident"
+    }
+
     /// The identity group, residency letters and passes, the steps still
     /// locked before verification, and what neighbors see.
     @ViewBuilder
     private func identityRows(_ sections: [PlaceSectionEnvelope], intel: PlaceIntelligence, claim: OwnershipClaimDTO?) -> some View {
         sectionRows(sections, intel: intel, canVerify: canVerify(intel, claim: claim), page: .identity)
-        if claim == nil {
+        if offersLetters(intel, claim: claim) {
             if !sections.isEmpty { PlaceRowDivider() }
             Button { viewModel.onOpenDetail(.identity) } label: {
                 PlaceActionRowLabel(icon: .idCard, title: "Residency letters & passes", subtitle: "Prove where you live, on your terms.")
@@ -945,7 +955,7 @@ struct PlaceDashboardView: View {
             }
         }
         if claim == nil {
-            PlaceRowDivider()
+            if !sections.isEmpty || offersLetters(intel, claim: claim) || showsVerify(intel) { PlaceRowDivider() }
             Button(action: viewModel.onOpenPrivacyMirror) {
                 PlaceActionRowLabel(icon: .eye, title: "What others see", subtitle: "Preview this address as others see it.")
             }

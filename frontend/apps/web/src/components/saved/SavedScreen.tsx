@@ -20,7 +20,8 @@ import {
 
 /** The line under the title, for the category on screen. */
 const LINE: Record<SavedCategoryKey, string> = {
-  posts: 'Posts you saved', plans: 'Plans you saved', tasks: 'Tasks you saved', items: 'Items you saved', businesses: 'Businesses you follow or saved',
+  posts: 'Posts you saved', plans: 'Plans you saved', tasks: 'Tasks you saved', items: 'Items you saved',
+  products: 'Products and services you saved', businesses: 'Businesses you follow or saved',
   offers: 'Offers you saved', places: 'Places you saved', guide: 'Field cards and steps you saved', searches: 'Searches you saved',
 };
 
