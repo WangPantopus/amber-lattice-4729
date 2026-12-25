@@ -130,7 +130,7 @@ export function StartingCard({ starting, category, asked, onRetry, onOpenTask }:
   return (
     <><InfoCard tone="warn" title="Your task is posted. I couldn’t save your instructions." line={starting.why} status testId="starting">
       <span className="mt-3 flex flex-wrap gap-2.5">
-        {starting.paused ? <Link href={TAKEN_CARE_OF_PATH} className={`flex-1 basis-32 ${FILLED_BUTTON}`} data-testid="starting.resume">Open Taken care of</Link>
+        {starting.paused ? <Link href={TAKEN_CARE_OF_PATH} className={`flex-1 basis-32 text-center ${FILLED_BUTTON}`} data-testid="starting.resume">Open Taken care of</Link>
           : <button type="button" onClick={starting.why ? () => setChanging(true) : onRetry} className={`flex-1 basis-32 ${FILLED_BUTTON}`} data-testid="starting.again">{starting.why ? 'Change them' : 'Try again'}</button>}
         <button type="button" onClick={onOpenTask} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>See your task</button>
       </span>
