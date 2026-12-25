@@ -2123,7 +2123,7 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
 
     const { data: listing } = await supabaseAdmin
       .from('Listing')
-      .select('id, user_id, title, latitude, longitude, location_name, tags, status')
+      .select('id, user_id, title, latitude, longitude, location_name, location_address, location_precision, reveal_policy, tags, status')
       .eq('id', listingId)
       .single();
 
@@ -2155,7 +2155,8 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
         ref_listing_id: listingId,
         latitude: listing.latitude || null,
         longitude: listing.longitude || null,
-        location_name: listing.location_name || null,
+        // As everyone reads it on the listing: never its street.
+        location_name: applyLocationPrivacy(listing, null).location_name || null,
         tags: listing.tags || [],
       })
       .select('id')

@@ -665,6 +665,8 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
 
 // ─── acceptOffer ─────────────────────────────────────────────
 
+const OPEN_FOR_YES = ['pending', 'countered'];
+
 const ACCEPT_REFUSED = {
   NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'),
   // Said to whoever can't say yes now: a counter is the buyer's to answer, anything else the seller's.
@@ -675,6 +677,7 @@ const ACCEPT_REFUSED = {
   UNAVAILABLE: () => refusal(409, 'LISTING_UNAVAILABLE', 'Listing is no longer available'),
   OUTDATED: (_status, { byBuyer }) => refusal(409, 'OFFER_OUTDATED', byBuyer ? 'The seller corrected something about this item. Look at it first.' : 'You corrected something after this offer. They have to look at it first.'),
   CHANGED: () => refusal(409, 'LISTING_CHANGED', 'This listing changed a moment ago. Look at it again.'),
+  OFFER_CHANGED: () => refusal(409, 'OFFER_CHANGED', 'This offer changed since you opened it. Look at it again.'),
 };
 
 /** Whether the seller corrected something about this item that the offer's buyer hasn't looked at yet. */
@@ -686,8 +689,10 @@ async function isUnread(offer) {
 }
 
 /** The database's yes. An offer that knew the item's facts is only taken while they are still so, asked again under the item's lock. */
-async function sayYes(offer, userId) {
-  const yes = (more = {}) => supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offer.id, p_actor_id: userId, ...more });
+async function sayYes(offer, userId, bound) {
+  // `bound`: they said which offer they read, so it is taken only while it is that one, asked again under its lock.
+  const same = bound ? { p_facts_version: null, p_offer_updated_at: offer.updated_at } : {};
+  const yes = (more = {}) => supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offer.id, p_actor_id: userId, ...same, ...more });
   if (offer.facts_version == null || !(await itemsOn(userId))) return yes();
   for (let round = 0; ; round += 1) {
     const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, handoff, condition, price, is_free, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
@@ -719,14 +724,16 @@ async function letOthersGo(listingId, title, declined) {
 
 /**
  * The seller's yes to an offer that waits, or the buyer's to a counter. The database does all of it at once (accept_listing_offer): the
- * item is held, this offer accepted and every other one declined, or nothing is. Two at once can't both win.
+ * item is held, this offer accepted and every other one declined, or nothing is. Two at once can't both win. `termsKey`: the offer as they read
+ * it (`view.terms_key`): a discussion may have made another one of it since. An older app names none.
  */
-async function acceptOffer({ offerId, userId }) {
+async function acceptOffer({ offerId, userId, termsKey: read = null }) {
   const offer = await fetchOffer(offerId);
   if (![offer.seller_id, offer.buyer_id].includes(userId)) throw ACCEPT_REFUSED.NOT_YOURS(offer.status);
   await assertListingInteractionAllowed(offer.seller_id, offer.buyer_id);
 
-  const { data: done, error } = await sayYes(offer, userId);
+  if (read && read !== termsKey(offer) && OPEN_FOR_YES.includes(offer.status)) throw ACCEPT_REFUSED.OFFER_CHANGED();
+  const { data: done, error } = await sayYes(offer, userId, Boolean(read));
   if (error) {
     logger.error('Failed to accept offer', { error: error.message, offerId });
     throw error;
@@ -1795,6 +1802,7 @@ async function expireStaleOffers() {
 module.exports = {
   buyerCheckoutSummary,
   offerRefusal,
+  termsKey,
   createOffer,
   counterOffer,
   acceptOffer,

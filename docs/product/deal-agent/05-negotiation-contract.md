@@ -28,6 +28,7 @@ Two people can discuss the terms of a task that takes bids: the total, the time,
 `deal_negotiation`, read like the others (contract 02, section 1). Discussing by hand needs it with `gig_scope`; "Negotiate for me" also needs `deal_agent`.
 
 - **Off:** don't show a way to begin one. The routes that begin answer `404` with `code: "NEGOTIATION_OFF"`.
+- **When it goes off,** every running instruction with "Negotiate for me" is paused at the next run of the job, and reads "Paused. Review it to start again." On again, nothing that came due meanwhile is answered. The same holds for every other switch an instruction rests on.
 - **Off while something is under way:** reading, passing, taking over and sending the settled bid still work. Keep opening links to a talk whatever the switch says; the server decides.
 - The other person needs the switch too. The server leaves the button out when they don't have it, and answers `409 NOT_REACHABLE` when that changed meanwhile, or when a helper can't take the task (why is only the helper's to know).
 

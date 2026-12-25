@@ -409,6 +409,8 @@ async function spokenFor(threads, now) {
 
 /** Every 2 minutes (jobs/index.js): ends what ran out, answers what waits, the longest waiting first. Nothing here is due while the switch is off. */
 async function runTalks({ now = Date.now() } = {}) {
+  // First what a switch took away: an answer that came due while it was off isn't given now.
+  await require('../job').suspendOff();
   const done = { ended: 0, looked: 0, stepped: 0, left: 0 };
   done.ended = (await store.expire()).length;
   // Reservations that ran out just now, or ended by something else: both are told.
