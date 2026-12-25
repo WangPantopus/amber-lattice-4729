@@ -204,6 +204,8 @@ export interface PaymentRefundHistory {
   requests: PaymentRefundRequest[];
   refunds: PaymentRefundReceipt[];
   payment: RefundPaymentSummary;
+  /** What became of a refund that the payer's bank sent back. */
+  refund_note?: string | null;
 }
 
 export interface PaymentRefundResult {

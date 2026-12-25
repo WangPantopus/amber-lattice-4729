@@ -39,10 +39,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.screens.place.components.PlaceChevron
 import app.pantopus.android.ui.screens.place.components.PlaceTileTone
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -59,6 +61,8 @@ internal fun FastCheckPage(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // The page makes its own room for the keyboard, so the window doesn't also move up under it.
+    KeyboardResizeEffect()
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg).imePadding()) {
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             Box(
@@ -82,7 +86,7 @@ internal fun FastCheckPage(
             )
         }
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).placeColumn().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(modifier = Modifier.height(4.dp))
@@ -92,7 +96,13 @@ internal fun FastCheckPage(
         if (footer != null) {
             HorizontalDivider(color = PantopusColors.appBorderSubtle)
             Column(
-                modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).navigationBarsPadding().padding(16.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(PantopusColors.appSurface)
+                        .navigationBarsPadding()
+                        .placeColumn()
+                        .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 content = footer,

@@ -162,6 +162,7 @@ export default function GigDetailsPage() {
   const { socket, connected: socketConnected } = useBadges();
 
   const [gig, setGig] = useState<GigFullRecord | null>(null);
+  const [refundReturned, setRefundReturned] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   // A load that failed for any reason but "not found": the page can't say the task is gone.
@@ -563,7 +564,7 @@ export default function GigDetailsPage() {
               {paymentStatusFromGig !== 'none' && (
                 <div className="mt-3 pt-3 border-t border-app-border-subtle flex items-center gap-2">
                   <span className="text-xs text-app-text-secondary">Payment:</span>
-                  <PaymentStatusBadge status={paymentStatusFromGig} />
+                  <PaymentStatusBadge status={refundReturned ? 'refund_sent' : paymentStatusFromGig} />
                 </div>
               )}
             </div>
@@ -864,6 +865,7 @@ export default function GigDetailsPage() {
                 isOwner={isMyGig}
                 isWorker={iAmWorker}
                 paymentStatusFromGig={paymentStatusFromGig}
+                onRefundReturned={setRefundReturned}
               />
             </ErrorBoundary>
 
