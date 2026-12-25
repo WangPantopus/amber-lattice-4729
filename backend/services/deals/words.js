@@ -41,6 +41,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const shortDay = (time, now) => (Math.abs(time.startOf('day').diff(now.startOf('day'), 'days').days) <= 6 ? time.toFormat('ccc') : time.toFormat('ccc, LLL d'));
 /** "Saturday"; more than six days away "Saturday, January 9". */
 const longDay = (time, now) => (Math.abs(time.startOf('day').diff(now.startOf('day'), 'days').days) <= 6 ? time.toFormat('cccc') : time.toFormat('cccc, LLLL d'));
+/** "Today", "Tomorrow", else "Sat" or "Sat, Jan 9" */
+const nearDay = (time, now) => { const days = Math.round(time.startOf('day').diff(now.startOf('day'), 'days').days); return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDay(time, now); };
+/** "Today · 4–5 PM" */
+const nearHours = (from, to, now) => `${nearDay(from, now)} · ${range(from, to)}`;
+/** "2 PM" today, "tomorrow at 2 PM", "Friday at 2 PM" */
+const near = (time, now) => (time.hasSame(now, 'day') ? hour(time) : nearDay(time, now) === 'Tomorrow' ? `tomorrow at ${hour(time)}` : longWhen(time, now));
+/** "from 4 to 5 PM", "from 11 AM to 1 PM" */
+const fromTo = (from, to) => `from ${range(from, to).replace('–', ' to ')}`;
 /** "Fri at 4 PM" */
 const shortWhen = (time, now) => `${shortDay(time, now)} at ${hour(time)}`;
 /** "Friday at 4 PM" */
@@ -76,4 +84,4 @@ function taskWhen(gig, zone, now) {
   return `${shortDay(from, now)} · ${to && to.diff(from).toMillis() < DAY_MS ? range(from, to) : hour(from)}`;
 }
 
-module.exports = { at, numberWord, plural, listed, capital, lower, dollars, hour, range, shortDay, longDay, shortWhen, longWhen, minutesText, lengthText, taskTimes, taskWhen, DAY_MS };
+module.exports = { at, numberWord, plural, listed, capital, lower, dollars, hour, range, shortDay, longDay, nearDay, nearHours, near, fromTo, shortWhen, longWhen, minutesText, lengthText, taskTimes, taskWhen, DAY_MS };
