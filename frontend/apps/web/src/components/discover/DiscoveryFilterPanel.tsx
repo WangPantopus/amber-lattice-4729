@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import {
   CATEGORIES,
   DEFAULT_RADIUS_MILES,
@@ -31,16 +32,29 @@ export const DEFAULT_FILTERS: DiscoveryFilters = {
   verifiedOnly: false,
 };
 
+/** How many choices in the panel are on. "Open now" isn't counted: it has a chip of its own over the list. */
+export function filtersOn(filters: DiscoveryFilters): number {
+  return filters.categories.length
+    + [filters.workedNearby, filters.acceptsGigs, filters.newOnPantopus, filters.foundingOnly, filters.verifiedOnly,
+      filters.ratingMin !== null, filters.radiusMiles !== DEFAULT_RADIUS_MILES].filter(Boolean).length;
+}
+
 export default function DiscoveryFilterPanel({
   filters,
   onChange,
   collapsed,
   onToggleCollapse,
+  bar = true,
+  lead,
 }: {
   filters: DiscoveryFilters;
   onChange: (f: DiscoveryFilters) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  /** The panel's own "Filters" bar on a phone; false where the page opens the panel with a button of its own. */
+  bar?: boolean;
+  /** What stands over the filters on a phone (the list's order). */
+  lead?: ReactNode;
 }) {
   const set = <K extends keyof DiscoveryFilters>(key: K, val: DiscoveryFilters[K]) =>
     onChange({ ...filters, [key]: val });
@@ -55,7 +69,7 @@ export default function DiscoveryFilterPanel({
   return (
     <div className="bg-surface rounded-2xl shadow-sm border border-app overflow-hidden">
       {/* Mobile collapse toggle */}
-      <button
+      {bar && <button
         onClick={onToggleCollapse}
         aria-expanded={!collapsed}
         aria-controls="discovery-filter-content"
@@ -70,9 +84,11 @@ export default function DiscoveryFilterPanel({
         >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
-      </button>
+      </button>}
 
-      <div id="discovery-filter-content" className={`${collapsed ? 'hidden md:block' : ''} px-4 pb-4 md:pt-4 space-y-5`}>
+      {lead && !collapsed && <div className="px-4 pt-4 md:hidden">{lead}</div>}
+
+      <div id="discovery-filter-content" className={`${collapsed ? 'hidden md:block' : ''} px-4 pb-4 ${bar ? 'md:pt-4' : 'pt-4'} space-y-5`}>
         {/* ─── Worked Nearby (most prominent) ─── */}
         <div className="bg-teal-50 rounded-xl p-3 border border-teal-100">
           <label className="flex items-center gap-3 cursor-pointer">
@@ -222,6 +238,15 @@ export default function DiscoveryFilterPanel({
         >
           Reset Filters
         </button>
+        {!bar && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className="min-h-[44px] w-full rounded-lg bg-primary-600 text-sm font-semibold text-white transition hover:bg-primary-700 md:hidden"
+          >
+            Show results
+          </button>
+        )}
       </div>
     </div>
   );

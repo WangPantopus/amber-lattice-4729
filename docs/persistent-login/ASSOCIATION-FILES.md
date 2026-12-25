@@ -60,8 +60,10 @@ elsewhere (used by the tests/scratch runs).
 
 ## The checkout pages (`IOS_CHECKOUT_LINKS`, off)
 
-The iPhone app opens `/pay/*`, `/book/*`, `/booking/*` and `/claim-receipt` from its December 2026 build on (Phase A). They are not
-in the file yet, and must not be while people still have an older build: it takes the link, opens, and does nothing, and iOS does
+The iPhone app opens `/pay/*`, `/book/*`, `/booking/*` and `/claim-receipt` from its December 2026 build on (Phase A). With them
+come the pages that emails link to for the same things: `/app/invoice/*`, `/app/scheduling/my-bookings` and
+`/app/scheduling/bookings/*`. Released builds have bookings hidden, and a bank sends someone who is paying in Safari back to their
+invoice, which only the `payment_intent` rule below keeps there. They are not in the file yet, and must not be while people still have an older build: it takes the link, opens, and does nothing, and iOS does
 not go back to Safari. Someone texted a payment link couldn't pay.
 
 `IOS_CHECKOUT_LINKS=1` on the web's Vercel project adds them (`frontend/apps/web/src/app/api/ios-links/route.ts`). It is read when the

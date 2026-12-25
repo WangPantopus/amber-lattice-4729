@@ -412,6 +412,13 @@
   position: absolute;
   inset: -8px;
 }
+/* Dark: the brand's own blue can hardly be read on the dark sheet. */
+@media (prefers-color-scheme: dark) {
+  .rp-place-pill,
+  .rp-top .rp-scope-wrap[data-place] {
+    --rp-brand: #5cc0ee;
+  }
+}
 /* At the top of the list: the same pill, on the sheet. */
 .rp-place-row {
   display: flex;

@@ -6,6 +6,7 @@ import * as api from '@pantopus/api';
 import { queryKeys } from '@/lib/query-keys';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import { searchFailedText } from '@/lib/searchText';
+import { locationAlreadyAllowed } from '@/lib/todayArea';
 
 type ResolvedArea = Awaited<ReturnType<typeof api.location.resolveLocation>>;
 
@@ -90,8 +91,8 @@ export function useAreaPicker(showToast: (msg: string) => void) {
     });
   }, []);
 
-  // Primary: resolve server-side viewing location; fallback: browser GPS. With a kept area the
-  // feed shows it at once: a fresh one isn't asked again, an older one is refreshed behind it.
+  // Primary: resolve server-side viewing location; fallback: browser GPS where the person already allowed it. With a kept
+  // area the feed shows it at once: a fresh one isn't asked again, an older one is refreshed behind it.
   const resolveArea = useCallback(async (isCancelled: () => boolean = () => false) => {
     const generation = ++resolveGeneration.current;
     const stale = () => isCancelled() || generation !== resolveGeneration.current;
@@ -117,7 +118,9 @@ export function useAreaPicker(showToast: (msg: string) => void) {
       if (stale()) return;
       if (!keptArea) setAreaStatus('failed');
     }
-    // Always request device GPS in background for eligibility checks
+    // The device's place, for eligibility checks and where there is no saved area: read only where the browser already lets
+    // the site. A page never asks by itself as it opens; it asks on a tap ("Use my location").
+    if (!(await locationAlreadyAllowed()) || stale()) return;
     const loc = await refreshDeviceLocation();
     if (!stale() && loc && !resolved) {
       setViewingLat((prev) => (prev == null ? loc.latitude : prev));

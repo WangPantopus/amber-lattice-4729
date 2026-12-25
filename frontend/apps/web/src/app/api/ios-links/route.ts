@@ -7,7 +7,12 @@ import path from 'node:path';
 export const dynamic = 'force-static';
 
 // The iPhone app opens these from its Phase A build on. Older builds open and do nothing, and iOS doesn't go back to Safari.
-const CHECKOUT_PATHS = ['/pay/*', '/book/*', '/booking/*', '/claim-receipt'];
+const CHECKOUT_PATHS = [
+  '/pay/*', '/book/*', '/booking/*', '/claim-receipt',
+  // What the emails about them link to. An invoice is here and not in the file: a bank sends the person who is paying back
+  // to it, and only the rules below keep that in Safari. Builds without bookings would open a booking's link on nothing.
+  '/app/invoice/*', '/app/scheduling/my-bookings', '/app/scheduling/bookings/*',
+];
 
 type Detail = { appID: string; paths: string[] };
 type Component = { '/'?: string; '?'?: Record<string, string>; exclude?: true; comment?: string };
