@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.place.today
 import android.app.KeyguardManager
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.MutableState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.security.AppLockManager
@@ -19,6 +20,7 @@ import app.pantopus.android.data.api.models.homes.showsCopyBeforeRecheck
 import app.pantopus.android.data.api.models.hub.BriefInterests
 import app.pantopus.android.data.api.models.hub.MorningBriefDto
 import app.pantopus.android.data.api.models.hub.NotificationPreferencesPatch
+import app.pantopus.android.data.api.models.place.PickupCollection
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
@@ -45,6 +47,7 @@ import app.pantopus.android.ui.screens.homes.tasks.HomeTaskAccess
 import app.pantopus.android.ui.screens.homes.tasks.HomeTaskAccessFactory
 import app.pantopus.android.ui.screens.homes.tasks.HomeTaskCreationFactory
 import app.pantopus.android.ui.screens.place.detail.AddressCalendarActions
+import app.pantopus.android.ui.screens.place.detail.KeptDraft
 import app.pantopus.android.ui.screens.place.detail.RadonTodayMemory
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -577,6 +580,7 @@ class TodayTabViewModel
         override val calendarBusy: StateFlow<Boolean> = _calendarBusy.asStateFlow()
         private val _calendarError = MutableStateFlow<String?>(null)
         override val calendarError: StateFlow<String?> = _calendarError.asStateFlow()
+        override val pickupEdits = KeptDraft<MutableState<List<PickupCollection>>>()
 
         /**
          * Tab entry, including coming back after rotation or a dark-mode switch (contract §3): what's on screen

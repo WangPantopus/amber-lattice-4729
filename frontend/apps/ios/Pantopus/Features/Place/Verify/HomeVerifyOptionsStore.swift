@@ -16,7 +16,7 @@ import Observation
 final class HomeVerifyOptionsStore {
     static let shared = HomeVerifyOptionsStore()
 
-    private enum Entry {
+    private enum Entry: Equatable {
         /// The switch is off for this person (404), or the answer couldn't be read.
         case off
         case options(HomeVerifyOptions)
@@ -42,10 +42,10 @@ final class HomeVerifyOptionsStore {
         do {
             let options: HomeVerifyOptions = try await api.request(HomeFastVerifyEndpoints.verifyOptions(homeId: homeId))
             guard options.homeId.caseInsensitiveCompare(homeId) == .orderedSame else {
-                entries[key] = .off
+                keep(.off, for: key)
                 return nil
             }
-            entries[key] = .options(options)
+            keep(.options(options), for: key)
             AddHomeShortSwitch.remember(options.shortAddHome)
             return options
         } catch is CancellationError {
@@ -53,15 +53,22 @@ final class HomeVerifyOptionsStore {
         } catch {
             // Off (404) or unreadable: today's screens. A transport failure keeps the last answer.
             if let apiError = error as? APIError, case .transport = apiError { return cached(homeId: homeId) }
-            entries[key] = .off
+            keep(.off, for: key)
             return nil
         }
     }
 
-    /// Forgets a Home's answer after a check changed it (the next read asks again).
-    func forget(homeId: String) {
-        guard let key = key(homeId) else { return }
-        entries[key] = nil
+    /// A check passed or a card was asked for at this Home: the copies that show how it stood are read again next time,
+    /// also when no signal comes, and so are the options. Until they answer the old ones stand, which still say whether a
+    /// card can be mailed.
+    func changed(homeId: String) {
+        ScreenStore.store(for: api).markStale(topics: [ScreenTopic.homes, ScreenTopic.home(homeId), ScreenTopic.place(homeId)])
+        Task { await load(homeId: homeId) }
+    }
+
+    /// The same answer again redraws nothing.
+    private func keep(_ entry: Entry, for key: String) {
+        if entries[key] != entry { entries[key] = entry }
     }
 
     private func key(_ homeId: String) -> String? {

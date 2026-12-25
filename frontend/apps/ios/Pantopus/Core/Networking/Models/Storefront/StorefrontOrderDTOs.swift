@@ -240,6 +240,12 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let review: EligibleReviewDTO?
     /// What its card on the Lock Screen says; nil for one never sent, and from an older server.
     public let card: LiveCardDTO<OrderActivityAttributes.ContentState>?
+    /// "Something was wrong": what can be done and how it stands; nil when there is nothing (`order_help`).
+    public let help: OrderHelpDTO?
+    /// "Paid with Visa ending 4242", once the card was charged.
+    public let paidWith: String?
+    /// "Picked up at 7:42 AM · $6.25", or that nobody marked it.
+    public let receiptLine: String?
 
     public var id: String {
         core.id
@@ -280,7 +286,9 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case business, review, card
+        case business, review, card, help
+        case paidWith = "paid_with"
+        case receiptLine = "receipt_line"
         case canCancel = "can_cancel"
         case canReview = "can_review"
     }
@@ -292,6 +300,9 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         canCancel = c.lenient(Bool.self, forKey: .canCancel) ?? false
         review = c.lenient(Bool.self, forKey: .canReview) == true ? c.lenient(EligibleReviewDTO.self, forKey: .review) : nil
         card = c.lenient(LiveCardDTO<OrderActivityAttributes.ContentState>.self, forKey: .card)
+        help = c.lenient(OrderHelpDTO.self, forKey: .help)
+        paidWith = c.lenient(String.self, forKey: .paidWith)
+        receiptLine = c.lenient(String.self, forKey: .receiptLine)
     }
 }
 

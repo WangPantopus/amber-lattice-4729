@@ -59,7 +59,7 @@ struct PlaceBlockDetailContent: View {
                     PlaceNeededProofCard(icon: .crown, title: "Block founders", proof: proof)
                 } else if intel.tier == .t4 {
                     PlaceBlockFoundersSection(vm: founders)
-                        .task { await founders.load() }
+                        .task(id: vm.refreshes) { await founders.load() }
                 } else {
                     PlaceLockedCard(
                         icon: .crown,

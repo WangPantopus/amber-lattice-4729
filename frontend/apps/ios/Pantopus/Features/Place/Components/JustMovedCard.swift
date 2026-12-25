@@ -22,12 +22,7 @@ enum JustMovedStepId: String, CaseIterable {
 func isRecentMove(_ moveInDate: String?, now: Date = Date()) -> Bool {
     guard let moveInDate, moveInDate.count >= 10 else { return false }
     // Server dates are ISO and Gregorian whatever the device region says.
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.calendar = Calendar(identifier: .gregorian)
-    formatter.dateFormat = "yyyy-MM-dd"
-    formatter.timeZone = .current
-    guard let day = formatter.date(from: String(moveInDate.prefix(10))) else { return false }
+    guard let day = PlaceFormatters.date("yyyy-MM-dd", fixed: true).date(from: String(moveInDate.prefix(10))) else { return false }
     // Whole calendar days, day 60 inclusive: the same window as web and Android.
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .current

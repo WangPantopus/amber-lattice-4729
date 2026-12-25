@@ -29,12 +29,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -59,7 +61,6 @@ import app.pantopus.android.core.perf.ReportContentShown
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.homes.HomeTaskDto
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
-import app.pantopus.android.data.api.models.place.BallotGovernments
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
 import app.pantopus.android.data.api.models.place.PlaceTier
 import app.pantopus.android.ui.components.EmptyState
@@ -70,6 +71,7 @@ import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.rememberPullAction
 import app.pantopus.android.ui.guidance.GuidanceAction
 import app.pantopus.android.ui.guidance.GuidanceTarget
 import app.pantopus.android.ui.guidance.LocalGuidance
@@ -87,6 +89,7 @@ import app.pantopus.android.ui.screens.place.components.PlaceHairline
 import app.pantopus.android.ui.screens.place.components.PlaceHomeCard
 import app.pantopus.android.ui.screens.place.components.PlaceWorthALook
 import app.pantopus.android.ui.screens.place.components.WorthItem
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.components.placeVerifiedMark
 import app.pantopus.android.ui.screens.place.components.rememberGlanceOpen
@@ -170,7 +173,7 @@ fun PlaceDashboardScreen(
     val canAddTasks by viewModel.canAddTasks.collectAsStateWithLifecycle()
     val isTodayHome by viewModel.isTodayHome.collectAsStateWithLifecycle()
     val changes by viewModel.changes.collectAsStateWithLifecycle()
-    var showChanges by remember { mutableStateOf(false) }
+    var showChanges by rememberSaveable { mutableStateOf(false) }
     val changeRoutes =
         ChangeRoutes(
             onOpenSection = { slug -> onOpenSection(homeId, slug) },
@@ -190,8 +193,8 @@ fun PlaceDashboardScreen(
     HomeCopyLifecycle({ viewModel.load(homeId) }, viewModel::suspendContent)
     RefreshOnStoreChange { viewModel.recheck(homeId) }
 
-    var showSwitcher by remember { mutableStateOf(false) }
-    var showVerify by remember { mutableStateOf(false) }
+    var showSwitcher by rememberSaveable { mutableStateOf(false) }
+    var showVerify by rememberSaveable { mutableStateOf(false) }
     GuidanceVerifyAction(ready = state is PlaceDashboardUiState.Loaded) { showVerify = true }
     val loaded = state is PlaceDashboardUiState.Loaded
     LaunchedEffect(openVerify, loaded) {
@@ -209,13 +212,16 @@ fun PlaceDashboardScreen(
     // Pull to refresh, like iOS's `.refreshable`: it reads now with the indicator over the dashboard, which stays.
     var pulled by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
+    val pull = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = pulled && refreshing,
-        onRefresh = {
-            pulled = true
-            viewModel.refresh()
-        },
+        onRefresh =
+            rememberPullAction(pull, pulled && refreshing) {
+                pulled = true
+                viewModel.refresh()
+            },
         modifier = modifier.fillMaxSize().background(PantopusColors.appBg),
+        state = pull,
     ) {
         // Before the dashboard loads there is nothing to go back to at the tab's root: the menu, bell and chat button
         // stay reachable.
@@ -232,9 +238,13 @@ fun PlaceDashboardScreen(
                         ErrorState(message = current.message, onRetry = viewModel::refresh)
                     }
                 }
-            is PlaceDashboardUiState.Loaded ->
+            is PlaceDashboardUiState.Loaded -> {
+                val alertsCount = rememberAlertsCount(current.fetchedAt)
                 PlaceDashboardContent(
-                    intel = current.intelligence,
+                    intel =
+                        remember(current.intelligence, alertsCount) {
+                            current.intelligence.let { if (alertsCount) it else it.withoutAlertCheck() }
+                        },
                     homeId = homeId,
                     moveInDate = current.moveInDate,
                     claim = current.claim,
@@ -285,6 +295,7 @@ fun PlaceDashboardScreen(
                             { PlaceChangesFooter(total = answer.total, onOpen = { showChanges = true }) }
                         },
                 )
+            }
         }
     }
 
@@ -407,8 +418,8 @@ internal fun PlaceDashboardContent(
         guidance?.reportHome(homeId, verified = isVerified, canVerify = showsVerify && claim == null, needsPickupDay = needsPickupDay)
     }
     val ballot = BallotPlacement.ballot(intel)
-    var ballotGovernments by remember { mutableStateOf<BallotGovernments?>(null) }
-    val (openGroups, toggleGroup) = rememberGlanceOpen(homeId)
+    var governmentsOpen by rememberSaveable { mutableStateOf(false) }
+    val glance = rememberGlanceOpen(homeId)
     val ballotRequester = remember { BringIntoViewRequester() }
     // Header, home card, Worth a look and the first-week card come before the glance; a refresh line and a claim's
     // banner add one each.
@@ -417,7 +428,7 @@ internal fun PlaceDashboardContent(
         if (scrollToBallot) {
             if (ballot != null) {
                 // "Open your ballot": the Civic group opens on its ballot card.
-                if (GlanceGroup.CIVIC.key !in openGroups) toggleGroup(GlanceGroup.CIVIC.key)
+                if (GlanceGroup.CIVIC.key !in glance.groups) glance.toggle(GlanceGroup.CIVIC.key)
                 listState.scrollToItem(glanceIndex)
                 withFrameNanos { }
                 ballotRequester.bringIntoView()
@@ -454,14 +465,14 @@ internal fun PlaceDashboardContent(
             }
             // Instant Screens contract §3: a read failed on a copy more than a day old.
             if (refreshNotice != null) {
-                item { RefreshFailedLine(refreshNotice, Modifier.padding(horizontal = 16.dp)) }
+                item { RefreshFailedLine(refreshNotice, Modifier.placeColumn().padding(horizontal = 16.dp)) }
             }
             if (claim != null) {
                 item {
                     // My homes' words for what the claim waits on; its Waiting Room has the steps.
                     PlaceVerifyBanner(
                         onTap = onOpenClaimStatus,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).testTag("place.claimBanner"),
+                        modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 8.dp).testTag("place.claimBanner"),
                         icon = PantopusIcon.Clock,
                         message = "Your claim is in review. ${claim.waitingLabel}.",
                         action = "Check claim status",
@@ -481,7 +492,7 @@ internal fun PlaceDashboardContent(
                     onVerify = onVerify.takeIf { showsVerify && claim == null },
                     onOpenHome = { onOpenDetail(PlaceDetailGroup.YOUR_HOME) },
                     onRetry = onRetry,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+                    modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 8.dp),
                     verified = verifiedMark,
                     onMessageHomes = { onComposeMessage(intel.place.label) },
                     onMailCode = onMailCode,
@@ -491,7 +502,7 @@ internal fun PlaceDashboardContent(
                 PlaceWorthALook(
                     items = worth,
                     footer = changesFooter.takeIf { worth.any { it.key.startsWith("change.") } },
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 24.dp),
+                    modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 24.dp),
                 )
             }
             // Movers (Wedge v2 D5): the first-week checklist for a recent move-in, under "Worth a look".
@@ -504,7 +515,7 @@ internal fun PlaceDashboardContent(
                         moveInDate = moveInDate,
                         onOpenDetail = onOpenDetail,
                         onOpenMailDay = onOpenMailDay,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+                        modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp),
                         // Ticks "Set your pickup day" itself once the calendar runs on the household's own day.
                         needsPickupDay = needsPickupDay,
                     )
@@ -513,8 +524,7 @@ internal fun PlaceDashboardContent(
             item(key = "glance") {
                 PlaceGlanceSection(
                     intel = intel,
-                    openGroups = openGroups,
-                    onToggle = toggleGroup,
+                    open = glance,
                     actions =
                         GlanceActions(
                             claimInReview = claim != null,
@@ -527,11 +537,11 @@ internal fun PlaceDashboardContent(
                                 },
                             onRetry = onRetry,
                             onOpenPrivacyMirror = onOpenPrivacyMirror,
-                            onOpenGovernments = { ballotGovernments = it },
+                            onOpenGovernments = { governmentsOpen = true },
                             ballotRequester = ballotRequester,
                             onOpenRadon = onOpenRadon,
                         ),
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 28.dp),
+                    modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 28.dp),
                 )
             }
             // Messages for verified residents; "Verified homes nearby" and the invite on the person's own home, not a
@@ -546,7 +556,7 @@ internal fun PlaceDashboardContent(
                         onOpenInbox = onOpenInbox,
                         onOpenVerifiedHomes = onOpenVerifiedHomes,
                         onInviteNeighbors = onInviteNeighbors,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 28.dp),
+                        modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 28.dp),
                     )
                 }
             }
@@ -555,7 +565,7 @@ internal fun PlaceDashboardContent(
                 item {
                     PrivacyMirrorRow(
                         onOpen = onOpenPrivacyMirror,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 20.dp),
+                        modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 20.dp),
                     )
                 }
             }
@@ -564,7 +574,7 @@ internal fun PlaceDashboardContent(
                     TodayAskEntry(
                         "Ask Pantopus about your home",
                         ask,
-                        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).testTag("place.askEntry"),
+                        Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp).testTag("place.askEntry"),
                     )
                 }
             }
@@ -572,11 +582,11 @@ internal fun PlaceDashboardContent(
         }
     }
 
-    ballotGovernments?.let { governments ->
+    ballot?.card?.governments?.takeIf { governmentsOpen }?.let { governments ->
         BallotGovernmentsSheet(
             governments = governments,
             address = intel.place.line1,
-            onDismiss = { ballotGovernments = null },
+            onDismiss = { governmentsOpen = false },
         )
     }
 }
@@ -1009,8 +1019,8 @@ internal fun PlaceDashboardSkeleton(
     headerActions: (@Composable () -> Unit)? = null,
     headerLeading: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
             headerLeading?.let { leading -> Box(modifier = Modifier.padding(top = 8.dp).offset(x = (-12).dp)) { leading() } }
             Column(
                 modifier = Modifier.weight(1f).padding(horizontal = 2.dp, vertical = 8.dp),
@@ -1021,14 +1031,16 @@ internal fun PlaceDashboardSkeleton(
             }
             headerActions?.let { actions -> Box(modifier = Modifier.padding(top = 8.dp, end = 2.dp)) { actions() } }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        FullWidthShimmer(height = 132.dp)
-        Spacer(modifier = Modifier.height(20.dp))
-        repeat(3) {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.padding(bottom = 24.dp)) {
-                Shimmer(width = 90.dp, height = 11.dp)
-                FullWidthShimmer(height = 76.dp)
-                FullWidthShimmer(height = 76.dp)
+        Column(modifier = Modifier.placeColumn().padding(horizontal = 16.dp)) {
+            Spacer(modifier = Modifier.height(8.dp))
+            FullWidthShimmer(height = 132.dp)
+            Spacer(modifier = Modifier.height(20.dp))
+            repeat(3) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.padding(bottom = 24.dp)) {
+                    Shimmer(width = 90.dp, height = 11.dp)
+                    FullWidthShimmer(height = 76.dp)
+                    FullWidthShimmer(height = 76.dp)
+                }
             }
         }
     }

@@ -27,6 +27,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let pickupPlace: String?
     /// Accepted for later, and nothing to do for it yet.
     public let isHeldForLater: Bool
+    /// The customer asked for the money back, or left a note; for a member who may refund.
+    public let refundAsk: OrderRefundAskDTO?
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -89,6 +91,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case startPrepAt = "start_prep_at"
         case pickupPlace = "pickup_place"
         case isHeldForLater = "scheduled_hold"
+        case refundAsk = "refund_ask"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -102,6 +105,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         startPrepAt = c.lenient(String.self, forKey: .startPrepAt)
         pickupPlace = c.lenient(String.self, forKey: .pickupPlace)
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
+        refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
     }
 }
 

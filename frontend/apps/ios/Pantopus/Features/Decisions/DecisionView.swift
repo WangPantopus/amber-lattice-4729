@@ -13,6 +13,8 @@ struct DecisionView: View {
     let decision: Decision
     /// Picked beforehand, where there are choices.
     @Binding var choice: String?
+    /// What the person writes, where the decision has a field.
+    var text: Binding<String> = .constant("")
     var part = Part.whole
     let onTap: (DecisionTap) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -31,6 +33,7 @@ struct DecisionView: View {
             if part != .acting {
                 if decision.isCentered, !isLargest { centered } else { heading }
                 if let words = decision.words { message(words) }
+                if let field = decision.field { DecisionField(field: field, text: text, isBusy: decision.isBusy) }
                 if let card = decision.card { DecisionCard(card: card) }
                 if !decision.facts.isEmpty { facts }
             }
@@ -67,6 +70,7 @@ struct DecisionView: View {
                     .scaledFont(21, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
+                    .titlesPanel()
                 if let subtitle = decision.subtitle {
                     Text(subtitle)
                         .scaledFont(16)
@@ -92,6 +96,7 @@ struct DecisionView: View {
                 .scaledFont(21, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
+                .titlesPanel()
             if let subtitle = decision.subtitle {
                 Text(subtitle)
                     .scaledFont(16)
@@ -294,6 +299,33 @@ struct DecisionView: View {
 
     private var box: RoundedRectangle {
         RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+    }
+}
+
+/// Where the person writes, under its label.
+private struct DecisionField: View {
+    let field: Decision.Field
+    @Binding var text: String
+    let isBusy: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(field.label)
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityHidden(true)
+            TextField("", text: $text, axis: .vertical)
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(3...8)
+                .padding(Spacing.s4)
+                .typesInFieldOnTap()
+                .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .disabled(isBusy)
+                .onChange(of: text) { _, now in if now.utf16.count > field.most { text = now.studioCut(field.most) } }
+                .accessibilityLabel(field.label)
+                .accessibilityIdentifier("decision.field")
+        }
     }
 }
 

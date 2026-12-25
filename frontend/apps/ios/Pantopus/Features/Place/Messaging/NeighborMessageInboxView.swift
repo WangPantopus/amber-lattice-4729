@@ -30,6 +30,7 @@ struct NeighborMessageInboxView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
     }
 

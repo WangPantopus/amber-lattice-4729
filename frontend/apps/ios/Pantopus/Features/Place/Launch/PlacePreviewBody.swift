@@ -97,6 +97,7 @@ struct PlacePreviewBody: View {
                     .clipShape(Circle())
                     .pointerLift(cornerRadius: Radii.pill)
                     .shadow(color: .black.opacity(0.06), radius: 1, x: 0, y: 1)
+                    .hitArea(horizontal: 5, vertical: 5)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -436,8 +437,10 @@ struct PlaceComingRegionBody: View {
                         .background(Theme.Color.appSurface)
                         .clipShape(Circle())
                         .pointerLift(cornerRadius: Radii.pill)
+                        .hitArea(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Back")
                 Spacer()
             }
             .padding(.horizontal, 16)

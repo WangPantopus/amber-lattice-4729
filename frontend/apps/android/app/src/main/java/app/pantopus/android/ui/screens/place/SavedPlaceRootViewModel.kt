@@ -36,7 +36,7 @@ class SavedPlaceRootViewModel
         private val _state = MutableStateFlow<SavedPlaceRootUiState>(SavedPlaceRootUiState.Loading)
         val state: StateFlow<SavedPlaceRootUiState> = _state.asStateFlow()
 
-        /** A pull (or a section's Try again) while the preview is on screen: the pull indicator only. */
+        /** A pull, or a section's Try again, is reading. */
         private val _refreshing = MutableStateFlow(false)
         val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -67,7 +67,7 @@ class SavedPlaceRootViewModel
         ) {
             readJob?.cancel()
             val shown = _state.value is SavedPlaceRootUiState.Loaded
-            _refreshing.value = shown && force
+            _refreshing.value = force
             if (!shown) _state.value = SavedPlaceRootUiState.Loading
             readJob =
                 viewModelScope.launch {
