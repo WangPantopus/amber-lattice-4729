@@ -347,8 +347,8 @@ private fun BusinessMapState.withoutSuggestions(): BusinessMapState =
     copy(suggestions = emptyList(), suggestLoading = false, suggestedFor = null, suggestProblem = null)
 
 /**
- * The search's answer has no places: its businesses on Pantopus still without one take it from the map's [markers] (a
- * widened search's, after the flight).
+ * The list's answer has no places: its businesses on Pantopus still without one take it from the map's [markers] (a
+ * widened search's, after the flight), else the row of cards would leave them out.
  */
 private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> {
     val known = markers.associateBy { it.businessUserId }
@@ -1358,8 +1358,8 @@ class BusinessMapViewModel
                 it.copy(
                     mode = mode,
                     markers = data.markers,
-                    // Opened on words, the search is asked for beside this answer and can come first.
-                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
+                    // The list is asked for beside this answer and can come first, without places for the businesses on Pantopus.
+                    list = it.list.copy(rows = it.list.rows.placedBy(data.markers)),
                     placesComing = false,
                     listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
                     cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),

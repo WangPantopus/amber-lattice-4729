@@ -219,7 +219,7 @@ object BusinessProfileMapper {
                 BusinessStatCell(
                     id = "rating",
                     value = String.format(Locale.US, "%.1f", rating),
-                    label = "$reviewCount reviews",
+                    label = if (reviewCount == 1) "1 review" else "$reviewCount reviews",
                     leadingStar = true,
                     tint = BusinessStatTint.Star,
                 )
