@@ -29,6 +29,7 @@ extension RootTabModel {
     /// The person picked a tab on the bar, or Place itself is what opens: that is where they are now.
     func forgetPlaceReturn() {
         placeReturn = nil
+        chatReturn = nil
     }
 
     /// The return kept for a screen that hasn't opened yet.
@@ -48,6 +49,7 @@ extension RootTabModel {
     /// one that takes that screen off again is Back, and the person is on the tab they came from. A flow that takes
     /// several screens down itself (a Home was added) stays in Place, where it meant to end.
     func placeStackChanged(from old: [HubRoute], to new: [HubRoute]) {
+        chatCardStackChanged(in: .place, from: old, to: new)
         guard let back = placeReturn else { return }
         let kept = zip(old, new).prefix { $0 == $1 }.count
         if back.depth == nil, new.count > kept {

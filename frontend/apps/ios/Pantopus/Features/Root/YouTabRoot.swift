@@ -2120,6 +2120,7 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .environment(\.closesChatSheet, isTab ? nil : onClose)
         case let .homeBills(homeId):
             BillsListView(
                 viewModel: BillsListViewModel(
@@ -2617,7 +2618,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.ceremonialMail) }
                 },
                 onOpenOwnership: { id in path.append(.homeOwners(homeId: id)) },
-                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) }
+                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) },
+                onOpenResidencyStatus: { id in path.append(.residencyStatus(homeId: id)) }
             )
         case let .homeRecord(homeId):
             HomeRecordView(

@@ -218,23 +218,6 @@ struct PlaceIdentityDetailContent: View {
         intel.tier == .t4
     }
 
-    /// Verified by a fast check (FASTVERIFY): letters and passes still need the mailed code, and the server refuses
-    /// them (`MAIL_PROOF_REQUIRED`), so the page offers the postcard instead of a form. Nil options (the switch
-    /// off, or not read yet) keep today's page.
-    private var lettersNeedMail: Bool {
-        HomeVerifyOptionsStore.shared.cached(homeId: vm.homeId)?.canRequestNeededMail == true
-    }
-
-    private func mailCodeCard(icon: PantopusIcon, title: String) -> some View {
-        PlaceLockedCard(
-            icon: icon,
-            title: title,
-            reason: "This needs a mailed code. Ask for the postcard in Place.",
-            cta: "Mail me a code",
-            onTap: vm.mailCodeAction
-        )
-    }
-
     private var hasIssuedClaims: Bool {
         if case let .loaded(claims) = pass.state { return !claims.isEmpty }
         return false
@@ -244,8 +227,9 @@ struct PlaceIdentityDetailContent: View {
     @ViewBuilder
     private var residencyLetterSection: some View {
         PlaceDetailSectionLabel(text: "Residency letter")
-        if isVerified, lettersNeedMail {
-            mailCodeCard(icon: .fileText, title: "Verified residency letter")
+        // Verified by a fast check: the server refuses letters and passes, so the page offers the proof, not a form.
+        if isVerified, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .fileText, title: "Verified residency letter", proof: proof)
         } else if isVerified {
             ResidencyLetterSection(vm: letters)
                 .task { await letters.load() }
@@ -266,8 +250,8 @@ struct PlaceIdentityDetailContent: View {
     @ViewBuilder
     private var residencyPassSection: some View {
         PlaceDetailSectionLabel(text: "Residency Pass")
-        if isVerified, lettersNeedMail {
-            mailCodeCard(icon: .idCard, title: "Prove residency without sharing your address")
+        if isVerified, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .idCard, title: "Prove residency without sharing your address", proof: proof)
         } else if isVerified {
             PlaceResidencyPassSection(vm: pass)
                 .task { await pass.load() }

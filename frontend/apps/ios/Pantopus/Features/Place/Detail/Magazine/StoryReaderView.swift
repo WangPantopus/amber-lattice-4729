@@ -81,6 +81,7 @@ struct StoryReaderView: View {
     @AppStorage(StoryReaderSettings.paperKey) private var paperRaw = ""
     @AppStorage(StoryReaderSettings.sizeKey) private var textSize = 16.0
     @Environment(\.colorScheme) private var appScheme
+    @Environment(\.storyFromChat) private var fromChat
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 100
     @State private var showsAa = false
     @State private var sharing = false
@@ -116,11 +117,11 @@ struct StoryReaderView: View {
         let compact = width > 0 && width < chromeWordsWidth
         return HStack(spacing: Spacing.s2) {
             if showsBack {
-                chromeButton(ink: ink, named: "Back to the edition", identifier: "storyReader.back", action: onBack) {
+                chromeButton(ink: ink, named: backWords, identifier: "storyReader.back", action: onBack) {
                     HStack(spacing: Spacing.s1) {
                         Icon(.arrowLeft, size: 14, color: ink.text)
                         if !compact {
-                            Text("Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
+                            Text(fromChat ? "Back" : "Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
                         }
                     }
                 }
@@ -249,7 +250,11 @@ struct StoryReaderView: View {
     private var backAction: (String, @MainActor () -> Void)? {
         guard showsBack else { return nil }
         let back: @MainActor () -> Void = onBack
-        return ("Back to the edition", back)
+        return (backWords, back)
+    }
+
+    private var backWords: String {
+        fromChat ? "Back" : "Back to the edition"
     }
 
     private func openLink(_ url: URL) {

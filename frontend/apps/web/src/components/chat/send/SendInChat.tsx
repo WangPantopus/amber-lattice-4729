@@ -26,7 +26,7 @@ function useRecipients(enabled: boolean) {
       return user?.id ? [{ id: String(user.id), avatar: user.profile_picture_url,
         name: user.name || [user.first_name, user.last_name].filter(Boolean).join(' ') || chosenUsername(user.username) || 'Pantopus member' }] : [];
     }).sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6));
-    const groups = rows.filter((row) => row._type === 'room' && row.room_type === 'group').map((row) => ({ id: String(row.id), name: String(row.room_name || 'Group chat'), group: true }));
+    const groups = rows.filter((row) => row._type === 'room' && row.room_type === 'group' && row.is_active !== false).map((row) => ({ id: String(row.id), name: String(row.room_name || 'Group chat'), group: true }));
     return [...people, ...groups];
   }, [connections.data, chats.data]);
   return { list, loading: connections.isPending || chats.isPending, failed: connections.isError, retry: () => { void connections.refetch(); } };

@@ -46,6 +46,7 @@ struct ShareInChatFlow: View {
         Group {
             if let chat = route.chat {
                 ChatConversationView(viewModel: chat, mode: .dm, onBack: onClose)
+                    .environment(\.closesChatSheet, onClose)
             } else if route.opensNamedChat {
                 // The suggested chat's name is being read; it opens in a moment.
                 Theme.Color.appBg.ignoresSafeArea()

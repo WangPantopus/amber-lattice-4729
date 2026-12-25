@@ -1078,8 +1078,9 @@ async function main() {
       alltheplaces: atp ? { run: atp.run, file: `raw/alltheplaces/${atp.date}/${path.basename(atp.file)}`, ...(atp.counts ? { read: atp.counts } : {}), ...(atp.kept ? { kept: atp.kept } : {}) } : null,
       foursquare: fsq ? { date: fsq.date, file: `raw/foursquare/${fsq.date}/${path.basename(fsq.file)}` } : null,
       registries: Object.fromEntries(regList.map((r) => [r.key, {
-        date: r.date, file: `raw/${r.key}/${r.date}/${path.basename(r.file)}`,
+        date: r.date, file: `raw/${r.key}/${r.date}/${path.basename(r.raw || r.file)}`,
         ...(r.rows != null ? { rows: r.rows, individuals: r.individuals } : {}),
+        ...(r.kept_because ? { kept_because: r.kept_because } : {}),
       }])),
       census: { year: census.YEAR },
     },
@@ -1276,7 +1277,7 @@ async function main() {
   else fs.rmSync(path.join(opts.out, 'registries.sqlite'), { force: true });
   const current = {
     release: opts.month,
-    key: `search/${opts.month}/catalog.sqlite.gz`,
+    key: `search/${opts.month}/catalog-${report.search_file.sha256.slice(0, 12)}.sqlite.gz`,
     sha256: report.search_file.sha256,
     gz_bytes: report.search_file.gz_bytes,
     bytes: report.search_file.bytes,
@@ -1287,7 +1288,7 @@ async function main() {
     sources: metaSources,
     ...(report.search_file.registries ? {
       registries: {
-        key: `search/${opts.month}/registries.sqlite.gz`,
+        key: `search/${opts.month}/registries-${report.search_file.registries.sha256.slice(0, 12)}.sqlite.gz`,
         sha256: report.search_file.registries.sha256,
         gz_bytes: report.search_file.registries.gz_bytes,
         bytes: report.search_file.registries.bytes,
