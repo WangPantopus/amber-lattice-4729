@@ -85,7 +85,7 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: P
   const asked = JSON.stringify([runner, round, form.replaces?.review_key ?? null]);
   const read = got?.review ?? null;
   const settled = got?.of === asked && !failed;
-  const held = useHeld(read ? 'read' : 'loading');
+  const held = useHeld(read ? `read:${read.ends.join('|')}` : 'loading');
   const finish = (up: { id: string; postLeft: boolean }) => {
     begun.current = null;
     void client.invalidateQueries({ queryKey: PRIVATE_KEY });
@@ -169,6 +169,7 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: P
           </div>
         )}
       <SheetButtons after>
+        {problem ? <InfoCard tone="warn" title={problem} status testId="privateReview.refused" /> : null}
         {read?.ends.length ? <InfoCard tone="warn" title="What ends" testId="privateReview.ends"><ul className="mt-1 space-y-1 text-[14px] leading-5 text-app-text">{read.ends.map((line) => <li key={line}>{line}</li>)}</ul></InfoCard> : null}
         {settled && read?.problems.length ? (
           <div role="status" className="space-y-2" data-testid="privateReview.problem">
@@ -177,7 +178,6 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: P
                 : <InfoCard key={one.line} tone="warn" title={one.line} />))}
           </div>
         ) : null}
-        {problem ? <InfoCard tone="warn" title={problem} status testId="privateReview.refused" /> : null}
         {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         <button type="button" onClick={() => { void up(); }} disabled={!read?.steps.length || !settled || working || offline || held} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="privateReview.go">{working ? 'Saving…' : read?.button ?? 'Put it up privately'}</button>
         <button type="button" onClick={onClose} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="privateReview.back">Change something</button>

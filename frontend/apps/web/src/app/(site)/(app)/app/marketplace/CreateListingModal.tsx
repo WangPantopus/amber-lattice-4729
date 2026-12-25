@@ -29,6 +29,7 @@ import { filesOf, takeReplacing } from '@/components/deals/private/replacing';
 import WhoCanSee, { NO_PRIVATE_TERMS, PrivateTermsFields, type PrivateTerms } from '@/components/deals/private/WhoCanSee';
 import { windowsProblem } from '@/components/deals/WindowFields';
 import { useCoversFab } from '@/components/fabCover';
+import { useHeld } from '@/components/deals/useHeld';
 import { codeOf, isRefusal } from '@/components/deals/words';
 import { useMe } from '@/lib/me';
 import { useDealItems, useDealPrivate, useItemDeals } from '@/lib/takenCareOf';
@@ -140,6 +141,8 @@ export default function CreateListingModal({
   const begun = useRef<Begun | null>(null);
   /** What it takes the place of changed while this form was filled in: the server's sentence, over what ends now. */
   const [changedLine, setChangedLine] = useState<string | null>(null);
+  /** What ends is something else now: the next press waits until it can have been read. */
+  const heldForEnds = useHeld(replacing?.review_key);
   const [fromPhotos, setFromPhotos] = useState(false);
   const replaceRead = useRef(false);
   const replacesOne = useRef(false);
@@ -810,7 +813,7 @@ export default function CreateListingModal({
               <button
                 onClick={() => { if (hidden) setReviewing(true); else void handleCreate(); }}
                 data-testid="listing.create"
-                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating || !!copying?.left || (replacing?.to === 'public' && replacing.problems.length > 0)}
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating || heldForEnds || !!copying?.left || (replacing?.to === 'public' && replacing.problems.length > 0)}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {creating ? 'Creating...' : hidden ? 'Review it' : replacing ? 'Make it a public listing' : 'Create Listing'}
