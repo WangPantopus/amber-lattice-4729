@@ -135,10 +135,10 @@ BEGIN
    FROM public."DealThread" d JOIN public."Gig" o ON o.id = d.subject_id WHERE d.subject_kind = 'gig' AND d.state IN ('open', 'agreed') AND o.status <> 'open' LIMIT least(p_limit, 1000) FOR UPDATE OF d SKIP LOCKED LOOP
   PERFORM public.deal_end_thread(row.id, 'closed', CASE WHEN row.accepted_by IS NULL THEN 'subject_closed' WHEN row.accepted_by = row.helper THEN 'booked' ELSE 'taken' END);
  END LOOP;
- PERFORM public.deal_let_go(ARRAY(SELECT c.id FROM public."DealClaim" c WHERE c.state <> 'released' AND c.bid_id IS NOT NULL
+ PERFORM public.deal_let_go(ARRAY(SELECT c.id FROM public."DealClaim" c WHERE c.state <> 'released' AND c.bid_id IS NOT NULL AND (c.expires_at IS NULL OR c.expires_at > clock_timestamp())
    AND NOT EXISTS (SELECT FROM public."GigBid" b WHERE b.id = c.bid_id AND (b.status IN ('pending_payment', 'accepted', 'assigned')
     -- A bid that still waits, and has something held beside it until a time of its own.
-    OR (b.status IN ('pending', 'countered') AND c.expires_at > clock_timestamp()))) ORDER BY c.id LIMIT 1000 FOR UPDATE SKIP LOCKED), 'settled');
+    OR (b.status IN ('pending', 'countered') AND c.expires_at IS NOT NULL))) ORDER BY c.id LIMIT 1000 FOR UPDATE SKIP LOCKED), 'settled');
  PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE state = 'held' AND expires_at <= clock_timestamp() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED), 'expired');
  RETURN ended;
 END $$;
