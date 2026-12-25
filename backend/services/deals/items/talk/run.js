@@ -47,13 +47,17 @@ const negotiates = (row) => row.config.level === 'negotiate';
 const buyerAllows = (config) => (terms) => terms.total_cents <= (config.limit_cents ?? Math.max(config.last_cents || 0, config.target_cents || 0) + (config.same_day_cents || 0));
 const sellerAllows = (config, feePct) => (terms) => (config.min_net_cents ? offers.netFor(terms, feePct) >= config.min_net_cents : terms.item_cents >= (config.last_cents ?? config.target_cents ?? Infinity));
 
-/** The window when it is one of the seller's and in time; else the seller's own nearest hour that is; or null. */
-function roomIn(listing, { by, now }) {
+/**
+ * The window when it is one of the seller's and in time; else the seller's own nearest hour that is; or null. `named`: the seller named it themself in
+ * this discussion, which counts as one of theirs whatever the listing says (the README, 52), as long as it is still ahead.
+ */
+function roomIn(listing, { by, now, named = false }) {
   const zone = handoff.zoneOf(listing);
   const until = by ? Date.parse(by) : Infinity;
   return (terms) => {
     const part = listing.handoff?.[terms.handoff];
     const window = terms.window;
+    if (named && window && Date.parse(window.end) <= until && Date.parse(window.start) > now) return window;
     if (window && Date.parse(window.end) <= until && Date.parse(window.start) >= now + LEAD_MS / 2 && (!listing.handoff || handoff.inWindows(part, zone, window))) return window;
     if (!part) return null;
     const wanted = window ? Date.parse(window.start) : 0;
@@ -149,7 +153,7 @@ async function decide(rule, ctx, now) {
   const other = find.together(found, config).find((item) => item.listing.id !== listing.id && item.total);
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
   const beaten = (terms) => Boolean(other) && order(other, { listing, total: terms.total_cents, slot: terms.window && { end: Date.parse(terms.window.end) } }) < 0;
-  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now }), isToday: isTodayAt(listing, now), beaten });
+  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now, named: true }), isToday: isTodayAt(listing, now), beaten });
 }
 
 /** Does it. Answers the kind of refusal when something came first, else the negotiation as it is then. */
@@ -252,7 +256,8 @@ async function beginBuyer(rule, owner, now, room) {
   if (left <= 0) return 0;
   const { config } = rule;
   const found = await find.matchesFor(rule, { now, plain: true });
-  if (find.agreedIn(found)) return 0;
+  // Nor beside an offer they sent by hand: "a binding pending offer blocks alternatives until resolved" (design, page 12).
+  if (find.agreedIn(found) || find.waitsIn(found)) return 0;
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
   const near = found.outside.filter((item) => item.why === 'limit' && !item.open.length && item.total <= config.limit_cents * REACH);
   let begun = 0;
@@ -261,7 +266,7 @@ async function beginBuyer(rule, owner, now, room) {
     // It is the right kind, and not all of their words are in it: shown to them, and left to them.
     if (item.unsaid?.length) continue;
     const { listing } = item;
-    if (!item.slot || (await store.ofPair(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id))) continue;
+    if (!item.slot || (await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id))) continue;
     const full = fullPrice(item, config, now);
     if (!full) continue;
     const { decision } = full;
@@ -275,6 +280,13 @@ async function beginBuyer(rule, owner, now, room) {
     left -= 1;
   }
   return begun;
+}
+
+/** Whether this buyer ever made an offer on it by hand, also one that was declined or taken back: then it is between the two people (the README, 18). */
+async function everOffered(listingId, buyerId) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listingId).eq('buyer_id', buyerId).limit(1);
+  if (error) throw new Error(`Own offers read failed: ${error.message}`);
+  return data.length > 0;
 }
 
 /** An answer to waiting offers that aren't what the seller wants yet, the best first. Nobody who only named a price is answered. */

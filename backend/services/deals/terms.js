@@ -168,9 +168,10 @@ function posterLevels(gig, negotiation) {
     { id: 'negotiate', title: 'Negotiate for me', line: 'Ask about supplies and send proposals. You approve the hire.', offered: negotiation && !fixed, why: !negotiation ? 'This isn’t available right now.' : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null },
   ];
 }
-const helperLevels = (negotiation) => [
-  { id: 'assist', title: 'Find jobs for me', line: 'I’ll find matches. You choose which bids to send.', offered: true, why: null },
-  { id: 'negotiate', title: 'Negotiate for me', line: 'Suggest terms for jobs that fit and answer offers. You send every bid.', offered: negotiation, why: negotiation ? null : 'This isn’t available right now.' },
+/** With "Handle everything" on (`auto`), neither of them leaves every yes to the helper. */
+const helperLevels = (negotiation, auto = false) => [
+  { id: 'assist', title: 'Find jobs for me', line: auto ? 'I’ll find matches, and say yes to those inside what you allow.' : 'I’ll find matches. You choose which bids to send.', offered: true, why: null },
+  { id: 'negotiate', title: 'Negotiate for me', line: auto ? 'Suggest terms for jobs that fit, answer offers, and say yes inside what you allow.' : 'Suggest terms for jobs that fit and answer offers. You send every bid.', offered: negotiation, why: negotiation ? null : 'This isn’t available right now.' },
 ];
 
 /** The numbers of an instruction have to fit each other, so that nothing it may offer can ever pass the limit. */
@@ -296,12 +297,13 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
   }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
   const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
-  return { terms, problems, levels: helperLevels(negotiation), automatic: { title: 'Handle everything', line: 'Say yes to jobs that fit, as many as you choose. The poster still picks and pays.', offered: automatic && !planned, why: planned ? ASKS_FIRST : automatic ? null : 'This isn’t available right now.', most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+  return { terms, problems, levels: helperLevels(negotiation, Boolean(terms.auto)), automatic: { title: 'Handle everything', line: 'Say yes to jobs that fit, as many as you choose. The poster still picks and pays.', offered: automatic && !planned, why: planned ? ASKS_FIRST : automatic ? null : 'This isn’t available right now.', most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
 /** What a helper can say they do and bring, for the kinds of work they chose: [{ category, items: [{ key, label }] }]. */
 const coversOptions = (categories) => categories.map((category) => ({ category, items: scope.catalogue(category).items.map(({ key, label, kind }) => ({ key, label, kind })) })).filter((group) => group.items.length);
 
+const coversText = (list) => (list?.length ? `${words.numberWord(list.length)} ${words.plural(list.length, 'thing')}` : 'Nothing yet');
 const jobsText = (count) => `${words.numberWord(count).toLowerCase()} ${words.plural(count, 'job')}`;
 /** What the helper reads before they allow it to say yes. */
 function automaticWords(terms, until) {
@@ -333,11 +335,11 @@ function helperWords(terms, now) {
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
       { label: 'Search ends', value: words.shortDay(until, now) },
-      ...(terms.auto ? [{ label: 'Say yes for me', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: `${words.numberWord((terms.covers || []).length)} ${words.plural((terms.covers || []).length, 'thing')}` }])] : []),
+      ...(terms.auto ? [{ label: 'Say yes for me', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: coversText(terms.covers) }])] : []),
       ...(terms.level === 'negotiate' ? [
         { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
         { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },
-        { label: 'What you do and bring', value: `${words.numberWord(terms.covers.length)} ${words.plural(terms.covers.length, 'thing')}` },
+        { label: 'What you do and bring', value: coversText(terms.covers) },
         { label: 'New discussions a day', value: terms.start_talks ? `Up to ${terms.per_day}` : 'None. I only find jobs.' },
       ] : []),
     ],

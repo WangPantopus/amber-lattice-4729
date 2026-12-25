@@ -22,9 +22,11 @@ const DISPATCH = 'real_world_dispatch';
 const DEAL_LEARNING = 'deal_learning';
 
 const scopeOn = (user) => isFeatureEnabled(GIG_SCOPE, user);
-const dealsOn = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+// Nothing about a task is done for anybody while Gigs itself is closed.
+const gigsOpen = () => isLaunchFeatureEnabled('open_gigs');
+const dealsOn = async (user) => gigsOpen() && (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 /** For a job: a switch that can't be read is not "off", so nobody's deal is suspended because of it. */
-const dealsOnOrThrow = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+const dealsOnOrThrow = async (user) => gigsOpen() && (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 
 const itemsOn = async (user) => isLaunchFeatureEnabled('marketplace') && isFeatureEnabled(DEAL_ITEMS, user);
 /** Goals for buying and selling: with the page where a person sees and stops what runs, and without anything of Gigs. */
@@ -82,4 +84,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
+module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };

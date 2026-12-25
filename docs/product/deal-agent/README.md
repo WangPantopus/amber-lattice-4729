@@ -19,6 +19,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [10-learning-contract.md](./10-learning-contract.md) | Phase 6: preferences, "Repeat this" and the weekend plan, the server's fields and the apps' words |
 | [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
+| [14-checked-server.md](./14-checked-server.md) | Every line the server has a part in, read against the design and played: what is done, what was repaired, what is weak |
 | [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 | [15-promise-screens.html](./15-promise-screens.html) | Phase 5's screens the design and [the spending drawings](./13-spending-design.html) don't draw: a helper's "Handle everything", reserving, and what lies around the handover (drawings 52 to 64) |
 
@@ -152,14 +153,27 @@ Where the design left something open, or the app already does it another way.
 | 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
 | 117 | The person who looks at a problem can let go, set a new time, ask again, give back or say that the sale stands, each with a line in a log: who, when, and why for whatever decides something, written before it is tried. There is no word for charging | Nobody confirms for the buyer (13, section 8), and whoever asks later has to see who decided what |
 | 118 | The list has names, what was said by a button and the deadlines, and not what the two wrote to each other | It is enough to begin, and their messages are theirs. Who needs more asks them |
-| 119 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
-| 120 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
-| 121 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card | After that nothing can arrive late, and the money can count as free |
-| 122 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
-| 123 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
-| 124 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
-| 125 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
-| 126 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
+| 119 | A yes to an item’s offer names the offer that was read (`terms_key`). Another one now is refused, and shown | "Each approval covers that exact revision" (10). A discussion can change a waiting offer while a page stands open |
+| 120 | A bid can’t be taken once its own hours have passed, nor on another day than a task that says only when it starts | A bid can stay open for longer than the job is ahead. "On time" (2) is the poster’s day |
+| 121 | Settled terms end by themselves when the task or the item changes, and both can be told | "Any material change invalidates both approvals" (10) |
+| 122 | Pantopus never begins with somebody its owner has dealt with by hand on the same thing, also when that was countered, declined or taken back | Decision 18, carried to its end |
+| 123 | At a worse price, another hour is a step back and is refused | "A better price for the recipient or a concrete benefit they requested" (31) |
+| 124 | The owner of an instruction is told when the other one passes, and when Pantopus gives up, with the way to the last terms | "Show the owner the latest terms and alternatives" (31) |
+| 125 | A switch that goes off pauses every instruction that rests on it, at the next run of either job, and each waits to be read again | "Re-enabling never replays work that came due while disabled" (23). Decision 44 says the same of an automatic yes |
+| 126 | Thirty days after an instruction is over its private numbers, words and place go; its history stays a year | Decision 13, and "expire them with the goal" (15) |
+| 127 | A search that rests on something agreed doesn’t end by its clock: it ends when the thing is theirs, or when that falls through | The day it is collected is usually after the day to stop looking, and its alert would start again (16) |
+| 128 | While an offer of the buyer’s waits, the next match isn’t proposed and Pantopus begins no discussion. A second offer by hand is still possible, and the buyer is told of it when one is accepted | "A binding pending offer blocks alternatives until resolved" (12), and by hand wins |
+| 129 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
+| 130 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
+| 131 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
+| 132 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
+| 133 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
+| 134 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card | After that nothing can arrive late, and the money can count as free |
+| 135 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
+| 136 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
+| 137 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
+| 138 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
+| 139 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
 
 ## Kept for later phases
 

@@ -7,6 +7,7 @@
 ## Changes
 
 - **December 25, 2026: section 10, one automatic hold.** New: `permission` on a buyer's search, the two sheets, the proof, and a receipt. The handover's `late_line` is filled for it. Nothing changes for anybody without the switch.
+- **December 25, 2026, four sentences from drawing it.** With "Handle everything" on, the two levels' own lines no longer say that the helper sends every bid: read them again from each preview. "What you do and bring" reads "Nothing yet" when it is empty. The helper's own bid has `by_line`, "Pantopus, for you", beside `by_pantopus`; both go once they rewrite it. The buyer's "What the seller sees" has their name, as the seller reads it.
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, 2026, the handover of an item (section 5.1 is new).** A reservation with a held card has `now`: draw from it, and from nothing else, whenever it is there. Either side can cancel, after thirty minutes with a reason, and from the handover time on the seller is asked whether they still have it. The seller has "They have it and haven’t confirmed", the buyer "Something is wrong" and a code for a door without a connection, and both a way out of "Checking payment". With `now` the older `cancel` has its label, or is `null`, and `lead` reads "You can cancel until you confirm that you have it".

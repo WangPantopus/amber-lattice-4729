@@ -112,13 +112,14 @@ Database functions, `service_role` only. Each is one short transaction, takes it
 - **Two views.** The participant's: the proposals, whose turn, when it ends. The owner's adds their own instruction and why Pantopus did what it did, read from their own `AgentRule`. No route joins the two sides' instructions, and no function takes both.
 - **Limits stay out.** `terms` is checked key by key against a list; an unknown key is refused. A refusal because of a private limit is the same neutral pass as any other, after the same wait, and a pair can open a thread about one subject once.
 - **Access.** Row-level security on, no policies, everything revoked from `PUBLIC`, `anon` and `authenticated`, as `AgentRule` has it. Stricter than there: the backend's own role can read, and delete whole threads, but can write only through the functions.
-- **Kept** a year after the subject closes when it led to a booking or a sale, else 90 days. A dispute keeps it until it is settled.
+- **Kept** a year after the subject closes when it led to a booking or a sale, else 90 days and as long as the task or item is open. A dispute keeps it until it is settled.
+- **An instruction that is over** loses its private numbers, words and place after 30 days, when it leaves its owner's list. The rest of the row goes with its history, after a year.
 - **Deleting an account** removes its threads that led to no booking. In a thread that led to a booking the person's id is emptied and the terms stay, as the payment does.
 - **Deleting a chat with Pantopus** touches none of it.
 
 ## 5. Off, and taken back
 
-A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job begins nothing, and people can still read, pass and finish what is under way.
+A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job begins nothing, and people can still read, pass and finish what is under way. Every running instruction with "Negotiate for me" is paused until its owner has read it again, so nothing that came due meanwhile is answered when it is on again.
 
 That holds for what is done by hand too. While the switch is off for everyone (not global, not for the team, nobody listed), the triggers on `GigBid`, `Gig` and `ListingOffer` return at once, unless something is under way for that task or listing, or held for that person: that is still finished and let go. Nothing is lost by it when the switch comes on: `claim_deal` reads the bookings of tasks themselves. **For phase 4A:** a claim on a listing has to read its accepted offers the same way. On again replays nothing. Taking the tables away again is one migration that drops them; no existing row depends on them.
 
@@ -251,7 +252,6 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
 
-<<<<<<< HEAD
 ## 10. What the end of a sale stores (5C, first piece)
 
 No new table. `ListingOffer` has four columns, all empty until something ends: `ending` (`charging`, `charged`, `letting_go`, `let_go`, `closed`), `ending_at`, `ending_note` (who, why, late or not, what the listing was before) and `handover` (the seller's word, a cancellation that waits for it, the code's tries, a problem). No route gives them out: a page reads sentences. `Payment.held_at` says when the bank said yes, once. `status` moves as it always did, so older apps read what they read before.
@@ -278,8 +278,8 @@ Played on December 25, 2026 against a local database and server, with a stand-in
 **The person who looks (fourth piece)** stores nothing new: what they do is in `handover.problem`, with a `log` that only grows. `look_at_item_problem` writes it under the same lock as `end_item_offer`. Played: begun, asked again, a new time, let go, given back in full, the sale stands and the money goes on, half of the time and all of it over, and close to the bank's end.
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
-=======
-## 10. A search of the whole home
+
+## 11. A search of the whole home
 
 No new table and no new column: one more kind of rule (`AgentRule.kind = 'deal_home'`), two small indexes, the switch, and a trigger on `HomeOccupancy` that ends it when somebody moves out, whichever way they leave. It looks for such rows and finds none while the switch is off, and a failure of it never stops anybody from leaving.
 
@@ -311,4 +311,3 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 | A frozen home, the switch off, the search paused, over and deleted | Hidden, hidden, said, said, gone | As expected |
 
 **Not part of it:** a hosted database, phone notifications, many people at once, and the apps.
->>>>>>> origin/feature/deal-agent

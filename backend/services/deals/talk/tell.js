@@ -74,7 +74,10 @@ async function tellStep(ctx, made) {
     return true;
   }
   if (thread.revision !== made.revision) return true;
-  if (await answersFor(thread, to)) return false;
+  // An instruction answers an offer. Nobody answers a pass: that is the end, and its owner hears of it.
+  if (made.intent !== 'pass' && await answersFor(thread, to)) return false;
+  // Pantopus gave up on the last terms: its owner sees them, and what else there is, and may see it differently (design, page 31).
+  if (made.intent === 'pass' && made.origin === 'agent') await notice(store.personOn(thread, by), thread, made.revision, { title: `No agreement with ${them}`, body: `${about}. Open it to see the last terms.` });
   const said = {
     proposal: { title: made.turn === 1 ? `${name} suggests terms for your task` : `${name} suggests a change`, body: `${about}. For discussion: nothing is booked.` },
     question: { title: `${name} has a question`, body: `${about}. Your answer completes your offer.` },
@@ -98,7 +101,7 @@ async function tellEnd(gig, thread) {
   } else if (thread.state === 'closed' && thread.ended_reason === 'taken') {
     await notice(store.personOn(thread, 'helper'), thread, 'taken', { title: `Already taken: ${gig.title}`, body: 'The poster booked someone else, so this discussion has ended.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'subject_closed' && thread.agreed_revision) {
-    await notice(store.personOn(thread, 'helper'), thread, 'closed', { title: `Terms are off: ${gig.title}`, body: 'The task was closed or changed. Nothing was booked.' });
+    await notice(store.personOn(thread, 'helper'), thread, 'closed', { title: `Terms are off: ${gig.title}`, body: gig.status === 'open' ? 'The task changed after you both liked them. Send a new bid instead.' : 'The task was closed or changed. Nothing was booked.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'hours_taken') {
     await notice(store.personOn(thread, 'poster'), thread, 'hours', { title: `${await firstOf(store.personOn(thread, 'helper'))} isn’t free any more`, body: `${gig.title}. That discussion has ended.` });
   }

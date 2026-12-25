@@ -38,6 +38,10 @@ async function forGoal(given, now = Date.now()) {
   const { data: owner, error } = await supabaseAdmin.from('User').select('*').eq('id', row.user_id).maybeSingle();
   if (error || !owner) throw new Error('Owner read failed');
   if (!(await autoHoldOnOrThrow(owner))) return null;
+  const find = require('../items/find');
+  const found = await find.matchesFor(row, { now, plain: true });
+  // They have one, or an offer of theirs waits for an answer: nothing is offered beside it.
+  if (find.agreedIn(found) || find.waitsIn(found)) return null;
   const threads = await require('../items/talk/run').goalThreads(row);
   for (const thread of threads.filter((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now)) {
     // Taken over: from then on the buyer does everything there themself.
@@ -49,24 +53,24 @@ async function forGoal(given, now = Date.now()) {
     if (offer) return offer;
   }
   // Settled on one already: that is the buyer's to finish, and nothing else is offered beside it.
-  return threads.some((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now) ? null : atFullPrice(row, owner, now, most);
+  return threads.some((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now) ? null : atFullPrice(row, owner, found, now, most);
 }
 
 /** What fits and asks no more than they aim for, the best first. Never a second try where an offer of theirs was turned down or taken back. */
-async function atFullPrice(row, owner, now, most) {
+async function atFullPrice(row, owner, found, now, most) {
   const find = require('../items/find');
   const { config } = row;
   const { data: sent, error } = await supabaseAdmin.from('ListingOffer').select('listing_id, status, sent_by_rule, created_at').eq('buyer_id', row.user_id).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   const mine = sent.filter((one) => one.sent_by_rule === row.id);
   if (mine.some((one) => ['pending', 'countered', 'accepted'].includes(one.status)) || mine.filter((one) => Date.parse(one.created_at) > now - 24 * HOUR).length >= config.per_day) return null;
-  const found = await find.matchesFor(row, { now, plain: true });
-  if (find.agreedIn(found)) return null;
   const had = new Set(sent.map((one) => one.listing_id));
   const { fullPrice } = require('../items/talk/run');
   for (const item of [...found.fits].sort(find.ORDERS[config.priority] || find.ORDERS.best_value)) {
     // Not all of their words are in it: shown to them, and left to them.
     if (item.unsaid?.length || !item.slot || had.has(item.listing.id)) continue;
+    // The two have discussed it: that stays between them.
+    if (await talkStore.ofPair(item.listing.id, row.user_id)) continue;
     const full = fullPrice(item, config, now);
     if (full?.decision.why !== 'at_aim' || !covers(row, item.listing, { terms: full.whole }, now, most)) continue;
     const { whole } = full;

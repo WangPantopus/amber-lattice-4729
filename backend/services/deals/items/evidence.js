@@ -58,7 +58,9 @@ async function about({ kind, condition = null, point, except = null }, now = Dat
   if (!kind || !point) return none;
   const label = facts.KINDS[kind].noun;
   const sold = condition ? await sales({ kind, condition, point, now }) : [];
-  const said = (basis, prices, line) => ({ basis, count: prices.length, days: basis === 'sales' ? DAYS : null, median_cents: median(prices), low_cents: Math.min(...prices), high_cents: Math.max(...prices), line });
+  const said = (basis, prices, line) => ({ basis, count: prices.length, days: basis === 'sales' ? DAYS : null, median_cents: median(prices),
+    // The lowest and the highest of a few sales are what two people paid: only asking prices, which everybody can see, are given that way.
+    low_cents: basis === 'sales' ? null : Math.min(...prices), high_cents: basis === 'sales' ? null : Math.max(...prices), line });
   if (sold.length >= LEAST_SALES) {
     return said('sales', sold, `${words.numberWord(sold.length)} ${label}s ${facts.inCondition(condition)} sold around here in the last ${DAYS} days. The middle price was ${words.dollars(median(sold))}.`);
   }

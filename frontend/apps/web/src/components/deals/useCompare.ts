@@ -31,7 +31,8 @@ export function useCompare(gigId: string, enabled: boolean, join = true) {
     return () => { if (join) socket.emit('gig:leave', { gigId }); for (const name of events) socket.off(name, again); };
   }, [enabled, socket, gigId, again, join]);
   // A bid lapses, or "Compare until" passes, while someone is looking: what they see is read again then.
-  const by = query.data?.review_by ? Date.parse(query.data.review_by) : null;
+  const ends = [query.data?.review_by, query.data?.reservation?.until].map((at) => Date.parse(at ?? '')).filter((at) => at > Date.now());
+  const by = ends.length ? Math.min(...ends) : null;
   useEffect(() => {
     if (!by || by <= Date.now()) return undefined;
     const timer = setTimeout(again, Math.min(by - Date.now() + 1000, 2 ** 31 - 1));

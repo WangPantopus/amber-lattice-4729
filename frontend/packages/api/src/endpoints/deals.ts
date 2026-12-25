@@ -100,7 +100,9 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
 }
 
 /** The caller's own newest bid on a task. */
-export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean }> {
+/** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
+export interface ReservedForMe { state: string; until: string; title: string; line: string }
+export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
 
@@ -136,6 +138,23 @@ export interface ComparedBid {
   /** Who wrote it, where it wasn't the helper: "Pantopus, for Alex". */
   by_pantopus?: boolean;
   by_line?: string;
+  /** With `deal_reserve`: keep them for a while before paying. null: they can't be (any more). */
+  reserve?: { label: string; line: string; amount_cents: number; until: string } | null;
+}
+/** One bid the poster keeps before paying (contract 09, section 4). `state`: "reserved", or "paying" while the payment is open. */
+export interface Reservation {
+  bid_id: string;
+  state: string;
+  until: string;
+  title: string;
+  lead: string;
+  line: string;
+  rows: { label: string; value: string }[];
+  what_happens: { title: string; line: string };
+  pay: { label: string };
+  /** null while the payment is open. */
+  cancel: { label: string } | null;
+  others_see: { title: string; line: string };
 }
 export interface Compare {
   gig_id: string;
@@ -155,9 +174,25 @@ export interface Compare {
   review_by: string | null;
   profiles_label: string | null;
   empty: { title: string; line: string } | null;
+  /** Who is reserved, above the list. Absent with `deal_reserve` off. */
+  reservation?: Reservation | null;
 }
 export async function compareBids(gigId: string): Promise<Compare> {
   return get<Compare>(`/api/gigs/${encodeURIComponent(gigId)}/compare`, undefined, QUIET);
+}
+
+const reserveOf = (gigId: string, bidId: string) => `/api/gigs/${encodeURIComponent(gigId)}/bids/${encodeURIComponent(bidId)}`;
+/** Keeps one offer until `reservation.until`. Nothing is paid and nobody is booked; the same `request_id` again changes nothing. */
+export async function reserveBid(gigId: string, bidId: string, body: { amount_cents: number; request_id: string }): Promise<Reservation> {
+  return (await post<{ reservation: Reservation }>(`${reserveOf(gigId, bidId)}/reserve`, body, QUIET)).reservation;
+}
+export async function cancelReservation(gigId: string, bidId: string): Promise<void> {
+  await post(`${reserveOf(gigId, bidId)}/reserve/cancel`, {}, QUIET);
+}
+/** `state`: "reserved", "paying", "booked" or "ended". For the poster alone, also once it is over. */
+export interface ReservationReceipt { bid_id: string; state: string; rows: { label: string; value: string }[] }
+export async function getReservationReceipt(gigId: string, bidId: string): Promise<ReservationReceipt> {
+  return (await get<{ receipt: ReservationReceipt }>(`${reserveOf(gigId, bidId)}/reservation`, undefined, QUIET)).receipt;
 }
 
 export interface ChangeDraft {
