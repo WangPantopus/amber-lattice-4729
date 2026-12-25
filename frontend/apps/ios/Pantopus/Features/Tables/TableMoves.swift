@@ -45,9 +45,17 @@ enum TableMoves {
     }
 
     /// Letting a table go can't be taken back, so it is asked once. `isOffer`: the café only offered another time.
-    static func question(for move: TableMove, isOffer: Bool) -> (title: String, yes: String, no: String)? {
+    static func question(for move: TableMove, isOffer: Bool) -> Question? {
         guard move == .letGo else { return nil }
-        return isOffer ? ("Say no to this time?", "Say no", "Not yet") : ("Let the table go?", "Let it go", "Keep it")
+        return isOffer
+            ? Question(title: "Say no to this time?", yes: "Say no", no: "Not yet")
+            : Question(title: "Let the table go?", yes: "Let it go", no: "Keep it")
+    }
+
+    struct Question {
+        let title: String
+        let yes: String
+        let no: String
     }
 }
 

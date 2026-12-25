@@ -208,10 +208,9 @@ private struct NeedsYouToasts: ViewModifier {
                 .padding(.bottom, Spacing.s6)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-            .tellsGroup(
-                Binding(get: { isOnTop ? model.telling : nil }, set: { model.telling = $0 }),
-                onSent: { Task { await model.load(.shown) } }
-            )
+            .tellsGroup(Binding(get: { isOnTop ? model.telling : nil }, set: { model.telling = $0 })) {
+                Task { await model.load(.shown) }
+            }
             .alert(
                 model.lettingGo.flatMap { TableMoves.question(for: .letGo, isOffer: $0.isOffer)?.title } ?? "",
                 isPresented: Binding(get: { isOnTop && model.lettingGo != nil }, set: { if !$0 { model.lettingGo = nil } }),

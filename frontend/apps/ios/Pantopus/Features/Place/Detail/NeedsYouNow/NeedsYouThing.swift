@@ -175,23 +175,32 @@ extension NeedsYouAct {
         case "week_not_now":
             guard let weekId = action.weekId else { return nil }
             kind = .weekNotNow(weekId: weekId)
-        case "booking_new_time_yes", "booking_new_time_no":
-            guard let bookingId = action.bookingId, let startAt = action.startAt else { return nil }
-            kind = .newTime(bookingId: bookingId, startAt: startAt, accept: action.kind == "booking_new_time_yes")
-        case "plan_tell_open":
-            guard let planId = action.planId else { return nil }
-            kind = .tell(PlanTellAsk(planId: planId, about: action.about ?? "weather", requestId: action.requestId))
-        case "plan_change":
-            guard let planId = action.planId else { return nil }
-            kind = .open(link: PlanChangeAsk(startsAt: action.startsAt, atPlaces: action.place == true).link(planId: planId))
-        case "table_elsewhere":
-            kind = .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
         default:
-            guard let move = TableMove(TableActionDTO.Kind(rawValue: action.kind)), let id = action.requestId else { return nil }
-            kind = .table(move, requestId: id)
+            guard let other = Self.otherKind(of: action) else { return nil }
+            kind = other
         }
         label = action.label
         isMain = action.style == "filled"
+    }
+
+    /// The buttons about a booking's new time, a plan's group and a café's table (contracts 14 and 15).
+    private static func otherKind(of action: AINeedsYouTodayItemDTO.Action) -> Kind? {
+        switch action.kind {
+        case "booking_new_time_yes", "booking_new_time_no":
+            guard let bookingId = action.bookingId, let startAt = action.startAt else { return nil }
+            return .newTime(bookingId: bookingId, startAt: startAt, accept: action.kind == "booking_new_time_yes")
+        case "plan_tell_open":
+            guard let planId = action.planId else { return nil }
+            return .tell(PlanTellAsk(planId: planId, about: action.about ?? "weather", requestId: action.requestId))
+        case "plan_change":
+            guard let planId = action.planId else { return nil }
+            return .open(link: PlanChangeAsk(startsAt: action.startsAt, atPlaces: action.place == true).link(planId: planId))
+        case "table_elsewhere":
+            return .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
+        default:
+            guard let move = TableMove(TableActionDTO.Kind(rawValue: action.kind)), let id = action.requestId else { return nil }
+            return .table(move, requestId: id)
+        }
     }
 }
 
