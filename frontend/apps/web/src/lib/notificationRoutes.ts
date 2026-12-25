@@ -47,6 +47,15 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     }
     return '/app/homes';
   }
+  // A person is looking at an owner's claim (VERIFY2): the claim's own page says where it stands. The link's dashboard is closed to a
+  // claimant who has no way into the home yet.
+  if (notification?.type === 'home_owner_check_person') {
+    const home = notification.metadata?.home_id;
+    const claim = notification.metadata?.claim_id;
+    if (typeof home === 'string' && uuid.test(home) && typeof claim === 'string' && uuid.test(claim)) {
+      return `/app/homes/${home.toLowerCase()}/claim-owner/evidence?claimId=${claim.toLowerCase()}`;
+    }
+  }
   // A claim that was not approved grants no Home access, so its dashboard
   // link (kept for the native routers) can't show it. My Homes lists the
   // claim with its next step.
