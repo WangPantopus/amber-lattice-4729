@@ -214,7 +214,9 @@ struct ProfileWriteLineView: View {
         .navigationTitle(model.write?.text ?? "Write a line about \(model.firstName)")
         .navigationBarTitleDisplayMode(.inline)
         .task { await writer.load(username: model.username) }
-        .keepsTypedWords(!writer.text.isEmpty)
+        // While it is being sent the page stays, on a phone too: only it says when that failed.
+        .navigationBarBackButtonHidden(writer.sending)
+        .keepsTypedWords(!writer.text.isEmpty, isBusy: writer.sending)
         .accessibilityIdentifier("profileWriteLine")
     }
 

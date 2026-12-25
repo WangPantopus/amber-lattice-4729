@@ -4,7 +4,7 @@
 // screen shows, in the server's words. It places nothing: its button opens the shop's own checkout with the bag filled.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, CreditCard, Info, MapPin, ShoppingBag, Store } from 'lucide-react';
+import { Clock, CreditCard, Info, MapPin, ShoppingBag, Tag } from 'lucide-react';
 import type { Idea } from '@pantopus/types';
 import { Decision } from '@/components/decision/Decision';
 import type { DecisionButton, DecisionView, Fact } from '@/components/decision/types';
@@ -15,7 +15,7 @@ import { ideaLook, Looking, MessageCard, NearestPlace, TroubleCard, TroubleLine,
 import PlaceQuestion from './PlaceQuestion';
 import type { Ideas } from './useIdeas';
 
-/** What there is to know before "Check out", in the order it is asked: what, when, how much, where, and what we can't tell. */
+/** What there is to know before "Check out", in the order it is asked: what, when, when they are charged, where, and what we can't tell. */
 function factsOf(idea: Idea): Fact[] {
   const { order } = idea;
   if (!order) return [];
@@ -27,12 +27,12 @@ function factsOf(idea: Idea): Fact[] {
   const place = order.location;
   return [
     ...(several ? fact(ShoppingBag, order.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')) : []),
-    ...fact(CreditCard, order.total_text, order.total_note),
-    ...(order.pay_line ? fact(Store, order.pay_line) : []),
     ...fact(Clock, order.ready_line, order.by_line),
-    ...fact(Store, order.answer_line, order.cancel_line),
+    ...fact(CreditCard, order.answer_line),
     ...(place ? fact(MapPin, place.name !== order.business.name ? place.name : null, place.address) : []),
     ...fact(Info, order.care_line),
+    // The price itself is on the button, once.
+    ...fact(Tag, order.total_note).map((one) => ({ ...one, quiet: true })),
   ];
 }
 

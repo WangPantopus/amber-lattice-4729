@@ -92,6 +92,7 @@ import type { CSSProperties } from 'react';
 import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
 import { chosenUsername } from '@pantopus/utils';
 import { chatShellNavigated, chatShellSignedIn } from '@/lib/chatShell';
 
@@ -259,6 +260,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // Queries pause while offline; say so instead of leaving skeletons or stale
   // content unexplained. They refetch on reconnect.
   const { isOnline } = useOnlineStatus();
+  const offlineSaid = useOfflineSaid();
   useDesktopNotifications();
   const router = useRouter();
   const pathname = usePathname();
@@ -470,7 +472,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const rewards = useRewardsRow(Boolean(user?.id));
   const activityCount = myOrders.active + rewards.ready;
   // "Taken care of" (founder, 2026-12-24): first in Activity, while `taken_care_of` is on for the person.
-  const takenCareOf = useTakenCareOf(Boolean(user?.id)).on;
+  const { on: takenCareOf, known: takenCareOfKnown } = useTakenCareOf(Boolean(user?.id));
   const takingCare = useTakingCare(takenCareOf && shellReadsReleased, 5 * 60_000).data;
   const takingCareCount = takingCare && !takingCare.paused ? takingCare.count : 0;
   const isPersonalContext = !isBusinessContext && !isHomeContext;
@@ -603,7 +605,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // 240 px on desktops, 64 px if collapsed there), so nothing moves at the switch.
   // The simpler Today and Taken care of say it themselves, with how old the page is.
   const saysItself = takenCareOf && (pathname.startsWith('/app/today') || pathname === '/app/hub/today' || pathname.startsWith(TAKEN_CARE_OF_PATH));
-  const offlineNotice = !isOnline && !saysItself && (
+  const offlineNotice = !isOnline && !saysItself && !offlineSaid && (
     // It sticks to the window, below the top bar. On a page that fills the window (a conversation on a phone, the map
     // pages) it sticks to <main> instead, whose padding already clears the top bar: top-14 there put it over the
     // page's own controls.
@@ -864,7 +866,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* Neither covers a Christmas card someone just came to (Wave 4.1, cardNoticeHold): they wait for the next visit. */}
       <GuidanceHost user={me ?? null} computer={!isMobile} blocked={namePromptOpen || feedComposerOpen || composerOpen || placePreviewOpen || mobileOpen || cardHold} />
       {/* Asked once of an account with no name (sign-up didn't ask before October 2026). */}
-      {user?.id && !namePromptOpen && !feedComposerOpen && !composerOpen && !placePreviewOpen && !cardHold && <BriefingNotice key={user.id} accountId={user.id} />}
+      {/* With the simpler Today on it waits for the second visit, so it is asked first whether it is. */}
+      {user?.id && takenCareOfKnown && !namePromptOpen && !feedComposerOpen && !composerOpen && !placePreviewOpen && !cardHold && <BriefingNotice key={user.id} accountId={user.id} gentle={takenCareOf} />}
       <NamePrompt
         user={user}
         onOpenChange={setNamePromptOpen}

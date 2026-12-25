@@ -147,18 +147,20 @@ struct PenNameSetupView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
-            .mailClosesOnEscape("Cancel", dropsWords: !viewModel.trimmed.isEmpty) { dismiss() }
+            .mailClosesOnEscape("Cancel", dropsWords: viewModel.isSaving || !viewModel.trimmed.isEmpty) { dismiss() }
             .navigationTitle("Made-up name")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(viewModel.isSaving)
                         .accessibilityIdentifier("penNameSetupCancel")
                 }
             }
         }
         .task { await viewModel.load() }
-        .keepsTypedWords(!viewModel.trimmed.isEmpty)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!viewModel.trimmed.isEmpty, isBusy: viewModel.isSaving)
         .accessibilityIdentifier("penNameSetup")
     }
 

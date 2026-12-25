@@ -2,6 +2,7 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.saved.SavedPageDto
 import app.pantopus.android.data.api.models.saved.SavedPlanDto
+import app.pantopus.android.data.api.models.saved.SavedProductIdsDto
 import app.pantopus.android.data.api.models.saved.SavedRemovedDto
 import app.pantopus.android.data.api.models.saved.SavedRestoredDto
 import app.pantopus.android.data.api.models.saved.SavedUndoBody
@@ -36,6 +37,18 @@ interface SavedApi {
     suspend fun undo(
         @Body body: SavedUndoBody,
     ): SavedRestoredDto
+
+    /** `PUT /api/saved/product/:id` — saves one product or service of a business. */
+    @PUT("api/saved/product/{id}")
+    suspend fun saveProduct(
+        @Path("id") id: String,
+    ): SavedPlanDto
+
+    /** `GET /api/saved/products` — which of a business's products and services are saved, for its page. */
+    @GET("api/saved/products")
+    suspend fun productsAt(
+        @Query("business_id") businessId: String,
+    ): SavedProductIdsDto
 
     /** `PUT /api/saved/plan/:id` — saves a plan. */
     @PUT("api/saved/plan/{id}")

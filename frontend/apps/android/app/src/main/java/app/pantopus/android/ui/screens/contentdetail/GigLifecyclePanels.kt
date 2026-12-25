@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.models.gigs.CancelGigReason
 import app.pantopus.android.data.api.models.gigs.CancellationPreviewResponse
 import app.pantopus.android.data.api.models.gigs.GigBidDto
@@ -59,6 +60,7 @@ import app.pantopus.android.data.api.models.gigs.GigFulfillmentStatus
 import app.pantopus.android.data.api.models.gigs.GigPaymentResponse
 import app.pantopus.android.data.api.models.gigs.GigReportReason
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -1766,7 +1768,7 @@ private fun GigPaymentCard(payment: GigPaymentResponse) {
                 modifier = Modifier.weight(1f),
             )
             PaymentStatusChip(
-                label = payment.stateInfo?.label ?: prettyPaymentStatus(row.paymentStatus),
+                label = if (row.refundNote == null) payment.stateInfo?.label ?: prettyPaymentStatus(row.paymentStatus) else REFUND_SENT,
                 color = payment.stateInfo?.color,
             )
         }
@@ -1802,6 +1804,7 @@ private fun GigPaymentCard(payment: GigPaymentResponse) {
                     modifier = Modifier.testTag("gigDetail.payment.total"),
                 )
             }
+            row.refundNote?.let { RefundNote(it) }
         }
     }
 }

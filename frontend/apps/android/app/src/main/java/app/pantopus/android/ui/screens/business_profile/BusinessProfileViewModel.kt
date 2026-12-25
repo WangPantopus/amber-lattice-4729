@@ -66,6 +66,9 @@ const val BUSINESS_PROFILE_SOURCE_KEY = "source"
 /** Wave D: what the page opens on to order from: one item, the bag, and a mail coupon's delivery to put on it. */
 const val BUSINESS_PROFILE_ITEM_KEY = "item"
 const val BUSINESS_PROFILE_BAG_KEY = "bag"
+
+/** Saved opened the page at that item: it is marked in its place. */
+const val BUSINESS_PROFILE_MARK_KEY = "mark"
 const val BUSINESS_PROFILE_OFFER_KEY = "offer"
 
 /** Wave 1: an assistant's bag and the pickup window it asked for, from its link. */

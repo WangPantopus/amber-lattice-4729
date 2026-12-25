@@ -148,6 +148,19 @@ public final class NewMessageViewModel {
         onSelect(destination)
     }
 
+    /// The group just started takes the picker's place, as a person picked does.
+    func open(group: GroupChatRoomResponse.Room) {
+        let name = group.name ?? "Group chat"
+        onSelect(NewMessageDestination(
+            userId: group.id,
+            displayName: name,
+            initials: GroupWords.initials(name),
+            verified: false,
+            locality: nil,
+            roomId: group.id
+        ))
+    }
+
     // MARK: - Fetch
 
     private func fetchInitial() async {
@@ -192,7 +205,7 @@ public final class NewMessageViewModel {
             groups = includesGroups
                 ? Array(
                     response.conversations
-                        .filter { $0.kind == .room && Self.groupRooms.contains($0.roomType ?? "") }
+                        .filter { $0.kind == .room && Self.groupRooms.contains($0.roomType ?? "") && $0.isActive != false }
                         .prefix(10)
                 )
                 : []

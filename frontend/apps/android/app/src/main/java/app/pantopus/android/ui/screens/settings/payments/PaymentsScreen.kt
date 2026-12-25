@@ -59,6 +59,7 @@ import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.ui.components.BalanceHero
 import app.pantopus.android.ui.components.BalanceHeroPayoutFooter
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.settings.payments.components.PaymentMethodRow
@@ -786,6 +787,7 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            transaction.refundNote?.let { RefundNote(it, Modifier.padding(top = 2.dp)) }
         }
         Text(
             text = transaction.amount,

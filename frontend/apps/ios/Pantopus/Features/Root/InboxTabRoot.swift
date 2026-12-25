@@ -357,7 +357,7 @@ private extension InboxTabRoot {
                         // the picker.
                         if !path.isEmpty { path.removeLast() }
                         path.append(.conversation(InboxConversationDestination(
-                            mode: .person(otherUserId: destination.userId),
+                            mode: destination.roomId.map { .room(id: $0) } ?? .person(otherUserId: destination.userId),
                             displayName: destination.displayName,
                             initials: destination.initials,
                             avatarURL: destination.avatarURL?.absoluteString,
@@ -368,7 +368,8 @@ private extension InboxTabRoot {
                     onCancel: { if !path.isEmpty { path.removeLast() } }
                 )
             },
-            invitesBusinesses: true
+            invitesBusinesses: true,
+            startsGroups: true
         ) { InviteLinks.shareItems }
     }
 

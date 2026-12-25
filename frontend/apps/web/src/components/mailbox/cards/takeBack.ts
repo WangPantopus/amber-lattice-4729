@@ -41,5 +41,6 @@ export function askTakeBack({
     title: 'Take your card back?',
     description: noStamp ? what : postage ? `${what} Its stamp comes back to you.` : sentToday ? `${what} You can send a card again today.` : what,
     confirmLabel: 'Take it back',
+    givesUp: true,
   });
 }

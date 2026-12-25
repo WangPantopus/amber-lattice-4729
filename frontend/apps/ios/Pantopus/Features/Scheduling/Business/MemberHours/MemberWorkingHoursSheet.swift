@@ -38,7 +38,12 @@ struct MemberWorkingHoursSheet: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            BizSheetHeader(title: model.title, escCloses: !holdsChanges, onClose: onClose)
+            BizSheetHeader(
+                title: model.title,
+                escCloses: !holdsChanges && !model.isSaving,
+                closeWaits: model.isSaving,
+                onClose: onClose
+            )
             content
             if !model.isReadOnly, case .ready = model.phase {
                 BizSheetFooter {
@@ -61,7 +66,8 @@ struct MemberWorkingHoursSheet: View {
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the week drawn sits beside its hours; no taller than what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .keepsTypedWords(holdsChanges)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(

@@ -48,6 +48,12 @@ const lookOf = (item: ai.NeedItem): Look => {
   return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
 };
 
+/** The page a link of this item opens. A booking's new time: the list, with that booking first. */
+function pageFor(item: ai.NeedItem, link: string | null | undefined): string | null {
+  const page = webPathForAppLink(link);
+  return page && item.type === 'booking_new_time' && item.subject?.id && page.includes('tab=bookings') ? `${page}&booking=${encodeURIComponent(item.subject.id)}` : page;
+}
+
 interface Shown { answer: ai.NeedsYouToday; homeId: string | null; readAt: number }
 
 export interface NeedsYou {
@@ -253,7 +259,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string);
     if (words) toast.error(words);
     if (request) {
-      if (!words && request.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${request.id}`);
+      if (!words && (request.id !== action.request_id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);
       else if (!words) toast.success(request.title);
       act();
       await refetch();
@@ -274,7 +280,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
       case 'open': {
-        const href = webPathForAppLink(action.link);
+        const href = pageFor(item, action.link);
         return href ? [{ ...button, href }] : [];
       }
       case 'task_done':
@@ -284,7 +290,10 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
       case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
       case 'table_take':
-      case 'table_let_go': return action.request_id ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
+      // "Take it" never without the line that says which table, and when.
+      case 'table_let_go': return action.request_id && (action.kind !== 'table_take' || item.subtitle) ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
+      // On its own page, where what becomes of the old table is said before the tap.
+      case 'table_ask_again': return action.request_id ? [{ ...button, href: `${TABLES_PATH}/${action.request_id}` }] : [];
       case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
       case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
       case 'booking_new_time_yes':
@@ -295,7 +304,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   };
   const needOf = (item: ai.NeedItem): Need => {
     const buttons = item.actions.flatMap((action, i) => buttonOf(item, action, i)).slice(0, 2);
-    const href = webPathForAppLink(item.link);
+    const href = pageFor(item, item.link);
     const only = href ? undefined : buttons.find((button) => button.onPress && !button.filled)?.onPress;
     return { id: item.id, type: item.type, group: item.group, look: lookOf(item), title: item.title, subtitle: item.subtitle, line: item.line, buttons, href, onOpen: only };
   };
@@ -317,7 +326,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     moreLine,
     pageLine: same && same === answer ? answer.page_line : null,
     groups: (answer?.groups ?? []).map((group) => ({ ...group, needs: needs.filter((need) => need.group === group.key) })).filter((group) => group.needs.length > 0),
-    quiet: state === 'quiet' ? answer?.quiet ?? null : null,
+    // Never beside something at home that is open, also while an older answer is still shown.
+    quiet: state === 'quiet' && !latest?.away?.open ? answer?.quiet ?? null : null,
     idea,
     notToday,
     problem,

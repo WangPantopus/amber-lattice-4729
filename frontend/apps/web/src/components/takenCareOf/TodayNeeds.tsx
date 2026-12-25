@@ -8,10 +8,10 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { AllSetCard, CouldNotCheckCard, NEEDS_YOU_TITLE, NeedsYouCard, NeedsYouWaiting, TakingCareLine, UndoLine } from './NeedsYouCard';
 import NeedsYouPlace from './NeedsYouPlace';
 import Link from './OnlineLink';
-import { kindLook, restingLook } from './looks';
+import { restingLook, rowLook } from './looks';
 import { FOCUS, Row, RowList } from './parts';
 import type { NeedsYou } from './useNeedsYou';
-import { useTakingCare } from './useTakingCare';
+import { tablePage, useTakingCare } from './useTakingCare';
 import AtHome from '@/components/homeAway/AtHome';
 import HomeClock from '@/components/homeAway/HomeClock';
 import TellGroup from '@/components/planMessages/TellGroup';
@@ -34,7 +34,7 @@ export function TakingCareRows({ page, line, path = TAKEN_CARE_OF_PATH, repeats 
         <Link href={path} className={`rounded hover:underline ${FOCUS}`}>Taken care of</Link>
       </h2>
       <RowList>
-        {rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} tag={repeats[row.id]} href={`${path}/${encodeURIComponent(row.id)}`} />)}
+        {rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.line} tag={repeats[row.id]} href={tablePage(row) ?? `${path}/${encodeURIComponent(row.id)}`} />)}
         {page.coming_up.length > LISTED || page.paused ? <Row title={line} href={path} /> : null}
       </RowList>
     </section>

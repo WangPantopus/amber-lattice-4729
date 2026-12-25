@@ -198,8 +198,8 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
     return { kind: 'decision', view: {
       // The same while they choose: a new title would take the keyboard away from the choice.
       look, title: people.length === 1 ? `${label}?` : action.kind === 'away_ask' ? 'Who do you want to ask?' : 'Who do you want to give it to?', line,
-      words: person.says ?? undefined,
-      facts: [...(person.line ? [{ icon: Users, title: person.line }] : []), { icon: EyeOff, title: `${person.name} isn’t told that you’re away, or why you ask`, quiet: true }],
+      words: person.says ?? undefined, wordsLabel: action.kind === 'task_give' ? `${person.name} gets:` : undefined,
+      facts: [...(person.line ? [{ icon: Users, title: person.line }] : []), ...(/n[’']t told/.test(person.line ?? '') ? [] : [{ icon: EyeOff, title: `${person.name} isn’t told that you’re away${action.kind === 'away_ask' ? ', or why you ask' : ''}`, quiet: true }])],
       options: people.length > 1 ? { list: people.map((one) => ({ id: one.user_id, label: one.name })), picked: person.user_id, onPick: (next) => { setChosen(next); setProblem(null); } } : undefined,
       warning: !isOnline ? 'You’re offline. No one is asked.' : unsure ? `We don’t know yet if that reached ${person.name}.` : problem ?? (person.says ? undefined : 'We can’t show the exact words just now, so nothing can be sent. Try again in a while.'),
       yes: unsure ? { label: 'Check again', disabled: !isOnline, working: busy === 'check' ? 'Checking…' : undefined, onPress: () => { void check(); } } : { label, disabled: !isOnline || !person.says, working: busy === 'send' ? 'Sending…' : undefined, onPress: () => { void send(); } },
@@ -254,7 +254,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
               <RowList>{rows.map((row) => {
                 const buttons = row.actions.map((action, i) => buttonFor(row, action, i)).filter(Boolean);
                 return <Row key={row.id} look={ROW_LOOK[row.kind] ?? LOOKS.home} title={row.title} testId={`away.row.${row.state}`}
-                  line={<><span className="block">{row.day}</span><span className={`block ${row.state === 'open' ? 'font-semibold text-app-warning' : row.state === 'covered' ? 'text-app-text' : ''}`}>{row.state === 'covered' ? <Check aria-hidden className="mr-1 inline h-4 w-4 text-app-success" strokeWidth={2.75} /> : null}{row.who}</span></>}
+                  line={<><span className="block">{row.day}</span><span className={`block ${row.state === 'open' ? 'font-semibold text-app-warning' : row.state === 'covered' ? 'text-app-text' : ''}`}>{row.ticked ? <Check aria-hidden className="mr-1 inline h-4 w-4 text-app-success" strokeWidth={2.75} /> : null}{row.who}</span></>}
                   under={buttons.length || row.ask_line ? (
                     <>
                       {row.ask_line ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="away.askLine">{row.ask_line}</p> : null}

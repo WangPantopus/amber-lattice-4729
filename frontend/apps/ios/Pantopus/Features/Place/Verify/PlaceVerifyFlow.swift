@@ -24,14 +24,21 @@ public enum PlaceVerifyMethod: String, CaseIterable, Hashable, Sendable {
     case phone
     /// FASTVERIFY: "I'm at home now", the location check (iPhone and Android only).
     case location
+    /// VERIFY2: a photo of the ID and a selfie on Stripe's page.
+    case id
+    /// VERIFY2: "Confirm with your ID" for someone who owns the home (the claim wizard).
+    case owner
+    /// VERIFY2: a lease or bill that only a person at Pantopus reads ("Keeping your address private").
+    case documentForPerson
 
     var icon: PantopusIcon {
         switch self {
-        case .document: .upload
+        case .document, .documentForPerson: .upload
         case .mail: .send
         case .landlord: .shieldCheck
         case .phone: .smartphone
         case .location: .mapPin
+        case .id, .owner: .idCard
         }
     }
 
@@ -42,6 +49,9 @@ public enum PlaceVerifyMethod: String, CaseIterable, Hashable, Sendable {
         case .landlord: "Confirm with your landlord"
         case .phone: "Use my phone number"
         case .location: "I'm at home now"
+        case .id: "Use my ID"
+        case .owner: "Confirm with your ID"
+        case .documentForPerson: HomeVerifyWords.privateButton
         }
     }
 
@@ -52,6 +62,9 @@ public enum PlaceVerifyMethod: String, CaseIterable, Hashable, Sendable {
         case .landlord: "Your landlord confirms that you live here."
         case .phone: "We text a code, then match the number to this address."
         case .location: "One tap. We check your \(DeviceWords.plainName)'s location once."
+        case .id: HomeVerifyWords.idRow
+        case .owner: HomeVerifyWords.ownerIDRow
+        case .documentForPerson: HomeVerifyWords.ownerDocumentRow
         }
     }
 }
@@ -150,6 +163,8 @@ struct PlaceVerifySheet: View {
     /// A residency document the person sent waits on a reviewer: the document
     /// door says so instead of offering another upload.
     @State private var documentInReview = false
+    /// VERIFY2: "I need to keep my address private", shown in the sheet itself.
+    @State var showsPrivateAddress = false
 
     private var availableSelection: PlaceVerifyMethod? {
         let available = (doors ?? []).filter { $0 != .document || !documentInReview }
@@ -158,7 +173,10 @@ struct PlaceVerifySheet: View {
 
     var body: some View {
         Group {
-            if let fastOptions {
+            if let fastOptions, fastOptions.isV2 {
+                confirmSheet(fastOptions, documentInReview: documentInReview)
+                    .task(id: homeId) { await loadDocumentReview() }
+            } else if let fastOptions {
                 fastSheet(fastOptions, documentInReview: documentInReview)
                     .task(id: homeId) { await loadDocumentReview() }
             } else {

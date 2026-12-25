@@ -32,6 +32,7 @@ struct BusinessCatalogCategoriesView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Categories", onBack: onClose, action: nil)
+                .disabled(isSaving)
             if let errorMessage {
                 Text(errorMessage)
                     .pantopusTextStyle(.small)
@@ -70,8 +71,9 @@ struct BusinessCatalogCategoriesView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("businessCatalog.categoriesSheet")
-        .keepsTypedWords(!newName.isEmpty)
-        .closesOnEscape(enabled: newName.isEmpty, perform: onClose)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!newName.isEmpty, isBusy: isSaving)
+        .closesOnEscape(enabled: !isSaving && newName.isEmpty, perform: onClose)
         .sendsOnCommandReturn("Add", enabled: validName(newName), isSending: isSaving, perform: add)
         .alert("Rename category", isPresented: renamePresented, presenting: renameTarget) { category in
             TextField("Category name", text: $renameText)

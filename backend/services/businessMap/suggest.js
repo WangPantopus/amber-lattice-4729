@@ -24,6 +24,7 @@ const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { fold } = require('../businessCatalog/format');
 const businessGroups = require('../businessCatalog/groups');
 const { businessesByText } = require('../businessDiscovery/textSearch');
+const { TERRITORIES } = require('../../utils/usState');
 const geoProvider = require('../geo');
 const { sameBusiness, besides, shown } = require('./closest');
 const reads = require('./reads');
@@ -36,6 +37,7 @@ const FEW = 4;
 // A street further than this is not what somebody typing a business or a town means; a town they typed whole is, this far.
 const STREET_FAR_M = 150_000;
 const TOWN_FAR_M = 400_000;
+const COUNTRIES = ['us', ...TERRITORIES].join(',').toLowerCase();
 
 /** Popular searchable categories surfaced as quick `kind: 'category'` suggestions. */
 const CATEGORY_HINTS = [
@@ -327,7 +329,7 @@ async function searchAddressSuggestions({ q, center, streets = false, limit = 4 
   const near = center && Number.isFinite(center.lat) && Number.isFinite(center.lng)
     ? { lat: Number(center.lat.toFixed(2)), lng: Number(center.lng.toFixed(2)) }
     : null;
-  const cacheKey = `ac:${trimmed.toLowerCase()}${near ? `:${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : ''}`;
+  const cacheKey = `ac-all:${trimmed.toLowerCase()}${near ? `:${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : ''}`;
 
   try {
     let suggestions;
@@ -344,10 +346,9 @@ async function searchAddressSuggestions({ q, center, streets = false, limit = 4 
     } else {
       const result = await geoProvider.autocomplete(trimmed, {
         limit: 6,
-        country: 'us',
+        country: COUNTRIES,
         ...(near ? { proximity: near } : {}),
       });
-      // In the order GET /api/geo/autocomplete answers from the same cache.
       suggestions = nearestFirst(result?.suggestions || [], { q: trimmed, near });
       const legacySuggestions = suggestions.map((s) => ({
         place_id: s.suggestion_id,

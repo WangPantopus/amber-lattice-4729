@@ -1,7 +1,7 @@
 'use client';
 
 import type { PaymentStatus } from '@pantopus/types';
-import { REFUND_SENT } from '@/components/money/RefundNote';
+import { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 /**
  * Maps payment_status to display label + Tailwind color classes.
@@ -25,7 +25,7 @@ const STATUS_MAP: Record<
   refunded_partial: { label: 'Partially Refunded', bg: 'bg-orange-50', text: 'text-orange-700', dot: 'bg-orange-400' },
   refunded_full: { label: 'Refunded', bg: 'bg-app-surface-sunken', text: 'text-app-text-secondary', dot: 'bg-gray-400' },
   // Not a status of the server's: a refund the payer's bank has sent back.
-  refund_sent: { label: REFUND_SENT, bg: 'bg-app-surface-sunken', text: 'text-app-text-secondary', dot: 'bg-gray-400' },
+  refund_came_back: { label: REFUND_CAME_BACK, bg: 'bg-app-surface-sunken', text: 'text-app-text-secondary', dot: 'bg-gray-400' },
   disputed: { label: 'Disputed', bg: 'bg-red-50', text: 'text-red-700', dot: 'bg-red-500' },
   canceled: { label: 'Canceled', bg: 'bg-app-surface-sunken', text: 'text-app-text-secondary', dot: 'bg-gray-400' },
   // Legacy

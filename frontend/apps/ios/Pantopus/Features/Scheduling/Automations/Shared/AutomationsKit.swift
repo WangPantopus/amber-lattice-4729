@@ -459,6 +459,8 @@ struct AutoSheetHeader: View {
     var spansWindow = false
     /// False while the sheet holds changes that would go with it: Esc rests then, the ✕ still closes.
     var escCloses = true
+    /// Something only this sheet can tell the end of is on its way: the ✕ waits for it.
+    var closeWaits = false
     let onClose: () -> Void
 
     var body: some View {
@@ -487,6 +489,7 @@ struct AutoSheetHeader: View {
                 .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
+            .disabled(closeWaits)
             .accessibilityLabel("Close")
         }
         .padding(.horizontal, Spacing.s4)

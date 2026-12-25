@@ -8,6 +8,7 @@ import { extractApiError } from '@/lib/auth-utils';
 import { matchesTyped } from '@/lib/searchText';
 import { InkGlyph, howText, inkOf } from './ink';
 import Picture from './Picture';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 export type CreditRelation = 'with' | 'led' | 'learned_from' | 'for';
 
@@ -156,7 +157,7 @@ export default function CreditsField({ pieceId, initial, suggested = [], queued,
 
   const remove = async (credit: ProfileCredit) => {
     const shown = credit.party?.name || credit.party?.did || credit.role || 'them';
-    if (!window.confirm(`Take ${shown} off this piece?`)) return;
+    if (!(await askFirst({ title: `Take ${shown} off this piece?`, confirmLabel: 'Take off', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setBusy(true);
     setNote(null);
     try {

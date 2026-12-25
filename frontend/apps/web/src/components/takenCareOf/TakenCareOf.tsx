@@ -14,18 +14,20 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
 import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
+import { LOOKS } from '@/components/dayHelp/looks';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import Link from './OnlineLink';
 import { NEEDS_YOU_KEY, TAKEN_CARE_OF_KEY } from './keys';
-import { kindLook, pausedLook, restingLook } from './looks';
+import { kindLook, pausedLook, restingLook, rowLook } from './looks';
 import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting, Section, TEXT_BUTTON, useSwitchedPage, type Look } from './parts';
 import { DID_NOT_SAVE } from './useNeedsYou';
 import { askFirst } from './useSettling';
-import { useSetTakingCare, useTakingCare } from './useTakingCare';
+import { tablePage, useSetTakingCare, useTakingCare } from './useTakingCare';
 
 const MEMORY_LOOK: Look = { icon: Bookmark, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const pathOf = (id: string) => `${TAKEN_CARE_OF_PATH}/${encodeURIComponent(id)}`;
+const GONE = 'That isn’t here any more.';
 const EARLIER = 'earlier';
 
 const statusOf = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode;
@@ -38,13 +40,41 @@ function reasonOf(error: unknown): string {
 
 // ─── Pause all, resume, and each thing's own buttons ──────────
 
-function useControls(onGone: () => void, forecasts = false) {
+/** A clear no. Anything else may have gone through, and only its answer was lost. */
+const isRefusal = (error: unknown) => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
+const rowsOf = (page: ai.TakenCareOf) => [...page.coming_up, ...page.off];
+/** The thing a button belongs to. */
+const rowWith = (page: ai.TakenCareOf | undefined, id: string | null) => page && rowsOf(page).find((row) => row.controls.some((control) => control.id === id));
+/** Whether the page as it is now says that this button's change went through. `was`: what it said before. */
+function wentThrough(page: ai.TakenCareOf, { kind, id }: ai.TakenCareControl, was: string | undefined): boolean {
+  const row = rowWith(page, id);
+  const mine = row?.controls.filter((control) => control.id === id) ?? [];
+  if (kind === 'pause') return mine.some((control) => control.kind === 'turn_on');
+  if (kind === 'turn_on') return mine.length > 0 && !mine.some((control) => control.kind === 'turn_on');
+  if (kind === 'extend') return mine.length > 0 && (!mine.some((control) => control.kind === 'extend') || row?.detail.sentence !== was);
+  return !mine.some((control) => control.kind === kind);
+}
+
+function useControls(onGone: (rowId: string | undefined) => void, forecasts = false, page: ai.TakenCareOf | undefined = undefined, readAt = 0) {
   const client = useQueryClient();
   const router = useRouter();
   const setPage = useSetTakingCare();
   /** What is being done now: "pause", "resume", or a control's kind and id. */
   const [busy, setBusy] = useState<string | null>(null);
   const [telling, setTelling] = useState<Tell | null>(null);
+  /** A change got no answer, and the page couldn't be read either: the next one that can be says what came of it. */
+  const [doubt, setDoubt] = useState<{ at: number; settle: (now: ai.TakenCareOf) => void } | null>(null);
+  /** After a lost answer, what the page says now decides. */
+  const decide = async (settle: (now: ai.TakenCareOf) => void): Promise<ai.TakenCareOf | null> => {
+    const now = await ai.getTakenCareOf().catch(() => null);
+    if (now) { setPage(now); settle(now); } else setDoubt({ at: Date.now(), settle });
+    return now;
+  };
+  useEffect(() => {
+    if (!doubt || !page || readAt <= doubt.at) return;
+    setDoubt(null);
+    doubt.settle(page);
+  }, [doubt, page, readAt]);
   const readAgain = () => Promise.all([
     client.invalidateQueries({ queryKey: ['assistant'] }),
     client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
@@ -58,12 +88,16 @@ function useControls(onGone: () => void, forecasts = false) {
       confirmLabel: 'Pause all', cancelLabel: 'Not now',
     }))) return;
     setBusy(paused ? 'pause' : 'resume');
+    setDoubt(null);
+    const settle = (now: ai.TakenCareOf) => {
+      if (!!now.paused !== paused) toast.error(DID_NOT_SAVE);
+      else if (!paused) toast.success('Everything is back on. Nothing is sent late.');
+    };
     try {
-      setPage(await ai.pauseTakenCareOf(paused));
-      if (!paused) toast.success('Everything is back on. Nothing is sent late.');
+      await ai.pauseTakenCareOf(paused).then((now) => { setPage(now); settle(now); }, async (error) => { if (isRefusal(error)) throw error; await decide(settle); });
       void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
-    } catch {
-      toast.error(DID_NOT_SAVE);
+    } catch (error) {
+      toast.error(reasonOf(error));
     } finally {
       setBusy(null);
     }
@@ -72,54 +106,72 @@ function useControls(onGone: () => void, forecasts = false) {
   const run = async (control: ai.TakenCareControl) => {
     const { id, kind, confirm } = control;
     if (busy || !id) return;
+    const mine = rowWith(page, id);
+    const rowId = mine?.id;
     if (isTableMove(kind)) {
       if (!(await mayMove(kind, /^no\b/i.test(control.label)))) return;
       setBusy(`${kind}:${id}`);
       const { request, problem } = await moveTable(client, kind, id);
       if (problem) toast.error(problem); else toast.success(request?.title ?? 'Saved');
       // The plan still says the old time: the table's own page offers to move it.
-      if (!problem && request?.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${id}`);
-      else if (!problem) onGone();
+      // And one that was exchanged meanwhile: the request that took its place.
+      if (!problem && request && (request.id !== id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);
+      else if (!problem) onGone(rowId);
       await readAgain();
       setBusy(null);
       return;
     }
     if (confirm && !(await askFirst({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
     setBusy(`${kind}:${id}`);
+    setDoubt(null);
     let waits = false;
+    const words: Record<string, string> = { pause: 'Off', turn_on: 'On', extend: 'Extended for 12 weeks', cancel_check_back: 'Cancelled', take_back_refund: 'Taken back', take_back_ask: 'Yours again' };
+    const said = words[kind] ?? 'Deleted';
+    const stays = ['pause', 'turn_on', 'extend'].includes(kind);
+    const was = mine?.detail.sentence;
     try {
-      let said = 'Deleted';
-      if (kind === 'pause') { await ai.changeRule(id, { enabled: false }); said = 'Off'; }
-      else if (kind === 'turn_on') { waits = (await ai.changeRule(id, { enabled: true })).paused === true; said = 'On'; }
-      else if (kind === 'extend') { await ai.changeRule(id, { extend: true }); said = 'Extended for 12 weeks'; }
+      if (kind === 'pause') await ai.changeRule(id, { enabled: false });
+      else if (kind === 'turn_on') waits = (await ai.changeRule(id, { enabled: true })).paused === true;
+      else if (kind === 'extend') await ai.changeRule(id, { extend: true });
       else {
         const gone = (error: unknown) => { if (statusOf(error) !== 404) throw error; };
         if (kind === 'delete_rule') await ai.deleteRule(id).catch(gone);
-        else if (kind === 'cancel_check_back') { await ai.cancelFollowUp(id).catch(gone); said = 'Cancelled'; }
+        else if (kind === 'cancel_check_back') await ai.cancelFollowUp(id).catch(gone);
         else if (kind === 'delete_alert') await ai.forgetMemory(id).catch(gone);
         // The request is a card in their chat: taken back there, for both of them.
         // Until the shop has answered; the order says what is so after that.
-        else if (kind === 'take_back_refund') { await storefrontOrders.takeBackOrderHelp(id); said = 'Taken back'; }
-        else if (kind === 'take_back_ask') { await chatItems.act(id, 'cancel').catch(gone); said = 'Yours again'; }
-        onGone();
+        else if (kind === 'take_back_refund') await storefrontOrders.takeBackOrderHelp(id);
+        else if (kind === 'take_back_ask') await chatItems.act(id, 'cancel').catch(gone);
+        onGone(rowId);
       }
       // The words the phone apps say.
       if (!waits) toast.success(said);
       await readAgain();
     } catch (error) {
-      // Gone already, on another device: the page as it is now says so.
-      if (statusOf(error) === 404) await readAgain();
-      else {
+      // Gone already, on another device: back to the list.
+      if (statusOf(error) === 404) { toast.info(GONE); onGone(rowId); await readAgain(); }
+      else if (isRefusal(error)) {
         toast.error(reasonOf(error));
         // Answered at the same moment: the page as it is now.
         if (statusOf(error) === 409) await readAgain();
+      } else {
+        // Only the answer may have been lost: what the page says now decides.
+        const now = await decide((page) => {
+          if (stays && !rowWith(page, id)) { toast.info(GONE); onGone(rowId); }
+          else if (wentThrough(page, control, was)) {
+            if (!stays) onGone(rowId);
+            if (kind !== 'turn_on' || !page.paused) toast.success(said);
+          } else toast.error(DID_NOT_SAVE);
+        });
+        waits = kind === 'turn_on' && !!now?.paused && wentThrough(now, control, was);
+        void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
       }
     } finally {
       setBusy(null);
     }
     if (waits && await askFirst({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
   };
-  return { busy, pauseAll, run, telling, setTelling };
+  return { busy, pauseAll, run, telling, setTelling, unsure: doubt !== null };
 }
 type Held = ReturnType<typeof useControls>;
 export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
@@ -163,6 +215,8 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   page: ai.TakenCareOf; openId: string | null; controls: Controls;
   repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
 }) {
+  const awayHref = webPathForAppLink(page.away_row?.link);
+  const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
   if (page.empty) {
     return (
       <>
@@ -172,7 +226,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <p className="mt-1 max-w-xs text-[16px] leading-6 text-app-text-secondary">When you ask Pantopus for something, you can follow it here.</p>
           <Link href={ASSISTANT_PATH} className={`mt-6 px-6 ${FILLED_BUTTON}`}>Ask for something</Link>
         </div>
-        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" /></RowList>
+        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{away}</RowList>
       </>
     );
   }
@@ -187,7 +241,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
       {page.coming_up.length ? (
         <Section title="Coming up" testId="takenCareOf.comingUp">
           <RowList>
-            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row.kind) : kindLook(row.kind)} title={row.title} line={row.line} href={hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
           </RowList>
         </Section>
@@ -211,7 +265,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           </RowList>
         </Section>
       ) : null}
-      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}</RowList>
+      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}</RowList>
     </>
   );
 }
@@ -268,6 +322,16 @@ function Earlier({ enabled }: { enabled: boolean }) {
   );
 }
 
+/** A change got no answer, and how it stands couldn't be read. */
+function Unsure({ trying, onCheck }: { trying: boolean; onCheck: () => void }) {
+  return (
+    <div role="status" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4" data-testid="takenCareOf.unsure">
+      <p className="min-w-0 flex-1 basis-56 text-[15px] font-semibold leading-6 text-app-warning">We couldn’t tell if that went through.</p>
+      <button type="button" onClick={onCheck} disabled={trying} className={QUIET_BUTTON}>{trying ? 'Checking…' : 'Check again'}</button>
+    </div>
+  );
+}
+
 function PageProblem({ trying, onRetry }: { trying: boolean; onRetry: () => void }) {
   return <CouldNotLoad title="Couldn’t load this page" body="It may be your connection, or it may be us. Things you’ve set up may still go ahead." trying={trying} onRetry={onRetry} testId="takenCareOf.error" />;
 }
@@ -289,15 +353,27 @@ export default function TakenCareOf() {
     if (before.current !== named) setFromList(!!named && !before.current);
     before.current = named;
   }, [named]);
+  /** The one that was deleted, or done with, here: its going isn't news. */
+  const left = useRef<string | null>(null);
   const toList = () => (fromList ? router.back() : isOnline() ? router.replace(TAKEN_CARE_OF_PATH) : window.history.replaceState(null, '', TAKEN_CARE_OF_PATH));
-  const controls = useControls(() => { if (named) router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on);
+  const controls = useControls((rowId) => { if (!named || rowId !== named) return; left.current = named; router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on, page, read.dataUpdatedAt);
   const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
   // The switch went off while the page was open.
   const refused = statusOf(read.error) === 404;
   useEffect(() => { if (refused) void client.invalidateQueries({ queryKey: ['featureFlag', 'taken_care_of'] }); }, [refused, client]);
   // Deleted, or done: the list says what there is now.
   const missing = !!page && !!named && named !== EARLIER && !open && !read.isFetching && !controls.busy;
-  useEffect(() => { if (missing) router.replace(TAKEN_CARE_OF_PATH); }, [missing, router]);
+  useEffect(() => {
+    if (!missing) return;
+    if (left.current !== named) toast.info(GONE);
+    left.current = named;
+    router.replace(TAKEN_CARE_OF_PATH);
+  }, [missing, named, router]);
+  // A table's own page, also from an older address of this one.
+  const table = open ? tablePage(open) : null;
+  useEffect(() => { if (table) router.replace(table); }, [table, router]);
+  const unsure = controls.unsure
+    ? <Unsure trying={read.isFetching} onCheck={() => { void read.refetch(); }} /> : null;
   const beside = named === EARLIER || !!open || (!!named && !page);
   // On a narrow window the opened thing takes the list's place: a screen reader starts at its name.
   const pane = useRef<HTMLDivElement>(null);
@@ -323,16 +399,16 @@ export default function TakenCareOf() {
           action={canPause ? <button type="button" onClick={() => { void controls.pauseAll(true); }} disabled={controls.busy !== null} data-testid="takenCareOf.pauseAll" className={`gap-2 rounded-full ${QUIET_BUTTON.replace('rounded-xl ', '')}`}><Pause aria-hidden className="h-4 w-4" />{controls.busy === 'pause' ? 'Pausing…' : 'Pause all'}</button> : null}>
           {page ? <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
           {waiting ? <RowsWaiting rows={4} label="Loading what Pantopus is taking care of" />
-            : page ? <TheList page={page} openId={named || null} controls={controls} />
+            : page ? <>{unsure}<TheList page={page} openId={named || null} controls={controls} /></>
               : <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />}
         </PageFrame>
       </div>
       {beside ? (
         <div ref={pane} tabIndex={-1} className="outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">
           <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
-            {page ? <div className="lg:hidden"><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /></div> : null}
+            {page ? <AgeLine className="lg:hidden" readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
             {named === EARLIER ? <Earlier enabled={allowed} />
-              : open ? <OneThing row={open} controls={controls} />
+              : open ? <>{unsure ? <div className="lg:hidden">{unsure}</div> : null}<OneThing row={open} controls={controls} /></>
                 : failed ? <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />
                   : <RowsWaiting rows={2} label="Loading" />}
           </PageFrame>

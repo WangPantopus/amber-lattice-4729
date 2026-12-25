@@ -1,3 +1,4 @@
+import { deviceZone, type PlanTableRow } from './tableRequests';
 import { del, get, patch, post, put, uploadFile } from '../client';
 
 export const kindNames = {
@@ -173,6 +174,8 @@ export interface TableQuestion {
   next?: TableQuestion | null;
 }
 export interface Detail extends Card {
+  /** The host's alone, with `table_requests` on: how it stands with a table there. */
+  table_row?: PlanTableRow | null;
   place?: {
     name: string;
     latitude: number | null;
@@ -465,7 +468,8 @@ function deviceQuery(gps?: GPS) {
   };
 }
 export function detail(id: string, gps?: GPS) {
-  return get<Detail>(path(id), { ...capabilities, ...deviceQuery(gps) });
+  // The zone: for the host's own row about a table (`table_row`).
+  return get<Detail>(path(id), { ...capabilities, ...deviceQuery(gps), ...deviceZone() });
 }
 export function hostAs() {
   return get<{ businesses: BusinessHost[] }>(root + '/host-as', capabilities);

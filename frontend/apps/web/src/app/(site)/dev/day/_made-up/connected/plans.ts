@@ -67,7 +67,7 @@ export const friendPlan = (state: 'asked' | 'in' | 'cant'): PublicPlan => ({
   going_count: 7, spots: 10, area: { label: 'Mill Road', city: 'Camas', precision: 'area' },
   answer: { can: true, via: 'link', needs_email: false, kids_welcome: false, room_left: 3, host_says_yes_first: false, mine: { state: state === 'cant' ? 'cant' : 'in', name: 'Chris Lowe', adults: 1, kids: 0, email_hint: null } },
   for_guest: state === 'cant' ? null : {
-    place: { name: 'Mill Café', address: '221 Mill Road', latitude: null, longitude: null }, guest_note: null, going: [], bring: null,
+    place: { name: 'Mill Café', address: '221 Mill Road' }, guest_note: null, bring: null,
     changed: state === 'asked' ? 'place' : null, still_coming: state === 'asked' ? ask : null,
   },
 });

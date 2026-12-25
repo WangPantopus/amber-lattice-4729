@@ -27,7 +27,7 @@ import { usePrimaryHome } from '@/lib/primaryHome';
 import { TAKEN_CARE_OF_PATH, WEEK_PATH, useYourWeek } from '@/lib/takenCareOf';
 
 /** The words the web holds itself (contract, sections 5 and 11). */
-const SET = { title: 'Your week is set', line: 'Nothing else needs you.' };
+const SET = { title: 'Your week is set', line: 'That’s all for this week.' };
 const CLOSED = { title: 'This week’s list has closed', line: 'The next one is ready on Sunday at 5:00 PM.' };
 const QUIET_TILE = 'bg-app-surface-sunken text-app-text-secondary';
 const CLOSED_LOOK = { icon: CalendarClock, tile: QUIET_TILE };

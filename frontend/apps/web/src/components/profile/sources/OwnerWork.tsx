@@ -8,6 +8,7 @@ import type { ProfileAsk, ProfileMyPieces, ProfilePieceOffer } from '@pantopus/a
 import { extractApiError } from '@/lib/auth-utils';
 import { card, overline } from './blocks';
 import Picture from './Picture';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 /** Initials for a named face with no picture. */
 function initials(name: string): string {
@@ -43,7 +44,7 @@ function AskRow({ ask, onDone }: { ask: ProfileAsk; onDone: () => void }) {
     } catch (err) { setNote(extractApiError(err, 'Couldn’t sign. Try again.')); setBusy(false); }
   };
   const decline = async () => {
-    if (!window.confirm(`Not you on “${what}”? ${from.split(/\s+/)[0]} will see that you didn’t confirm it; nobody else will.`)) return;
+    if (!(await askFirst({ title: `Not you on “${what}”?`, description: `${from.split(/\s+/)[0]} will see that you didn’t confirm it; nobody else will.`, confirmLabel: 'Not me', cancelLabel: 'Not now', givesUp: true }))) return;
     setBusy(true); setNote(null);
     try {
       await api.profilePage.declineAsk(ask.id);
