@@ -33,6 +33,7 @@ struct NeedsYouThing: Identifiable, Equatable {
         guard kind == "table_answer" else { return line ?? subtitle }
         return [subtitle, line].compactMap(\.self).joined(separator: "\n")
     }
+
     /// It can't wait: closes, or is due, within three hours.
     var isSoon = false
     /// A picture of its own, where its kind doesn't say enough.
