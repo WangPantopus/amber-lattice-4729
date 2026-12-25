@@ -45,8 +45,8 @@ struct TakenCareOfView: View {
     /// stands beside the list by itself.
     @State private var over: Page?
     @State private var memory: OpenedPage?
-    /// "Find work for me".
-    @State private var work: OpenedPage?
+    /// "Find work for me", or "Find it for me".
+    @State private var work: TakenCareBeginning?
     /// A deal's terms, read once more before it starts again.
     @State private var reviewing: DealReviewModel?
     @State private var askTopic: AIAskTopic?
@@ -230,7 +230,7 @@ struct TakenCareOfView: View {
     }
 
     private var findWork: some View {
-        TakenCareFindWork { if !viewModel.hasJustClosed { work = OpenedPage() } }
+        TakenCareFindWork { if !viewModel.hasJustClosed { work = $0 } }
     }
 
     /// The first thing opens beside the list by itself; the one a row on Today was about, on any screen.

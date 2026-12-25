@@ -94,7 +94,7 @@ struct GigTalkPageView: View {
                 DealUnread(words: words) { await model.read() }
                 if words == DealWords.gone {
                     DealNote(text: "It has ended, or it\u{2019}s between other people.").multilineTextAlignment(.center)
-                    TakenCareWideButton(title: "See the task", identifier: "talk.task", action: places.onOpenTask)
+                    TakenCareWideButton(title: model.isItem ? "See the listing" : "See the task", identifier: "talk.task", action: places.onOpenTask)
                 }
             }
             .padding(.top, Spacing.s16)
@@ -106,12 +106,16 @@ struct GigTalkPageView: View {
     private func said(_ page: GigTalkPage) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             GigTalkHead(page: page, onOpenProfile: places.onOpenProfile)
-            if let words = DealTimes.note(zone: page.timeZone) { DealNote(text: words).accessibilityIdentifier("talk.clock") }
+            if let words = DealTimes.note(zone: page.timeZone, place: page.listingId == nil ? "the task" : "the item") {
+                DealNote(text: words).accessibilityIdentifier("talk.clock")
+            }
             if let notice = model.notice { GigTalkNotice(notice: notice) }
             history(page)
             if let question = page.question { GigTalkQuestionCard(question: question, name: page.with.first) }
             own(page)
             if let line = page.turns?.line { DealNote(text: line).accessibilityIdentifier("talk.turns") }
+            // Read before the offer goes out: it says exactly what stands above.
+            if let line = page.send?.review?.note { DealNote(text: line).accessibilityIdentifier("talk.review") }
             if let note = page.note { DealNote(text: note).accessibilityIdentifier("talk.note") }
             GigTalkButtons(model: model) { control in
                 if control.known == .book { places.onOpenBids(Self.bidId(in: control.link)) } else { model.tap(control) }
@@ -170,7 +174,13 @@ struct GigTalkPageView: View {
     @ViewBuilder
     private func wayBack(_ page: GigTalkPage) -> some View {
         // Once it is booked, the task itself says what comes next.
-        if !page.isHelpers, page.state != "committed", GigScopeFlags.shared.isOn {
+        if page.listingId != nil {
+            if page.isSellers, DealItemsFlags.shared.isOn {
+                TakenCareWideButton(title: "See your offers", identifier: "talk.offers") { places.onOpenBids(nil) }
+            } else {
+                TakenCareWideButton(title: "See the listing", identifier: "talk.listing", action: places.onOpenTask)
+            }
+        } else if !page.isHelpers, page.state != "committed", GigScopeFlags.shared.isOn {
             TakenCareWideButton(title: "Compare bids", identifier: "talk.bids") { places.onOpenBids(nil) }
         } else {
             TakenCareWideButton(title: "See the task", identifier: "talk.task", action: places.onOpenTask)
@@ -200,7 +210,7 @@ private struct GigTalkHead: View {
                         .scaledFont(19, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
-                    if let line = page.isHelpers ? "Posted this task" : page.with.ratingLine {
+                    if let line = page.isHelpers ? "Posted this task" : page.listingId == nil ? page.with.ratingLine : nil {
                         Text(line)
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -359,19 +369,23 @@ private struct GigTalkButtons: View {
 private struct GigTalkSheets: ViewModifier {
     @Bindable var model: GigTalkModel
 
+    private var asked: AITakenCareRowDTO.Confirm? {
+        model.asking.flatMap(model.question(for:))
+    }
+
     func body(content: Content) -> some View {
         content
             .alert(
-                model.asking?.confirm?.title ?? "",
+                asked?.title ?? "",
                 isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }),
                 presenting: model.asking
             ) { control in
-                Button(control.confirm?.yes ?? control.label, role: control.style == "destructive" ? .destructive : nil) {
+                Button(asked?.yes ?? control.label, role: control.style == "destructive" ? .destructive : nil) {
                     model.run(control)
                 }
-                Button(control.confirm?.no ?? "Not now", role: .cancel) {}
-            } message: { control in
-                if let body = control.confirm?.body, !body.isEmpty { Text(body) }
+                Button(asked?.no ?? "Not now", role: .cancel) {}
+            } message: { _ in
+                if let body = asked?.body, !body.isEmpty { Text(body) }
             }
             .sheet(item: $model.sheet) { sheet in
                 switch sheet {
@@ -379,6 +393,13 @@ private struct GigTalkSheets: ViewModifier {
                     GigOfferSheet(
                         model: offer,
                         onSend: { terms in await said(.offer, .edit, GigTalkStepBody(terms: terms)) },
+                        onStale: { model.stale($0) },
+                        onClose: { model.sheet = nil }
+                    )
+                case let .item(offer):
+                    ItemTalkOfferSheet(
+                        model: offer,
+                        onSend: { terms in await said(.offer, .edit, GigTalkStepBody(itemTerms: terms)) },
                         onStale: { model.stale($0) },
                         onClose: { model.sheet = nil }
                     )

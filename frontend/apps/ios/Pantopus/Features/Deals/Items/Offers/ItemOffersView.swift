@@ -13,17 +13,30 @@ import SwiftUI
 struct ItemOffersPlaces {
     let onBack: @MainActor () -> Void
     let onOpenProfile: @MainActor (ItemInboxOffer) -> Void
+    /// Somebody in a discussion, by their account.
+    let onOpenPerson: @MainActor (String) -> Void
     let onMessage: @MainActor (ItemInboxOffer) -> Void
     let onReview: @MainActor (ItemInboxOffer) -> Void
 }
 
 struct ItemOffersView: View {
+    /// What stands beside the list, or over it on an iPhone.
+    enum Opened: Hashable {
+        case offer(String)
+        /// A discussion.
+        case talk(String)
+    }
+
     @State private var model: ItemOffersModel
     /// Beside the list, or in its place on a narrow big screen.
-    @State private var opened: String?
-    @State private var pushed: String?
+    @State private var opened: Opened?
+    @State private var pushed: Opened?
     @State private var countering: ItemInboxOffer?
-    @State private var highlighted: String?
+    /// An offer that begins a discussion, to whom, and what was just begun.
+    @State private var beginning: ItemTalkOfferModel?
+    @State private var beginsWith: String?
+    @State private var begun: GigTalkBegun?
+    @State private var highlighted: Opened?
     @State private var hasOpenedAsked = false
     @State private var selling: SellModel?
     @State private var openedDeal: String?
@@ -42,11 +55,19 @@ struct ItemOffersView: View {
         model.page?.offers ?? []
     }
 
+    private var talks: [ItemTalkItem] {
+        model.page?.talks ?? []
+    }
+
+    private var isEmpty: Bool {
+        offers.isEmpty && talks.isEmpty
+    }
+
     var body: some View {
         ListBesideDetail(
             opened: $opened,
-            hasRows: !offers.isEmpty,
-            isNew: offers.isEmpty,
+            hasRows: !isEmpty,
+            isNew: isEmpty,
             list: { list(isBeside: $0) },
             detail: { detail($0) { opened = nil } },
             placeholder: {
@@ -65,13 +86,17 @@ struct ItemOffersView: View {
         .task { await model.follow() }
         .onChange(of: phase) { _, now in if now == .active { Task { await model.read() } } }
         .onChange(of: offers.map(\.id), initial: true) { openAsked() }
-        .navigationDestination(item: $pushed) { id in
-            detail(id) { pushed = nil }
+        // It is said once: opened again from its row, nothing was just sent.
+        .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
+        .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
+        .navigationDestination(item: $pushed) { page in
+            detail(page) { pushed = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .modifier(AsksAboutItemOffer(model: model))
                 .modifier(CountersItemOffer(model: model, offer: $countering))
-                .pushedPage(id)
+                .modifier(BeginsItemTalk(beginning: $beginning, name: beginsWith, onBegan: began, onStale: stale))
+                .pushedPage(page)
         }
         .modifier(SellsItem(selling: $selling, deal: $openedDeal) { words in
             if let words { model.toast = ToastMessage(text: words, kind: .success) }
@@ -80,24 +105,79 @@ struct ItemOffersView: View {
         // Under a pushed offer the list asks nothing: its own page does.
         .modifier(AsksAboutItemOffer(model: model, rests: pushed != nil))
         .modifier(CountersItemOffer(model: model, offer: $countering, rests: pushed != nil))
+        .modifier(BeginsItemTalk(
+            beginning: Binding(get: { pushed == nil ? beginning : nil }, set: { beginning = $0 }),
+            name: beginsWith,
+            onBegan: began,
+            onStale: stale
+        ))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("itemOffers")
     }
 
-    private func detail(_ id: String, onClose: @escaping @MainActor () -> Void) -> some View {
-        ItemOfferPage(model: model, offerId: id, places: places, onBack: onClose) { countering = $0 }
+    @ViewBuilder
+    private func detail(_ page: Opened, onClose: @escaping @MainActor () -> Void) -> some View {
+        switch page {
+        case let .offer(id):
+            ItemOfferPage(
+                model: model,
+                offerId: id,
+                places: places,
+                onBack: onClose,
+                onCounter: { countering = $0 },
+                onSuggest: { suggest($0) },
+                onOpenTalk: { open(.talk($0)) }
+            )
+        case let .talk(id):
+            GigTalkPageView(
+                model: GigTalkModel(about: .listing(model.listingId), talkId: id, toast: begun?.words(for: id)),
+                places: GigTalkPlaces(
+                    onBack: onClose,
+                    onOpenProfile: { places.onOpenPerson($0) },
+                    onOpenTask: places.onBack,
+                    onOpenBids: { _ in onClose() },
+                    onChanged: { Task { await model.read() } }
+                )
+            )
+        }
     }
 
-    private func open(_ id: String) {
+    private func open(_ page: Opened) {
         highlighted = nil
-        if WideLayout.mayBeBigScreen { opened = id } else { pushed = id }
+        if WideLayout.mayBeBigScreen { opened = page } else { pushed = page }
     }
 
     /// The offer a link named, once; one that is over says so on its own page.
     private func openAsked() {
         guard !hasOpenedAsked, let opens, model.page != nil else { return }
         hasOpenedAsked = true
-        open(opens)
+        open(.offer(opens))
+    }
+
+    // MARK: Suggesting a change
+
+    private func suggest(_ offer: ItemInboxOffer) {
+        guard let form = offer.propose?.form else { return }
+        beginsWith = offer.firstName
+        beginning = ItemTalkOfferModel(
+            listingId: model.listingId,
+            about: .offer(offer.id),
+            form: form,
+            heading: "Suggest a change to \(offer.firstName)",
+            table: DealRowDTO(label: "\(offer.firstName)\u{2019}s offer", value: offer.view.title),
+            isBuyer: false
+        )
+    }
+
+    private func began(_ talkId: String, _ words: ToastMessage) {
+        begun = GigTalkBegun(talkId: talkId, words: words)
+        open(.talk(talkId))
+        Task { await model.read() }
+    }
+
+    private func stale(_ words: String) {
+        model.toast = ToastMessage(text: words, kind: .error)
+        Task { await model.read() }
     }
 
     // MARK: The list
@@ -120,12 +200,14 @@ struct ItemOffersView: View {
                         .padding(.bottom, Spacing.s8)
                 }
                 .refreshable { await model.read() }
-                .arrowKeysMove(selection: $highlighted, through: offers.map(\.id), scrollingWith: proxy) { open($0) }
+                .arrowKeysMove(
+                    selection: $highlighted, through: offers.map { .offer($0.id) } + talks.map { .talk($0.id) }, scrollingWith: proxy
+                ) { open($0) }
             }
             .overlay(alignment: .bottom) { ItemOffersToast(model: model) }
             if !isBeside, let offer = model.picked {
                 DealBottomBar(primary: DealAct(title: "Review \(ItemOffersModel.price(offer)) offer", identifier: "itemOffers.review") {
-                    open(offer.id)
+                    open(.offer(offer.id))
                 })
             }
         }
@@ -152,6 +234,7 @@ struct ItemOffersView: View {
                     }
                     if let words = page.noPick { DealCard(title: words, tone: .warning, identifier: "itemOffers.noPick") }
                     rows(page, isBeside: isBeside)
+                    discussed(isBeside: isBeside)
                     if model.offersToSell {
                         SellCard(
                             deal: page.deal,
@@ -168,12 +251,35 @@ struct ItemOffersView: View {
         }
     }
 
+    /// Its own page stands beside the list, or its discussion.
+    private func isOpen(_ offer: ItemInboxOffer) -> Bool {
+        opened == .offer(offer.id) || offer.talk.map { opened == .talk($0.id) } == true
+    }
+
+    /// People who suggested terms and have no offer yet.
+    @ViewBuilder
+    private func discussed(isBeside: Bool) -> some View {
+        if !talks.isEmpty {
+            DealOverline(text: "For discussion")
+            ForEach(talks) { talk in
+                ItemTalkRow(item: talk, isOpen: isBeside && opened == .talk(talk.id)) { open(.talk(talk.id)) }
+                    .id(Opened.talk(talk.id))
+                    .arrowKeyHighlight(highlighted == .talk(talk.id))
+            }
+        }
+    }
+
     private func rows(_ page: ItemInbox, isBeside: Bool) -> some View {
         ForEach(page.offers) { offer in
             let isPicked = page.recommendation?.offerId == offer.id
-            ItemOfferRow(offer: offer, isPicked: isPicked, isOpen: isBeside && opened == offer.id) { open(offer.id) }
-                .id(offer.id)
-                .arrowKeyHighlight(highlighted == offer.id)
+            ItemOfferRow(offer: offer, isPicked: isPicked, isOpen: isBeside && isOpen(offer)) { open(.offer(offer.id)) }
+                .id(Opened.offer(offer.id))
+                .arrowKeyHighlight(highlighted == .offer(offer.id))
+            if let talk = offer.talk {
+                GigTalkCard(isLive: talk.isLive, line: talk.statusLine, identifier: "itemOffers.talk.\(offer.id)") {
+                    open(.talk(talk.id))
+                }
+            }
             if isPicked, let why = page.recommendation, let line = why.line {
                 DealCard(title: why.title, line: line, tone: .info, identifier: "itemOffers.why")
             }

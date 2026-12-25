@@ -216,7 +216,7 @@ struct CompareBidsView: View {
             )
         case let .talk(id):
             GigTalkPageView(
-                model: GigTalkModel(gigId: model.gigId, talkId: id, toast: begun?.words(for: id)),
+                model: GigTalkModel(about: .gig(model.gigId), talkId: id, toast: begun?.words(for: id)),
                 places: GigTalkPlaces(
                     onBack: onClose,
                     onOpenProfile: onOpenProfile,

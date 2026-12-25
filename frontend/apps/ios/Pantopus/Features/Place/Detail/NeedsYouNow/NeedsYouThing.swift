@@ -368,6 +368,13 @@ struct NeedsYouLook: Equatable {
         "deal_matches": sky(.wrench),
         "deal_bids": sky(.copy),
         "deal_talk": sky(.messageSquare),
+        "deal_buy": sky(.search),
+        "deal_items": sky(.search),
+        "deal_sell": sky(.tag),
+        "deal_offers": sky(.handCoins),
+        "listing_ask": sky(.helpCircle),
+        "listing_talk": sky(.messageSquare),
+        "offer_outdated": amber(.alertCircle),
         // A receipt doesn't say whether it was a search or a comparison.
         "deal": sky(.sparkles),
         "bid_outdated": amber(.alertCircle)
@@ -406,9 +413,11 @@ extension NeedsYouNowModel {
         // Compare bids, one bid, a task's own page, terms two people discuss, and a deal's page
         // (docs/product/deal-agent/02-pilot-contract.md, section 11, and 05-negotiation-contract.md, section 8).
         let scope = GigScopeFlags.shared.isOn ? ["bids", "bid", "gig", "talk"] : []
-        let deals = DealAgentFlags.shared.isOn ? ["deal"] : []
+        let deals = DealAgentFlags.shared.isOn || ItemDealsFlags.shared.isOn ? ["deal"] : []
+        // An item's page and its parts (07-items-contract.md, section 11).
+        let items = DealItemsFlags.shared.isOn ? ["listing", "listing_ask", "listing_offers", "listing_talk"] : []
         // Also with its switch off: what was paused for a trip is asked about once more.
-        return plans + week + ["away"] + scope + deals
+        return plans + week + ["away"] + scope + deals + items
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
             + (homeId == nil ? [] : ["pickup_days"])
     }

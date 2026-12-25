@@ -120,7 +120,7 @@ private struct GigTalkPages: ViewModifier {
             .navigationDestination(item: $pages.talking) { page in
                 GigTalkPageView(
                     model: GigTalkModel(
-                        gigId: viewModel.gigId,
+                        about: .gig(viewModel.gigId),
                         talkId: page.talkId,
                         toast: page.toast.map { ToastMessage(text: $0, kind: .success) }
                     ),

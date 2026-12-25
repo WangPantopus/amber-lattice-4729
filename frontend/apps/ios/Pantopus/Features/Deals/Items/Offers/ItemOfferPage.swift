@@ -14,6 +14,9 @@ struct ItemOfferPage: View {
     let places: ItemOffersPlaces
     let onBack: @MainActor () -> Void
     let onCounter: (ItemInboxOffer) -> Void
+    /// An offer for discussion, in place of another price.
+    let onSuggest: (ItemInboxOffer) -> Void
+    let onOpenTalk: (String) -> Void
     @Environment(\.isOpenedBesideList) private var isBeside
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -36,7 +39,9 @@ struct ItemOfferPage: View {
             .bringsRefusalIntoSight(model.problems[offerId])
             // Beside the list, the list says it.
             .overlay(alignment: .bottom) { if !isBeside { ItemOffersToast(model: model) } }
-            if let offer { ItemOfferButtons(model: model, offer: offer, places: places, onCounter: onCounter) }
+            if let offer {
+                ItemOfferButtons(model: model, offer: offer, places: places, onCounter: onCounter, onSuggest: onSuggest)
+            }
         }
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
@@ -78,6 +83,11 @@ struct ItemOfferPage: View {
             if let money = offer.view.money {
                 DealOverline(text: "Only you see this")
                 DealRowGroup(rows: money.rows, identifier: "itemOffer.money")
+            }
+            if let talk = offer.talk {
+                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, identifier: "itemOffer.talk") {
+                    onOpenTalk(talk.id)
+                }
             }
             if let why = offer.why { DealCard(title: "Why I\u{2019}d accept", line: why, tone: .info, identifier: "itemOffer.why") }
             if let line = offer.noteLine { DealCard(title: line, tone: .warning, identifier: "itemOffer.note") }
@@ -217,6 +227,7 @@ struct ItemOfferButtons: View {
     let offer: ItemInboxOffer
     let places: ItemOffersPlaces
     let onCounter: (ItemInboxOffer) -> Void
+    let onSuggest: (ItemInboxOffer) -> Void
 
     private var isOnline: Bool {
         NetworkMonitor.shared.isOnline
@@ -267,6 +278,11 @@ struct ItemOfferButtons: View {
 
     /// Another price for the whole; not for something free, nor while the two discuss it.
     private var another: DealAct? {
+        if let propose = offer.propose, propose.form != nil {
+            return DealAct(title: propose.label, isEnabled: isOnline && model.busy == nil, identifier: "itemOffer.suggest") {
+                onSuggest(offer)
+            }
+        }
         guard offer.view.totalCents > 0, offer.talk?.isLive != true else { return nil }
         return DealAct(
             title: "Ask for another price",

@@ -273,6 +273,11 @@ public struct TransactionalDetailShell: View {
         }
     }
 
+    /// What the page keeps free at its end, so that the dock covers nothing of it.
+    private static func room(over dock: ContentDetailDock) -> CGFloat {
+        dock.quiet == nil ? 110 : dock.quietNote == nil ? 154 : 194
+    }
+
     /// The item down one page, the facts in it and the dock pinned at the bottom, as on a phone.
     private func onePageFrame(_ content: ContentDetailContent) -> some View {
         ZStack(alignment: .bottom) {
@@ -287,7 +292,7 @@ public struct TransactionalDetailShell: View {
                     lead
                     contentBody(content)
                     scrollFooter
-                    Spacer(minLength: content.dock.quiet == nil ? 110 : content.dock.quietNote == nil ? 154 : 194)
+                    Spacer(minLength: Self.room(over: content.dock))
                 }
             }
             .scrollIndicators(.hidden)
@@ -329,7 +334,7 @@ public struct TransactionalDetailShell: View {
                         // Beside the panel the item keeps a reading width, centred in a wide window.
                         .frame(maxWidth: beside ? TransactionalDetailPanel.itemReadingWidth : .infinity)
                         .frame(maxWidth: .infinity)
-                        Spacer(minLength: beside ? Spacing.s10 : 110)
+                        Spacer(minLength: beside ? Spacing.s10 : Self.room(over: content.dock))
                     }
                 }
                 .scrollIndicators(.hidden)

@@ -77,6 +77,9 @@ public struct ListingDetailView: View {
             onBack: onBack,
             onPrimaryAction: { handlePrimaryAction() },
             onSecondaryAction: { handleMessage() },
+            onQuietAction: {
+                if let start = viewModel.talks?.start { offering.suggest(start, listingId: viewModel.listingId) }
+            },
             onRetry: { Task { await viewModel.load() } },
             onMessageCounterparty: { handleMessage() },
             scrollFooter: { itemSections }
@@ -116,6 +119,7 @@ public struct ListingDetailView: View {
         .modifier(OffersOnItem(
             offering: offering,
             listing: viewModel,
+            listingId: viewModel.listingId,
             onMessage: handleMessage,
             onPay: { Task { await pay() } },
             onSaid: { toast = ToastMessage(text: $0, kind: $1) }
@@ -405,6 +409,13 @@ private extension ListingDetailView {
                 onOpen: { offering.showOwn(viewModel.ownOffer) },
                 onMessage: handleMessage
             )
+            if let talk = viewModel.talks?.talks.first {
+                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, identifier: "listing.talk") {
+                    offering.talk = ItemOffering.OpenedTalk(id: talk.id)
+                }
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
+            }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }

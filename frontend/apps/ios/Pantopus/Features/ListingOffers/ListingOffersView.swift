@@ -50,6 +50,7 @@ public struct ListingOffersView: View {
             places: ItemOffersPlaces(
                 onBack: { dismiss() },
                 onOpenProfile: { viewModel.openBuyer(of: $0.asListingOffer) },
+                onOpenPerson: { viewModel.openPerson($0) },
                 onMessage: { viewModel.messageBuyer(of: $0.asListingOffer) },
                 onReview: { viewModel.requestLeaveReview($0.asListingOffer) }
             )

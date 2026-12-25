@@ -565,6 +565,10 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         if let buyer = offer.buyer { onOpenBuyer(buyer) }
     }
 
+    func openPerson(_ id: String) {
+        onOpenBuyer(ListingOfferUserDTO(id: id))
+    }
+
     func messageBuyer(of offer: ListingOfferDTO) {
         onMessageBuyer(offer)
     }

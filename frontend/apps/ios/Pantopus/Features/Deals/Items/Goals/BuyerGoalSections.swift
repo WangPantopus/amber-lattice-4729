@@ -15,7 +15,6 @@ struct BuyerGoalSections: View {
     /// The listing whose seller is being asked.
     let asking: String?
     let onOpen: (ItemPlace) -> Void
-    let onTalk: (_ listingId: String, _ talkId: String) -> Void
     let onReview: (ItemMatch) -> Void
     let onReviewProposal: (ItemProposal) -> Void
     let onAsk: (ItemMatch) -> Void
@@ -70,7 +69,7 @@ struct BuyerGoalSections: View {
 
     private func go(_ proposal: ItemProposal) {
         if let talk = proposal.talk, let listingId = proposal.listingId {
-            onTalk(listingId, talk.id)
+            onOpen(.talk(listingId: listingId, id: talk.id))
         } else {
             onReviewProposal(proposal)
         }

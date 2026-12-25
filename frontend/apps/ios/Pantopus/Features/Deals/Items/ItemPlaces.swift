@@ -37,6 +37,7 @@ struct ListingPartScreen: View {
     @State private var isKnown = DealItemsFlags.shared.isOn
 
     private var place: ItemPlace {
+        if case let .talk(id) = part { return .talk(listingId: listingId, id: id) }
         guard DealItemsFlags.shared.isOn else { return .listing(listingId) }
         return switch part {
         case let .offers(offer): .offers(listingId: listingId, offer: offer)
@@ -71,6 +72,8 @@ enum ItemPlace: Hashable {
     case questions(listingId: String, key: String?)
     /// A seller's list, at one offer where it is named.
     case offers(listingId: String, offer: String?)
+    /// A discussion. It opens for its two people whatever the switch says.
+    case talk(listingId: String, id: String)
     case person(id: String, name: String, topic: ChatInitialTopic?)
     case profile(String)
     case edit(String)
@@ -79,6 +82,8 @@ enum ItemPlace: Hashable {
 
 struct ItemPlaceView: View {
     let place: ItemPlace
+    /// What was just sent, over the discussion it began.
+    var says: String?
     let onBack: @MainActor () -> Void
     @State private var next: ItemPlace?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
@@ -104,6 +109,18 @@ struct ItemPlaceView: View {
             listing(ListingDetailViewModel(listingId: id))
         case let .questions(id, key):
             listing(ListingDetailViewModel(listingId: id), asks: .some(key))
+        case let .talk(listingId, id):
+            GigTalkPageView(
+                model: GigTalkModel(
+                    about: .listing(listingId), talkId: id, toast: says.map { ToastMessage(text: $0, kind: .success) }
+                ),
+                places: GigTalkPlaces(
+                    onBack: onBack,
+                    onOpenProfile: { next = .profile($0) },
+                    onOpenTask: { next = .listing(listingId) },
+                    onOpenBids: { _ in next = .offers(listingId: listingId, offer: nil) }
+                )
+            )
         case let .offers(listingId, offer):
             offers(listingId, opens: offer)
         case let .person(id, name, topic):

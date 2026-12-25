@@ -20,7 +20,7 @@ public final class ListingDetailViewModel {
     public private(set) var isSaved = false
     private var isSaveInFlight = false
 
-    private let listingId: String
+    let listingId: String
     private let api: APIClient
     private let currentUserId: @MainActor () -> String?
     private let checkout: CheckoutCoordinator
@@ -31,6 +31,8 @@ public final class ListingDetailViewModel {
     /// The viewer's own open (pending or countered) offer; the dock then
     /// shows it in place of "Make offer".
     public private(set) var myOffer: ListingOfferDTO?
+    /// What the viewer discusses about this item, and whether that can begin (`deal_items`).
+    private(set) var talks: ItemTalkList?
     private var checkoutReadFailed = false
     @ObservationIgnored private var reads = 0
     private var isCheckingOut = false
@@ -113,11 +115,24 @@ public final class ListingDetailViewModel {
                 }
             }
             rebuild()
+            await readTalks(read)
         } catch {
             guard !silently, read == reads else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load listing."
             state = .error(message: message)
         }
+    }
+
+    /// Without an answer the page is as it was: nothing can begin, and nothing says so.
+    private func readTalks(_ read: Int) async {
+        guard DealItemsFlags.shared.isOn, !isOwnedByMe, currentUserId() != nil, rawListing?.item != nil else {
+            talks = nil
+            return
+        }
+        let fresh: ItemTalkList? = try? await api.request(GigTalkEndpoints.list(on: .listing(listingId)))
+        guard read == reads else { return }
+        talks = fresh
+        rebuild()
     }
 
     /// The buyer's offer → `POST /api/listings/:id/offers`, the route whose offers the seller sees
@@ -258,7 +273,13 @@ extension ListingDetailViewModel {
 
     private func rebuild() {
         guard let listing = rawListing else { return }
-        state = .loaded(Self.project(listing, viewerUserId: currentUserId(), checkoutButton: checkoutButton, myOffer: myOffer))
+        state = .loaded(Self.project(
+            listing,
+            viewerUserId: currentUserId(),
+            checkoutButton: checkoutButton,
+            myOffer: myOffer,
+            talkStart: talks?.start
+        ))
     }
 
     public enum CheckoutFeedback {

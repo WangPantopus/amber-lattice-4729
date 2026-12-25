@@ -154,6 +154,7 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
 /// A discussion about an item in a list: with whom, the newest offer, whose turn.
 public struct ItemTalkItem: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
+    public let listingId: String?
     public let with: GigTalkPerson
     public let state: String
     /// `you`, `them` or nil.
@@ -169,6 +170,7 @@ public struct ItemTalkItem: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, with, state, line
+        case listingId = "listing_id"
         case waitingOn = "waiting_on"
         case statusLine = "status_line"
     }

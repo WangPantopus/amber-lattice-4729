@@ -18,6 +18,9 @@ final class ItemOffering {
 
     /// The form of a new one.
     var making: ItemOfferModel?
+    /// "Suggest terms first", and the discussion that is open.
+    var beginning: ItemTalkOfferModel?
+    var talk: OpenedTalk?
     /// Their own, as it was when its page opened.
     var own: ListingOfferDTO?
     /// The question asked over the listing itself: "Do you have it?".
@@ -25,6 +28,18 @@ final class ItemOffering {
     /// Why it couldn't be: about money, so it stays until it was read.
     var refused: String?
     @ObservationIgnored var next: Next?
+
+    /// `words`: what was just sent, where that opened it.
+    struct OpenedTalk: Hashable {
+        let id: String
+        var words: String?
+    }
+
+    func suggest(_ start: ItemTalkList.Start, listingId: String) {
+        beginning = ItemTalkOfferModel(
+            listingId: listingId, about: .first, form: start.form, heading: start.label, line: start.line, isBuyer: true
+        )
+    }
 
     func make(_ listing: ListingDTO, given: ItemTerms? = nil) {
         var known = listing.item?.said ?? [:]
@@ -47,6 +62,7 @@ final class ItemOffering {
 struct OffersOnItem: ViewModifier {
     @Bindable var offering: ItemOffering
     let listing: ListingDetailViewModel
+    let listingId: String
     let onMessage: () -> Void
     let onPay: () -> Void
     let onSaid: (String, ToastKind) -> Void
@@ -75,6 +91,25 @@ struct OffersOnItem: ViewModifier {
                     onClose: { offering.making = nil }
                 )
             }
+            .modifier(BeginsItemTalk(
+                beginning: $offering.beginning,
+                name: nil,
+                onBegan: { talkId, words in
+                    offering.talk = ItemOffering.OpenedTalk(id: talkId, words: words.text)
+                    Task { await listing.refresh() }
+                },
+                onStale: { words in
+                    onSaid(words, .error)
+                    Task { await listing.refresh() }
+                }
+            ))
+            .navigationDestination(item: $offering.talk) { talk in
+                ItemPlaceView(place: .talk(listingId: listingId, id: talk.id), says: talk.words) { offering.talk = nil }
+                    .readableColumn()
+                    .toolbar(.hidden, for: .navigationBar)
+                    .pushedPage(talk)
+            }
+            .onChange(of: offering.talk) { _, talk in if talk == nil { readAgain() } }
             .sheet(item: $offering.own, onDismiss: goOn) { opened in own(opened) }
             .alert(
                 offering.confirming?.title ?? "",

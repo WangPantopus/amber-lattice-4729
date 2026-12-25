@@ -227,28 +227,24 @@ struct DealPageView: View {
 
     @ViewBuilder
     private func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
+        if !item.talks.isEmpty {
+            DealOverline(text: "For discussion")
+            ForEach(item.talks) { talk in
+                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
+            }
+        }
         if page.isBuyers {
             BuyerGoalSections(
                 page: page,
                 item: item,
                 asking: model.askingAbout,
                 onOpen: { over = .item($0) },
-                onTalk: { listingId, _ in over = .item(.listing(listingId)) },
                 onReview: { offering = ItemOfferModel(reviewing: $0) },
                 onReviewProposal: { offering = ItemOfferModel(reviewing: $0, among: item.matches) },
                 onAsk: { match in Task { await model.ask(about: match) } }
             )
         } else {
             SellerGoalSections(page: page, item: item) { over = .item($0) }
-        }
-    }
-
-    /// The discussions this one instruction speaks in.
-    @ViewBuilder
-    private func talks(_ page: DealPageResponse) -> some View {
-        DealOverline(text: "For discussion")
-        ForEach(page.talks) { item in
-            GigTalkItemRow(item: item, namesTask: page.isHelpers) { over = .talk(gigId: item.gigId, id: item.id) }
         }
     }
 
@@ -355,6 +351,15 @@ private extension DealPageView {
     /// None of an item's sheets is open.
     var isItemClosed: Bool {
         finding == nil && selling == nil && offering == nil
+    }
+
+    /// The discussions this one instruction speaks in.
+    @ViewBuilder
+    func talks(_ page: DealPageResponse) -> some View {
+        DealOverline(text: "For discussion")
+        ForEach(page.talks) { item in
+            GigTalkItemRow(item: item, namesTask: page.isHelpers) { over = .talk(gigId: item.gigId, id: item.id) }
+        }
     }
 
     /// The person's own terms, what it promises, and what it did.

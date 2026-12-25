@@ -63,13 +63,15 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
     /// Then `ask_bar`, while the simpler Today is on for the person: the assistant describes its Ask bar and "Taken care
     /// of" in place of the four quick buttons. `idea`: one idea nearby as a card (`finding_things`); `order`:
-    /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`).
+    /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`); `item_deals`:
+    /// "Find it for me".
     public static var supportedCards: [String] {
         ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
             + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
             + (TakenCareOfFlags.isOnAnywhere ? ["ask_bar"] : [])
             + (FindingThingsFlags.isOnAnywhere ? ["idea", "order"] : [])
             + (DealAgentFlags.isOnAnywhere ? ["deals"] : [])
+            + (ItemDealsFlags.isOnAnywhere ? ["item_deals"] : [])
             + AIComposerDraft.cardNames
     }
 
