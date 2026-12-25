@@ -44,6 +44,12 @@ internal val OwnershipClaimDto.waitingLabel: String
         }
     }
 
+/** The line over a Home whose claim is in review (Place and Today). */
+internal val OwnershipClaimDto.reviewSentence: String
+    get() =
+        owner?.takeIf { openInfoRequest == null }?.let(WaitingRoomOwner::waitingSentence)
+            ?: "Your claim is in review. $waitingLabel."
+
 /** Claims in review for a Home the list doesn't show already. A private setup is not a verification receipt (web). */
 internal fun claimsInReview(
     claims: List<OwnershipClaimDto>,

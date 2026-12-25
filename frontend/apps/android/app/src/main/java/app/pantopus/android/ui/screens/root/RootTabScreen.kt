@@ -2993,6 +2993,7 @@ private fun NavHostController.openPlaceVerify(
         PlaceVerifyMethod.DOCUMENT -> navigate(ChildRoutes.verifyResidency(homeId))
         PlaceVerifyMethod.MAIL -> navigate(ChildRoutes.postcardVerification(homeId))
         PlaceVerifyMethod.LANDLORD -> navigate(ChildRoutes.verifyLandlord(homeId))
+        PlaceVerifyMethod.OWNER -> navigate(ChildRoutes.claimOwnership(homeId))
         PlaceVerifyMethod.PHONE, PlaceVerifyMethod.LOCATION, PlaceVerifyMethod.ID, PlaceVerifyMethod.PRIVATE_ADDRESS ->
             navigate(ChildRoutes.placeVerifyStatus(homeId, method.slug, address))
     }

@@ -97,6 +97,9 @@ enum class PlaceVerifyMethod(val slug: String, val icon: PantopusIcon, val label
     /** Confirming a home without documents: Stripe's photo of an ID and a selfie (`home_verify_v2`). */
     ID("id", PantopusIcon.IdCard, "Use my ID", "A photo of your ID and a selfie. Your ID needs to show this address."),
 
+    /** Someone who says they own the home: the claim, which starts with their ID. Never one of the resident's ways. */
+    OWNER("owner", PantopusIcon.IdCard, "Confirm with your ID", ""),
+
     /** Not a way to verify: the words for someone who keeps their address out of records checks. */
     PRIVATE_ADDRESS("private-address", PantopusIcon.EyeOff, "I need to keep my address private", ""),
     ;

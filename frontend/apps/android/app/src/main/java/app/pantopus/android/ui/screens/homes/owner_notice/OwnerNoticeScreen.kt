@@ -63,8 +63,9 @@ fun OwnerNoticeScreen(
         OwnerNoticeStage.WAITING -> WaitingPage(state, onClose, viewModel::openReasons)
         OwnerNoticeStage.REASONS -> ReasonsPage(state, viewModel)
         OwnerNoticeStage.THANKS -> WordsPage("Thank you. We stopped it, and a person at Pantopus will look.", "ownerNotice.thanks", onClose)
-        OwnerNoticeStage.STOPPED -> WordsPage("We stopped it, and a person at Pantopus will look.", "ownerNotice.stopped", onClose)
-        OwnerNoticeStage.CLOSED -> WordsPage("This is closed. There's nothing you need to do.", "ownerNotice.closed", onClose)
+        OwnerNoticeStage.STOPPED -> WordsPage("A person at Pantopus is looking at this.", "ownerNotice.stopped", onClose)
+        OwnerNoticeStage.CLOSED -> WordsPage("This is settled. There's nothing for you to do.", "ownerNotice.closed", onClose)
+        OwnerNoticeStage.GONE -> WordsPage("This notice isn't available any more.", "ownerNotice.gone", onClose)
         OwnerNoticeStage.ERROR ->
             FastCheckPage(
                 TITLE,

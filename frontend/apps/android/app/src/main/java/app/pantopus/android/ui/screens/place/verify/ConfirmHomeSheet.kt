@@ -20,8 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.homes.HomeOwnerCheck
 import app.pantopus.android.data.api.models.homes.HomeVerifyOptions
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.screens.place.PlacePresentation
 import app.pantopus.android.ui.screens.place.components.PlaceChevron
 import app.pantopus.android.ui.screens.place.components.PlaceTileTone
 import app.pantopus.android.ui.screens.place.components.placeCard
@@ -146,6 +148,17 @@ internal fun ConfirmHomeSheetContent(
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
+        options.owner?.let(::ownerRow)?.let { row ->
+            Spacer(modifier = Modifier.height(10.dp))
+            VerifyOverline("If you own this home")
+            Column(modifier = Modifier.fillMaxWidth().placeCard()) {
+                val open = { if (row.starts || onOpenDocumentStatus == null) onStart(PlaceVerifyMethod.OWNER) else onOpenDocumentStatus() }
+                Box(modifier = Modifier.clickable(role = Role.Button, onClick = open).testTag("place.verifySheet.owner")) {
+                    VerifyRow(row.icon, row.label, row.sub, row.tone, trailing = { PlaceChevron() }, subLineHeight = 17.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
         Text(
             PlaceVerifyMethod.PRIVATE_ADDRESS.label,
             fontSize = 14.sp,
@@ -164,6 +177,49 @@ internal fun ConfirmHomeSheetContent(
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
+
+/** The owner's row: "Confirm with your ID" ([starts]), or where the claim stands. */
+private data class OwnerRow(
+    val icon: PantopusIcon,
+    val label: String,
+    val sub: String,
+    val tone: PlaceTileTone,
+    val starts: Boolean = false,
+)
+
+/** Null for an owner who is confirmed, whose ID can't be checked here, or in a state this build doesn't know. */
+private fun ownerRow(owner: HomeOwnerCheck): OwnerRow? =
+    when (owner.state) {
+        "can_start", "id_needed" ->
+            OwnerRow(
+                PantopusIcon.IdCard,
+                "Confirm with your ID",
+                "No deed needed. We compare the name on your ID with the county's owner of record.",
+                PlaceTileTone.HOME,
+                starts = true,
+            ).takeIf { owner.idCheckAvailable }
+        "id_processing", "checking_title" ->
+            OwnerRow(PantopusIcon.Hourglass, "Checking your ID", "This usually takes under a minute.", PlaceTileTone.MUTED)
+        "waiting" ->
+            OwnerRow(
+                PantopusIcon.BadgeCheck,
+                "You're confirmed as the owner of record",
+                PlacePresentation.fmtMonthDay(owner.opensAt)?.let { "Your owner tools open on $it." }.orEmpty(),
+                PlaceTileTone.HOME,
+            )
+        "person_review" ->
+            OwnerRow(
+                PantopusIcon.Hourglass,
+                "Your ownership claim",
+                if (owner.needsDocument) {
+                    "Add a document and a person will review it."
+                } else {
+                    "A person at Pantopus is looking at this. We'll tell you when it's done."
+                },
+                PlaceTileTone.MUTED,
+            )
+        else -> null
+    }
 
 @Composable
 private fun ConfirmWayRows(

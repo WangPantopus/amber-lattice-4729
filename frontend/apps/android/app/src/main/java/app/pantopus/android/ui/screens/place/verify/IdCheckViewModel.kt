@@ -62,10 +62,17 @@ class IdCheckViewModel
             )
         val state: StateFlow<IdCheckUiState> = _state.asStateFlow()
 
-        /** Stripe's page was opened from here. Kept past the system ending the app while the person is on that page. */
-        private var opened: Boolean
-            get() = savedStateHandle.get<Boolean>(KEY_OPENED) == true
-            set(value) = savedStateHandle.set(KEY_OPENED, value)
+        /**
+         * The person went to Stripe and this page owes them the answer. The page's own flag outlives the system ending the
+         * app; the phone's note outlives leaving this page while Stripe checks.
+         */
+        private val opened: Boolean
+            get() = savedStateHandle.get<Boolean>(KEY_OPENED) == true || repository.awaitsIdAnswer(homeId)
+
+        private fun noteOpened() {
+            savedStateHandle[KEY_OPENED] = true
+            repository.noteIdAnswerAwaited(homeId, awaited = true)
+        }
 
         private var reading: Job? = null
 
@@ -94,7 +101,7 @@ class IdCheckViewModel
                     is NetworkResult.Success -> {
                         val url = result.data.verificationUrl
                         if (url != null && ExternalLinks.isIdentityPage(url)) {
-                            opened = true
+                            noteOpened()
                             _state.update { it.copy(opening = false, openUrl = url) }
                         } else {
                             _state.update { it.copy(opening = false) }
@@ -103,7 +110,7 @@ class IdCheckViewModel
                     }
                     is NetworkResult.Failure ->
                         if (codeOf(result.error) == PROCESSING_CODE) {
-                            opened = true
+                            noteOpened()
                             _state.update { it.copy(opening = false) }
                             read()
                         } else {
@@ -142,7 +149,7 @@ class IdCheckViewModel
                 is NetworkResult.Success ->
                     when (result.data.state) {
                         STATE_PROCESSING -> {
-                            opened = true
+                            if (!opened) noteOpened()
                             _state.update { it.copy(stage = IdCheckStage.CHECKING, slow = false, error = null) }
                             return true
                         }
@@ -158,7 +165,9 @@ class IdCheckViewModel
 
         private suspend fun finish(stage: IdCheckStage) {
             val options = if (stage == IdCheckStage.INTRO) _state.value.options else repository.refresh(homeId)
-            opened = false
+            repository.noteIdAnswerAwaited(homeId, awaited = false)
+            // A final answer stays this page's: the system ending the app on it doesn't bring the ask back.
+            if (stage == IdCheckStage.INTRO || stage == IdCheckStage.TRY_AGAIN) savedStateHandle[KEY_OPENED] = false
             _state.update { it.copy(stage = stage, slow = false, error = null, options = options) }
         }
 

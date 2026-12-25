@@ -77,7 +77,7 @@ import app.pantopus.android.ui.guidance.guidanceAnchor
 import app.pantopus.android.ui.screens.ballot.BallotGovernmentsSheet
 import app.pantopus.android.ui.screens.ballot.BallotPlacement
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
-import app.pantopus.android.ui.screens.homes.waitingLabel
+import app.pantopus.android.ui.screens.homes.reviewSentence
 import app.pantopus.android.ui.screens.place.components.JustMovedCard
 import app.pantopus.android.ui.screens.place.components.LocalPlaceFlatRows
 import app.pantopus.android.ui.screens.place.components.PlaceChip
@@ -475,7 +475,7 @@ internal fun PlaceDashboardContent(
                         onTap = onOpenClaimStatus,
                         modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).testTag("place.claimBanner"),
                         icon = PantopusIcon.Clock,
-                        message = "Your claim is in review. ${claim.waitingLabel}.",
+                        message = claim.reviewSentence,
                         action = "Check claim status",
                     )
                 }

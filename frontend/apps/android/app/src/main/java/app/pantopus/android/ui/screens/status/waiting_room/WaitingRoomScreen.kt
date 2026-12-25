@@ -841,21 +841,23 @@ private fun StickyDock(
                     )
                 }
             }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clickable { onSecondary(content.secondaryCta) }
-                        .testTag("waitingRoomSecondaryCta"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = content.secondaryCta.label,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PantopusColors.appTextSecondary,
-                )
+            if (content.owner?.onlyWayBack != true) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clickable { onSecondary(content.secondaryCta) }
+                            .testTag("waitingRoomSecondaryCta"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = content.secondaryCta.label,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.appTextSecondary,
+                    )
+                }
             }
         }
     }

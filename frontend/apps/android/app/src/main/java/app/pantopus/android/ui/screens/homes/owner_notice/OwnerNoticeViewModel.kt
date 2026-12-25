@@ -44,11 +44,14 @@ enum class OwnerNoticeStage {
     /** This person's objection was taken, now. */
     THANKS,
 
-    /** Someone at the home objected before this visit. */
+    /** The wait was stopped before this visit. The page never says that someone objected: at a small home that says who. */
     STOPPED,
 
-    /** Nothing is waiting any more, or this isn't for this person. */
+    /** Nothing is waiting any more. */
     CLOSED,
+
+    /** This isn't for this person, or isn't there any more. */
+    GONE,
 
     /** The notice couldn't be read. */
     ERROR,
@@ -109,7 +112,7 @@ class OwnerNoticeViewModel
                         }
                     is NetworkResult.Failure ->
                         _state.update {
-                            it.copy(stage = if (result.error is NetworkError.NotFound) OwnerNoticeStage.CLOSED else OwnerNoticeStage.ERROR)
+                            it.copy(stage = if (result.error is NetworkError.NotFound) OwnerNoticeStage.GONE else OwnerNoticeStage.ERROR)
                         }
                 }
             }
@@ -136,7 +139,7 @@ class OwnerNoticeViewModel
                     is NetworkResult.Success -> _state.update { it.copy(sending = false, stage = OwnerNoticeStage.THANKS, note = "") }
                     is NetworkResult.Failure ->
                         if (result.error is NetworkError.NotFound) {
-                            _state.update { it.copy(sending = false, stage = OwnerNoticeStage.CLOSED) }
+                            _state.update { it.copy(sending = false, stage = OwnerNoticeStage.GONE) }
                         } else {
                             _state.update { it.copy(sending = false, error = "That didn't go through. Try again.") }
                         }

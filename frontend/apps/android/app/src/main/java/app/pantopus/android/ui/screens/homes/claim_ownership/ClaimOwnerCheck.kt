@@ -44,9 +44,14 @@ internal class ClaimOwnerCheck(
     var claimId: String? = null
         private set
 
+    /** The server answered `version: 2`: the wizard says nothing about other people's claims or ownership here. */
+    var confirmsWithoutDocuments: Boolean = false
+        private set
+
     /** Null for today's start: the switch is off, or the ID check can't run here. */
     suspend fun read(): Start? {
         val options = fastVerify?.refresh(homeId)?.takeIf { it.confirmsWithoutDocuments } ?: return null
+        confirmsWithoutDocuments = true
         // No owner role or claim here yet: the start is offered, and the server says if the check can't run.
         val owner = options.owner ?: return Start.OFFERED
         claimId = owner.claimId

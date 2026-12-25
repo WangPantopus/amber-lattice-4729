@@ -154,6 +154,7 @@ class WaitingRoomViewModel
 
         /** The owner's check by ID and the county record, as last read; null with its switch off (VERIFY2). */
         private var owner: HomeOwnerCheck? = null
+        private var ownerClaim: WaitingRoomOwnerClaim? = null
         private var ownerPoll: Job? = null
 
         fun consumeNavEvent() {
@@ -173,11 +174,13 @@ class WaitingRoomViewModel
             viewModelScope.launch { load() }
         }
 
-        private suspend fun load() {
+        /** [quietly]: a read behind the room that fails leaves what is on screen. */
+        private suspend fun load(quietly: Boolean = false) {
             when (val result = homesRepo.myOwnershipClaims()) {
                 is NetworkResult.Success -> applyClaims(result.data.claims.firstOrNull { it.homeId == homeId })
                 is NetworkResult.Failure -> {
                     Timber.tag(TAG).w("waitingRoom.load failed: %s", result.error.message)
+                    if (quietly) return
                     _leavesToMyHomes.value = false
                     _phase.value = WaitingRoomPhase.Notice(WaitingRoomNotice.LoadFailed)
                 }
@@ -188,7 +191,9 @@ class WaitingRoomViewModel
         fun onResumed() {
             val claim = claimId
             if (owner != null) {
-                // The owner's room reads the check from Stripe each time it loads.
+                // The owner's room reads the check from Stripe each time it loads. Back from Stripe's page it says so at
+                // once, instead of asking for the ID again while it reads.
+                if (identityCheckOpened) showOwner(HomeOwnerCheck(state = "id_processing", idCheckAvailable = true), checkAgain = false)
                 identityCheckOpened = false
                 refresh()
             } else if (identityCheckOpened && claim != null) {
@@ -351,33 +356,46 @@ class WaitingRoomViewModel
             owner = check
             if (check == null) return null
             val approval = read?.approval ?: claim.approval
-            val content =
-                WaitingRoomOwner.content(
-                    check,
-                    WaitingRoomOwnerClaim(
-                        address = home.address,
-                        claimRef = ref,
-                        hasEvidence = approval?.let { it.proof != "missing" } ?: (claim.hasEvidence == true),
-                        photoUnreadable = approval?.identity == "requires_input",
-                        opensOn = PlacePresentation.fmtMonthDay(check.opensAt),
-                        mailAvailable = !home.addressVerified && verificationOptions()?.mailAvailable == true,
-                        canOpenHome = canOpenHome,
-                    ),
+            val shown =
+                WaitingRoomOwnerClaim(
+                    address = home.address,
+                    claimRef = ref,
+                    hasEvidence = approval?.let { it.proof != "missing" } ?: (claim.hasEvidence == true),
+                    photoUnreadable = approval?.identity == "requires_input",
+                    opensOn = PlacePresentation.fmtMonthDay(check.opensAt),
+                    mailAvailable = !home.addressVerified && verificationOptions()?.mailAvailable == true,
+                    canOpenHome = canOpenHome,
                 )
+            ownerClaim = shown
+            // What an earlier tap was refused for doesn't belong under what is read now.
+            _approvalNotice.value = null
             if (check.state in WaitingRoomOwner.CHECKING) followOwnerCheck()
-            return content
+            return WaitingRoomOwner.content(check, shown)
         }
 
-        /** Reads the room again every 3 s for up to 30 s while Stripe or the county record is still being checked. */
+        /** Shows [check] over what is already known of the claim, without a read. */
+        private fun showOwner(
+            check: HomeOwnerCheck,
+            checkAgain: Boolean,
+        ) {
+            val shown = ownerClaim?.copy(checkAgain = checkAgain) ?: return
+            WaitingRoomOwner.content(check, shown)?.let { _content.value = it }
+        }
+
+        /**
+         * Reads the room again every 3 s for up to 30 s while Stripe or the county record is still being checked, then
+         * leaves the next read to the person ("Check again").
+         */
         private fun followOwnerCheck() {
             if (ownerPoll?.isActive == true) return
             ownerPoll =
                 viewModelScope.launch {
                     repeat(OWNER_POLL_ROUNDS) {
                         delay(OWNER_POLL_MS)
-                        load()
+                        load(quietly = true)
                         if (owner?.state !in WaitingRoomOwner.CHECKING) return@launch
                     }
+                    owner?.let { showOwner(it, checkAgain = true) }
                 }
         }
 
@@ -526,6 +544,11 @@ class WaitingRoomViewModel
             when (cta.actionKey) {
                 "view_claim" -> claimId?.let { _navEvent.value = WaitingRoomNav.ViewClaim(it) }
                 WaitingRoomOwner.CONFIRM_ID -> confirmIdentity()
+                WaitingRoomOwner.CHECK_AGAIN -> {
+                    owner?.let { showOwner(it, checkAgain = false) }
+                    refresh()
+                }
+                "back_to_home", "my_homes" -> handleSecondary(cta)
                 WaitingRoomOwner.ADD_DOCUMENT -> claimId?.let { _navEvent.value = WaitingRoomNav.UpdateEvidence(homeId, it) }
                 // A18.2 approved frame's primary CTA ("Open your home").
                 "open_home" -> _navEvent.value = WaitingRoomNav.BackToHome(homeId)

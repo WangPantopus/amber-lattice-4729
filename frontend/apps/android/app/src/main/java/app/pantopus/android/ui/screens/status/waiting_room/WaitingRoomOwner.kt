@@ -48,6 +48,8 @@ data class WaitingRoomOwnerFrame(
     val alert: String? = null,
     /** What Stripe and the records service are sent. */
     val consent: String? = null,
+    /** Nothing to do but wait: the dock has the way back and no second button. */
+    val onlyWayBack: Boolean = false,
 )
 
 /** One line of the card: done, or still to come. */
@@ -69,6 +71,8 @@ internal data class WaitingRoomOwnerClaim(
     val opensOn: String?,
     val mailAvailable: Boolean,
     val canOpenHome: Boolean,
+    /** The room stopped asking by itself while the server was still checking: "Check again" asks once more. */
+    val checkAgain: Boolean = false,
 )
 
 /** The room's words for one state of the owner's check. */
@@ -77,7 +81,7 @@ private data class OwnerWords(
     val headline: String,
     val body: String,
     val frame: WaitingRoomOwnerFrame = WaitingRoomOwnerFrame(),
-    /** The dock's button; null keeps "View claim". */
+    /** The dock's button; null leaves only the way back. */
     val action: StatusCta? = null,
     /** "Upload documents" under "Manage this claim" (a document is another way, or helps the review). */
     val offersDocument: Boolean = false,
@@ -86,6 +90,9 @@ private data class OwnerWords(
 internal object WaitingRoomOwner {
     const val CONFIRM_ID = "confirm_with_id"
     const val ADD_DOCUMENT = "add_document"
+    const val CHECK_AGAIN = "check_again"
+
+    private const val TITLE = "Your ownership claim"
 
     /** The states the server moves on from by itself, in seconds. */
     val CHECKING = setOf("id_processing", "checking_title")
@@ -99,13 +106,18 @@ internal object WaitingRoomOwner {
      */
     fun summary(owner: HomeOwnerCheck): String? =
         when (owner.state) {
-            "can_start", "id_needed" -> "Confirm with your ID".takeIf { owner.idCheckAvailable }
-            "id_processing" -> "Checking your ID"
-            "checking_title" -> "Checking the county record"
-            "waiting" -> PlacePresentation.fmtMonthDay(owner.opensAt)?.let { "Owner tools open $it" }
-            "person_review" -> if (owner.needsDocument) "Document needed" else "A person at Pantopus is looking at this"
+            "can_start", "id_needed" -> "ID needed".takeIf { owner.idCheckAvailable }
+            "id_processing", "checking_title" -> "Checking your ID"
+            "waiting" -> PlacePresentation.fmtMonthDay(owner.opensAt)?.let { "Opens $it" }
+            "person_review" -> if (owner.needsDocument) "Document needed" else "With a person at Pantopus"
             else -> null
         }
+
+    /** The line over a Home while the seven days run; null in every other state, which waits "in review". */
+    fun waitingSentence(owner: HomeOwnerCheck): String? {
+        val opens = PlacePresentation.fmtMonthDay(owner.opensAt)?.takeIf { owner.state == "waiting" } ?: return null
+        return "You're confirmed as the owner of record. Your owner tools open on $opens."
+    }
 
     /** The room for [owner]; null for a state this build doesn't know (or a check that can't start): today's room. */
     fun content(
@@ -115,6 +127,7 @@ internal object WaitingRoomOwner {
         val words = words(owner, claim) ?: return null
         val base = WaitingRoomContent.active(address = claim.address, claimRef = claim.claimRef, canOpenHome = claim.canOpenHome)
         return base.copy(
+            title = TITLE,
             halo = words.halo,
             headline = words.headline,
             subcopy = words.body,
@@ -130,8 +143,9 @@ internal object WaitingRoomOwner {
                         else -> action
                     }
                 },
-            primaryCta = words.action ?: base.primaryCta,
-            owner = words.frame,
+            // Nothing here waits on the person: the way back is the one button. "View claim" speaks of documents.
+            primaryCta = words.action ?: base.secondaryCta,
+            owner = words.frame.copy(onlyWayBack = words.action == null),
         )
     }
 
@@ -141,8 +155,8 @@ internal object WaitingRoomOwner {
     ): OwnerWords? =
         when (owner.state) {
             "can_start", "id_needed" -> if (owner.idCheckAvailable) confirmWithId(claim) else null
-            "id_processing" -> checking("Checking your ID", idConfirmed = false)
-            "checking_title" -> checking("Checking the county record", idConfirmed = true)
+            "id_processing" -> checking("Checking your ID", idConfirmed = false, claim.checkAgain)
+            "checking_title" -> checking("Checking the county record", idConfirmed = true, claim.checkAgain)
             "waiting" -> waiting(claim)
             // No match, or the record couldn't be asked: a person can't decide before a document is in.
             "person_review" -> if (owner.needsDocument) noMatch() else withPerson()
@@ -168,11 +182,13 @@ internal object WaitingRoomOwner {
     private fun checking(
         headline: String,
         idConfirmed: Boolean,
+        checkAgain: Boolean,
     ) = OwnerWords(
-        halo = StatusHalo(tone = HaloCircleTone.Info, icon = PantopusIcon.Hourglass, isPulsing = true),
+        halo = StatusHalo(tone = HaloCircleTone.Info, icon = PantopusIcon.Hourglass, isPulsing = !checkAgain),
         headline = headline,
         body = "This usually takes under a minute.",
         frame = WaitingRoomOwnerFrame(checks = if (idConfirmed) listOf(ID_CONFIRMED) else emptyList()),
+        action = StatusCta(label = "Check again", actionKey = CHECK_AGAIN, icon = PantopusIcon.RefreshCw).takeIf { checkAgain },
     )
 
     private fun waiting(claim: WaitingRoomOwnerClaim): OwnerWords {

@@ -167,6 +167,25 @@ class HomeFastVerifyRepository
         suspend fun idCheck(homeId: String): NetworkResult<IdCheckResponse> =
             safeApiCall(surfaceForbiddenBody = true) { api.idCheck(homeId) }
 
+        /**
+         * The person went to Stripe for [homeId] and hasn't seen the answer yet: kept on the phone for a day, so leaving
+         * while Stripe checks doesn't lose what it said.
+         */
+        fun awaitsIdAnswer(homeId: String): Boolean {
+            val since = idNote(homeId)?.let { prefs.getLong(it, 0L) } ?: 0L
+            return since > 0L && System.currentTimeMillis() - since in 0L..ID_ANSWER_MS
+        }
+
+        fun noteIdAnswerAwaited(
+            homeId: String,
+            awaited: Boolean,
+        ) {
+            val note = idNote(homeId) ?: return
+            prefs.edit().apply { if (awaited) putLong(note, System.currentTimeMillis()) else remove(note) }.apply()
+        }
+
+        private fun idNote(homeId: String): String? = account()?.let { "$ID_ANSWER.$it.${homeId.lowercase()}" }
+
         /** What the people at [homeId] are told about the owner's claim [claimId]; 404 for anyone else (VERIFY2 3.5). */
         suspend fun ownerNotice(
             homeId: String,
@@ -207,6 +226,8 @@ class HomeFastVerifyRepository
             const val PREFS = "home_fast_verify"
             const val SHORT_ADD = "short_add_home"
             const val NIGHT_READING = "night_reading"
+            const val ID_ANSWER = "id_answer"
+            const val ID_ANSWER_MS = 24 * 60 * 60 * 1000L
             const val SALE_STILL_HERE = "still_here"
             const val SALE_MOVED_OUT = "moved_out"
         }
