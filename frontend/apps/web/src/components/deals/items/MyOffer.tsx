@@ -1,0 +1,125 @@
+'use client';
+
+// A buyer's own offer on an item, wherever it stands (drawing 32A; contract 07, sections 3.4 and 5): waiting, answered with
+// another price, corrected under it by the seller, or accepted. Only its buyer ever sees this.
+
+import { useState } from 'react';
+import { dealItems, listings } from '@pantopus/api';
+import DecisionSheet from '@/components/decision/DecisionSheet';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { askFirst } from '@/components/takenCareOf/useSettling';
+import { toast } from '@/components/ui/toast-store';
+import ClockNote from '../ClockNote';
+import { Caption, InfoCard, Lines, Note, SheetButtons, dollarsOf } from '../parts';
+import { momentText } from '../times';
+import { useHeld } from '../useHeld';
+import { NOT_CONFIRMED, OFFLINE_NOT_SENT, isRefusal, reasonOf } from '../words';
+
+const RED = 'border-red-300 text-red-600';
+/** Paid, or on its way: there is nothing to pay any more. */
+const PAID: Record<string, string> = { authorized: 'Your card is held. It’s charged only when you confirm that you have it.', paid: 'Paid.', processing: 'Your payment is going through.', refund_pending: 'Your payment is being given back.', refunded: 'Your payment was given back.' };
+export const wholeCents = (amount: number | null | undefined) => Math.round(Number(amount ?? 0) * 100);
+
+/** Over the listing: it changed under their offer, and only they can say what now; or the seller said yes. */
+export function LookAgainCard({ offer, onPress }: { offer: dealItems.SeenOffer; onPress: () => void }) {
+  // Accepted: the listing itself is off the shelf now, and this is where the buyer goes on.
+  if (!offer.view?.outdated && offer.status === 'accepted') return <div className="mb-6"><InfoCard tone="good" title={offer.view?.total_cents ? `You agreed on ${dollarsOf(offer.view.total_cents)}` : 'The seller said yes'} line="See the day, the hour and what comes next." onPress={onPress} testId="myOffer.agreed" /></div>;
+  if (!offer.view?.outdated) return null;
+  return <div className="mb-6"><InfoCard tone="warn" title="Look at your offer again" line={`${offer.view.outdated.line} ${offer.view.outdated.changes.map((one) => one.line).join('. ')}.`} onPress={onPress} testId="myOffer.lookAgain" /></div>;
+}
+
+export default function MyOffer({ listingId, title, offer, zone, sellerId, open, onClose, onChanged }: {
+  listingId: string; title: string; offer: dealItems.SeenOffer; zone: string | null; /** To write to them. */ sellerId: string | null; open: boolean; onClose: () => void;
+  /** Read again: what it says now decides. */
+  onChanged: () => Promise<void>;
+}) {
+  const offline = !useOnlineStatus().isOnline;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { view, status } = offer;
+  const held = useHeld(`${status}:${offer.updated_at}:${view?.outdated ? 1 : 0}`);
+  const outdated = view?.outdated ?? null;
+  const accepted = status === 'accepted';
+  const countered = status === 'countered';
+  const price = view?.total_cents ? dollarsOf(view.total_cents) : null;
+  const counter = countered ? dollarsOf(wholeCents(offer.counter_amount)) : null;
+
+  const act = async (what: string, send: () => Promise<unknown>, said: string, { close = true, went }: { close?: boolean; /** Whether it did, when only its answer got lost. */ went: (now: dealItems.SeenOffer | null) => boolean }) => {
+    if (busy || held) return;
+    setBusy(what); setProblem(null);
+    try {
+      await send();
+      toast.success(said);
+      if (close) onClose();
+    } catch (error) {
+      const now = isRefusal(error) ? null : await dealItems.getSeenOffers(listingId).then((list) => list.offers.find((one) => one.id === offer.id) ?? null, () => undefined);
+      if (now !== undefined && !isRefusal(error) && went(now)) { toast.success(said); if (close) onClose(); } else setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
+    } finally {
+      await onChanged().catch(() => { /* the page says so itself */ });
+      setBusy(null);
+    }
+  };
+  const keep = () => act('keep', () => dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: true }), 'Your offer stays as it is.', { went: (now) => !!now && !now.view?.outdated });
+  const back = async () => {
+    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : 'Take your offer back?', description: accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), 'Taken back.', { went: (now) => !!now && !['pending', 'countered', 'accepted'].includes(now.status) });
+  };
+  const agree = () => act('agree', () => listings.acceptOffer(listingId, offer.id), `You agreed on ${counter}.`, { close: false, went: (now) => now?.status === 'accepted' });
+  const confirm = offer.checkout?.confirm ?? null;
+  const finish = async () => {
+    if (!(await askFirst(confirm ? { title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no } : { title: 'Do you have it?', description: 'This ends the sale.', confirmLabel: 'I have it', cancelLabel: 'Not yet' }))) return;
+    await act('finish', () => listings.completeTransaction(listingId, offer.id, confirm ? { totalCents: confirm.total_cents } : {}), confirm ? `Paid ${dollarsOf(confirm.total_cents)}. It’s yours.` : 'Done. It’s yours.', { went: (now) => now?.status === 'completed' });
+  };
+  const heading = outdated ? 'Look at your offer again' : accepted ? (price ? `You agreed on ${price}` : 'It’s yours if you want it') : countered ? `They ask for ${counter}` : 'Waiting for the seller';
+  const off = busy !== null || offline || held;
+  const chat = sellerId ? `/app/chat/conversation/${encodeURIComponent(sellerId)}` : null;
+  const until = accepted && offer.accepted_until ? momentText(new Date(offer.accepted_until), zone).replace(' · ', ' at ') : null;
+  return (
+    <DecisionSheet onClose={onClose} opened={!open ? null : {
+      kind: 'other', name: `my-offer:${status}:${outdated ? 'again' : 'now'}`, body: (id) => (
+        <div className="space-y-3.5" data-testid="myOffer" data-status={status}>
+          <div>
+            <p className="break-words pr-10 text-[14px] font-semibold text-app-text-secondary">{title}</p>
+            <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{heading}</h2>
+          </div>
+          {outdated ? (
+            <>
+              <InfoCard tone="warn" title={outdated.line} />
+              <Caption>What changed</Caption>
+              <ul className="space-y-2" data-testid="myOffer.changes">{outdated.changes.map((one) => <li key={one.key} className="break-words rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[15px] font-semibold leading-5 text-app-warning">{one.line}</li>)}</ul>
+            </>
+          ) : null}
+          {countered ? <InfoCard title={`The seller asks for ${counter}, all in.`} line={[offer.counter_message ? `“${offer.counter_message}”` : null, view?.terms?.delivery_cents ? `The delivery in it stays ${dollarsOf(view.terms.delivery_cents)}.` : null].filter(Boolean).join(' ') || undefined} testId="myOffer.counter" /> : null}
+          <Caption>Your offer</Caption>
+          <Lines rows={view?.rows ?? [{ label: 'Payment total', value: price ?? 'Free' }]} testId="myOffer.rows" />
+          <ClockNote zone={zone} where="where it is" />
+          {offer.message ? <blockquote className="whitespace-pre-line break-words rounded-xl bg-app-surface-sunken p-3.5 text-[15px] leading-6 text-app-text dark:bg-app-surface-raised">{offer.message}</blockquote> : null}
+          {accepted && !outdated ? (
+            <>
+              {until ? <Note testId="myOffer.until">It’s held for you until {until}.</Note> : null}
+              {price ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
+            </>
+          ) : null}
+          {outdated ? <Note>{accepted ? 'You can’t pay until you say so. Take it back, and the item is on sale again.' : 'Keep it, and it stays as it is. Take it back, and it’s gone; you can make a new one.'}</Note> : null}
+          <SheetButtons>
+            {problem ? <InfoCard tone="warn" title={problem} status testId="myOffer.problem" /> : null}
+            {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+            {outdated ? <button type="button" onClick={() => { void keep(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.keep">{busy === 'keep' ? 'Saving…' : 'Keep my offer'}</button>
+              : countered ? <button type="button" onClick={() => { void agree(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.agree">{busy === 'agree' ? 'Saving…' : `Agree to ${counter}`}</button>
+                : accepted ? (
+                  <>
+                    {confirm ? <button type="button" onClick={() => { void finish(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : confirm.yes}</button> : null}
+                    {chat ? <Link href={chat} className={confirm ? `w-full ${QUIET_BUTTON}` : `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.chat">Message the seller</Link> : null}
+                    {confirm ? null : <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>}
+                  </>
+                ) : null}
+            {outdated || !accepted ? <button type="button" onClick={() => { void back(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.back">{busy === 'back' ? 'Saving…' : countered && !outdated ? `Say no to ${counter}` : 'Take it back'}</button> : null}
+            <button type="button" onClick={onClose} disabled={busy !== null} className={`w-full justify-center ${TEXT_BUTTON}`}>Close</button>
+          </SheetButtons>
+        </div>
+      ),
+    }} />
+  );
+}

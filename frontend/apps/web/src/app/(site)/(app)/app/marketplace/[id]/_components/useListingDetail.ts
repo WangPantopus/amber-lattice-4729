@@ -140,11 +140,15 @@ export function useListingDetail() {
     setLoading(false);
   }, [fetchUser, fetchListing, fetchExistingOffer]);
 
+  /** The listing and this person's offer on it, read again; what is open stays open. */
+  const refreshOffer = useCallback(async () => {
+    await Promise.all([fetchListing(), user?.id ? fetchExistingOffer(user.id) : null]);
+  }, [fetchListing, fetchExistingOffer, user?.id]);
+
   const handleOfferSent = useCallback(async () => {
     setShowOfferModal(false);
-    await fetchListing();
-    if (user?.id) await fetchExistingOffer(user.id);
-  }, [fetchListing, fetchExistingOffer, user?.id]);
+    await refreshOffer();
+  }, [refreshOffer]);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -386,6 +390,7 @@ export function useListingDetail() {
     existingOffer,
     openOfferCount,
     handleOfferSent,
+    refreshOffer,
 
     // Actions
     handleSave,

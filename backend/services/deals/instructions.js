@@ -72,8 +72,9 @@ async function understood(user, { role, subject, given, draft = null, raw = null
     const gig = await gigFor(user.id, subject?.id);
     return { ...terms.forPoster(gig, given, now, { negotiation, live }), gig };
   }
-  const [home, adult] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks')]);
-  return { ...terms.forHelper(home, given, now, { adult, negotiation, live, raw }), home };
+  const accept = require('./accept');
+  const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
+  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, paid, live, raw }), home };
 }
 
 // The database keeps an object's fields in its own order, so a window is compared by what it says.
@@ -172,7 +173,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, repeat = n
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
     ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
@@ -200,7 +201,8 @@ async function readAgain(user, { role, subject, given }, now) {
   const live = await learn().use.liveFor(user);
   const { value, error } = schemaFor(role, live).validate(given, { stripUnknown: true });
   if (error) throw new Error(`Terms of a repeating deal can't be read: ${error.message}`);
-  return understood(user, { role, subject, given: value, raw: { categories: null, loading: null, ...given }, live }, now);
+  // "Repeating a search gives no authority to commit": a permission to say yes is for one search, given for it.
+  return understood(user, { role, subject, given: { ...value, auto: null }, raw: { categories: null, loading: null, ...given }, live }, now);
 }
 
 /**
@@ -217,7 +219,7 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }
   if (row && revision != null && row.revision !== revision) throw changed();
   // A sheet that only picks the words and checks the prices: no task is behind it.
   const draft = role === 'poster' ? draftGig(user, { category: clock.categories[0] || 'Other', requirements: [] }) : null;
-  const read = await understood(user, { role, subject: null, given, raw, draft, live }, now);
+  const read = await understood(user, { role, subject: null, given: { ...given, auto: null }, raw, draft, live }, now);
   const sheet = repeats().sheet(read, clock, now);
   if (!row) await repeats().roomFor(user.id, sheet.terms);
   const next = row ? row.revision + 1 : 1;
@@ -348,8 +350,10 @@ async function confirm(user, card, now = new Date()) {
   // Reviewed for the task as it was: one that asks for something else since is read again.
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
+  // For this instruction alone: whatever copies its terms to another one, a search that repeats for instance, takes no permission along.
+  const auto = deal.terms.role === 'helper' && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
   const fields = {
-    summary: deal.summary, config: { ...deal.terms, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
+    summary: deal.summary, config: { ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
   let saved;
   if (deal.rule_id) {
@@ -455,26 +459,29 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(view.why);
   const discussed = await require('./talk/brief').forDeal(user, row, { gig, at, live: row.enabled && !paused && !over });
   const negotiating = config.level === 'negotiate';
+  // Its yeses stand until the poster picks or the helper takes them back, also once the search is paused or over.
+  const yeses = helper ? (await require('./accept').standingYes([row.id])).map((bid) => require('./accept').viewOf(bid, at.getTime())) : [];
   return {
+    ...(helper ? { yeses } : {}),
     id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Say yes for me', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
+    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
-    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.${negotiating ? '' : ' You choose which bids to send.'}` : null,
+    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.${negotiating || config.auto ? '' : ' You choose which bids to send.'}` : null,
     none: found && !count ? {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
     // 10B, for a weekend plan: what is paid, booked and only suggested, each by itself.
     ...(config.plan ? { schedule: found?.schedule ? require('./learn/weekend').view(found.schedule, config, now) : null } : {}),
     // What the sheet opens with; its owner's alone.
-    terms: { ...config, card_id: undefined, review_why: undefined, booked_ids: undefined }, summary: said ? said.summary : [],
+    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined, booked_ids: undefined }, summary: said ? said.summary : [],
     controls: view.controls, history, link: gig ? `pantopus://gigs/${gig.id}/bids` : null,
   };
 }
