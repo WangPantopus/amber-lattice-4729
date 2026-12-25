@@ -247,7 +247,8 @@ async function beginBuyer(rule, owner, now, room) {
   if (left <= 0) return 0;
   const { config } = rule;
   const found = await find.matchesFor(rule, { now, plain: true });
-  if (find.agreedIn(found)) return 0;
+  // Nor beside an offer they sent by hand: "a binding pending offer blocks alternatives until resolved" (design, page 12).
+  if (find.agreedIn(found) || find.waitsIn(found)) return 0;
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
   const near = found.outside.filter((item) => item.why === 'limit' && !item.open.length && item.total <= config.limit_cents * REACH);
   let begun = 0;
