@@ -56,29 +56,6 @@ struct DealNote: View {
     }
 }
 
-extension View {
-    /// On a form's scroll view: a refusal is brought into sight and read out. It stands at the end, below what is seen.
-    func bringsRefusalIntoSight(_ words: String?) -> some View {
-        modifier(RefusalInSight(words: words))
-    }
-}
-
-struct RefusalInSight: ViewModifier {
-    /// The `id` of what says why.
-    static let place = "deal.refusal"
-    let words: String?
-
-    func body(content: Content) -> some View {
-        ScrollViewReader { proxy in
-            content.onChange(of: words) { _, words in
-                guard let words else { return }
-                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(Self.place, anchor: .bottom) }
-                AccessibilityNotification.Announcement(words).post()
-            }
-        }
-    }
-}
-
 extension String {
     /// "Sat–Sun · 9–5": the dot stays with what it follows, never first on a line, and a dash holds its two sides together.
     var dotsStay: String {

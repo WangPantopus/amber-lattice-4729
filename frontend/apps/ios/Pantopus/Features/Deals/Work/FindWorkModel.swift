@@ -23,7 +23,7 @@ final class FindWorkModel: Identifiable {
         case categories, radius, trip, buffer, covers, setup, perDay
     }
 
-    private(set) var stage = Stage.reading
+    var stage = Stage.reading
     var terms = HelperTerms() {
         didSet {
             guard terms != oldValue else { return }
@@ -60,12 +60,12 @@ final class FindWorkModel: Identifiable {
 
     /// The ways to be helped that there are, what can be ticked for the chosen kinds of work, and what Pantopus may do with
     /// the terms that were read last.
-    private(set) var levels: [DealLevelChoice] = []
-    private(set) var coversOptions: [DealCoversDTO] = []
-    private(set) var permission: DealPermission?
-    private(set) var readTerms: HelperTerms?
-    @ObservationIgnored private var found: [Seen.Problem] = []
-    @ObservationIgnored private var cardId: String?
+    var levels: [DealLevelChoice] = []
+    var coversOptions: [DealCoversDTO] = []
+    var permission: DealPermission?
+    var readTerms: HelperTerms?
+    @ObservationIgnored var found: [Seen.Problem] = []
+    @ObservationIgnored var cardId: String?
 
     var perMile = "" {
         didSet { if perMile != oldValue { terms.centsPerMile = min(DealMoney.cents(typed: perMile) ?? 0, 1000) } }
@@ -82,11 +82,13 @@ final class FindWorkModel: Identifiable {
     }
 
     var open: Row?
-    private(set) var problems: [String: String] = [:]
-    private(set) var refusal: String?
+    var problems: [String: String] = [:]
+    /// The first row that keeps the search from starting, once it was tried.
+    var stoppedAt: DealProblemPlace?
+    var refusal: String?
     /// The search they have already with the same terms.
     private(set) var existing: String?
-    private(set) var isSaving = false
+    var isSaving = false
     let ruleId: String?
     @ObservationIgnored private var revision: Int?
     @ObservationIgnored private var opened: HelperTerms?
@@ -122,7 +124,7 @@ final class FindWorkModel: Identifiable {
     }
 
     /// The terms as they are sent.
-    private var chosen: HelperTerms {
+    var chosen: HelperTerms {
         var chosen = terms
         if !usesEstimates {
             chosen.tripMinutes = 0
@@ -165,73 +167,6 @@ final class FindWorkModel: Identifiable {
             guard !Task.isCancelled else { return }
             if case APIError.notFound = error { await DealAgentFlags.shared.recheck() }
             stage = .unread(DealWords.reading(error))
-        }
-    }
-
-    // MARK: Negotiate for me
-
-    var level: DealLevel {
-        get { terms.level.flatMap(DealLevel.init(rawValue:)) ?? .assist }
-        set {
-            terms.level = newValue.rawValue
-            problems = [:]
-        }
-    }
-
-    private func choices(in seen: Seen) {
-        levels = DealLevelChoice.from(seen.levels).filter(\.isOffered)
-        coversOptions = seen.coversOptions ?? []
-    }
-
-    /// What is ticked, of what can be.
-    private var covering: [String] {
-        coversOptions.flatMap(\.items).map(\.key).filter(terms.covers.contains)
-    }
-
-    var coversText: String {
-        let count = covering.count
-        return count == 0 ? "Choose" : "\(DealWords.capital(DealWords.number(count))) \(count == 1 ? "thing" : "things")"
-    }
-
-    func toggle(covering key: String) {
-        if terms.covers.contains(key) { terms.covers.removeAll { $0 == key } } else { terms.covers.append(key) }
-    }
-
-    /// What is on the screen, to be read back: with other terms Pantopus may do other things. A search that only finds jobs is
-    /// read when it is opened for a change, for the ways there are.
-    var readBackKey: HelperTerms? {
-        stage == .ready && (level == .negotiate || levels.isEmpty) ? chosen : nil
-    }
-
-    var isReadBack: Bool {
-        readTerms != nil && readTerms == readBackKey
-    }
-
-    /// A moment after the last change.
-    func readBack() async {
-        guard let key = readBackKey, key != readTerms, !isSaving else { return }
-        if permission != nil { try? await Task.sleep(for: .milliseconds(700)) }
-        guard !Task.isCancelled else { return }
-        do {
-            let seen = try await preview(key)
-            guard !Task.isCancelled else { return }
-            choices(in: seen)
-            permission = DealPermission(seen)
-            found = seen.problems ?? []
-            cardId = seen.cardId
-            // The choices that came with it may be the first ones there are.
-            readTerms = readBackKey
-            // What isn't said yet is asked for once they try.
-            for problem in found where problem.field == "last_cents_per_hour" || (problem.field == "target_cents_per_hour" && !target.isEmpty) {
-                show([problem])
-            }
-        } catch {
-            guard !Task.isCancelled else { return }
-            (permission, readTerms, cardId) = (nil, nil, nil)
-            // "Pantopus can handle 5 at a time. Stop one first."
-            if level == .negotiate || DealWords.code(of: error) != nil {
-                refusal = DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error)
-            }
         }
     }
 
@@ -325,7 +260,7 @@ final class FindWorkModel: Identifiable {
         do {
             // What was read under "What I may do" is what is turned on.
             if level == .negotiate, isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
-                show(found)
+                stop(at: found)
                 return nil
             }
             if level == .negotiate, isReadBack, let cardId {
@@ -339,7 +274,7 @@ final class FindWorkModel: Identifiable {
                 if try await GigAdultAsk.confirm(line, api: api) { seen = try await preview(chosen) }
             }
             guard let card = seen.cardId else {
-                show(seen.problems ?? [])
+                stop(at: seen.problems ?? [])
                 return nil
             }
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
@@ -347,7 +282,7 @@ final class FindWorkModel: Identifiable {
             return saved.rule.id
         } catch {
             refusal = DealWords.words(for: error)
-            if ["CARD_EXPIRED", "TERMS_CHANGED"].contains(DealWords.code(of: error)) { (permission, readTerms, cardId) = (nil, nil, nil) }
+            if ["CARD_EXPIRED", "TERMS_CHANGED"].contains(DealWords.code(of: error)) { forgetReading() }
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
                 existing = Self.ruleId(in: body)
             }
@@ -362,7 +297,7 @@ final class FindWorkModel: Identifiable {
         }
     }
 
-    private func preview(_ terms: HelperTerms) async throws -> DealPreviewResponse<HelperTerms> {
+    func preview(_ terms: HelperTerms) async throws -> DealPreviewResponse<HelperTerms> {
         try await api.request(DealEndpoints.preview(DealPreviewBody(
             role: "helper",
             subject: nil,
@@ -373,7 +308,18 @@ final class FindWorkModel: Identifiable {
         )))
     }
 
-    private func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
+    /// It can't start like this: the rows say why, and the first of them comes into sight.
+    private func stop(at found: [Seen.Problem]) {
+        show(found)
+        let rows = [
+            "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "target_cents_per_hour",
+            "last_cents_per_hour", "covers"
+        ]
+        guard let row = rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+    }
+
+    func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
         for problem in found {
             if let field = problem.field { problems[field] = problem.line } else { refusal = problem.line }
         }

@@ -64,9 +64,11 @@ final class GigTalkModel {
 
     static let holdTime: Duration = .milliseconds(1500)
 
-    init(gigId: String, talkId: String, api: APIClient = .shared) {
+    /// `toast`: what was just sent, where that opened it.
+    init(gigId: String, talkId: String, toast: ToastMessage? = nil, api: APIClient = .shared) {
         self.gigId = gigId
         self.talkId = talkId
+        self.toast = toast
         self.api = api
         steps = GigTalkSteps(api: api)
     }

@@ -41,6 +41,7 @@ struct LetPantopusSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.refusal)
+            .bringsProblemIntoSight(model.stoppedAt)
             // What it may do is read before it is allowed: then the buttons stand under it.
             if model.stage == .ready, !model.negotiation.isOn { buttons }
         }
@@ -65,15 +66,15 @@ struct LetPantopusSheet: View {
                 withAnimation(.easeInOut(duration: 0.2)) { model.negotiation.level = level }
             }
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                limit
+                limit.id(LetPantopusModel.Row.limit.place)
                 if negotiates { NegotiatePrices(model: model) }
                 if !model.requirements.isEmpty {
                     PlaceRowDivider()
-                    must
+                    must.id(LetPantopusModel.Row.must.place)
                 }
                 if negotiates { NegotiateTrades(model: model, onToggle: toggle) }
                 PlaceRowDivider()
-                until
+                until.id(LetPantopusModel.Row.until.place)
             }
             DealOverline(text: "What matters most")
             DealSegments(choices: DealPriority.allCases, chosen: $model.priority, identifier: "letPantopus.priority") { $0.label }

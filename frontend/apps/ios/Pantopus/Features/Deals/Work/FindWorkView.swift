@@ -65,6 +65,7 @@ struct FindWorkView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.refusal)
+            .bringsProblemIntoSight(model.stoppedAt)
             // What it may do is read before it is allowed: then the buttons stand under it.
             if model.stage == .ready, model.level != .negotiate { buttons }
         }
@@ -101,9 +102,9 @@ struct FindWorkView: View {
             }
             DealHeading(text: "Which jobs fit?")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                categories
+                categories.id("findWork.at.categories")
                 PlaceRowDivider()
-                radius
+                radius.id("findWork.at.radius_miles")
                 PlaceRowDivider()
                 DealRow(
                     label: "Available",
@@ -112,6 +113,7 @@ struct FindWorkView: View {
                     opens: true,
                     identifier: "findWork.available"
                 ) { editTimes() }
+                    .id(model.problems["windows"] == nil ? "findWork.at.until" : "findWork.at.windows")
                 PlaceRowDivider()
                 DealAmountRow(
                     label: "Minimum net rate",
@@ -121,6 +123,7 @@ struct FindWorkView: View {
                     problem: model.problems["min_net_cents_per_hour"],
                     identifier: "findWork.rate"
                 )
+                .id("findWork.at.min_net_cents_per_hour")
             }
         }
         .padding(.bottom, Spacing.s3)

@@ -188,7 +188,7 @@ extension LetPantopusModel {
     /// For a draft: whether the terms can be kept as they are. What is wrong stands at its row.
     func mayKeep() -> Bool {
         guard negotiation.isOn else { return true }
-        show(found)
+        stop(at: found)
         return isReadBack && found.isEmpty
     }
 
@@ -230,12 +230,20 @@ extension LetPantopusModel {
     private func cardToSave(gigId: String) async throws -> String? {
         if negotiation.isOn {
             guard isReadBack else { return nil }
-            show(found)
+            stop(at: found)
             return cardId
         }
         let seen = try await preview(wanted, gigId: gigId)
-        show(seen.problems ?? [])
+        stop(at: seen.problems ?? [])
         return seen.cardId
+    }
+
+    /// They can't be used like this: the rows say why, and the first of them comes into sight.
+    private func stop(at found: [Seen.Problem]) {
+        show(found)
+        let rows: [Row] = [.limit, .target, .last, .must, .more, .until]
+        guard let row = rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        stoppedAt = DealProblemPlace(id: row.place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     private func show(_ found: [Seen.Problem]) {
@@ -254,5 +262,12 @@ extension LetPantopusModel {
             default: refusal = problem.line
             }
         }
+    }
+}
+
+extension LetPantopusModel.Row {
+    /// The `id` of the row on the sheet.
+    var place: String {
+        "letPantopus.at.\(rawValue)"
     }
 }

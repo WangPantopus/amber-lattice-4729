@@ -53,7 +53,8 @@ extension AITakenCareRowDTO {
     /// The button on a row that is off. A deal of a kind this version doesn't know isn't started again from here: its page
     /// says what can be done.
     var ownButton: Control? {
-        buttons.first { $0.onRow == true && $0.known != .dealTalk && ($0.known != .dealResume || ["deal_work", "deal_bids"].contains(kind)) }
+        let isKnown = ["deal_work", "deal_bids"].contains(kind)
+        return buttons.first { $0.onRow == true && $0.known != .dealTalk && ($0.known != .dealResume || isKnown) }
     }
 }
 

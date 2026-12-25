@@ -23,6 +23,7 @@ struct NegotiatePrices: View {
             )
             hint(["My first offer.", model.typical].compactMap(\.self).joined(separator: " "), identifier: "letPantopus.typical")
         }
+        .id(LetPantopusModel.Row.target.place)
         PlaceRowDivider()
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
@@ -34,6 +35,7 @@ struct NegotiatePrices: View {
             )
             hint("My second and last one. It can stay empty.", identifier: "letPantopus.lastHint")
         }
+        .id(LetPantopusModel.Row.last.place)
     }
 
     private func hint(_ words: String, identifier: String) -> some View {
@@ -116,5 +118,6 @@ struct NegotiateTrades: View {
             ) { onToggle(row) }
             if model.open == row { content().padding(.bottom, Spacing.s1) }
         }
+        .id(row.place)
     }
 }

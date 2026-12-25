@@ -56,6 +56,16 @@ struct GigTalkBeginning: Identifiable {
     }
 }
 
+/// A discussion that was just begun: its own page says so, once.
+struct GigTalkBegun {
+    let talkId: String
+    let words: ToastMessage
+
+    func words(for id: String) -> ToastMessage? {
+        id == talkId ? words : nil
+    }
+}
+
 /// The sheet of a beginning, and what comes of it.
 struct BeginsGigTalk: ViewModifier {
     @Binding var beginning: GigTalkBeginning?

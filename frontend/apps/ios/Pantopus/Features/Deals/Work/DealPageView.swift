@@ -26,6 +26,7 @@ struct DealPageView: View {
     @State private var reviewing: DealReviewModel?
     /// An offer or a question Pantopus would have sent, for the poster to send.
     @State private var beginning: GigTalkBeginning?
+    @State private var begun: GigTalkBegun?
     /// What the list beside it knows of this deal: when that changes, the page is read again.
     private let known: String
     private let onBack: @MainActor () -> Void
@@ -73,7 +74,7 @@ struct DealPageView: View {
             onChange: { edit() }
         ))
         .modifier(BeginsGigTalk(beginning: $beginning, onBegan: { talkId, words in
-            model.toast = words
+            begun = GigTalkBegun(talkId: talkId, words: words)
             if let gigId = model.page?.gigId { over = .talk(gigId: gigId, id: talkId) }
         }, onStale: { words in
             model.toast = ToastMessage(text: words, kind: .error)
@@ -117,7 +118,7 @@ struct DealPageView: View {
             PublicProfileView(userId: id) { over = nil }
         case let .talk(gigId, id):
             GigTalkPageView(
-                model: GigTalkModel(gigId: gigId, talkId: id),
+                model: GigTalkModel(gigId: gigId, talkId: id, toast: begun?.words(for: id)),
                 places: GigTalkPlaces(
                     onBack: { over = nil },
                     onOpenProfile: { open("pantopus://user/\($0)") },
@@ -177,6 +178,14 @@ struct DealPageView: View {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if let status = page.statusLine { DealOverline(text: status, isHeader: false).accessibilityIdentifier("deal.status") }
                 if isBeside { DealHeading(text: page.title) }
+                if page.state == "on", page.level == .negotiate, let line = page.line {
+                    Text(line)
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("deal.doing")
+                }
                 if let sentence = page.sentence {
                     Text(sentence.dotsStay)
                         .scaledFont(16)
@@ -213,7 +222,9 @@ struct DealPageView: View {
             DealOverline(text: page.isHelpers ? "Your search" : page.isKnown ? "Only you see this" : "What you set")
             DealRowGroup(rows: rows(page), identifier: "deal.terms")
             if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
-            if page.isHelpers, page.state == "on", page.level == .assist { DealNote(text: "I never widen the distance or lower your minimum by myself.") }
+            if page.isHelpers, page.state == "on", page.level == .assist {
+                DealNote(text: "I never widen the distance or lower your minimum by myself.")
+            }
             if !page.isHelpers, let promise = page.promise { DealNote(text: promise) }
             if page.isKnown, page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }

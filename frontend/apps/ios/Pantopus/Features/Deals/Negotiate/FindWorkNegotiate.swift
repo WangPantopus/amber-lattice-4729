@@ -59,6 +59,7 @@ struct FindWorkNegotiate: View {
             )
             hint("My first offer. After the fee, travel and costs.")
         }
+        .id("findWork.at.target_cents_per_hour")
         PlaceRowDivider()
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
@@ -71,6 +72,7 @@ struct FindWorkNegotiate: View {
             )
             hint("It can stay empty.")
         }
+        .id("findWork.at.last_cents_per_hour")
     }
 
     private func hint(_ words: String) -> some View {
@@ -93,6 +95,7 @@ struct FindWorkNegotiate: View {
                 isOpen: model.open == .covers,
                 identifier: "findWork.covers"
             ) { onToggle(.covers) }
+                .id("findWork.at.covers")
             if model.open == .covers {
                 Text("I never promise anything you don\u{2019}t tick.")
                     .scaledFont(14)
@@ -124,7 +127,11 @@ struct FindWorkNegotiate: View {
             ) { onToggle(.setup) }
             if model.open == .setup {
                 DealStepper(
-                    label: "Setup and disposal time", value: $model.terms.otherMinutes, range: 0...480, step: 5, identifier: "findWork.setup.stepper"
+                    label: "Setup and disposal time",
+                    value: $model.terms.otherMinutes,
+                    range: 0...480,
+                    step: 5,
+                    identifier: "findWork.setup.stepper"
                 ) { "\($0) min" }
             }
         }

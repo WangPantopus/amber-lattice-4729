@@ -28,7 +28,8 @@ struct NegotiateDraft: Equatable {
         target = DealMoney.typed(cents: terms.targetCents)
         last = DealMoney.typed(cents: terms.lastCents)
         let trades = terms.trades ?? []
-        more = Dictionary(trades.filter { $0.kind == "include" }.map { ($0.key, DealMoney.typed(cents: $0.upToCents)) }) { first, _ in first }
+        let worth = trades.filter { $0.kind == "include" }.map { ($0.key, DealMoney.typed(cents: $0.upToCents)) }
+        more = Dictionary(worth) { first, _ in first }
         provides = Set(trades.filter { $0.kind == "supply" }.map(\.key))
         questions = terms.questions.map { Set($0.compactMap(DealQuestion.init(rawValue:))) } ?? questions
     }

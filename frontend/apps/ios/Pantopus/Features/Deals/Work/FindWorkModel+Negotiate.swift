@@ -1,0 +1,81 @@
+//
+//  FindWorkModel+Negotiate.swift
+//  Pantopus
+//
+//  "Negotiate for me" for a helper (`docs/product/deal-agent/05-negotiation-contract.md`, section 7.2): what they do and bring, and
+//  the terms read back a moment after each change. What was read under "What I may do" is what is turned on.
+//
+
+import Foundation
+
+extension FindWorkModel {
+    var level: DealLevel {
+        get { terms.level.flatMap(DealLevel.init(rawValue:)) ?? .assist }
+        set {
+            terms.level = newValue.rawValue
+            problems = [:]
+            forgetReading()
+        }
+    }
+
+    func choices(in seen: Seen) {
+        levels = DealLevelChoice.from(seen.levels).filter(\.isOffered)
+        coversOptions = seen.coversOptions ?? []
+    }
+
+    /// What is ticked, of what can be.
+    var covering: [String] {
+        coversOptions.flatMap(\.items).map(\.key).filter(terms.covers.contains)
+    }
+
+    var coversText: String {
+        let count = covering.count
+        return count == 0 ? "Choose" : "\(DealWords.capital(DealWords.number(count))) \(count == 1 ? "thing" : "things")"
+    }
+
+    func toggle(covering key: String) {
+        if terms.covers.contains(key) { terms.covers.removeAll { $0 == key } } else { terms.covers.append(key) }
+    }
+
+    /// What is on the screen, to be read back: with other terms Pantopus may do other things. A search that only finds jobs is
+    /// read when it is opened for a change, for the ways there are.
+    var readBackKey: HelperTerms? {
+        stage == .ready && (level == .negotiate || levels.isEmpty) ? chosen : nil
+    }
+
+    var isReadBack: Bool {
+        readTerms != nil && readTerms == readBackKey
+    }
+
+    /// A moment after the last change.
+    func readBack() async {
+        guard let key = readBackKey, key != readTerms, !isSaving else { return }
+        if permission != nil { try? await Task.sleep(for: .milliseconds(700)) }
+        guard !Task.isCancelled else { return }
+        do {
+            let seen = try await preview(key)
+            guard !Task.isCancelled else { return }
+            choices(in: seen)
+            permission = level == .negotiate ? DealPermission(seen) : nil
+            found = seen.problems ?? []
+            cardId = seen.cardId
+            // The choices that came with it may be the first ones there are.
+            readTerms = readBackKey
+            // What isn't said yet is asked for once they try.
+            let typed = ["last_cents_per_hour"] + (target.isEmpty ? [] : ["target_cents_per_hour"])
+            show(found.filter { $0.field.map(typed.contains) == true })
+        } catch {
+            guard !Task.isCancelled else { return }
+            forgetReading()
+            // "Pantopus can handle 5 at a time. Stop one first."
+            if level == .negotiate || DealWords.code(of: error) != nil {
+                refusal = DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error)
+            }
+        }
+    }
+
+    /// What was read is about other terms, or too old.
+    func forgetReading() {
+        (permission, readTerms, cardId) = (nil, nil, nil)
+    }
+}

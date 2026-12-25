@@ -26,6 +26,8 @@ struct GigDealPages {
 /// A discussion over the task's page.
 struct GigTalking: Hashable {
     let talkId: String
+    /// What was just sent, where that opened it.
+    var toast: String?
 }
 
 /// Compare bids, on one of them where that was tapped.
@@ -80,15 +82,18 @@ struct GigDealSheets: ViewModifier {
                 .pushedPage([viewModel.gigId, page.bidId])
             }
             .modifier(BeginsGigTalk(beginning: $pages.beginning, onBegan: { talkId, words in
-                toast = words
-                pages.talking = GigTalking(talkId: talkId)
+                pages.talking = GigTalking(talkId: talkId, toast: words.text)
             }, onStale: { words in
                 toast = ToastMessage(text: words, kind: .error)
                 Task { await viewModel.refreshSilently() }
             }))
             .navigationDestination(item: $pages.talking) { page in
                 GigTalkPageView(
-                    model: GigTalkModel(gigId: viewModel.gigId, talkId: page.talkId),
+                    model: GigTalkModel(
+                        gigId: viewModel.gigId,
+                        talkId: page.talkId,
+                        toast: page.toast.map { ToastMessage(text: $0, kind: .success) }
+                    ),
                     places: GigTalkPlaces(
                         onBack: { pages.talking = nil },
                         onOpenProfile: { openProfile($0) },
@@ -133,7 +138,11 @@ struct GigHelperTalk: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             GigTalkCard(
-                isLive: talk.isLive, lead: talk.isLive ? talk.line : nil, line: talk.statusLine, identifier: "gigDetail.talk", action: onOpen
+                isLive: talk.isLive,
+                lead: talk.isLive ? talk.line : nil,
+                line: talk.statusLine,
+                identifier: "gigDetail.talk",
+                action: onOpen
             )
             if talk.isLive, hasBid {
                 DealNote(text: "Changing your bid or taking it back ends the discussion.").accessibilityIdentifier("gigDetail.talk.note")

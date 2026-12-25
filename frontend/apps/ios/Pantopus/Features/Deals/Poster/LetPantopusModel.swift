@@ -65,6 +65,7 @@ final class LetPantopusModel: Identifiable {
             if negotiation.target != oldValue.target { problems[.target] = nil }
             if negotiation.last != oldValue.last { problems[.last] = nil }
             if negotiation.more != oldValue.more { problems[.more] = nil }
+            if negotiation.level != oldValue.level { (permission, readTerms, cardId) = (nil, nil, nil) }
         }
     }
 
@@ -80,6 +81,8 @@ final class LetPantopusModel: Identifiable {
     @ObservationIgnored var cardId: String?
     var open: Row?
     var problems: [Row: String] = [:]
+    /// The first row that keeps them from being used, once it was tried.
+    var stoppedAt: DealProblemPlace?
     /// Why it wasn't saved.
     var refusal: String?
     var isSaving = false
