@@ -7,6 +7,7 @@ import { Star, Medal, AlertTriangle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
+import { By } from '@/components/deals/OfferCard';
 import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
@@ -256,6 +257,7 @@ function ScopedOffersPanel({
                     ) : (
                       <span className="text-sm text-app-text-secondary">{bidderName}</span>
                     )}
+                    {o.by_pantopus ? <span className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {bidderName.split(' ')[0]}</By></span> : null}
                     {/* Reliability badge */}
                     {bidder.reliability_score != null && (
                       <span

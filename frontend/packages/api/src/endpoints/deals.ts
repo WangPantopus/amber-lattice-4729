@@ -74,6 +74,8 @@ export interface ScopedBid extends GigBid {
   scope_outdated?: boolean;
   /** What a waiting counter-offer also asks for. */
   counter_include?: { key: string; label: string }[];
+  /** Pantopus said yes, or sent it, for the helper. Gone once they rewrote it themselves. */
+  by_pantopus?: boolean;
 }
 
 export interface Trip { minutes: number; miles: number; cents_per_mile: number; other_minutes: number }
@@ -131,6 +133,9 @@ export interface ComparedBid {
   propose?: { label: string; form?: TalkForm | null; can_ask?: AskItem[] } | null;
   /** The discussion there is about this bid. */
   talk?: { id: string; state: string; waiting_on: string | null; line: string; link: string } | null;
+  /** Who wrote it, where it wasn't the helper: "Pantopus, for Alex". */
+  by_pantopus?: boolean;
+  by_line?: string;
 }
 export interface Compare {
   gig_id: string;
@@ -355,6 +360,8 @@ export interface HelperTerms {
   cents_per_mile: number;
   buffer_minutes: number;
   until: string | null;
+  /** "Handle everything": Pantopus says yes to so many jobs by itself. null: the helper answers each one (contract 09, section 3). */
+  auto?: { most_jobs: number } | null;
 }
 type Known<T> = T & { zone?: string; gig_id?: string };
 
@@ -381,6 +388,8 @@ interface PreviewOf<T> {
   typical?: { low_cents: number; high_cents: number; line: string } | null;
   /** For a helper: what they can say they do, by category. */
   covers_options?: { category: string; items: { key: string; label: string; kind: string }[] }[];
+  /** For a helper: "Handle everything", where it is offered. */
+  automatic?: { title: string; line: string; offered: boolean; why: string | null; most: number };
 }
 export type PosterPreview = PreviewOf<PosterTerms>;
 export type HelperPreview = PreviewOf<HelperTerms>;
@@ -434,6 +443,8 @@ export interface DealMatch {
   link: string;
 }
 export interface DealControl { kind: string; label: string; style: string; id: string | null; link: string | null; on_row: boolean; confirm: { title: string; body: string; yes: string; no: string } | null }
+/** A job Pantopus said yes to for a helper. `state`: "waiting", "asked" (the poster wants a change) or "booked". */
+export interface DealYes { gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
 export interface Deal {
   id: string;
   role: 'helper' | 'poster';
@@ -452,6 +463,8 @@ export interface Deal {
   rows: { label: string; value: string }[];
   /** null once it is over. */
   promise: string | null;
+  /** A helper's: what Pantopus said yes to, newest first, also once the search is paused or over. */
+  yeses?: DealYes[];
   matches: DealMatch[];
   matches_line: string | null;
   /** Under the list, while the search runs. */
