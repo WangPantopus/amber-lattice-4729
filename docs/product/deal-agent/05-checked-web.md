@@ -143,7 +143,7 @@ hand. Built from [the contract](./07-items-contract.md) and [the drawings](./12-
 
 ## What two fresh looks found
 
-Two people who hadn't built it played everything on December 25, 2026, one after the other. The first found 24 points, the second 30.
+Two review agents that hadn't built it played everything on December 25, 2026, one after the other, against the design and the contract. The first found 24 points, the second 30.
 What was the website's is repaired, and each repair was played again as it was found. What is the server's was sent to its session:
 the design's own "height-adjustable desk" isn't found by "standing desk", the seller's hours reach signed-out people through the
 answer (the page never showed them), a sale paid in cash still lists a fee, a search goes on saying "Nothing fits yet" until its job has
