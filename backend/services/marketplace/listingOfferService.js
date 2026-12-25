@@ -739,8 +739,11 @@ async function acceptOffer({ offerId, userId, termsKey: read = null }) {
     throw error;
   }
   if (done.error) throw (ACCEPT_REFUSED[done.error] || ACCEPT_REFUSED.UNAVAILABLE)(done.status, { byBuyer: userId === offer.buyer_id });
-  // The same yes again: it did all of this the first time.
-  if (done.reused) return { offer: done.offer };
+  // The same yes again: it did all of this the first time. If the server stopped before anyone was told, they are now.
+  if (done.reused) {
+    await tellAcceptedIfUntold(done.offer, done.title).catch((err) => logger.warn('A yes was not told again', { offerId, error: err.message }));
+    return { offer: done.offer };
+  }
   await afterYes(offer, done);
   return { offer: done.offer };
 }

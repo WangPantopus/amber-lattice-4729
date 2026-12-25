@@ -28,10 +28,10 @@ const POSTER_FEE_CENTS = 0;
 const centsOf = (bid) => Math.round(Number(bid.bid_amount) * 100);
 const totalOf = (bid) => centsOf(bid) + POSTER_FEE_CENTS;
 
-/** The bidders this poster has hired before, for work that was finished. Unread: nobody, which only leaves a badge out. */
+/** The bidders this poster has hired before, for work that the poster confirmed was done. Unread: nobody, which only leaves a badge out. */
 async function hiredBefore(posterId, bidderIds) {
   if (!bidderIds.length) return new Set();
-  const { data } = await supabaseAdmin.from('Gig').select('accepted_by').eq('user_id', posterId).eq('status', 'completed').in('accepted_by', bidderIds).limit(200);
+  const { data } = await supabaseAdmin.from('Gig').select('accepted_by').eq('user_id', posterId).eq('status', 'completed').not('owner_confirmed_at', 'is', null).in('accepted_by', bidderIds).limit(200);
   return new Set((data || []).map((row) => row.accepted_by));
 }
 
@@ -108,6 +108,7 @@ function whyNot(gig, bid, now, paying = null) {
   // Begun, and maybe left: the same button goes on with it.
   if (bid.status === 'pending_payment') return null;
   if (!LIVE.includes(bid.status) || (bid.expires_at && Date.parse(bid.expires_at) <= now.toMillis())) return `This ${scope.offerWord(gig)} expired.`;
+  if (startOf(bid) <= now.toMillis()) return `The time in this ${scope.offerWord(gig)} has passed.`;
   // One checkout at a time: a second would only be refused.
   if (paying && paying.id !== bid.id) return `Finish or cancel ${firstName(paying)}’s ${words.dollars(totalOf(paying))} booking first.`;
   if (scope.isOutdated(gig, bid)) return `The task changed after this ${scope.offerWord(gig)}. ${firstName(bid)} has to confirm it first.`;
@@ -184,24 +185,33 @@ const startOf = (bid) => (bid.starts_at ? Date.parse(bid.starts_at) : Infinity);
 const endOf = (bid) => (bid.ends_at ? Date.parse(bid.ends_at) : Infinity);
 const cameFirst = (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : 1);
 const less = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+// `a.weighs`: what a bid counts as once what the poster said more work is worth to them is taken off; `a.open`: how much it leaves unsaid.
 const ORDERS = {
-  best_value: (a, b) => totalOf(a) - totalOf(b) || less(!a.starts_at, !b.starts_at) || less(startOf(a), startOf(b)) || cameFirst(a, b),
+  best_value: (a, b) => (a.weighs ?? totalOf(a)) - (b.weighs ?? totalOf(b)) || less(!a.starts_at, !b.starts_at) || (a.open || 0) - (b.open || 0) || less(startOf(a), startOf(b)) || cameFirst(a, b),
   lowest_cost: (a, b) => totalOf(a) - totalOf(b) || less(endOf(a), endOf(b)) || cameFirst(a, b),
   soonest: (a, b) => less(endOf(a), endOf(b)) || totalOf(a) - totalOf(b) || cameFirst(a, b),
 };
 
+/** What the poster said the work in this bid is worth to them beyond their musts: "More for haul-away, up to $15". */
+const worthOf = (gig, bid, terms) => (terms.trades || []).filter((trade) => trade.kind === 'include' && scope.answerOf(bid, trade.key) === 'included').reduce((sum, trade) => sum + trade.up_to_cents, 0);
+const weighed = (gig, bid, terms) => ({ ...bid, weighs: totalOf(bid) - worthOf(gig, bid, terms), open: scope.asked(gig).filter((item) => scope.answerOf(bid, item.key) === 'unsure').length });
+/** Two bids by this poster's own terms, the better one first. */
+const orderOf = (gig, terms) => { const order = ORDERS[terms.priority] || ORDERS.best_value; return (a, b) => order(weighed(gig, a, terms), weighed(gig, b, terms)); };
+
 /** The same order, with the preferred part of the day where the priority leaves a tie. */
-function orderFor(gig, priority, prefer) {
-  const order = ORDERS[priority] || ORDERS.best_value;
+function orderFor(gig, terms, prefer) {
+  const { priority } = terms;
+  const order = orderOf(gig, terms);
   if (!prefer) return order;
   const { partOf } = require('./learn/use');
   const zone = places.gigZone(gig);
   const byPart = (a, b) => Number(partOf(b.starts_at, zone) === prefer) - Number(partOf(a.starts_at, zone) === prefer);
   const byEnd = (a, b) => less(endOf(a), endOf(b));
   const byTotal = (a, b) => totalOf(a) - totalOf(b);
+  const byValue = (a, b) => weighed(gig, a, terms).weighs - weighed(gig, b, terms).weighs;
   if (priority === 'soonest') return (a, b) => byEnd(a, b) || byTotal(a, b) || byPart(a, b) || order(a, b);
   if (priority === 'lowest_cost') return (a, b) => byTotal(a, b) || byEnd(a, b) || byPart(a, b) || order(a, b);
-  return (a, b) => byTotal(a, b) || less(!a.starts_at, !b.starts_at) || byPart(a, b) || order(a, b);
+  return (a, b) => byValue(a, b) || less(!a.starts_at, !b.starts_at) || byPart(a, b) || order(a, b);
 }
 
 /** What this poster can't do without: everything the task asks for now, or the ones they kept. */
@@ -214,7 +224,7 @@ const mustKeys = (gig, terms) => {
 function inWindow(gig, bid) {
   if (!bid.starts_at) return true;
   const [opens, closes] = [Date.parse(gig.time_window_start || ''), Date.parse(gig.time_window_end || '')];
-  return !(startOf(bid) < opens) && !(endOf(bid) > closes);
+  return !(startOf(bid) < opens) && !(endOf(bid) > closes) && scope.onItsDay(gig, startOf(bid));
 }
 
 /**
@@ -224,13 +234,19 @@ function inWindow(gig, bid) {
  */
 function pick(gig, bids, terms, { now = Date.now(), out = new Set(), prefer = null } = {}) {
   const must = mustKeys(gig, terms);
-  const live = bids.filter((bid) => bid.status === 'pending' && !out.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !scope.isOutdated(gig, bid) && inWindow(gig, bid));
+  const live = bids.filter((bid) => bid.status === 'pending' && !out.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !(startOf(bid) <= now) && !scope.isOutdated(gig, bid) && inWindow(gig, bid));
   const complete = live.filter((bid) => ['complete', 'none'].includes(scope.scopeState(gig, bid, must)));
   const fits = complete.filter((bid) => !terms.limit_cents || totalOf(bid) <= terms.limit_cents);
   if (!fits.length) return { bid: null, live, complete };
-  const order = ORDERS[terms.priority] || ORDERS.best_value;
-  const [best, ...others] = [...fits].sort(orderFor(gig, terms.priority, prefer));
-  return { bid: best, others, live, complete, prefer: prefer && [...fits].sort(order)[0] !== best ? prefer : null };
+  const [best, ...others] = [...fits].sort(orderFor(gig, terms, prefer));
+  return { bid: best, others, live, complete, prefer: prefer && [...fits].sort(orderOf(gig, terms))[0] !== best ? prefer : null };
+}
+
+/** "You said haul-away is worth up to $15 more.": why one that costs more is the pick. */
+function worthLine(gig, bid, terms) {
+  const counted = terms.trades.filter((trade) => trade.kind === 'include' && scope.answerOf(bid, trade.key) === 'included');
+  const rows = scope.asked(gig).filter((item) => counted.some((trade) => trade.key === item.key));
+  return `You said ${words.listed(rows.map((item) => item.noun))} ${scope.isAre(rows)} worth up to ${words.dollars(worthOf(gig, bid, terms))} more.`;
 }
 
 function recommendationWords(gig, { bid, others, live, prefer }, terms) {
@@ -244,6 +260,7 @@ function recommendationWords(gig, { bid, others, live, prefer }, terms) {
     const same = `the ${words.numberWord(others.length + 1).toLowerCase()} ${word}s that fit`;
     if (terms.priority === 'soonest' && endOf(bid) < Math.min(...others.map(endOf))) parts.push(`It’s done first of ${same}.`);
     else if (totalOf(bid) < Math.min(...others.map(totalOf))) parts.push(`It’s the lowest total of ${same}.`);
+    else if (totalOf(bid) > Math.min(...others.map(totalOf)) && worthOf(gig, bid, terms)) parts.push(worthLine(gig, bid, terms));
     else if (prefer) parts.push(`Another ${word} costs the same. You prefer the ${prefer}, so I’d take this one.`);
   }
   parts.push(`You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.`);
@@ -366,14 +383,15 @@ async function typicalPrice(gig) {
   if (!typical) return null;
   const [low, high] = [Math.round(typical.low) * 100, Math.round(typical.high) * 100];
   const local = typical.source === 'local';
-  return { low_cents: low, high_cents: high, local, line: `${local ? 'Neighbors paid' : 'Typical:'} ${words.dollars(low)} to ${words.dollars(high)} for ${words.lengthText(typical.duration_hours)}. ${local ? 'For the work alone.' : 'Our estimate, for the work alone.'}` };
+  return { low_cents: low, high_cents: high, local, line: `${local ? 'Neighbors paid' : 'Typical:'} ${words.dollars(low)} to ${words.dollars(high)} for ${words.lengthText(typical.duration_hours)}. ${local ? 'Some of it can be for materials or disposal.' : 'Our estimate, for the work alone.'}` };
 }
 
 /** Whether a bid has more in it than the typical price is for, which is the work alone: something to bring, a cost, haul-away beside the bagging. */
 const coversMore = (gig, bid) => scope.asked(gig).some((item) => !item.core && scope.answerOf(bid, item.key) === 'included') || (bid.scope?.extras || []).length > 0;
 
-/** GET /api/gigs/:id/bids/:bidId/counter-draft. `terms` only says which rows are a must; its limit is not read. */
-async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = {}) {
+/** GET /api/gigs/:id/bids/:bidId/counter-draft. `must`: the rows the poster marked. `limitCents` works nothing out: an amount over it
+ * is only left empty, and nothing says so. */
+async function counterDraft(gig, bidId, { must = null, limitCents = null, now: at = new Date() } = {}) {
   if (gigPriceRules.priceStyle(gig) === 'set_price') throw new DealError(409, 'NO_COUNTER', 'On a set price you can accept their price or pass.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
@@ -391,7 +409,7 @@ async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = 
   const whole = [...(complete || [])].sort((a, b) => totalOf(a) - totalOf(b))[0] || null;
   const capped = Boolean(whole) && totalOf(whole) < typical.high_cents;
   const top = typical ? (capped ? centsOf(whole) : typical.high_cents) : null;
-  const helps = top && (missing.length ? top > centsOf(bid) : top < centsOf(bid) && !coversMore(gig, bid));
+  const helps = top && !(limitCents && top > limitCents) && (missing.length ? top > centsOf(bid) : top < centsOf(bid) && !coversMore(gig, bid));
   const due = reviewBy(gig, [bid], { now: at.getTime() });
   const { from, to } = words.taskTimes(gig, zone);
   const when = !from ? '' : `, ${words.longDay(from, now)}${to ? ` between ${words.hour(from)} and ${words.hour(to)}` : ''}`;
@@ -407,4 +425,4 @@ async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = 
   };
 }
 
-module.exports = { coversMore, reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
+module.exports = { coversMore, reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, orderOf, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
