@@ -47,7 +47,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"Nobody has the bins"** is the notice for somebody who is away when a yes falls through, instead of "The bins are yours again"
 - **December 24, after the fresh check.** Agreed, and being built on the server. **New for the apps:** `away_row` on Taken care of (section 4), and Today without "You're all set." while something at home is open (section 7). The rest is other words from the server:
   - **A tick never promises for somebody else.** "Sam has this" becomes "On Sam's list". Once Sam has said yes to a request: "Sam said yes". Two people who are away at the same time each read the other's name, and that must not sound like more than it is.
-  - **A task of a day that went by and isn't ticked off** is `open`: "On Sam's list, not ticked off yet". Today counts it: "1 thing from Wednesday isn't ticked off".
+  - **A task of a day that went by and isn't ticked off** is `open`: "On Sam's list, not ticked off yet". For one that comes back: "On Sam's list. Wednesday's isn't ticked off yet". Today counts it: "1 thing from Wednesday isn't ticked off".
   - **"… have nobody yet"** counts only what nobody has. The person's own are "yours": "1 thing on the list has nobody yet, and 2 are yours".
   - **Your week moves on** to the next pickup of that week with a plan on its evening, once the first has been asked about. So two requests in one week can come from both places.
   - **A pickup reminder at home counts for every kind of pickup,** as the reminder itself does.

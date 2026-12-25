@@ -57,15 +57,15 @@ Anything that changes after this page is agreed is listed here with its date and
   - **A hold that ran out** isn't "You let the table go": the page says "The hold ended Friday at noon", and the café reads "Maya didn't answer in time". One notice in the app, without a push.
   - **Somebody was faster** says what is so: "Alder Cup just said yes and is holding the table. Let it go?" comes as `confirm` with `409 REQUEST_MOVED_ON` (6.6). For the café's second colleague: "Robin already answered: you're holding it."
   - **After the time of the table** nothing can be given back: no button, and the server refuses.
-  - **Where the café's clock differs from the person's** at that moment, their page says the weekday and the date instead of today and tomorrow, and "their time" behind the hour. The clock is the one the app sends as `device_time_zone`, else the person's own.
+  - **Where the café's clock differs from the person's** at that moment, their page says the weekday and the date instead of today and tomorrow, and "their time" behind the hour: "Thursday, March 4 at 9:00 PM their time". The person's clock is the one Today goes by: their own, or where that isn't known, the one the app sends as `device_time_zone`.
   - **A number for the whole day is said for the day:** "70% chance of rain on Saturday", with the hour only when it is the hour's own number.
   - **The rain item leaves Needs you** once the host has written to the group since the forecast came. It comes back when something new and worse is forecast.
   - **"Ask somewhere else"** is there only where cafés can be found and asked: with `table_requests` and the launch key `business_directory` on.
   - **A day that is over** gets its own sentence: "That time has passed."
-  - **The end is said once.** `nothing_line` for the café is "If you do nothing, the request ends then." Two different Saturdays on one sheet: the later one has its date.
-  - **The friend's question** says first what changed: "Maya changed the time: Sunday at 9:00 AM, not Saturday."
-  - **Only asked, not held yet:** `table_question` is "Take the request back too?".
-  - **Telling the group while a café holds a table:** `nothing_line` also says that the table stays held until Friday at noon.
+  - **The end is said once.** `nothing_line` for the café is "If you do nothing, the request ends then." Two different Saturdays on one sheet both have their dates. `hold_until_line` begins with a small letter: "today at 1:00 PM".
+  - **The friend's question** (section 5) says first what changed, and each thing once: `title` "Maya changed the time: Sunday at 9:00 AM", `line` "Meet at Mill Café then?". For the place: "Maya changed the place: Mill Café" · "Meet there on Sunday at 9:00 AM?". What it was before isn't kept anywhere, so it can't say "not Saturday".
+  - **Only asked, not held yet:** `table_question` is "Take the request back too?" with "Take it back".
+  - **Telling the group while a café holds a table:** `nothing_line` goes on: "Alder Cup holds the table until Friday at noon." or "Your table at Alder Cup stays set."
 
 ---
 
@@ -277,7 +277,7 @@ Show `line` above everything else, and `note` right below its button. The button
 | Kind | Label | |
 |---|---|---|
 | `table_ask_again`, filled, with `request_id` and `at` | "Ask for noon instead" | Not there when the café can't be asked for that time |
-| `table_take` | "Take it for 10:00 AM" | While `held` or `other_time` |
+| `table_take`, plain | "Take it for 10:00 AM", with the day when the plan is on another | While `held` or `other_time` |
 | `table_let_go` or `table_withdraw` | as before | |
 
 **`POST /api/table-requests/{id}/ask-again`** with `{ "at", "client_request_id" }`, `at` as the button has it. One tap does both, in one step: the same café is asked for the same group at the new time, and the old table goes back. **When the new request can't be made, the old table stays.** The answer is `{ "request" }`, the new one with a new `id`: open that. Pressing twice asks once. The café gets one notice, not two, and reads in the new request's `note` "Instead of the table at 10:00 AM, which is free again."
@@ -322,7 +322,7 @@ The host gets one notice and an item in Needs you: "Alder Cup can't hold your ta
 
 ### 6.6 When it can't be done
 
-With `409 REQUEST_MOVED_ON` may come `confirm`, as in [contract 14](./14-ordering-contract.md): `{ "title", "line", "yes", "no" }`. It is there when the person wanted to take a request back and the café has just said yes: "Alder Cup just said yes" · "It is holding the table. Let it go?" · "Let it go" · "Keep it". "Let it go" is then `/let-go`. Without `confirm` the message is a sentence to show.
+With `409 REQUEST_MOVED_ON` may come `confirm`, as in [contract 14](./14-ordering-contract.md): `{ "title", "line", "yes", "no" }`. It is there when the person wanted to take a request back and the café has just said yes: "Alder Cup just said yes" · "It is holding the table. Let it go?" · "Let it go" · "Keep it". The same when it has just offered another time. "Let it go" is then `/let-go`. Without `confirm` the message is a sentence to show.
 
 | Status | Code | When |
 |---|---|---|
