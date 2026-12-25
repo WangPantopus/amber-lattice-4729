@@ -20,6 +20,8 @@ struct BusinessOrderRefundSheet: View {
     @State private var isSending = false
     /// A refund whose answer never came: it is finished before anything else goes back.
     @State private var waiting: BusinessRefundAttempt?
+    /// "Check and finish" was pressed, and there was no answer again.
+    @State private var isStillWaiting = false
     /// "Maya took this back. Refund anyway?"
     @State private var confirming: StorefrontFailure.Confirm?
     /// What "Refund anyway" would send.
@@ -209,8 +211,9 @@ struct BusinessOrderRefundSheet: View {
 
     private func send(_ attempt: BusinessRefundAttempt) async {
         guard !isSending else { return }
+        let isRetry = waiting != nil
         isSending = true
-        error = nil
+        (error, isStillWaiting) = (nil, false)
         let outcome = await viewModel.refund(order, attempt)
         // Done, it closes as it is: its own refund isn't somebody else's.
         if outcome == .done { return dismiss() }
@@ -225,7 +228,9 @@ struct BusinessOrderRefundSheet: View {
         case let .gone(confirm):
             refused = attempt
             confirming = confirm
-        case .unsure: UIAccessibility.post(notification: .announcement, argument: Self.unknown(attempt.amount))
+        case .unsure:
+            isStillWaiting = isRetry
+            UIAccessibility.post(notification: .announcement, argument: isRetry ? Self.stillUnknown : Self.unknown(attempt.amount))
         }
     }
 
@@ -237,7 +242,15 @@ struct BusinessOrderRefundSheet: View {
         "We don\u{2019}t know yet if your refund of \(amount) went through. Finish this one before you refund anything else."
     }
 
+    private static let stillUnknown = "Still no answer. Try again in a moment."
+
+    /// That it was tried stands first: at the largest text sizes what follows fills the page.
+    @ViewBuilder
     private func unfinished(_ waiting: BusinessRefundAttempt) -> some View {
+        if isStillWaiting {
+            StorefrontNotice(icon: .alertCircle, text: Self.stillUnknown, tone: .error)
+                .accessibilityIdentifier("businessOrders.refund.stillNoAnswer")
+        }
         StorefrontNotice(icon: .alertCircle, text: Self.unknown(waiting.amount), tone: .warning)
             .accessibilityIdentifier("businessOrders.refund.unfinished")
     }
