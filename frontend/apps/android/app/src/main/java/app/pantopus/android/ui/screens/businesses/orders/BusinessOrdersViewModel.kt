@@ -52,6 +52,8 @@ enum class OrdersQueueTab(
     val label: String,
     val key: String,
 ) {
+    /** Whose customer asks for the money back, the first to run out first; there while somebody does. */
+    Refunds("Refunds asked for", "refund_asks"),
     New("New", "new"),
 
     /** Orders for later still to come, the soonest first; a new one waits under [New] too until it is answered. */
@@ -59,9 +61,6 @@ enum class OrdersQueueTab(
     InProgress("In progress", "in_progress"),
     Ready("Ready", "ready"),
     Completed("Completed", "completed"),
-
-    /** Whose customer asks for the money back, the first to run out first; there while somebody does. */
-    Refunds("Refunds asked for", "refund_asks"),
     ;
 
     companion object {
