@@ -1801,7 +1801,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // (409 PAYMENT_PENDING while it can't be). Marked sold again, the answer is how that sale stands.
     const alreadySold = existing.status === 'sold';
     // Sold while they were tapping "back on sale": that tap was about an item that still was theirs to sell.
-    if (alreadySold && status !== 'sold' && Date.now() - Date.parse(existing.sold_at) < 60 * 1000) {
+    if (alreadySold && status !== 'sold' && Date.now() - Date.parse(existing.sold_at) < 60 * 1000 && await listingOfferService.soldByBuyer(id, existing.sold_at)) {
       return res.status(409).json({ error: 'This was sold a moment ago. Reload it to see where it stands.', code: 'LISTING_CHANGED' });
     }
     if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
