@@ -898,14 +898,16 @@ const dealPreviewSchema = Joi.object({
     }),
     // Something for sale, for its seller (07-items-contract.md, section 8).
     Joi.object({ type: Joi.string().valid('listing').required(), id: Joi.string().uuid().required() }),
+    // Something only people it fits can see (08-private-matches-contract.md, section 8).
+    Joi.object({ type: Joi.string().valid('private').required(), id: Joi.string().uuid().required() }),
     // The one on the form, before it is posted: nothing is stored and nothing can be turned on.
     Joi.object({
-      type: Joi.string().valid('listing_draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).required(),
+      type: Joi.string().valid('listing_draft').required(), audience: Joi.string().valid('public', 'private'), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).required(),
       handoff: Joi.object().unknown(true).allow(null), location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
     }),
   ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.required().invalid(null), otherwise: Joi.valid(null) })
     // A task for its poster, an item for its seller: never the one for the other.
-    .custom((value, helpers) => { const { role } = helpers.state.ancestors[0]; return !value || value.type.startsWith('listing') === (role === 'seller') ? value : helpers.error('any.invalid'); }),
+    .custom((value, helpers) => { const { role } = helpers.state.ancestors[0]; return !value || (value.type.startsWith('listing') || value.type === 'private') === (role === 'seller') ? value : helpers.error('any.invalid'); }),
   terms: Joi.object().unknown(true).default({}),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),

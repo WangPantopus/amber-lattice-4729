@@ -182,7 +182,7 @@ const privateKey = (row, waiting) => keyOf(['private', row.id, row.status, row.s
 async function reviewPrivate(user, dispatchId) {
   const row = await goodsItems.own(dispatchId, user.id).catch((err) => { if (err.code === 'NOT_FOUND') throw own.notFound(); throw err; });
   if (!MODES.includes(row.route_mode)) throw own.notFound();
-  const waiting = await goodsOffers.openOffers(row.id);
+  const [waiting, rule] = await Promise.all([goodsOffers.openOffers(row.id), dealStore.forPrivate(user.id, row.id)]);
   const specs = row.scope_packet.item_specs;
   const files = await goodsViews.filesFor(specs.photo_file_ids);
   const item = asItem(row);
@@ -192,7 +192,7 @@ async function reviewPrivate(user, dispatchId) {
   const confirmed = facts.rows(item);
   return {
     from: ref(row.id), to: 'public', title: 'Make it a public listing?', problems,
-    ends: [...(waiting.length ? [`${ends(waiting.length, 'offer')} ${waiting.length === 1 ? 'That person is' : 'Each person is'} told.`] : []), 'The private match comes down.'],
+    ends: [...(waiting.length ? [`${ends(waiting.length, 'offer')} ${waiting.length === 1 ? 'That person is' : 'Each person is'} told.`] : []), ...(rule && !dealStore.isOver(rule) ? ['What you asked Pantopus to do for it ends.'] : []), 'The private match comes down.'],
     changes: ['Anyone looking nearby can find it, with your name on it.', ...(confirmed.length ? ['What you confirmed isn’t public yet. Check each one again.'] : []), 'Your home’s address isn’t on it. Choose where it’s shown.'], stays: [],
     form: {
       title: specs.title, description: specs.description || '', category: specs.category, condition: specs.condition, isFree: row.route_mode === 'item_free', price: row.route_mode === 'item_free' ? null : (Number(row.scope_packet.terms?.ask_cents) || 0) / 100,
@@ -214,6 +214,10 @@ async function review(user, { from, to }) {
 const refused = (code, message, more = {}) => fail(409, code, message, more);
 const again = () => refused('AUDIENCE_CHANGED', 'Something changed since you looked. Read what ends once more.');
 
+/** The seller's instruction ends with what it was about. Left alone it would end by itself at its next look. */
+async function endRule(rule) {
+  if (rule && !dealStore.isOver(rule)) await dealStore.finish(rule, 'closed').catch((err) => logger.warn('private.rule_not_ended', { ruleId: rule.id, error: err.message }));
+}
 /** A public listing leaves: off sale and out of sight for everybody else, its offers let go and told, its place at its home given back. */
 async function closePublic(user, listing) {
   const listingOfferService = require('../../../marketplace/listingOfferService');
@@ -231,7 +235,7 @@ async function closePublic(user, listing) {
     await (trade.target_listing_id === listing.id ? tradeService.respondToTrade({ tradeId: trade.id, targetUserId: user.id, action: 'decline' }) : tradeService.cancelTrade({ tradeId: trade.id, userId: user.id }))
       .catch((err) => { if (!err.status) logger.warn('private.trade_not_ended', { tradeId: trade.id, error: err.message }); });
   }
-  if (rule && !dealStore.isOver(rule)) await dealStore.finish(rule, 'closed').catch((err) => logger.warn('private.rule_not_ended', { ruleId: rule.id, error: err.message }));
+  await endRule(rule);
 }
 
 /**
@@ -286,6 +290,7 @@ async function leavingPrivate(user, { id, review_key: given }) {
       // Two taps at once: the other one has it.
       if (row.scope_packet.moved_to?.mark !== mark) throw new DealError(409, 'AUDIENCE_MOVING', 'This is being changed right now. Look again in a moment.');
       try { await goodsItems.takeDown({ user, dispatchId: id }); } catch (err) { await note(undefined).catch(() => {}); throw err.statusCode ? new DealError(err.statusCode, err.code, err.message) : err; }
+      await endRule(await dealStore.forPrivate(user.id, id).catch(() => null));
     },
     into: (listingId) => note({ listing_id: listingId, at: new Date().toISOString() }).then(() => logger.info('private.made_public', { listingId, dispatchId: id })).catch((err) => logger.warn('private.move_not_noted', { dispatchId: id, listingId, error: err.message })),
     undo: () => note(undefined).catch((err) => logger.warn('private.move_not_undone', { dispatchId: id, error: err.message })),

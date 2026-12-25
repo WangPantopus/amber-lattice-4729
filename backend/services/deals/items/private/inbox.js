@@ -98,16 +98,22 @@ async function offersOf(user, row, at) {
 
 // With offers beside it, how many there are is said once.
 const statusLine = (dispatch, list) => (list.some((one) => one.view.status === 'pending') ? 'Only people it fits can see it.' : dispatch.status_text);
+/** The offers in the order of this owner's instruction, while it runs, and why it would take one. */
+async function inOrder(user, row, list, now) {
+  const deal = await require('../board').dealForPrivate(user, row.id);
+  return { deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, ...require('./goal').ranked(row, list, deal?.state === 'on' ? deal.terms : null, now) };
+}
 const countLine = (count) => (count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null);
 
 /** GET /api/listings/private/:id/inbox, for its owner: the fields of a listing's inbox (07-items-contract.md, section 8). */
 async function page(user, dispatchId, at = new Date()) {
   const row = await own(user, dispatchId);
-  const { dispatch, list } = await offersOf(user, row, at);
+  const { dispatch, list: all, now } = await offersOf(user, row, at);
+  const { list, deal, recommendation, no_pick: noPick } = await inOrder(user, row, all, now);
   const waiting = list.filter((one) => one.view.status === 'pending').length;
   return {
     as_of: at.toISOString(), ref: ref(row.id), audience: 'private', audience_line: LABEL.private, listing_id: null, title: dispatch.scope.item_specs.title, status: row.status, status_line: statusLine(dispatch, list), count_line: countLine(waiting),
-    asking_line: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), offers: list.map((one) => one.view), talks: [], recommendation: null, no_pick: null, deal: null, evidence: null, link: link(row.id),
+    asking_line: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), offers: list.map((one) => one.view), talks: [], recommendation, no_pick: noPick, deal, evidence: null, link: link(row.id),
     empty: list.length ? null : WAITING.includes(row.status) ? { title: 'No offers yet', line: 'You’ll get a notification when someone it fits makes one.' } : { title: dispatch.status_text, line: 'Nothing waits for you here.' },
   };
 }
@@ -151,10 +157,11 @@ async function publicEntry(user, listing, asked, at) {
   return entry({ ...more, line: listing.status === 'pending_pickup' ? list.find((offer) => offer.status === 'accepted')?.payment?.line || 'On hold for an accepted offer' : 'Listed', list, deal: page_.deal, recommendation: page_.recommendation, no_pick: page_.no_pick });
 }
 async function privateEntry(user, row, at) {
-  const { dispatch, list } = await offersOf(user, row, at);
+  const { dispatch, list: all, now } = await offersOf(user, row, at);
+  const { list, deal, recommendation, no_pick: noPick } = await inOrder(user, row, all, now);
   return entry({
     about: ref(row.id), audience: 'private', title: dispatch.scope.item_specs.title, photo: dispatch.scope.item_specs.photos?.[0]?.url, asking: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), line: statusLine(dispatch, list),
-    list: list.map(({ invite, view }) => ({ ...view, until: Date.parse(invite.expires_at || '') || Infinity })), to: link(row.id), inboxPath: `/api/listings/private/${row.id}/inbox`, at, came: row.created_at,
+    list: list.map(({ invite, view }) => ({ ...view, until: Date.parse(invite.expires_at || '') || Infinity })), to: link(row.id), inboxPath: `/api/listings/private/${row.id}/inbox`, at, came: row.created_at, deal, recommendation, no_pick: noPick,
   });
 }
 

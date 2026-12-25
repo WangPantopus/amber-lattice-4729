@@ -34,7 +34,8 @@ const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer:
 /** Whether this person has the switches for this side. */
 const roleOn = (user, role) => (isItem(role) ? itemDealsOn(user) : dealsOn(user));
 /** The one thing a poster's or a seller's deal is about; a search has none. */
-const subjectOf = (config) => config.gig_id || config.listing_id || null;
+const subjectOf = (config) => config.gig_id || config.listing_id || config.private_id || null;
+const typeOf = (config) => (config.gig_id ? 'gig' : config.private_id ? 'private' : 'listing');
 
 const CARD = 'deal_save';
 const CARD_MS = 30 * 60 * 1000;
@@ -140,8 +141,8 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     if (!row || row.config.role !== role) throw notFound();
     if (revision != null && row.revision !== revision) throw changed();
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
-  else if (role === 'seller') row = await store.forListing(user.id, subject?.id);
-  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id } : null, given }, now);
+  else if (role === 'seller') row = await (subject?.type === 'private' ? store.forPrivate : store.forListing)(user.id, subject?.id);
+  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id, type: row ? typeOf(row.config) : subject?.type } : null, given }, now);
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
   const next = row ? row.revision + 1 : 1;
@@ -226,7 +227,7 @@ async function confirm(user, card, now = new Date()) {
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
-  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms) }, given: isItem(deal.terms.role) ? SCHEMAS[deal.terms.role].validate(deal.terms, { stripUnknown: true }).value : deal.terms }, now);
+  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms), type: typeOf(deal.terms) }, given: isItem(deal.terms.role) ? SCHEMAS[deal.terms.role].validate(deal.terms, { stripUnknown: true }).value : deal.terms }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
   if (!deal.rule_id) await roomFor(user.id, deal.terms);
   await oneVoice(user.id, deal.terms);

@@ -12,7 +12,7 @@ const standing = require('../../ai/rules');
 const { clip } = require('../../ai/assistantKit');
 const store = require('../store');
 const words = require('../words');
-const { itemsOn, itemDealsOn, privateOn } = require('../switches');
+const { itemsOn, itemDealsOn, privateOn, privateOnOrThrow } = require('../switches');
 const facts = require('./facts');
 const offers = require('./offers');
 const goals = require('./goals');
@@ -23,6 +23,7 @@ const questions = require('./questions');
 const privately = require('./private/find');
 const watches = require('./private/watches');
 const asks = require('./private/asks');
+const privateGoal = require('./private/goal');
 // Lazily: discussing an item is behind a switch of its own, and its run reads this file's goals.
 const talk = () => ({ talks: require('./talk/talks'), run: require('./talk/run'), store: require('./talk/store'), view: require('./talk/view'), tell: require('./talk/tell') });
 
@@ -38,8 +39,12 @@ const isItemRole = (row) => ROLES.includes(row.config?.role);
 const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_accepted', 'deal_item_ended'];
 const dealLink = (row) => `pantopus://deals/${row.id}`;
 const offersLink = (listingId) => `pantopus://listings/${listingId}/offers`;
+/** The one thing a seller's goal is about, public or private, and where its offers are. */
+const thingId = (config) => config.listing_id || config.private_id;
+const thingLink = (config) => (config.private_id ? privately.link(config.private_id) : offersLink(config.listing_id));
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
+const accountOf = (userId) => require('../talk/talks').accountOf(userId);
 const NO_TALK = { open: 0, settled: null, sent: false, name: null };
 /** What each instruction to negotiate is in the middle of: Map(rule id → { open, settled, sent, name }). */
 async function talkingOf(rows, now = Date.now()) {
@@ -56,19 +61,21 @@ async function talkingOf(rows, now = Date.now()) {
 
 /** The items these goals are about, their open offers and what is being discussed, read once: { listingOf, offersOf, talking }. */
 async function readFor(rows) {
-  const ids = [...new Set(rows.filter((row) => row.config.role === 'seller').map((row) => row.config.listing_id))];
+  const sellers = rows.filter((row) => row.config.role === 'seller');
+  const ids = [...new Set(sellers.map((row) => row.config.listing_id).filter(Boolean))];
   const found = await talkingOf(rows);
   const talking = (row) => found.get(row.id) || NO_TALK;
-  if (!ids.length) return { listingOf: new Map(), offersOf: () => [], talking };
-  const [listings, open] = await Promise.all([
+  if (!sellers.length) return { listingOf: new Map(), offersOf: () => [], talking };
+  const hidden = await privateGoal.readFor(sellers.filter((row) => row.config.private_id));
+  const [listings, open] = !ids.length ? [{ data: [] }, { data: [] }] : await Promise.all([
     supabaseAdmin.from('Listing').select(find.FIELDS).in('id', ids), supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, status, expires_at').in('listing_id', ids).in('status', ['pending', 'accepted']).limit(1000),
   ]);
   if (listings.error || open.error) throw new Error(`Items of deals read failed: ${(listings.error || open.error).message}`);
   const own = new Map(rows.map((row) => [row.config.listing_id, row.user_id]));
   return {
     talking,
-    listingOf: new Map((listings.data || []).filter((listing) => listing.user_id === own.get(listing.id)).map((listing) => [listing.id, listing])),
-    offersOf: (id, status) => (open.data || []).filter((offer) => offer.listing_id === id && offer.status === status && (status !== 'pending' || Date.parse(offer.expires_at) > Date.now())),
+    listingOf: new Map([...(listings.data || []).filter((listing) => listing.user_id === own.get(listing.id)).map((listing) => [listing.id, listing]), ...hidden.things]),
+    offersOf: (id, status) => [...(open.data || []), ...hidden.offers].filter((offer) => offer.listing_id === id && offer.status === status && (status !== 'pending' || Date.parse(offer.expires_at) > Date.now())),
   };
 }
 
@@ -93,14 +100,14 @@ function view(row, read, { now: at, paused }) {
   const { config } = row;
   const now = at.setZone(config.zone);
   const buyer = config.role === 'buyer';
-  const listing = buyer ? null : read.listingOf.get(config.listing_id);
+  const listing = buyer ? null : read.listingOf.get(thingId(config));
   const over = overNow(row, listing, now.toMillis());
   const withAll = paused && !over && row.paused_reason === 'review';
   const state = over ? 'off' : withAll ? 'paused' : row.enabled ? 'on' : 'off';
   const until = words.at(config.until, config.zone);
   const title = buyer ? goals.buyerTitle(config) : clip(listing?.title, 80) || 'Something you sell';
-  const waiting = buyer ? [] : read.offersOf(config.listing_id, 'pending');
-  const held = buyer ? config.agreed : read.offersOf(config.listing_id, 'accepted').length > 0;
+  const waiting = buyer ? [] : read.offersOf(thingId(config), 'pending');
+  const held = buyer ? config.agreed : read.offersOf(thingId(config), 'accepted').length > 0;
   const { open, settled, sent, name } = read.talking(row);
   const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? '' : ' You accept.';
   const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${auto}`;
@@ -111,7 +118,7 @@ function view(row, read, { now: at, paused }) {
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : 'Paused. Review it to start again.';
   else if (buyer && held) line = 'You agreed on one, so I’m not looking for others. Tell me when it’s yours.';
-  else if (!buyer && held) line = `${config.accepted_offer && read.offersOf(config.listing_id, 'accepted').some((offer) => offer.id === config.accepted_offer) ? 'I accepted an offer, as you set it up.' : 'You accepted an offer.'} If it falls through, I go on comparing.`;
+  else if (!buyer && held) line = `${config.accepted_offer && read.offersOf(thingId(config), 'accepted').some((offer) => offer.id === config.accepted_offer) ? 'I accepted an offer, as you set it up.' : 'You accepted an offer.'} If it falls through, I go on comparing.`;
   else if (settled) line = `Terms settled with ${name}. ${sent ? (buyer ? 'They accept next' : 'Their offer is in: you accept') : buyer ? 'Send your offer' : 'They send the offer next'}. Nothing is ${buyer ? 'bought' : 'sold'} yet.`;
   else if (open) line = with_(open);
   else if (buyer) line = config.found ? `${foundLine(config)} You make the offer.` : `Nothing fits yet. I’ll keep looking until ${words.shortWhen(until, now)}.`;
@@ -121,8 +128,8 @@ function view(row, read, { now: at, paused }) {
   const controls = over ? [
     control('delete_rule', 'Delete', { style: 'destructive', id: row.id, confirm: { title: 'Delete this?', body: 'Pantopus forgets what it did here. Your offers, sales and payments stay.', yes: 'Delete', no: 'Keep it' } }),
   ] : [
-    control('deal_open', buyer ? 'See what fits' : 'Compare offers', { link: buyer ? dealLink(row) : offersLink(config.listing_id) }),
-    ...(settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://listings/${settled.subject_id}/talks/${settled.id}`, on_row: true })] : open ? [control('deal_talk', 'See the discussions', { link: buyer ? dealLink(row) : offersLink(config.listing_id) })] : []),
+    control('deal_open', buyer ? 'See what fits' : 'Compare offers', { link: buyer ? dealLink(row) : thingLink(config) }),
+    ...(settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://listings/${settled.subject_id}/talks/${settled.id}`, on_row: true })] : open ? [control('deal_talk', 'See the discussions', { link: buyer ? dealLink(row) : thingLink(config) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', buyer ? 'Change search' : 'Change instructions', { id: row.id }),
     control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? 'Pantopus stops this search. Offers you made stay.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
@@ -143,7 +150,7 @@ const publicCount = (row) => (row.config.found_private ? { ...row, config: { ...
 async function rowsOf(user, rows, { now, paused }) {
   const all = rows.filter(isItemRole);
   if (!all.length || !(await itemDealsOn(user))) return [];
-  const mine = await privateOn(user) ? all : all.map(publicCount);
+  const mine = await privateOn(user) ? all : all.filter((row) => !row.config.private_id).map(publicCount);
   const read = await readFor(mine);
   return mine.map((row) => view(row, read, { now, paused }));
 }
@@ -154,7 +161,7 @@ function receiptOf(run, time) {
   const link = run.outcome?.private_id ? privately.link(run.outcome.private_id) : run.outcome?.listing_id ? `pantopus://listings/${run.outcome.listing_id}` : run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
   if (run.kind === 'deal_item_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? 'one that fits' : `${words.numberWord(run.outcome?.count || 0).toLowerCase()} that fit`}`, line: `${about} · ${time}`, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
   if (run.kind === 'deal_item_asked') return { kind: 'deal', title: `Asked a seller: ${about}`, line: time, link };
-  if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
+  if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.private_id ? privately.link(run.outcome.private_id) : run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
   if (run.kind === 'deal_accepted') return { kind: 'deal', title: `Accepted ${clip(run.outcome?.name, 40) || 'an'}’s ${run.outcome?.price || ''} offer: ${about}`, line: `As you set it up · ${time}`, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
   return { kind: 'deal', title: `${run.outcome?.role === 'seller' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
 }
@@ -175,11 +182,11 @@ async function page(user, row, { at, history, all = false }) {
   const read = await readFor([row]);
   let shown = view(row, read, { now, paused });
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(shown.why);
-  const listing = buyer ? null : read.listingOf.get(config.listing_id) || null;
+  const listing = buyer ? null : read.listingOf.get(thingId(config)) || null;
   const live = row.enabled && !paused && !over;
   const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
-  const rest = buyer ? await buyerPart(row, { now, at, live, all }) : await sellerPart(row, listing, { at, live });
+  const rest = buyer ? await buyerPart(row, { now, at, live, all }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
   // The line at the top counts what the list below it shows.
   if (buyer && live) shown = view({ ...row, config: { ...config, found: rest.matches.length, found_private: rest.matches.filter((one) => one.audience === 'private').length } }, read, { now, paused });
   const talks = await talksOf(user, row, listing, at);
@@ -194,6 +201,7 @@ async function page(user, row, { at, history, all = false }) {
 async function talksOf(user, row, listing, at) {
   const { talks, run, store: talkStore } = talk();
   if (!(await talks.talkOn(user))) return [];
+  if (row.config.private_id) return [];
   const threads = (row.config.role === 'seller' ? listing ? await talkStore.ofListing(listing.id) : [] : await run.goalThreads(row)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 20);
   const byItem = new Map();
   for (const thread of threads) byItem.set(thread.subject_id, [...(byItem.get(thread.subject_id) || []), thread]);
@@ -270,9 +278,21 @@ async function sellerPart(row, listing, { at, live }) {
   };
 }
 
+/** The same page for something only people it fits can see: its own inbox, and no price of anybody else's (private/inbox.js). */
+async function privateSellerPart(row, listing, { user, at, live }) {
+  const board = live && listing ? await require('./private/inbox').page(user, listing.id, at) : null;
+  return {
+    listing_id: null, ref: privately.ref(row.config.private_id), audience: 'private', audience_line: 'Private match', count_line: board?.count_line || null, recommendation: board?.recommendation || null, no_pick: board?.no_pick || null, best: board?.recommendation ? board.offers.find((offer) => offer.id === board.recommendation.offer_id) : null,
+    none: board && !board.offers.length ? board.empty : null, evidence: null, link: listing ? thingLink(row.config) : null,
+  };
+}
+
 /** The seller's own instruction for one item, for the inbox: { id, state, revision, terms } or null. */
-async function dealFor(user, listingId) {
-  const row = await itemDealsOn(user) ? await store.forListing(user.id, listingId) : null;
+const dealFor = (user, listingId) => dealOf(user, () => store.forListing(user.id, listingId));
+/** The owner's own instruction for one private thing. */
+const dealForPrivate = (user, id) => dealOf(user, () => store.forPrivate(user.id, id));
+async function dealOf(user, readRule) {
+  const row = await itemDealsOn(user) ? await readRule() : null;
   if (!row) return null;
   const ended = store.isOver(row);
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
@@ -289,6 +309,8 @@ async function waitingFor(user, now = Date.now()) {
     const rows = (await store.mine(user.id)).filter((row) => isItemRole(row) && row.enabled);
     const read = await readFor(rows);
     for (const row of rows) {
+      // Offers on a private thing wait in Needs you already, from Dispatch.
+      if (row.config.private_id) continue;
       const listing = row.config.role === 'seller' ? read.listingOf.get(row.config.listing_id) : null;
       if (overNow(row, listing, now)) continue;
       const waiting = listing?.status === 'active' ? read.offersOf(listing.id, 'pending') : [];
@@ -409,7 +431,7 @@ async function runBuyer(row, now, kit) {
 
 async function runSeller(row, now, kit) {
   const read = await readFor([row]);
-  const listing = read.listingOf.get(row.config.listing_id);
+  const listing = read.listingOf.get(thingId(row.config));
   const over = overNow(row, listing, now);
   if (over) return finish(row, over, kit, listing?.title);
   // "Negotiate for me" was said about the item as it was. One that changed since waits for a new look.
@@ -419,9 +441,9 @@ async function runSeller(row, now, kit) {
   const remindAt = ends - BEFORE_END_MS;
   const count = listing.status === 'active' ? read.offersOf(listing.id, 'pending').length : 0;
   if (now >= remindAt && count && !row.config.told && (await kit.stillOn(row))) {
-    await kit.runRecord(row, 'deal_offers_compared', `Compared ${count} ${words.plural(count, 'offer')}`, { count, about: listing.title, listing_id: listing.id });
+    await kit.runRecord(row, 'deal_offers_compared', `Compared ${count} ${words.plural(count, 'offer')}`, { count, about: listing.title, ...(row.config.private_id ? { private_id: listing.id } : { listing_id: listing.id }) });
     if (!(await kit.moveOn(row, { nextMs: ends, config: { told: true }, ran: true }, now))) return undefined;
-    await standing.notify(row.user_id, { title: `${words.numberWord(count)} ${words.plural(count, 'offer')} to compare`, body: listing.title, link: offersLink(listing.id), key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_offers_compared', expiresAt: ends });
+    await standing.notify(row.user_id, { title: `${words.numberWord(count)} ${words.plural(count, 'offer')} to compare`, body: listing.title, link: thingLink(row.config), key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_offers_compared', expiresAt: ends });
     return 'told';
   }
   await kit.moveOn(row, { nextMs: Math.min(now < remindAt ? remindAt : ends, now + LOOK_MS) }, now);
@@ -438,7 +460,9 @@ async function finish(row, reason, kit, about = null) {
 /** One due goal, from services/deals/job.js, which holds its lease. */
 async function run(row, now, kit) {
   if (Date.parse(row.ends_at) <= now) return finish(row, 'ended', kit);
+  // Without the switch for private matches, an instruction about one waits for its owner to read it again.
+  if (row.config.private_id && !(await privateOnOrThrow(await accountOf(row.user_id)))) return await store.change(row, { enabled: false, paused_reason: 'review' }) ? 'suspended' : undefined;
   return row.config.role === 'buyer' ? runBuyer(row, now, kit) : runSeller(row, now, kit);
 }
 
-module.exports = { ROLES, RUN_KINDS, isItemRole, rowsOf, receiptOf, page, dealFor, waitingFor, run, view, readFor, overNow };
+module.exports = { ROLES, RUN_KINDS, isItemRole, rowsOf, receiptOf, page, dealFor, dealForPrivate, waitingFor, run, view, readFor, overNow };
