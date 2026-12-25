@@ -11,22 +11,29 @@
 - The sentence beside it goes on saying what to do.
 - `badge: null`, or no `badge`: there is no deal yet, or it is an ordinary task. Draw none.
 - A `key` you don't know is drawn like any other, by its `label` and `tone`.
-- **The two sides can have different ones at the same moment:** what waits for one of them is "Ready for approval" there and "Discussing" for the other.
+- **The two sides can have different ones at the same moment:** what waits for one of them is "Ready for approval" there, and "Offer sent" or "Discussing" for the other.
 
-| `key` | `label` | `tone` | When |
+| `key` | `label` | `tone` | When it is true |
 |---|---|---|---|
-| `discussing` | Discussing | gray | Nothing is committed, and it isn't this person's turn |
-| `approval` | Ready for approval | blue | This person's answer is what is missing: a bid to look at, an offer or a change to answer, settled terms to send, a bid or offer to look at again after a change, work that is said to be done |
-| `reserved` | Reserved · Payment needed | amber | An accepted offer or a reserved helper, and no money is held, also while the payment page is open |
-| `held` | Card held · $230 | blue | The bank has confirmed the hold. Also while a seller is asked whether they still have it |
-| `ready` | Ready for pickup, Ready for delivery | blue | From the handover time on, while the card is held. The time is the server's |
-| `booked` | Booked | green | The work is confirmed; a private match's pickup is; something free is promised |
-| `paid` | Paid | green | The bank has confirmed the payment of an item, for the two days in which "Something is wrong" is still there |
-| `completed` | Completed | green | It is over and nothing is open |
-| `checking` | Checking payment | gray | Nobody can say yet, or it couldn't be read |
 | `attention` | Being looked at | amber | A person at Pantopus looks at it, or the payment is disputed |
-| `canceled` | Canceled | gray | An agreed one was called off. The same whoever did it and why, a block too |
-| `ended` | Ended | gray | It ran out, was passed on, withdrawn or declined, or the money was given back |
+| `checking` | Checking payment | gray | The bank hasn't answered yet, or it couldn't be read |
+| `canceled` | Canceled | gray | Somebody called it off, or the money was given back. The same whoever did it and why, a block too |
+| `ended` | Ended | gray | The time ran out, it went to somebody else, or it was withdrawn or passed on before anybody said yes |
+| `completed` | Completed | green | It is over and nothing is open: work that was confirmed, a sale two days after "Paid", something free or paid in person once it is marked done |
+| `paid` | Paid | green | The bank has confirmed the payment of an item, for the two days in which "Something is wrong" is still there |
+| `ready` | Ready for pickup, Ready for delivery | blue | **For whoever receives it only**, from half an hour before an agreed hour, until it is paid. The time is the server's. Without an agreed hour it never comes |
+| `booked` | Booked | green | The work is confirmed; a private match's pickup is |
+| `held` | Card held · $230 | blue | The bank has confirmed the hold and nothing is charged. A seller stays on it until "Paid" |
+| `reserved` | Reserved · Payment needed | amber | A yes was given and no money is held, also while the payment page is open, and again when the bank has ended a hold. Paid in person it stays so until it is marked done |
+| `reserved` | Reserved | blue | The same for something free on a public listing |
+| `approval` | Ready for approval | blue | This person's decision is what is missing: a bid to look at, an offer or a change to answer, settled terms to send, a bid or offer to look at again after a change, work that is said to be done |
+| `sent` | Offer sent | gray | This person's own bid, offer or automatic yes is out and can be accepted without asking them again. A seller's counter-offer too |
+| `discussing` | Discussing | gray | They talk about terms, and nobody has an open offer or bid |
+
+- **This is the order: the first that is true wins.** The server has decided it already.
+- **`line`** is there only where money went back: "Your $85 was given back." Show it under the badge.
+- Work that the helper says is done is "Ready for approval" for the poster, and stays "Booked" for the helper.
+- A poster who asked for a change on a bid reads "Discussing": they still book by hand afterwards.
 
 ## Where it stands
 
