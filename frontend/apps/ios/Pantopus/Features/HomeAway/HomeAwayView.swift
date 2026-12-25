@@ -29,7 +29,7 @@ struct HomeAwayView: View {
             TakenCareTopBar(title: model.page?.title ?? HomeAwaySentences.atHome, subtitle: model.page?.line, onBack: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    if let words = ageLine { TodayAgeLine(words: words, isUpdating: false) }
+                    if let words = ageLine { TodayAgeLine(words: words, isUpdating: model.isSlow) }
                     content
                 }
                 .wideColumnsMargins(Spacing.s4)
@@ -64,8 +64,9 @@ struct HomeAwayView: View {
     }
 
     private var ageLine: String? {
-        guard model.page != nil, let readAt = model.readAt, !NetworkMonitor.shared.isOnline else { return nil }
-        return NeedsYouSentences.offline(from: readAt)
+        guard model.page != nil, let readAt = model.readAt else { return nil }
+        if !NetworkMonitor.shared.isOnline { return NeedsYouSentences.offline(from: readAt) }
+        return model.isSlow ? NeedsYouSentences.updating(from: readAt) : nil
     }
 
     @ViewBuilder private var content: some View {
@@ -128,11 +129,13 @@ struct HomeAwayView: View {
     @ViewBuilder
     private func notes(_ page: HomeAwayDTO) -> some View {
         if model.couldNotRead, NetworkMonitor.shared.isOnline, let readAt = model.readAt {
-            HomeAwayNote(title: HomeAwaySentences.old(from: readAt.formatted(date: .omitted, time: .shortened)), line: nil, isTrying: model.isReading) {
+            HomeAwayNote(title: HomeAwaySentences.old(from: NeedsYouSentences.time(readAt)), line: nil, isTrying: model.isReading) {
                 Task { await model.load() }
             }
         } else if let problem = page.problem {
             HomeAwayNote(title: problem.title, line: problem.line, isTrying: model.isReading) { Task { await model.load() } }
+        } else if page.isMissingSome {
+            HomeAwayNote(title: HomeAwaySentences.notEverything, line: nil, isTrying: model.isReading) { Task { await model.load() } }
         }
     }
 
@@ -264,6 +267,8 @@ struct HomeAwayView: View {
             self.task = task
         } else if link.hasSuffix("mailbox/vacation"), let onDates {
             onDates()
+        } else if link == "pantopus://chat", let tabs {
+            tabs.openMessages()
         } else if let tabs {
             tabs.openLink(link)
         } else {
@@ -290,5 +295,7 @@ struct HomeAwayPage: View {
         HomeAwayView(onDates: onDates, onBack: onBack)
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
+            // As the travel dates are.
+            .hiddenInAppSwitcher()
     }
 }

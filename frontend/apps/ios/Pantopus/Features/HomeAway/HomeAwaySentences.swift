@@ -15,6 +15,8 @@ enum HomeAwaySentences {
     static let goesOn = "Pantopus goes on with"
     static let leaveOff = "Leave them off"
     static let didNotSave = "That didn\u{2019}t save. Try again."
+    static let unsureTap = "We don\u{2019}t know yet if that went through."
+    static let notEverything = "We couldn\u{2019}t check everything"
     static let changed = "That has changed. This is how it stands now."
     static let unread = "We couldn\u{2019}t check what\u{2019}s happening at home"
     static let unreadLine = "It may be your connection, or it may be us."

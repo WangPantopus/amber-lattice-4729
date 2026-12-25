@@ -1961,6 +1961,9 @@ public struct HubTabRoot: View {
         case let .homeDetail(id), let .homeDashboard(id):
             path.append(.homeDashboard(homeId: id))
             _ = router.consume()
+        case let .homeTasks(homeId):
+            path.append(.homeTasks(homeId: homeId))
+            _ = router.consume()
         case let .homeTask(homeId, taskId, openDueDateEdit):
             path.append(.householdTaskDetail(homeId: homeId, taskId: taskId))
             if openDueDateEdit {

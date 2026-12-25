@@ -90,7 +90,8 @@ public enum AnalyticsEvent: Sendable, Equatable {
 
     /// A14.8 Vacation hold screen view. `mode` is `scheduling` (composing
     /// a hold) or `active` (a hold is in flight).
-    case screenVacationHoldViewed(mode: String)
+    /// Never whether a hold is on: that would say who is away.
+    case screenVacationHoldViewed
 
     /// A17.11 Stamps (postage wallet) screen view. `state` is `populated`,
     /// `empty`, `loading`, or `error`.
@@ -171,8 +172,6 @@ public enum AnalyticsEvent: Sendable, Equatable {
             ["step_number": "\(stepNumber)", "step_name": stepName]
         case let .ctaCreateBusinessCustomCategorySubmit(label):
             ["label": label]
-        case let .screenVacationHoldViewed(mode):
-            ["mode": mode]
         case let .screenStampsViewed(state):
             ["state": state]
         case let .screenListingComposeWizardStepViewed(stepNumber, stepName):

@@ -182,6 +182,13 @@ extension NeedsYouNowModel {
         lead != nil && answer?.standing == .partial
     }
 
+    /// "At home", while they are away: "Everything on the list has someone" only while the last read says so, or offline under
+    /// the page's age.
+    var away: NeedsYouAnswer.Words? {
+        guard isLive ? !couldNotRead || !NetworkMonitor.shared.isOnline : !NetworkMonitor.shared.isOnline else { return nil }
+        return answer?.away
+    }
+
     /// How old the page is, while that matters.
     var ageLine: String? {
         guard answer != nil, let readAt else { return nil }
@@ -336,6 +343,8 @@ extension NeedsYouNowModel {
             answer?.takingCare = fresh.takingCare
             answer?.takingCareCount = fresh.takingCareCount
             answer?.isPaused = fresh.isPaused
+            answer?.away = fresh.away
+            answer?.homeClock = fresh.homeClock
         } else {
             put(fresh)
         }

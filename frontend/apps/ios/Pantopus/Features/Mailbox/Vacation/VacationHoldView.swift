@@ -85,7 +85,7 @@ public struct VacationHoldView: View {
         .navigationDestination(item: $atHome) { _ in
             HomeAwayPage(onDates: { atHome = nil }, onBack: { atHome = nil })
         }
-        .onAppear { Analytics.track(.screenVacationHoldViewed(mode: modeAnalyticsTag)) }
+        .onAppear { Analytics.track(.screenVacationHoldViewed) }
         .sheet(item: $viewModel.pickingDate) { field in
             if case let .scheduling(draft) = viewModel.mode {
                 VacationDatePickerSheet(
@@ -127,13 +127,6 @@ public struct VacationHoldView: View {
                     }
                     .transition(.opacity)
             }
-        }
-    }
-
-    private var modeAnalyticsTag: String {
-        switch viewModel.mode {
-        case .scheduling: "scheduling"
-        case .active: "active"
         }
     }
 

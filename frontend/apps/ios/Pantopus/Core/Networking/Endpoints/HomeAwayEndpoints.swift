@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  "Home while you're away" (contract 16, sections 4 to 6). Each tap answers with the whole page. Routes
-//  `backend/routes/away.js`.
+//  `backend/routes/away.js`. A tap here says that somebody's home is empty, so none is reported or traced: see
+//  `Observability`, which leaves these addresses out of everything it sends.
 //
 
 import Foundation
@@ -18,7 +19,7 @@ public enum HomeAwayEndpoints {
 
     /// `GET /api/ai/away`: changes nothing, and no copy of it is kept.
     public static func page() -> Endpoint {
-        Endpoint(method: .get, path: base, query: zone, cachePolicy: .reloadIgnoringLocalCacheData)
+        Endpoint(method: .get, path: base, query: zone, cachePolicy: .reloadIgnoringLocalCacheData, reportsServerErrors: false)
     }
 
     /// `POST /api/ai/away/ask`: sends the words that were on the screen.
@@ -42,6 +43,6 @@ public enum HomeAwayEndpoints {
     }
 
     private static func tap(_ what: String, _ body: [String: String]) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(what)", query: zone, body: body)
+        Endpoint(method: .post, path: "\(base)/\(what)", query: zone, body: body, reportsServerErrors: false)
     }
 }
