@@ -90,7 +90,7 @@ export function PrivateTermsFields({ terms, onChange, priceCents, sum, settled, 
       {priceCents ? (
         <div className={FIELDS}>
           <FieldRow label="Minimum after fees" hint={wrong} note={<>{sum && terms.min.trim() ? <span role="status" className={`mb-1 block font-semibold text-app-text ${settled ? '' : 'opacity-50'}`} data-testid="privateTerms.sum">{sum}</span> : null}{`Offers that leave you less are turned away. ${terms.min.trim() ? '' : `Left empty, that’s every offer under ${dollarsOf(priceCents)}. `}Only you see this.`}</>}>
-            {(id) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder="None" value={terms.min} onChange={(event) => onChange({ min: event.target.value.replace(/[^\d.]/g, '').slice(0, 8) })} className={`w-28 text-right ${FIELD}`} data-testid="privateTerms.min" /></span>}
+            {(id) => <span className="flex min-w-0 max-w-full items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder="None" value={terms.min} onChange={(event) => onChange({ min: event.target.value.replace(/[^\d.]/g, '').slice(0, 8) })} className={`w-28 min-w-0 shrink text-right ${FIELD}`} data-testid="privateTerms.min" /></span>}
           </FieldRow>
         </div>
       ) : null}

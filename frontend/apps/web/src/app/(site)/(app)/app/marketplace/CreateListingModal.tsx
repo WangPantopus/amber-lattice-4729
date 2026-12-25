@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as api from '@pantopus/api';
 import { Wallet, Gift, Search, Home, Car, Wrench, MapPin, Globe, Navigation, AlertTriangle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -28,6 +29,7 @@ import PrivateReview, { MOST_PRIVATE_PHOTOS, type Begun } from '@/components/dea
 import { CHANGE_OFF, filesOf, isChangeOff, takeReplacing } from '@/components/deals/private/replacing';
 import WhoCanSee, { NO_PRIVATE_TERMS, PrivateTermsFields, type PrivateTerms } from '@/components/deals/private/WhoCanSee';
 import { useReadBack } from '@/components/deals/Permission';
+import { usePinned } from '@/components/deals/usePinned';
 import { usePrivateAgain } from '@/components/deals/private/usePrivate';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { windowsProblem } from '@/components/deals/WindowFields';
@@ -143,6 +145,8 @@ export default function CreateListingModal({
   const [stuck, setStuck] = useState(false);
   const begun = useRef<Begun | null>(null);
   const privateAgain = usePrivateAgain();
+  const footer = useRef<HTMLDivElement>(null);
+  const pinned = usePinned(footer, itemsOn);
   /** What it takes the place of changed while this form was filled in: the server's sentence, over what ends now. */
   const [changedLine, setChangedLine] = useState<string | null>(null);
   /** What ends is something else now: the next press waits until it can have been read. */
@@ -450,9 +454,9 @@ export default function CreateListingModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/30 z-[1000] flex items-center justify-center p-4">
-      <div className="bg-app-surface rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+  const form = (
+    <div data-testid="listing.form" className={`fixed bg-black/30 ${itemsOn ? 'inset-x-0 bottom-0 top-14 z-[45]' : 'inset-0 z-[1000]'} flex items-center justify-center p-4`}>
+      <div className={`bg-app-surface rounded-2xl w-full max-w-2xl ${itemsOn ? 'max-h-full' : 'max-h-[90vh]'} overflow-y-auto`}>
         {/* Header */}
         <div className="sticky top-0 bg-app-surface border-b border-app-border px-6 py-4 flex items-center justify-between rounded-t-2xl z-10">
           <div className="flex items-center gap-3">
@@ -826,7 +830,7 @@ export default function CreateListingModal({
             ) : null}
 
             {/* Footer */}
-            <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl">
+            <div ref={footer} className={`${pinned ? 'sticky' : 'relative'} bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl`}>
               {replacing?.to === 'public' && (changedLine || replacing.problems.length) ? <div className="basis-full"><InfoCard tone="warn" title={replacing.problems[0]?.line ?? changedLine ?? ''} status testId="listing.changed" /></div> : null}
               {replacing?.to === 'public' ? <div className="basis-full"><InfoCard tone="warn" title="What ends" testId="listing.ends"><ul className="mt-1 space-y-1 text-[14px] leading-5 text-app-text">{replacing.ends.map((line) => <li key={line}>{line}</li>)}</ul></InfoCard></div> : null}
               {stuck ? <button type="button" onClick={() => goTo('audience')} className="min-h-[44px] basis-full text-left text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.stuck">It can’t go up as a private match. Choose what to do under “Who can see it” ›</button> : null}
@@ -851,4 +855,7 @@ export default function CreateListingModal({
       </div>
     </div>
   );
+  // While `deal_items` is on it is drawn on document.body, as the app's sheets are: inside the page the lower bar covered its last button. Below the upper bar,
+  // over the lower one (z-40), and under the sheets it opens (z-50).
+  return itemsOn ? createPortal(form, document.body) : form;
 }
