@@ -19,15 +19,19 @@ import { toast } from '@/components/ui/toast-store';
 import { useDealItems } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
+import { TalkCard } from '../CompareBids';
 import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, centsOf, dollarsOf } from '../parts';
 import { Face } from '../TalkView';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
-import { listingPath, offerPath, offersPath } from './paths';
+import ItemTermsSheet, { type TermsStart } from './ItemTermsSheet';
+import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import { SellCard } from './SellSheet';
 import { INBOX_KEY, useInbox } from './useItems';
+import { useItemTalkStep } from './useItemTalk';
 
 const LIVE = ['pending', 'countered'];
+const talkName = (state: string) => (['open', 'agreed'].includes(state) ? 'For discussion' : 'Discussion ended');
 export const nameOf = (buyer: dealItems.Buyer | null) => buyer?.displayName || 'Someone';
 const firstOf = (buyer: dealItems.Buyer | null) => nameOf(buyer).split(' ')[0];
 const personOf = (buyer: dealItems.Buyer | null) => ({ photo_url: buyer?.avatarUrl ?? null, initials: nameOf(buyer).split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() });
@@ -36,7 +40,7 @@ const priceOf = (offer: dealItems.InboxOffer) => (offer.total_cents ? dollarsOf(
 const standing = (offer: dealItems.InboxOffer) => (offer.status === 'countered' ? `You asked for ${dollarsOf(offer.counter_cents ?? 0)}. Waiting for ${firstOf(offer.buyer)}.` : offer.status === 'accepted' ? 'You accepted this one.' : offer.status === 'completed' ? 'Sold to them.' : null);
 
 /** One offer in the list. The one Pantopus would accept has a frame; nothing is chosen for anyone. */
-function OfferRow({ listingId, offer, open, pick, inPlace }: { listingId: string; offer: dealItems.InboxOffer; open: boolean; pick: boolean; inPlace: boolean }) {
+function OfferRow({ listingId, offer, open, pick, wide, inPlace }: { listingId: string; offer: dealItems.InboxOffer; open: boolean; pick: boolean; wide: boolean; inPlace: boolean }) {
   const said = standing(offer);
   return (
     <Link href={offerPath(listingId, offer.id)} replace={inPlace} aria-current={open ? 'page' : undefined} data-offer={offer.id} data-testid="inbox.offer"
@@ -50,6 +54,7 @@ function OfferRow({ listingId, offer, open, pick, inPlace }: { listingId: string
         {offer.note_line ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning" data-testid="inbox.note">{offer.note_line}</span> : null}
         {offer.outdated ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
         {said ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-success">{said}</span> : null}
+        {offer.talk && wide ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(offer.talk.state)}: {offer.talk.status_line}</span> : null}
       </span>
     </Link>
   );
@@ -85,7 +90,7 @@ function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; of
 }
 
 /** One offer with everything it says, what it leaves the seller, and the way on (05B). */
-function OfferDetail({ listingId, offer, onChanged }: { listingId: string; offer: dealItems.InboxOffer; onChanged: () => Promise<dealItems.Inbox | null> }) {
+function OfferDetail({ listingId, offer, onChanged, onPropose }: { listingId: string; offer: dealItems.InboxOffer; onChanged: () => Promise<dealItems.Inbox | null>; /** An offer for discussion, in place of another price. */ onPropose: () => void }) {
   const offline = !useOnlineStatus().isOnline;
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -159,6 +164,7 @@ function OfferDetail({ listingId, offer, onChanged }: { listingId: string; offer
       ) : null}
       {offer.terms ? <Lines rows={offer.rows} testId="inbox.rows" /> : null}
       {offer.money ? <section aria-label="Only you see this" className="space-y-2"><Caption>Only you see this</Caption><Lines rows={offer.money.rows} testId="inbox.money" /></section> : null}
+      {offer.talk ? <TalkCard href={itemTalkPath(listingId, offer.talk.id)} state={offer.talk.state} line={<><span className="font-semibold text-app-text">{offer.talk.line}</span> · {offer.talk.status_line}</>} testId="inbox.detailTalk" /> : null}
       {offer.why ? <InfoCard title="Why I’d accept" line={offer.why} testId="inbox.why" /> : null}
       {offer.note_line ? <InfoCard tone="warn" title={offer.note_line} /> : null}
       {offer.note ? <Note testId="inbox.decide">{offer.note}</Note> : null}
@@ -175,7 +181,8 @@ function OfferDetail({ listingId, offer, onChanged }: { listingId: string; offer
           ) : null}
           {decline ? (
             <div className="flex flex-wrap gap-2.5">
-              {offer.total_cents ? <button type="button" onClick={() => setCountering(true)} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.ask">Ask for another price</button> : null}
+              {offer.propose?.form ? <button type="button" onClick={onPropose} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.propose">{offer.propose.label}</button>
+                : offer.total_cents && !(offer.talk && ['open', 'agreed'].includes(offer.talk.state)) ? <button type="button" onClick={() => setCountering(true)} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.ask">Ask for another price</button> : null}
               <button type="button" onClick={() => { void no(); }} disabled={off} className={`flex-1 basis-32 ${QUIET_BUTTON}`} data-testid="inbox.pass">{busy === 'decline' ? 'Saving…' : decline.label}</button>
             </div>
           ) : null}
@@ -211,6 +218,24 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
     void client.invalidateQueries({ queryKey: DEAL_KEY });
     needsYouChanged(client);
     return client.fetchQuery({ queryKey: [...INBOX_KEY, listingId], queryFn: () => dealItems.getInbox(listingId), staleTime: 0 }).catch(() => null);
+  };
+
+  const [proposing, setProposing] = useState<{ offer: dealItems.InboxOffer; start: TermsStart } | null>(null);
+  const step = useItemTalkStep(listingId);
+  /** The first offer for discussion about someone's offer: it opens what it began. */
+  const begin = async (terms: dealItems.ItemTalkForm['terms']) => {
+    const offerId = String(proposing?.offer.id);
+    const went = await step({
+      what: [offerId, terms], send: (request_id) => dealItems.beginItemTalk(listingId, { request_id, offer_id: offerId, terms }),
+      lookUp: async () => { const talk = (await dealItems.getInbox(listingId)).offers.find((one) => one.id === offerId)?.talk; return talk ? dealItems.getItemTalk(listingId, talk.id) : null; },
+    });
+    const opens = went.words ? went.other : went.talk?.id;
+    if (opens) {
+      setProposing(null);
+      if (went.words) toast.info(went.words); else toast.success(`Sent to ${firstOf(proposing?.offer.buyer ?? null)}.`);
+      if (wide && shown) router.replace(itemTalkPath(listingId, opens)); else router.push(itemTalkPath(listingId, opens));
+    }
+    return went;
   };
 
   // The keyboard goes to what opened, and back to its row.
@@ -261,21 +286,42 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
         <ul className="space-y-3" aria-label={heading}>
           {offers.map((offer) => (
             <li key={offer.id} className="space-y-2">
-              <OfferRow listingId={listingId} offer={offer} open={offer.id === shown} pick={offer.id === pick?.id} inPlace={wide && !!shown} />
+              <OfferRow listingId={listingId} offer={offer} open={offer.id === shown || (!!shown && shown === `talk:${offer.talk?.id}`)} pick={offer.id === pick?.id} wide={wide} inPlace={wide && !!shown} />
+              {!wide && offer.talk ? <TalkCard href={itemTalkPath(listingId, offer.talk.id)} state={offer.talk.state} line={offer.talk.status_line} testId="inbox.talk" /> : null}
               {offer.id === pick?.id && page.recommendation?.line ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="inbox.pick" /> : null}
             </li>
           ))}
         </ul>
+      ) : null}
+      {page.talks.length ? (
+        <section aria-label="For discussion" className="space-y-2.5" data-testid="inbox.talks">
+          <Caption>For discussion</Caption>
+          <ul className="space-y-3">
+            {page.talks.map((talk) => (
+              <li key={talk.id}>
+                <Link href={itemTalkPath(listingId, talk.id)} replace={wide && !!shown} aria-current={shown === `talk:${talk.id}` ? 'page' : undefined} data-offer={`talk:${talk.id}`} data-testid="inbox.forDiscussion"
+                  className={`flex items-start gap-3 rounded-xl border-2 p-3 transition ${shown === `talk:${talk.id}` ? 'border-primary-600 bg-primary-50' : 'border-app-border bg-app-surface hover:bg-app-hover'} ${FOCUS}`}>
+                  <Face person={talk.with} size={36} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] leading-5 text-app-text-secondary [overflow-wrap:anywhere]">{talk.with.name}</span>
+                    <span className="block text-[16px] font-bold leading-6 text-app-text">{talk.line}</span>
+                    <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{talk.status_line}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {page.evidence?.line ? <div className="space-y-1 pt-1"><Caption>Prices around here</Caption><Note testId="inbox.evidence">{page.evidence.line}</Note></div> : null}
       <SellCard listingId={listingId} />
       {!wide && pick ? <Link href={offerPath(listingId, pick.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.review">Review {priceOf(pick)} offer</Link> : null}
     </div>
   );
-  const detail = beside ? beside.body : open ? <OfferDetail key={open.id} listingId={listingId} offer={open} onChanged={changed} />
+  const detail = beside ? beside.body : open ? <OfferDetail key={open.id} listingId={listingId} offer={open} onChanged={changed} onPropose={() => { if (open.propose?.form) setProposing({ offer: open, start: { form: open.propose.form, about: { offer_id: open.id }, title: `Suggest a change to ${firstOf(open.buyer)}`, buyer: false, table: { label: `${firstOf(open.buyer)}’s offer`, value: open.title } } }); }} />
     : page && named ? <InfoCard tone="plain" title="This offer isn’t here any more." line="It ran out, was taken back, or you passed on it." status testId="inbox.gone"><button type="button" onClick={() => router.replace(offersPath(listingId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard>
       : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="inbox.choose">Choose an offer to see everything it says.</p>;
-  const sideBySide = offers.length > 0 || (!!beside && !!page);
+  const sideBySide = offers.length > 0 || !!page?.talks.length || (!!beside && !!page);
   return (
     <div className={sideBySide ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
       <div className={shown && !failed ? 'hidden lg:block' : ''}>
@@ -290,6 +336,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
             : <PageFrame title={page?.title ?? 'Offers'} back={offersPath(listingId)} onBack={toList} testId="inbox.pane">{page ? <><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} />{detail}</> : <RowsWaiting rows={3} label="Loading" />}</PageFrame>}
         </div>
       ) : null}
+      <ItemTermsSheet listingId={listingId} start={proposing?.start ?? null} onClose={() => setProposing(null)} onStale={(words) => { setProposing(null); toast.error(words); void changed(); }} onSend={begin} />
     </div>
   );
 }

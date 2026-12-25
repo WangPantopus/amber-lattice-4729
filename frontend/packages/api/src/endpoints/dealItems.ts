@@ -185,6 +185,10 @@ export interface InboxOffer extends OfferView {
   updated_at: string;
   talk: ItemTalkItem | null;
   note_line: string | null;
+  /** The seller's first offer for discussion about it, with what its sheet starts from. null: it can't be discussed. */
+  propose?: { label: string; form: ItemTalkForm } | null;
+  /** An accepted one holds the item until then. */
+  accepted_until?: string | null;
 }
 /** One listing's offers, in its seller's own order. Theirs alone, and never sorted here. */
 export interface Inbox {

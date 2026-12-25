@@ -100,7 +100,7 @@ export function SellCard({ listingId, className = '' }: { listingId: string; cla
   if (!deal && inbox.status !== 'active') return null;
   return (
     <div className={className}>
-      {deal ? <InfoCard title={deal.state === 'on' ? 'Pantopus compares your offers' : 'Paused: Pantopus compares your offers'} line="See what it does, change it or stop it." href={dealPath(deal.id)} testId="sell.running" />
+      {deal ? <InfoCard title={deal.state === 'on' ? 'Pantopus handles your offers' : 'Paused: Pantopus handles your offers'} line="See what it does, change it or stop it." href={dealPath(deal.id)} testId="sell.running" />
         : <InfoCard title="Sell with Pantopus" line={kept ? 'Your listing is posted. Look at your instructions once more.' : 'Set a private minimum and let me compare offers. You accept.'} onPress={() => setOpen(true)} testId="sell.card" />}
       <SellSheet listingId={listingId} open={open} start={kept} onClose={() => setOpen(false)} />
     </div>
