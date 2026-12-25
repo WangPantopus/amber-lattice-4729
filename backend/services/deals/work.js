@@ -98,7 +98,9 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   const zone = places.gigZone(gig, terms.zone);
   const hours = Number(gig.estimated_duration) > 0 ? Number(gig.estimated_duration) : null;
   const minutes = hours ? Math.round(hours * 60) : null;
-  const { opens, closes } = spanOf(gig, minutes, terms, now);
+  const span = spanOf(gig, minutes, terms, now);
+  const { opens } = span;
+  const closes = terms.plan ? Math.min(span.closes, Date.parse(terms.until)) : span.closes;
   // A weekend plan looks at that weekend only, and leaves room for the way there and back.
   const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: weekend().gapMs(terms), zone: terms.zone, now: Math.max(now, weekend().beginsAt(terms)) });
   if (start == null) return null;
