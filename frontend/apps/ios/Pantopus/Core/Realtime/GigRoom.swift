@@ -25,6 +25,36 @@ enum GigRoom {
         if left <= 0 { SocketClient.shared.emit("gig:leave", payload: ["gigId": gigId]) }
     }
 
+    /// Calls `onChange` whenever something about the task's bids or discussions changed, and after a connection came back, for as
+    /// long as the page that asks is shown.
+    static func listen(_ gigId: String, onChange: @escaping @MainActor () async -> Void) async {
+        let socket = SocketClient.shared
+        hold(gigId)
+        defer { letGo(gigId) }
+        await withTaskGroup(of: Void.self) { group in
+            for name in ["gig:bid-update", "gig:status-change"] {
+                let events = socket.events(named: name, as: GigRoomEvent.self)
+                group.addTask {
+                    for await event in events where event.gigId == nil || event.gigId == gigId {
+                        await onChange()
+                    }
+                }
+            }
+            let states = socket.connectionStates()
+            group.addTask {
+                var was: Bool?
+                for await state in states {
+                    let now = state == .connected
+                    if now, was == false {
+                        await joinAgain(gigId)
+                        await onChange()
+                    }
+                    was = now
+                }
+            }
+        }
+    }
+
     /// The server forgets the membership with each connection; the pages that listen are still the same.
     static func joinAgain(_ gigId: String) {
         SocketClient.shared.emit("gig:join", payload: ["gigId": gigId])

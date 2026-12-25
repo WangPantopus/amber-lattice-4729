@@ -516,8 +516,9 @@ export async function counterOffer(
   return post(`/api/listings/${listingId}/offers/${offerId}/counter`, params);
 }
 
-export async function acceptOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/accept`);
+/** `termsKey`: the offer that was read (`view.terms_key`); another one by now answers 409 OFFER_CHANGED, and nothing is sold. `overLimit`: a buyer's second yes to a price over what they told Pantopus they'd pay (409 OVER_LIMIT asks for it). */
+export async function acceptOffer(listingId: string, offerId: string, { overLimit = false, termsKey = null }: { overLimit?: boolean; termsKey?: string | null } = {}): Promise<{ offer: ListingOffer }> {
+  return post(`/api/listings/${listingId}/offers/${offerId}/accept`, overLimit || termsKey ? { ...(overLimit ? { over_limit: true } : {}), ...(termsKey ? { terms_key: termsKey } : {}) } : undefined);
 }
 
 export async function declineOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
@@ -529,7 +530,9 @@ export async function withdrawOffer(listingId: string, offerId: string): Promise
 }
 
 /** What the server asks a buyer whose card is held, once: only their yes charges it, for exactly this total. */
-export interface CardConfirm { total_cents: number; /** The terms they looked at: sent back with the yes. */ terms_key?: string; title: string; body: string; yes: string; no: string }
+export interface CardConfirm { total_cents: number; /** The terms they looked at: sent back with the yes. */ terms_key?: string; title: string; body: string; yes: string; no: string;
+  /** With `deal_reserve`: from when it can be pressed, and what to look at first. The button works once each is ticked. */
+  opens_at?: string | null; enabled?: boolean; checks?: { key: string; label: string }[] }
 /**
  * Handed over. `confirm`: the buyer's yes to being charged, as `checkout.confirm` had it: this total, for these terms. `paidAnotherWay`: the
  * seller's word that they were paid outside Pantopus, and nobody is charged. A seller whose buyer's card is held sends

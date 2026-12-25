@@ -54,7 +54,7 @@ Repaired:
 
 ## Six questions, answered
 
-Asked after the reading, answered by the lead on December 25, 2026 (README, decisions 132 to 137).
+Asked after the reading, answered by the lead on December 25, 2026 (README, decisions 135 to 140).
 
 1. **May "Assist me" ask sellers what a listing doesn't say?** Not by itself. The buyer taps "Ask the seller", for one thing at a time.
 2. **The privacy page** has the words for private matches, "Say yes to jobs", reserving and the shared search, each only while its switch is on.
@@ -146,14 +146,14 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | 10.5 | Done | `scope.js` cleanTime | c-hiring, t-agent | **Repaired:** for "Saturday, 9 AM" Pantopus would settle on a Monday. Times are said in the task’s or item’s zone, not in each reader’s |
 | 10.6 | Done | `talk/packet.js` reasonsBetween | t-hand |  |
 | 10.7 | Partly | `talk/`, `end_terms_of_changed_gig` | t-race, c-talks | A material change now ends a yes. A fee quote and the cancellation policy aren’t frozen with it |
-| 11.1 | Done | `compare.js` pick | c-hiring, review | **Repaired:** somebody blocked could be booked, and a bid whose hours were over. A helper who is busy elsewhere stays in the comparison, on purpose (README, decision 136) |
+| 11.1 | Done | `compare.js` pick | c-hiring, review | **Repaired:** somebody blocked could be booked, and a bid whose hours were over. A helper who is busy elsewhere stays in the comparison, on purpose (README, decision 139) |
 | 11.2 | Done | `takeHome.js` | story |  |
 | 11.3 | Done | `compare.js` orderOf, `items/find.js` orderFor | c-hiring, w-worth | **Repaired** for tasks: "More for haul-away: up to $15" wasn’t counted. **Built after the reading** for items: "Worth to you" |
 | 11.4 | Done | `compare.js` | story | A tie goes to the bid that came first, also when it was completed later |
 | 11.5 | Done | `talk/engine.js` | t-engine, t-iengine | One package a turn, not several |
 | 11.6 | Partly | `talk/run.js` | t-agent | Five at once and twenty steps a day, counted once a run. No ranking call, which the design leaves open |
 | 11.7 | Done | `compare.js` pick | t-engine |  |
-| 12.1 | Done | `DealClaim`, `items/find.js` | t-italk, c-items | Holds for everything Pantopus does. Two offers sent by hand can both be accepted, on purpose (README, decision 135): the second is no longer proposed, and the buyer is told |
+| 12.1 | Done | `DealClaim`, `items/find.js` | t-italk, c-items | Holds for everything Pantopus does. Two offers sent by hand can both be accepted, on purpose (README, decision 138): the second is no longer proposed, and the buyer is told |
 | 12.2 | Done | `store.js` | t-agent, t-reserve |  |
 | 12.3 | Done | the database functions | t-race |  |
 | 12.4 | Partly | `talk/tell.js`, `listingOfferService.js` | t-race, t-every | A notice that is lost in a restart is looked for only for ten minutes. **Repaired:** the seller’s second tap tells whoever wasn’t told |

@@ -367,6 +367,7 @@ struct NeedsYouLook: Equatable {
         "deal_work": sky(.wrench),
         "deal_matches": sky(.wrench),
         "deal_bids": sky(.copy),
+        "deal_talk": sky(.messageSquare),
         // A receipt doesn't say whether it was a search or a comparison.
         "deal": sky(.sparkles),
         "bid_outdated": amber(.alertCircle)
@@ -402,8 +403,9 @@ extension NeedsYouNowModel {
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
-        // Compare bids, a task's own page, and a deal's (docs/product/deal-agent/02-pilot-contract.md, section 11).
-        let scope = GigScopeFlags.shared.isOn ? ["bids", "gig"] : []
+        // Compare bids, one bid, a task's own page, terms two people discuss, and a deal's page
+        // (docs/product/deal-agent/02-pilot-contract.md, section 11, and 05-negotiation-contract.md, section 8).
+        let scope = GigScopeFlags.shared.isOn ? ["bids", "bid", "gig", "talk"] : []
         let deals = DealAgentFlags.shared.isOn ? ["deal"] : []
         // Also with its switch off: what was paused for a trip is asked about once more.
         return plans + week + ["away"] + scope + deals

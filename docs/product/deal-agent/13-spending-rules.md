@@ -65,6 +65,7 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **For one search, for one hold.** It holds the search's number and its version. It ends when it is used, when the search ends, is paused or is changed in anything, when the card changes, or when they take it back. No setting, preference or learned habit ever gives it.
 - **Proven to be them, each time:** by face or fingerprint, or by signing in again. The phone's passcode alone isn't enough. Today a phone without Face ID may accept the passcode, and the server isn't told: the app has to say which it was, and where it can't, the person signs in again.
 - **The seller has said yes** to exactly these terms: they accepted the offer, or their own permission did. No hold for a listing whose seller hasn't answered.
+- **The offer is one that this search sent.** An offer the buyer made by hand never leads to an automatic hold, also when the search would have made the same one and the seller says yes to it: they are asked to reserve it themselves. The offer says which search sent it, and no other search or older version of it counts. (lead)
 - **The agreed hour is at least an hour after the hold,** so that the 30 minutes and the way there fit in between. (lead)
 - **Only a complete match:** every must-have confirmed by the seller for this version of the listing, the whole total under the limit, a set time for the handover, a public listing, a seller who can be paid by card. No substitute, nothing private, nothing "probably".
 - **Consent.** The words cover what Stripe asks of a payment with nobody there ([Stripe](https://docs.stripe.com/payments/save-and-reuse)): that Pantopus may start it for them, how often and until when (once, until Friday at 6 PM), how the amount comes about (the price, delivery and fees, at most $250), and how to cancel. Each version of the words has a number and never changes afterwards.
@@ -78,6 +79,7 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 |---|---|---|---|
 | Before the bank has answered the hold | either | one tap | It isn't sent if it still can be stopped. Else the hold is let go the moment it is known |
 | The first 30 minutes | either | one tap, no reason | The hold is let go. No address was shown and nobody has set off |
+| The same 30 minutes, for a card held by hand **without an agreed hour** | either | one tap, no reason | The seller is asked first whether they still have it: the buyer can already be at the door. (lead, [17](./17-founder-review.md), 1.2) |
 | After that, until the handover time begins | either | one tap and a reason | The hold is let go at once. It is noted as a late cancellation |
 | From then on | seller | one tap and a reason | The hold is let go at once: it is the seller's own loss |
 | From then on | buyer | one tap and a reason | The seller is asked **"Do you still have it?"** "Yes": the hold is let go at once. "No, they have it": it stays, and a person looks (section 9). No answer: it is let go a day after the agreed time |

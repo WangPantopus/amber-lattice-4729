@@ -56,7 +56,13 @@ struct BidFormSheet: View {
     private func destination(_ page: BidFormModel.Page) -> some View {
         switch page {
         case let .requirement(key): BidAnswerPage(model: model, key: key, onClose: close)
-        case .extras: BidExtrasPage(model: model, onClose: close)
+        case .extras:
+            BidExtrasPage(
+                options: model.extraOptions,
+                extras: $model.extras,
+                onBack: { if !model.path.isEmpty { model.path.removeLast() } },
+                onClose: close
+            )
         case .review: BidReviewPage(model: model, onClose: close, onSetUpPayouts: setUpPayouts) { sent() }
         case .trip: BidTripPage(model: model, onClose: close)
         }
