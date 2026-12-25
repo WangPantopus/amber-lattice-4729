@@ -165,11 +165,15 @@ function QuickComposerContent() {
   const [scheduledDate, setScheduledDate] = useState('');
   const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
   // Need now starts when someone accepts it, so it and a later time put each other back.
+  const whenBefore = useRef<ScheduleType | null>(null);
   const choosePrice = (next: PriceChoice) => {
-    if (next.way === 'need_now' && choice.way !== 'need_now') setScheduleType('asap');
+    if (next.way === 'need_now' && choice.way !== 'need_now') { whenBefore.current = scheduleType; setScheduleType('asap'); }
+    // Need now was only looked at: the day they had chosen comes back.
+    if (next.way !== 'need_now' && choice.way === 'need_now' && whenBefore.current) { setScheduleType(whenBefore.current); whenBefore.current = null; }
     setChoice(next);
   };
   const chooseWhen = (when: ScheduleType) => {
+    whenBefore.current = null;
     setScheduleType(when);
     if (when !== 'asap') setChoice((now) => (now.way === 'need_now' ? { ...now, way: 'set_price' } : now));
   };

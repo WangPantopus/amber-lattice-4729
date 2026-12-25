@@ -187,10 +187,15 @@ async function waitingFor(user, { now = Date.now() } = {}) {
     }
   }
   if (scoped) {
-    const { data, error } = await supabaseAdmin.from('GigBid').select('id, status, scope_version, expires_at, gig:gig_id(id, title, status, requirements, scope_version, price, pay_type, engagement_mode)')
+    const { data, error } = await supabaseAdmin.from('GigBid').select('id, status, scope_version, expires_at, starts_at, gig:gig_id(id, title, status, requirements, scope_version, price, pay_type, engagement_mode, deadline, scheduled_start, time_window_start, time_window_end)')
       .eq('user_id', user.id).in('status', ['pending', 'countered']).gt('expires_at', new Date(now).toISOString()).limit(50);
     if (error) throw new Error(`Own bids read failed: ${error.message}`);
-    for (const bid of data || []) if (bid.gig?.status === 'open' && scope.isOutdated(bid.gig, bid)) out.outdated.push({ gig_id: bid.gig.id, bid_id: bid.id, title: bid.gig.title, word: scope.offerWord(bid.gig), until: bid.expires_at });
+    for (const bid of data || []) {
+      if (bid.gig?.status !== 'open' || !scope.isOutdated(bid.gig, bid)) continue;
+      // Nothing left to confirm once the task's own time is over.
+      const until = compare.reviewBy(bid.gig, [bid], { now });
+      if (until) out.outdated.push({ gig_id: bid.gig.id, bid_id: bid.id, title: bid.gig.title, word: scope.offerWord(bid.gig), until: new Date(until).toISOString() });
+    }
   }
   return out;
 }
