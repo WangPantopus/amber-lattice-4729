@@ -579,6 +579,9 @@ public enum HubRoute: Hashable {
     /// A "What do you need?" request (Track A dispatch): the requester's, or a business's quote request or job when
     /// `businessId` is set. `pantopus://dispatch/:id`, `/app/businesses/:businessId/dispatch/:id`.
     case dispatchDetail(id: String, businessId: String?)
+    /// A table asked for at a café (`pantopus://tables/:id`), and a café's requests, or one of them, for its team.
+    case table(id: String)
+    case businessTables(businessId: String, requestId: String?)
     /// "My orders" (Wave D): "Orders, bookings & rewards" on its Orders segment since 2026-12-20.
     case myOrders
     /// "Rewards", the person's punch cards (Phase C1): "Orders, bookings & rewards" on its Rewards segment.
@@ -1462,7 +1465,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
-             .businessOrders, .order, .businessPunchCard, .dispatchDetail,
+             .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -1979,6 +1982,9 @@ public struct HubTabRoot: View {
         case let .homeDetail(id), let .homeDashboard(id):
             path.append(.homeDashboard(homeId: id))
             _ = router.consume()
+        case let .homeTasks(homeId):
+            path.append(.homeTasks(homeId: homeId))
+            _ = router.consume()
         case let .homeTask(homeId, taskId, openDueDateEdit):
             path.append(.householdTaskDetail(homeId: homeId, taskId: taskId))
             if openDueDateEdit {
@@ -2245,6 +2251,13 @@ public struct HubTabRoot: View {
             path.append(.businessOwner(businessId: businessId))
             path.append(.dispatchDetail(id: dispatchId, businessId: businessId))
             _ = router.consume()
+        case let .table(id):
+            path.append(.table(id: id))
+            _ = router.consume()
+        case let .businessTables(businessId, requestId):
+            path.append(.businessOwner(businessId: businessId))
+            path.append(.businessTables(businessId: businessId, requestId: requestId))
+            _ = router.consume()
         case .myOrders:
             path.append(.myOrders)
             _ = router.consume()
@@ -2277,7 +2290,8 @@ public struct HubTabRoot: View {
         case .feed, .post, .gig, .listing, .hubToday, .conversation,
              .invite, .joinInvite, .monthlyReceipt, .resetPassword, .verifyEmail, .unknown, .home,
              .creatorInbox, .fanInbox, .creatorAudienceMembers,
-             .plans, .plan, .planRequests, .planGuests, .planCheck, .planNew, .moments, .moment:
+             .plans, .plan, .planRequests, .planGuests, .planCheck, .planChange, .planNew, .moments,
+             .moment:
             return false
         // `/nearby` opens "Verified homes nearby" here while the Pulse redesign
         // is off (founder decision 2026-11-07); with it on, the Pulse tab takes it.
@@ -4787,6 +4801,15 @@ public struct HubTabRoot: View {
             OrderTrackerView(orderId: id) { pop() }
         case let .dispatchDetail(id, businessId):
             requestPage(id: id, businessId: businessId, push: push)
+        case let .table(id):
+            // Another table's notice in the place of this one is another page.
+            TablePage(id: id) { pop() }.id(id)
+        case let .businessTables(businessId, requestId):
+            if let requestId {
+                CafeTableScreen(businessId: businessId, id: requestId) { pop() }.id("\(businessId)|\(requestId)")
+            } else {
+                CafeTablesView(businessId: businessId) { pop() }
+            }
         case .myOrders:
             activityHub(segment: .orders, push: push)
         case .rewards:

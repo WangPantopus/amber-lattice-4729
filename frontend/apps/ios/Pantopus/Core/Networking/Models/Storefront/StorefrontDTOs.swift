@@ -217,6 +217,8 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     public let canPause: Bool
     /// Ordering for later; nil from a server without it.
     public let scheduledPickup: ScheduledPickupSettings?
+    /// "Stop getting requests like this", for tables; nil until somebody at the business has used it.
+    public let tableRequestsOff: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case orderingEnabled = "ordering_enabled"
@@ -236,6 +238,7 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         case canEdit = "can_edit"
         case canEditMoney = "can_edit_money"
         case canPause = "can_pause"
+        case tableRequestsOff = "table_requests_off"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -258,6 +261,7 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         canEditMoney = c.lenient(Bool.self, forKey: .canEditMoney) ?? false
         canPause = c.lenient(Bool.self, forKey: .canPause) ?? false
         scheduledPickup = try ScheduledPickupSettings(decoder.container(keyedBy: ScheduledPickupSettings.CodingKeys.self))
+        tableRequestsOff = c.lenient(Bool.self, forKey: .tableRequestsOff)
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.
@@ -299,6 +303,7 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
     public var smsAlertPhone: String?
     public var pause: Pause?
     public var scheduledPickup: ScheduleChange?
+    public var tableRequestsOff: Bool?
 
     /// Ordering for later as it was and as it should be: only the difference is sent.
     public struct ScheduleChange: Sendable, Hashable {
@@ -327,6 +332,7 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
         case smsAlertEnabled = "sms_alert_enabled"
         case smsAlertPhone = "sms_alert_phone_e164"
         case pauseMinutes = "pause_minutes"
+        case tableRequestsOff = "table_requests_off"
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -340,6 +346,7 @@ public struct CommerceSettingsPatch: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(taxRateBps, forKey: .taxRateBps)
         try c.encodeIfPresent(autoAcceptPrepaid, forKey: .autoAcceptPrepaid)
         try c.encodeIfPresent(smsAlertEnabled, forKey: .smsAlertEnabled)
+        try c.encodeIfPresent(tableRequestsOff, forKey: .tableRequestsOff)
         try encodeClearable(pickupInstructions, forKey: .pickupInstructions, in: &c)
         try encodeClearable(smsAlertPhone, forKey: .smsAlertPhone, in: &c)
         if let scheduledPickup { try scheduledPickup.to.encodeChanges(from: scheduledPickup.from, to: encoder) }

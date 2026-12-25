@@ -116,6 +116,16 @@ struct PlanScreen: View {
         } message: { item in
             Text(item.message)
         }
+        .modifier(AsksAboutTable(question: $viewModel.tableQuestion) { words in
+            toast = words ?? toast
+            viewModel.tableAnswered()
+        })
+        .modifier(AsksTableForPlan(ask: $viewModel.askingTable) { await viewModel.load() })
+        // From the page about its time, which may stand beside it.
+        .onChange(of: PlansNavigator.shared.said, initial: true) { _, said in
+            guard let said, said.planId == viewModel.planId else { return }
+            (PlansNavigator.shared.said, toast) = (nil, said.words)
+        }
         .environment(\.planOpenRoute) { open($0) } // B5: the check and the guest list with money
         .overlay(alignment: .bottom) { toastView }
         .onChange(of: viewModel.notice) { _, notice in

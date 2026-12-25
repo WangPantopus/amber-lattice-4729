@@ -625,6 +625,7 @@ struct OwnerEditFrame: View {
                                 businessId: content.businessId,
                                 pendingOrders: content.pendingOrders ?? 0,
                                 refundAsks: content.refundAsks,
+                                tableRequests: content.tableRequests,
                                 actions: home,
                                 onPostMoment: onShareMoment
                             )

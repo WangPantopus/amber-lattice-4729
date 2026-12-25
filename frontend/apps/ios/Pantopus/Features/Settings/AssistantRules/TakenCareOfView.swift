@@ -37,7 +37,8 @@ struct TakenCareOfView: View {
     @State private var beside: Page?
     /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
     @State private var openedItself = false
-    /// Over the list, on a phone.
+    /// Over the list, on an iPhone. An iPad and a Duo, folded or open, keep it in the list's own place for it: unfolded, it
+    /// stands beside the list by itself.
     @State private var over: Page?
     @State private var memory: OpenedPage?
     @State private var askTopic: AIAskTopic?
@@ -79,18 +80,13 @@ struct TakenCareOfView: View {
             if phase == .active { Task { await viewModel.load() } }
         }
         .modifier(TakenCareQuestions(viewModel: viewModel))
+        .tellsGroup(Binding(get: { over == nil ? viewModel.telling : nil }, set: { viewModel.telling = $0 })) {
+            Task { await viewModel.load() }
+        }
         .navigationDestination(item: $over) { page in
             screen(page) { over = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
-                // Unfolded, or the window made wide, with the page open: it goes beside the list.
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize,
-                          width >= ListBesideDetailWidth.minimumScreenWidth, over != nil else { return }
-                    beside = page
-                    openedItself = false
-                    over = nil
-                }
         }
         .navigationDestination(item: $memory) { _ in
             AssistantMemoryView { memory = nil }
@@ -154,6 +150,7 @@ struct TakenCareOfView: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 if let page = viewModel.page {
                     if page.empty { empty } else { sections(page, isBeside: isBeside) }
+                    if let row = page.awayRow { away(row) }
                 } else if viewModel.couldNotRead {
                     EmptyState(
                         icon: .cloudOff,
@@ -227,6 +224,16 @@ struct TakenCareOfView: View {
         .padding(.top, Spacing.s5)
     }
 
+    /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
+    private func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
+                if !viewModel.hasJustClosed { DeepLinkRouter.shared.handle(path: row.link) }
+            }
+        }
+        .padding(.top, Spacing.s5)
+    }
+
     private func rows(_ rows: [AITakenCareRowDTO], isBeside: Bool, isOff: Bool = false) -> some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             ForEach(rows) { row in
@@ -253,7 +260,7 @@ struct TakenCareOfView: View {
 
     private func show(_ page: Page, isBeside: Bool) {
         guard !viewModel.hasJustClosed else { return }
-        if isBeside { open(page) } else { over = page }
+        if isBeside || WideLayout.mayBeBigScreen { open(page) } else { over = page }
     }
 
     @ViewBuilder
@@ -319,11 +326,12 @@ struct TakenCareQuestions: ViewModifier {
                 presenting: viewModel.asking
             ) { asking in
                 Button(asking.words.yes, role: asking.control.style == "destructive" ? .destructive : nil) {
-                    Task { await viewModel.run(asking.control) }
+                    guard !TableMoves.isTooSoon(after: asking.askedAt) else { return }
+                    Task { await viewModel.run(asking.control, as: asking.move) }
                 }
                 Button(asking.words.no, role: .cancel) {}
             } message: { asking in
-                Text(asking.words.body)
+                if !asking.words.body.isEmpty { Text(asking.words.body) }
             }
     }
 }

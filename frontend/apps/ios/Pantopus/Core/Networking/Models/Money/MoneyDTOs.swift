@@ -98,6 +98,8 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
     public let label: String
     public let paidAt: String?
     public let refundedCents: Int
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
     public let actions: MoneyCardActionsDTO
     /// The person paid, on their newest payment, once people have paid them twice and they own no business.
     public let offerBusiness: Bool
@@ -113,6 +115,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         case state, label
         case paidAt = "paid_at"
         case refundedCents = "refunded_cents"
+        case refundNote = "refund_note"
         case actions
         case offerBusiness = "offer_business"
     }
@@ -131,6 +134,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
         paidAt = try? c.decodeIfPresent(String.self, forKey: .paidAt)
         refundedCents = (try? c.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
+        refundNote = try? c.decodeIfPresent(String.self, forKey: .refundNote)
         actions = (try? c.decodeIfPresent(MoneyCardActionsDTO.self, forKey: .actions)) ?? MoneyCardActionsDTO()
         offerBusiness = (try? c.decodeIfPresent(Bool.self, forKey: .offerBusiness)) ?? false
     }
@@ -148,6 +152,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         label: String,
         paidAt: String? = nil,
         refundedCents: Int = 0,
+        refundNote: String? = nil,
         actions: MoneyCardActionsDTO = MoneyCardActionsDTO(),
         offerBusiness: Bool = false
     ) {
@@ -163,6 +168,7 @@ public struct MoneyCardDTO: Codable, Sendable, Hashable {
         self.label = label
         self.paidAt = paidAt
         self.refundedCents = refundedCents
+        self.refundNote = refundNote
         self.actions = actions
         self.offerBusiness = offerBusiness
     }

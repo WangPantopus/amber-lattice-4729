@@ -69,6 +69,8 @@ public struct PaymentHistoryEntryDTO: Decodable, Sendable, Hashable, Identifiabl
     public let payee: PaymentHistoryPartyDTO?
     /// Server-set convenience flag: the caller is the payer on this row.
     public let isSender: Bool?
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -85,6 +87,7 @@ public struct PaymentHistoryEntryDTO: Decodable, Sendable, Hashable, Identifiabl
         case payer
         case payee
         case isSender = "_isSender"
+        case refundNote = "refund_note"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -103,6 +106,7 @@ public struct PaymentHistoryEntryDTO: Decodable, Sendable, Hashable, Identifiabl
         payer = try? container.decodeIfPresent(PaymentHistoryPartyDTO.self, forKey: .payer)
         payee = try? container.decodeIfPresent(PaymentHistoryPartyDTO.self, forKey: .payee)
         isSender = try? container.decodeIfPresent(Bool.self, forKey: .isSender)
+        refundNote = try? container.decodeIfPresent(String.self, forKey: .refundNote)
     }
 
     public init(
@@ -119,7 +123,8 @@ public struct PaymentHistoryEntryDTO: Decodable, Sendable, Hashable, Identifiabl
         gig: PaymentHistoryGigDTO? = nil,
         payer: PaymentHistoryPartyDTO? = nil,
         payee: PaymentHistoryPartyDTO? = nil,
-        isSender: Bool? = nil
+        isSender: Bool? = nil,
+        refundNote: String? = nil
     ) {
         self.id = id
         self.entryType = entryType
@@ -135,6 +140,7 @@ public struct PaymentHistoryEntryDTO: Decodable, Sendable, Hashable, Identifiabl
         self.payer = payer
         self.payee = payee
         self.isSender = isSender
+        self.refundNote = refundNote
     }
 }
 

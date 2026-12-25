@@ -1287,6 +1287,8 @@ struct GigPaymentCard: View {
                 } else {
                     totalRow
                 }
+                RefundNote(payment.refundNote, size: 13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(Spacing.s3)
@@ -1304,9 +1306,10 @@ struct GigPaymentCard: View {
     /// `stateInfo.label` ("Authorized", "Payment Captured", …) tinted by
     /// the backend's tone; falls back to a humanized raw status.
     private var statusChip: some View {
-        let label = stateInfo?.label
+        let wasSentBack = payment.refundNote != nil && payment.paymentStatus?.hasPrefix("refunded") == true
+        let label = (wasSentBack ? RefundNote.sent : stateInfo?.label)
             ?? (payment.paymentStatus ?? "Pending").replacingOccurrences(of: "_", with: " ").capitalized
-        let tone = Self.chipTone(stateInfo?.color)
+        let tone = Self.chipTone(wasSentBack ? nil : stateInfo?.color)
         return Text(label)
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(tone.fg)

@@ -78,6 +78,8 @@ struct Decision: Identifiable, Equatable {
         /// It is on its way: the button says what it is doing, and nothing else can be tapped.
         var isBusy = false
         var isEnabled = true
+        /// What else it does, right below it.
+        var note: String?
     }
 
     /// Making it regular, right after a yes: the question with all its terms, and two answers.
@@ -97,8 +99,9 @@ struct Decision: Identifiable, Equatable {
     var look: NeedsYouLook?
     let title: String
     var subtitle: String?
-    /// The exact words that go out.
+    /// The exact words that go out, and "Sam gets:" above them where it isn't plain whose they are.
     var words: String?
+    var wordsLabel: String?
     /// In place of `words`, for the person's own.
     var field: Field?
     var card: Card?

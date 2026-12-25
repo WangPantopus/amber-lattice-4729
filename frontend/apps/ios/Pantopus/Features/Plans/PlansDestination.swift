@@ -38,8 +38,8 @@ struct PlansDestination: View {
                 }
             case let .bringList(planId):
                 PlanBringListRoute(planId: planId) { pop() }
-            case let .change(planId):
-                PlanChangeScreen(planId: planId) { pop() }
+            case let .change(planId, ask):
+                PlanChangeScreen(planId: planId, ask: ask) { pop() }
             case let .pickDate(planId):
                 PlanPickDateScreen(planId: planId) { pop() }
             case let .profile(userId):

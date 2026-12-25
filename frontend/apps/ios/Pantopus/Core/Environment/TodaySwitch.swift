@@ -33,11 +33,27 @@ enum YourWeekFlags {
     private static let mirror = OSAllocatedUnfairLock(initialState: false)
 }
 
+/// Asking a café for a table (`docs/product/autopilot-v2/15-friends-and-plans-contract.md`, section 6): only the button on a
+/// café's page needs it. What was asked already stays visible to both sides without it.
+enum TableRequestsFlags {
+    @MainActor static let shared = TodaySwitch(name: "table_requests", key: "tableRequests", mirror: mirror)
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
+/// "Home while you're away" (`docs/product/autopilot-v2/16-home-while-away-contract.md`): only the door under the travel dates
+/// needs it. Whether there is such a page the server says: what was paused from it can still be turned on afterwards.
+enum HomeAwayFlags {
+    @MainActor static let shared = TodaySwitch(name: "home_while_away", key: "homeWhileAway", mirror: mirror)
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
 @Observable
 @MainActor
 final class TodaySwitch {
     /// Every one there is.
-    static let all = [FindingThingsFlags.shared, YourWeekFlags.shared]
+    static let all = [FindingThingsFlags.shared, YourWeekFlags.shared, TableRequestsFlags.shared, HomeAwayFlags.shared]
 
     /// The server switch's name (`FeatureFlag.name`).
     let name: String

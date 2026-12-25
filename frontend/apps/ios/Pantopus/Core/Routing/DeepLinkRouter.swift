@@ -64,6 +64,8 @@ final class DeepLinkRouter {
         case homeDetail(id: String)
         case homeDashboard(id: String)
         case homeTask(homeId: String, taskId: String, openDueDateEdit: Bool = false)
+        /// `pantopus://homes/:id/tasks`: the household's tasks.
+        case homeTasks(homeId: String)
         case homeMemberRequests(id: String)
         /// `pantopus://homes/:id/members` — the Members list on its default tab
         /// (`challenge_window_opened`, `member_moved_out`, and
@@ -264,6 +266,10 @@ final class DeepLinkRouter {
         /// `/app/businesses/:businessId/dispatch/:id` (`pantopus://business/:businessId/dispatch/:id`): a quote request
         /// or a job, for that business's team. Opens the owner view, then the request acting as the business.
         case businessDispatch(businessId: String, dispatchId: String)
+        /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
+        case table(id: String)
+        /// `/business/:businessId/tables` and `…/tables/:id`: a café's table requests, for its team.
+        case businessTables(businessId: String, requestId: String?)
         case homeResidency(id: String)
         /// `pantopus://hub-today?deliveryId=&kind=morning|evening` — the Hub
         /// "Today" briefing opened from a Morning/Evening Briefing push. The
@@ -277,6 +283,8 @@ final class DeepLinkRouter {
         case todayTab
         /// `pantopus://week` and `/app/today/week`: "Your week" over Today, or Today alone while it is off for the person.
         case yourWeek
+        /// `pantopus://away` and `/app/at-home`: "Home while you're away", over Today.
+        case homeAway
         /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
         /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
         /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
@@ -324,6 +332,8 @@ final class DeepLinkRouter {
         case planGuests(id: String)
         /// `/plans/:id/check` — the guest's check at the place (Plans for the holidays B5; the check's notices open it).
         case planCheck(id: String)
+        /// `/plans/:id/edit` — the host changes the plan, with what a suggestion filled in (contract 15, section 4).
+        case planChange(id: String, ask: PlanChangeAsk)
         /// `/plans/new` — the host composer (H1).
         case planNew
         /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
@@ -761,6 +771,7 @@ final class DeepLinkRouter {
             if segments.dropFirst(2).first == "requests" { return .planRequests(id: id) }
             if segments.dropFirst(2).first == "guests" { return .planGuests(id: id) }
             if segments.dropFirst(2).first == "check" { return .planCheck(id: id) }
+            if segments.dropFirst(2).first == "edit" { return .planChange(id: id, ask: PlanChangeAsk(comps)) }
             // `?open=`: the plan's one link for everyone (Plans for the holidays, contract 6.9), from the browser
             // page's "Open app" (`pantopus:///plans/<id>?open=`) or `https://…/plans/<id>?open=`: claimed for this
             // account. Signed out it waits through sign-in like any plan link.
@@ -826,6 +837,9 @@ final class DeepLinkRouter {
         case "dispatch":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .dispatch(id: segments[1].lowercased())
+        case "tables":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .table(id: segments[1].lowercased())
         case "order", "orders":
             // A guest's receipt (`/order/<43-character token>`) is the web's page: only an order's id opens here.
             guard let id = segments.dropFirst().first else { return segments == ["orders"] ? .myOrders : .unknown(url) }
@@ -877,6 +891,10 @@ final class DeepLinkRouter {
             return .unknown(url)
         case "week" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
             return .yourWeek
+        case "away" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .homeAway
+        case "at-home" where segments.count == 1 && rawSegments.first == "app":
+            return .homeAway
         case "today":
             if segments.count == 1 { return .todayTab }
             if segments.count == 2, segments[1] == "week" { return .yourWeek }
@@ -1132,6 +1150,7 @@ final class DeepLinkRouter {
     private func homeDestination(url: URL, segments: [String], tabQuery: String?) -> Destination {
         guard let id = segments.dropFirst().first else { return .unknown(url) }
         let trailing = Array(segments.dropFirst(2))
+        if trailing == ["tasks"], UUID(uuidString: id) != nil { return .homeTasks(homeId: id.lowercased()) }
         if trailing.first == "tasks" {
             guard trailing.count == 2, UUID(uuidString: id) != nil,
                   let taskId = trailing.last, UUID(uuidString: taskId) != nil else { return .unknown(url) }
@@ -1251,8 +1270,15 @@ final class DeepLinkRouter {
         return .businessOrders(businessId: segments[1].lowercased(), orderId: segments[3].lowercased())
     }
 
-    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch).
+    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch); and its
+    /// table requests.
     private func businessDispatchDestination(_ segments: [String]) -> Destination? {
+        if segments.count == 3 || segments.count == 4, segments[2] == "tables", UUID(uuidString: segments[1]) != nil {
+            // `…/tables` and `…/tables/:id`: the tables people asked a café for.
+            let request = segments.dropFirst(3).first
+            guard request == nil || request.flatMap(UUID.init(uuidString:)) != nil else { return nil }
+            return .businessTables(businessId: segments[1].lowercased(), requestId: request?.lowercased())
+        }
         guard segments.count == 4, segments[2] == "dispatch",
               UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[3]) != nil else { return nil }
         return .businessDispatch(businessId: segments[1].lowercased(), dispatchId: segments[3].lowercased())

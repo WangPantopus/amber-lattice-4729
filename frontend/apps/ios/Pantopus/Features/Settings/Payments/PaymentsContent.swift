@@ -294,6 +294,8 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
     /// Signed, formatted amount — e.g. `"-$40.00"` / `"+$120.00"`.
     public let amount: String
     public let isOutgoing: Bool
+    /// What became of a refund their bank sent back.
+    public let refundNote: String?
 
     public init(
         id: String,
@@ -301,7 +303,8 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
         title: String,
         meta: String,
         amount: String,
-        isOutgoing: Bool
+        isOutgoing: Bool,
+        refundNote: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -309,5 +312,6 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
         self.meta = meta
         self.amount = amount
         self.isOutgoing = isOutgoing
+        self.refundNote = refundNote
     }
 }

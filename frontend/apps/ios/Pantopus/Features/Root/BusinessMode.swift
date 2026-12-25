@@ -19,6 +19,7 @@ extension DeepLinkRouter.Destination {
     var businessLinkId: String? {
         switch self {
         case let .businessOwner(id), let .businessOrders(id, _), let .businessDispatch(id, _),
+             let .businessTables(id, _),
              let .businessConversation(id, _), let .businessOwnerSection(id, _), let .editBusinessPage(id):
             id
         case let .bookingDetail(_, .business(id)):

@@ -57,6 +57,11 @@ struct YourWeekView: View {
                 .onChange(of: asking) { before, asking in
                     guard asking != nil, before != nil || model.added == nil else { return }
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { scroll.scrollTo(Self.peopleMark, anchor: .top) }
+                    // Again once it has its full height: a longer question may only then need the room.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { scroll.scrollTo(Self.peopleMark, anchor: .top) }
+                    }
                 }
             }
             .refreshable { await model.load() }

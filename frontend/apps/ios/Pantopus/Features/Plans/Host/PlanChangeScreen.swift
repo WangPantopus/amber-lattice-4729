@@ -15,6 +15,8 @@ import SwiftUI
 
 struct PlanChangeScreen: View {
     let planId: String
+    /// What a suggestion filled in.
+    var ask = PlanChangeAsk()
     let onBack: () -> Void
 
     @State private var plan: PlanDetailDTO?
@@ -43,6 +45,7 @@ struct PlanChangeScreen: View {
     @State private var times = PlanTimesEdit()
     /// The gift exchange as the plan has it and as changed here (08-extras section 4).
     @State private var gift = PlanGiftEdit()
+    @State private var tableQuestion: TableQuestionDTO?
     /// Everything as it was read, to tell whether something isn't saved.
     @State private var opened: Fields?
 
@@ -84,6 +87,10 @@ struct PlanChangeScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .tellsPlanPages(unsaved: opened != nil && opened != fields)
         .task { await load() }
+        .modifier(AsksAboutTable(question: $tableQuestion) { words in
+            PlansNavigator.shared.said = words.map { .init(planId: planId, words: $0) }
+            onBack()
+        })
         .sheet(item: $placeDraft) { draft in
             PlanPlacePicker(model: draft) {
                 newPlace = draft.place ?? newPlace
@@ -116,19 +123,7 @@ struct PlanChangeScreen: View {
     private func place(_ card: PlanCardDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text.planOverline("Where")
-            Button {
-                let draft = PlanComposerModel(start: PlansHostStart(kind: card.kind))
-                // A private plan moves anywhere (Plans step 1): the picker's map has no 3-mile circle.
-                draft.privacy.audience = card.privatePart.audience
-                draft.place = newPlace
-                // H6 reads each place's hours for the plan's time and orders by fit, as when hosting.
-                draft.title = card.title
-                draft.startsNow = false
-                draft.start = start
-                draft.end = end
-                if let sport = card.details?.sport { draft.sport = sport }
-                placeDraft = draft
-            } label: {
+            Button { placeDraft = draft(card) } label: {
                 PlanFormCard {
                     HStack(spacing: Spacing.s3) {
                         Text(newPlace?.name ?? plan?.place?.name ?? card.area.label)
@@ -147,6 +142,21 @@ struct PlanChangeScreen: View {
             .accessibilityHint("Choose another place")
             .accessibilityIdentifier("planChangePlace")
         }
+    }
+
+    /// The H6 picker, for this plan's time and people.
+    private func draft(_ card: PlanCardDTO) -> PlanComposerModel {
+        let draft = PlanComposerModel(start: PlansHostStart(kind: card.kind))
+        // A private plan moves anywhere (Plans step 1): the picker's map has no 3-mile circle.
+        draft.privacy.audience = card.privatePart.audience
+        draft.place = newPlace
+        // H6 reads each place's hours for the plan's time and orders by fit, as when hosting.
+        draft.title = card.title
+        draft.startsNow = false
+        draft.start = start
+        draft.end = end
+        if let sport = card.details?.sport { draft.sport = sport }
+        return draft
     }
 
     /// Where a business's plan meets: one of its own locations, chosen from "Where?".
@@ -225,7 +235,7 @@ struct PlanChangeScreen: View {
             .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             if let original = card.startsAtDate, abs(original.timeIntervalSince(start)) >= 60 {
-                Text("Was \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))")
+                Text("Was \(PlanFormat.timeBefore(original, now: start, timezone: card.timezone))")
                     .planFont(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -264,7 +274,7 @@ struct PlanChangeScreen: View {
             .disabled(isSaving)
             .accessibilityIdentifier("planChangeSave")
             if let original = card.startsAtDate, !times.isPicking {
-                Button("Keep \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))", action: onBack)
+                Button("Keep \(PlanFormat.timeBefore(original, now: start, timezone: card.timezone))", action: onBack)
                     .planButton(.text, size: .extraSmall)
             }
         }
@@ -332,10 +342,11 @@ struct PlanChangeScreen: View {
                 body.gps = PlanGPSBody(latitude: fix.latitude, longitude: fix.longitude, timestamp: Date())
             }
             do {
-                let _: PlanDetailDTO = try await APIClient.shared.request(PlansEndpoints.update(id: planId, body))
+                let saved: PlanDetailDTO = try await APIClient.shared.request(PlansEndpoints.update(id: planId, body))
                 PlansStoreReads.changed(planId: planId)
                 isSaving = false
-                onBack()
+                opened = fields
+                leave(asking: saved.tableQuestion)
             } catch {
                 isSaving = false
                 self.error = PlanErrors.sentence(for: error)
@@ -345,6 +356,10 @@ struct PlanChangeScreen: View {
 }
 
 private extension PlanChangeScreen {
+    func leave(asking question: TableQuestionDTO?) {
+        if question?.letsGo == nil { onBack() } else { tableQuestion = question }
+    }
+
     /// Where the warning and the push show the moment the time moves: under the times, or, where a month stands over
     /// them, beside it, under what else the plan has.
     func warningColumn(_ card: PlanCardDTO) -> PlaceColumn {
@@ -416,20 +431,6 @@ private extension PlanChangeScreen {
     }
 }
 
-/// A refusal on the Change screen, in the server's words.
-private struct PlanChangeErrorLine: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .planFont(.small)
-            .foregroundStyle(Theme.Color.error)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("planChangeError")
-    }
-}
-
 // MARK: - Reading
 
 extension PlanChangeScreen {
@@ -451,6 +452,21 @@ extension PlanChangeScreen {
         times = PlanTimesEdit(card: detail.card)
         gift = PlanGiftEdit(card: detail.card)
         opened = fields
+        await fillIn(detail.card)
+    }
+
+    /// The better time a suggestion named, still to be saved by the host; or the list of places, where the plan has one.
+    private func fillIn(_ card: PlanCardDTO) async {
+        if !times.isPicking, let better = ask.start {
+            end = better.addingTimeInterval(end.timeIntervalSince(start))
+            start = better
+            repeating?.follow(start: better)
+        }
+        guard ask.atPlaces, !card.isOnline, card.placeKind != .home else { return }
+        // Whatever led here closes first.
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled else { return }
+        if card.isBusiness { choosingLocation = (business?.locations.count ?? 0) > 1 } else { placeDraft = draft(card) }
     }
 
     /// What the host can change here.

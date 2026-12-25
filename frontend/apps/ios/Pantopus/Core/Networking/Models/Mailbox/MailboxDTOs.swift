@@ -296,9 +296,12 @@ public struct MailInvoiceRef: Decodable, Sendable, Hashable {
     /// older server.
     public let state: String?
     public let refundedCents: Int?
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, status, currency, state
+        case refundNote = "refund_note"
         case totalCents = "total_cents"
         case dueDate = "due_date"
         case businessName = "business_name"

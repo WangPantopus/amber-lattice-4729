@@ -18,10 +18,16 @@ enum TodayNowPage: Hashable {
     case task(NeedsYouThing.TaskRef)
     /// "Your week".
     case week
+    /// "Home while you're away".
+    case away
 
     /// `pantopus://week`: the page opens here, over Today or over the list, so Back comes back to it.
     @MainActor
     init?(link: String) {
+        if link == "pantopus://away" || link == "/app/at-home" {
+            self = .away
+            return
+        }
         guard YourWeekFlags.shared.isOn, link == "pantopus://week" || link == "/app/today/week" else { return nil }
         self = .week
     }
@@ -79,22 +85,42 @@ struct TodayNowExtras {
         case let .markDone(task):
             model.markDone(thing, task)
         case let .stillComing(planId, coming):
-            if coming {
-                Task { await model.answerStillComing(thing, act, planId: planId, coming: true) }
-            } else {
-                // It takes the person out of the plan, so it is asked first, as on the plan's own page.
-                model.leaving = NeedsYouNowModel.Leaving(thing: thing, act: act, planId: planId)
-            }
+            answerStillComing(thing, act, planId: planId, coming: coming)
         case .showPickupDays:
             // "Coming up at home" scrolls into view with the next pickup lit, as after setting the days.
             page = nil
             onShowToday()
             tabs.todayPickupLitHomeId = homeId
+        case let .tell(ask):
+            model.telling = ask
+        case let .table(move, requestId):
+            answerTable(thing, act, move, requestId: requestId)
+        case let .tableElsewhere(at, people, planId):
+            WantedTable.remember(at: at, people: people, planId: planId)
+            tabs.openOrderBookShop()
         case let .weekNotNow(weekId):
             Task { await model.leaveWeek(thing, act, weekId: weekId) }
         case let .newTime(bookingId, startAt, accept):
             let answer = BookingNewTimeAnswer(bookingId: bookingId, startAt: startAt, accept: accept)
             Task { await model.answerNewTime(thing, act, answer) }
+        }
+    }
+
+    private func answerStillComing(_ thing: NeedsYouThing, _ act: NeedsYouAct, planId: String, coming: Bool) {
+        if coming {
+            Task { await model.answerStillComing(thing, act, planId: planId, coming: true) }
+        } else {
+            // It takes the person out of the plan, so it is asked first, as on the plan's own page.
+            model.leaving = NeedsYouNowModel.Leaving(thing: thing, act: act, planId: planId)
+        }
+    }
+
+    private func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) {
+        if move == .letGo {
+            // It can't be taken back, so it is asked once.
+            model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
+        } else {
+            Task { await model.answerTable(thing, act, move, requestId: requestId) }
         }
     }
 
@@ -113,7 +139,10 @@ struct TodayNowSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
+            // Whose times they are, beside the times.
+            if let clock = now.model.answer?.homeClock { TodayHomeClock(clock: clock) }
             NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
+            if let away = now.model.away { TodayAtHome(words: away) { now.show(.away) } }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
@@ -157,19 +186,6 @@ struct TodayNowUpdates: ViewModifier {
         "\(tabs.selected == .today)|\(isOn)|\(YourWeekFlags.shared.isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
     }
 
-    private var opensWeek: Bool {
-        tabs.todayOpensWeek && isKnown && tabs.selected == .today
-    }
-
-    /// A link to "Your week", also one that came before Today knew its home or the switch.
-    private func openWeek() async {
-        guard opensWeek else { return }
-        let isSure = await YourWeekFlags.shared.isSureOn(for: account)
-        guard !Task.isCancelled else { return }
-        if isSure { page = .week }
-        tabs.todayOpensWeek = false
-    }
-
     func body(content: Content) -> some View {
         content
             .task(id: showing) {
@@ -195,7 +211,7 @@ struct TodayNowUpdates: ViewModifier {
                 if before == .week { model.homeChanged() }
                 Task { await model.load(.shown) }
             }
-            .task(id: opensWeek) { await openWeek() }
+            .modifier(OpensTodayPages(page: $page, account: account, isKnown: isKnown))
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }
@@ -220,6 +236,55 @@ struct TodayNowUpdates: ViewModifier {
     }
 }
 
+/// A link to one of the pages over Today, also one that came before Today knew its home or the switch.
+private struct OpensTodayPages: ViewModifier {
+    @Binding var page: TodayNowPage?
+    let account: String?
+    let isKnown: Bool
+    @Environment(RootTabModel.self) private var tabs
+
+    private var opensWeek: Bool {
+        tabs.todayOpensWeek && isKnown && tabs.selected == .today
+    }
+
+    private func openWeek() async {
+        guard opensWeek else { return }
+        let isSure = await YourWeekFlags.shared.isSureOn(for: account)
+        guard !Task.isCancelled else { return }
+        if isSure { await open(.week) }
+        tabs.todayOpensWeek = false
+    }
+
+    /// Another page over Today makes way first: one can't become the other while it shows.
+    private func open(_ next: TodayNowPage) async {
+        if page != nil, page != next {
+            page = nil
+            try? await Task.sleep(for: .milliseconds(650))
+        }
+        page = next
+    }
+
+    private var opensAway: Bool {
+        tabs.todayOpensAway && isKnown && tabs.selected == .today
+    }
+
+    /// The page itself asks the server whether there is one for this person.
+    private func openAway() async {
+        guard opensAway else { return }
+        await TakenCareOfFlags.shared.askedOnce()
+        guard !Task.isCancelled else { return }
+        if TakenCareOfFlags.shared.isOn { await open(.away) }
+        tabs.todayOpensAway = false
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // Not `task(id:)`: covered by another page of its own, Today starts none.
+            .onChange(of: opensWeek, initial: true) { _, opens in if opens { Task { await openWeek() } } }
+            .onChange(of: opensAway, initial: true) { _, opens in if opens { Task { await openAway() } } }
+    }
+}
+
 /// The page itself, on Today's stack.
 private struct TodayNowDestination: View {
     let page: TodayNowPage
@@ -240,6 +305,7 @@ private struct TodayNowDestination: View {
                 .navigationDestination(item: $over) { page in
                     if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
                     if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
+                    if case .away = page { HomeAwayPage { over = nil } }
                 }
                 .onChange(of: over) { before, after in
                     model.settle()
@@ -255,6 +321,8 @@ private struct TodayNowDestination: View {
             TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
         case .week:
             YourWeekPage(homeId: homeId, onBack: onBack)
+        case .away:
+            HomeAwayPage(onBack: onBack)
         }
     }
 }

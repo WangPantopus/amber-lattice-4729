@@ -31,10 +31,16 @@ enum NeedsYouSentences {
     }
 
     static func updating(from date: Date) -> String {
-        "Updating. This is from \(date.formatted(date: .omitted, time: .shortened))."
+        "Updating. This is from \(time(date))."
     }
 
     static func offline(from date: Date) -> String {
-        "You\u{2019}re offline. This is from \(date.formatted(date: .omitted, time: .shortened))."
+        "You\u{2019}re offline. This is from \(time(date))."
+    }
+
+    /// "8:02 AM", with its day when that isn't today: "Tuesday, 8:02 AM".
+    static func time(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(date) ? time : "\(date.formatted(.dateTime.weekday(.wide))), \(time)"
     }
 }

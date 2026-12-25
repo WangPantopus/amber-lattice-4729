@@ -79,6 +79,12 @@ struct PaymentRefundRequestDTO: Decodable, Identifiable {
         return "\(amount) refund did not complete."
     }
 
+    /// `returned`: their bank has sent a refund of this payment back since, so "completed" isn't the whole of it.
+    func message(returned: Bool) -> String {
+        guard returned, operation == "refund", status == "succeeded" else { return message }
+        return "\(Self.money(amountCents)) refund sent."
+    }
+
     static func money(_ cents: Int) -> String {
         String(format: "$%.2f", Double(cents) / 100)
     }
@@ -157,6 +163,13 @@ struct RefundPaymentSummary: Decodable {
 struct PaymentRefundHistoryDTO: Decodable {
     let requests: [PaymentRefundRequestDTO]
     let payment: RefundPaymentSummary
+    /// What became of a refund that the payer's bank sent back.
+    let refundNote: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case requests, payment
+        case refundNote = "refund_note"
+    }
 }
 
 struct PaymentRefundResultDTO: Decodable {
