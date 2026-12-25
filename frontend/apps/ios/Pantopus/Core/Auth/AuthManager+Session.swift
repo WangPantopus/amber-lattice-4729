@@ -122,7 +122,7 @@ extension AuthManager {
     func restoreSession() async {
         let access = nonEmpty(store.get(SecureStoreKey.accessToken))
         let refresh = nonEmpty(store.get(SecureStoreKey.refreshToken))
-        if apiClient === APIClient.shared { SavedDrafts.appOpened(hasSession: access != nil || refresh != nil) }
+        if apiClient === APIClient.shared { SavedDrafts.appOpened() }
         guard access != nil || refresh != nil else {
             setState(.signedOut)
             return

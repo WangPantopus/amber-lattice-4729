@@ -42,9 +42,8 @@ enum SavedDrafts {
         Date().timeIntervalSince(savedAt) > month
     }
 
-    /// The app opens. With nobody signed in, nothing that is still here belongs to anyone.
-    static func appOpened(hasSession: Bool) {
-        guard hasSession else { return clear() }
+    /// The app opens, whoever is signed in: what is older than a month goes.
+    static func appOpened() {
         GigDraftQueue.shared.keepOnly { _ in true }
         BidDraftStore.keepOnly { _ in true }
     }
