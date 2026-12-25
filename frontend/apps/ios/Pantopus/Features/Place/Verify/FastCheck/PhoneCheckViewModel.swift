@@ -24,6 +24,8 @@ final class PhoneCheckViewModel {
     let homeId: String
     let address: String
     private let api: APIClient
+    /// The newer screens (VERIFY2), decided as the page opens: a pass forgets the answer it was read from.
+    let isV2: Bool
 
     private(set) var stage: Stage = .number
     private(set) var isWorking = false
@@ -44,6 +46,7 @@ final class PhoneCheckViewModel {
         self.homeId = homeId
         self.address = address
         self.api = api
+        isV2 = HomeVerifyOptionsStore.shared.cached(homeId: homeId)?.isV2 == true
     }
 
     func load() async {
@@ -141,6 +144,8 @@ final class PhoneCheckViewModel {
                 HomeVerifyOptionsStore.shared.changed(homeId: homeId)
                 stage = .verified
             case "no_match":
+                // The ways left, as the server lists them after this try.
+                if isV2 { await HomeVerifyOptionsStore.shared.load(homeId: homeId) }
                 stage = .noMatch
             default:
                 triesLeft = response.triesLeft

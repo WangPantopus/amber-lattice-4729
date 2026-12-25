@@ -62,6 +62,12 @@ public final class WaitingRoomViewModel {
     public private(set) var approvalBusyKey: String?
     /// Why the last identity check action couldn't go ahead, shown on the checklist.
     public private(set) var approvalNotice: String?
+    /// VERIFY2: where the person stands as the owner; nil while the newer screens are off, and for a renter's document.
+    private(set) var owner: HomeOwnerProgress?
+    /// Stripe or the county record is being read: the room looks again by itself (`followOwnerCheck`).
+    var ownerIsChecking: Bool {
+        owner?.isChecking == true && content.ownerCard != nil
+    }
 
     /// The only masked status `GET /api/homes/my-ownership-claims` returns
     /// while a claim is still in flight — every other value it can return
@@ -146,9 +152,12 @@ public final class WaitingRoomViewModel {
             }
             let ref = String(claim.id.prefix(Self.claimRefLength)).uppercased()
 
+            async let ownerRead = ownerCheck(of: claim)
             let home = await homeContext(claimed: claim.home)
             let canOpenHome = await opensHomeScreen()
             leavesToMyHomes = !canOpenHome
+
+            if await showOwner(ownerRead, of: claim, address: home.address, claimRef: ref, canOpenHome: canOpenHome) { return }
 
             // A Pantopus reviewer's open request (Request info) shows with their note; the
             // seeded frame only fills the room until the claim loads.
@@ -322,52 +331,6 @@ public final class WaitingRoomViewModel {
         }
     }
 
-    /// Starts (or continues) the Stripe Identity check approval needs, opens Stripe's page, and
-    /// reads the result when the person comes back. While Stripe is still checking, it looks
-    /// again a few times so the answer shows without leaving the room.
-    private func confirmIdentity() async {
-        guard let claimId, approvalBusyKey == nil else { return }
-        approvalBusyKey = WaitingRoomApproval.confirmIdentityKey
-        approvalNotice = nil
-        do {
-            let started: ClaimIdentityCheckStartResponse = try await api.request(
-                HomesEndpoints.startClaimIdentityCheck(homeId: homeId, claimId: claimId)
-            )
-            if let raw = started.verificationUrl, let url = URL(string: raw), url.scheme == "https" {
-                approvalBusyKey = nil
-                await webPresenter.present(url: url)
-            }
-        } catch {
-            approvalNotice = Self.identityFailureMessage(error)
-        }
-        approvalBusyKey = nil
-        for round in 0..<7 {
-            if round > 0 { try? await Task.sleep(for: .seconds(10)) }
-            let checked: ClaimIdentityCheckResponse? = try? await api.request(
-                HomesEndpoints.claimIdentityCheck(homeId: homeId, claimId: claimId)
-            )
-            await refresh()
-            guard checked?.approval?.identity == "processing", self.claimId == claimId else { break }
-        }
-    }
-
-    /// The server's own words for a refused identity check (it never names another person).
-    static func identityFailureMessage(_ error: Error) -> String {
-        switch error {
-        case let APIError.clientError(_, message?) where !message.isEmpty:
-            return message
-        case let APIError.server(_, body):
-            if let data = body.data(using: .utf8),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let message = json["error"] as? String, !message.isEmpty {
-                return message
-            }
-        default:
-            break
-        }
-        return "Your identity check couldn\u{2019}t start. Please try again."
-    }
-
     public func handleInlineAction(_ action: WaitingRoomInlineAction) {
         switch action.actionKey {
         case "update_evidence":
@@ -421,5 +384,117 @@ public final class WaitingRoomViewModel {
             "homeId": .string(homeId),
             "action": .string(action)
         ])
+    }
+}
+
+// MARK: - The identity check
+
+extension WaitingRoomViewModel {
+    /// Starts (or continues) the Stripe Identity check approval needs, opens Stripe's page, and
+    /// reads the result when the person comes back. While Stripe is still checking, it looks
+    /// again a few times so the answer shows without leaving the room.
+    private func confirmIdentity() async {
+        guard let claimId, approvalBusyKey == nil else { return }
+        approvalBusyKey = WaitingRoomApproval.confirmIdentityKey
+        approvalNotice = nil
+        do {
+            let started: ClaimIdentityCheckStartResponse = try await api.request(
+                HomesEndpoints.startClaimIdentityCheck(homeId: homeId, claimId: claimId)
+            )
+            if let url = StripeIdentityPage.url(started.verificationUrl) {
+                approvalBusyKey = nil
+                await webPresenter.present(url: url)
+            }
+        } catch {
+            approvalNotice = Self.identityFailureMessage(error)
+        }
+        approvalBusyKey = nil
+        // An owner confirming with their ID (VERIFY2): the room follows the check itself.
+        if content.ownerCard != nil {
+            await refresh()
+            return
+        }
+        for round in 0..<7 {
+            if round > 0 { try? await Task.sleep(for: .seconds(10)) }
+            let checked: ClaimIdentityCheckResponse? = try? await api.request(
+                HomesEndpoints.claimIdentityCheck(homeId: homeId, claimId: claimId)
+            )
+            await refresh()
+            guard checked?.approval?.identity == "processing", self.claimId == claimId else { break }
+        }
+    }
+
+    /// The server's own words for a refused identity check (it never names another person).
+    static func identityFailureMessage(_ error: Error) -> String {
+        switch error {
+        case let APIError.clientError(_, message?) where !message.isEmpty:
+            return message
+        case let APIError.server(_, body):
+            if let data = body.data(using: .utf8),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let message = json["error"] as? String, !message.isEmpty {
+                return message
+            }
+        default:
+            break
+        }
+        return "Your identity check couldn\u{2019}t start. Please try again."
+    }
+}
+
+// MARK: - An owner confirming with their ID (VERIFY2)
+
+extension WaitingRoomViewModel {
+    private struct OwnerCheck {
+        let owner: HomeOwnerProgress
+        let approval: ClaimApprovalProgressDTO?
+    }
+
+    /// Where an ownership claim stands (VERIFY2). While the ID or the county record is still open, the claim's own check
+    /// is read too: it asks Stripe again. Nil while the newer screens are off, which leaves the room as it was.
+    private func ownerCheck(of claim: OwnershipClaimDTO) async -> OwnerCheck? {
+        guard let owner = claim.owner, await HomeVerifyOptionsStore.shared.load(homeId: homeId)?.isV2 == true else { return nil }
+        guard owner.isChecking || owner.state == .idNeeded else { return OwnerCheck(owner: owner, approval: nil) }
+        let checked: ClaimIdentityCheckResponse? = try? await api.request(
+            HomesEndpoints.claimIdentityCheck(homeId: homeId, claimId: claim.id)
+        )
+        return OwnerCheck(owner: checked?.owner ?? owner, approval: checked?.approval)
+    }
+
+    /// While Stripe or the county record is being read, asks again every three seconds for up to half a minute, then
+    /// reads the room once the answer is in.
+    func followOwnerCheck() async {
+        guard let claimId, ownerIsChecking else { return }
+        for _ in 0..<10 {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, self.claimId == claimId else { return }
+            let checked: ClaimIdentityCheckResponse? = try? await api.request(
+                HomesEndpoints.claimIdentityCheck(homeId: homeId, claimId: claimId)
+            )
+            guard let answer = checked?.owner, !answer.isChecking else { continue }
+            await refresh()
+            return
+        }
+    }
+
+    /// Draws the owner's room, unless a reviewer asked for something: that comes first. False keeps the claim's room.
+    private func showOwner(
+        _ answer: OwnerCheck?,
+        of claim: OwnershipClaimDTO,
+        address: String,
+        claimRef: String,
+        canOpenHome: Bool
+    ) -> Bool {
+        owner = answer?.owner
+        guard claim.openInfoRequest == nil, let answer, let room = WaitingRoomContent.owner(
+            answer.owner,
+            approval: answer.approval ?? claim.approval,
+            address: address,
+            claimRef: claimRef,
+            canOpenHome: canOpenHome
+        ) else { return false }
+        content = room
+        phase = .loaded
+        return true
     }
 }

@@ -430,6 +430,12 @@ public enum HubRoute: Hashable {
     case phoneCheck(homeId: String)
     /// FASTVERIFY — "Location check": one reading at home, with the device proof.
     case locationCheck(homeId: String)
+    /// VERIFY2 — "ID check": Stripe's page, then the name and address compared with the account and this Home.
+    case idCheck(homeId: String)
+    /// VERIFY2 — a lease or bill only a person reads, from "Keeping your address private".
+    case residencyForPerson(homeId: String)
+    /// VERIFY2 — someone confirmed they own this Home: for the other people there.
+    case ownerNotice(homeId: String, claimId: String)
     /// W7 D1 — compose a template-only heads-up to a verified neighbor on
     /// your block. `recipient` is nil when opened without a chosen home
     /// (the "choose a neighbor" empty state).
@@ -1362,6 +1368,9 @@ public struct HubTabRoot: View {
         case .landlord: .verifyLandlord(homeId: homeId)
         case .phone: .phoneCheck(homeId: homeId)
         case .location: .locationCheck(homeId: homeId)
+        case .id: .idCheck(homeId: homeId)
+        case .owner: .claimOwnership(homeId: homeId)
+        case .documentForPerson: .residencyForPerson(homeId: homeId)
         }
     }
 
@@ -1385,7 +1394,7 @@ public struct HubTabRoot: View {
         guard mode != .hub else { return openPlaceRoot(homeId: homeId) }
         path.removeAll { route in
             switch route {
-            case .phoneCheck, .locationCheck, .verifyResidency: true
+            case .phoneCheck, .locationCheck, .idCheck, .verifyResidency, .residencyForPerson: true
             default: false
             }
         }
@@ -1453,7 +1462,8 @@ public struct HubTabRoot: View {
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
-             .claimOwnership, .verifyResidency, .verifyLandlord, .createBusiness, .claimBusiness, .claimListing, .composeGig,
+             .claimOwnership, .verifyResidency, .residencyForPerson, .verifyLandlord, .createBusiness, .claimBusiness, .claimListing,
+             .composeGig,
              .composeListing, .editListing, .startSupportTrain, .ceremonialMail:
             true
         case let .scheduling(route):
@@ -2172,6 +2182,11 @@ public struct HubTabRoot: View {
             }
             path.append(.waitingRoom(homeId: homeId))
             _ = router.consume()
+        case let .homeOwnerNotice(homeId, claimId):
+            if path.last != .ownerNotice(homeId: homeId, claimId: claimId) {
+                path.append(.ownerNotice(homeId: homeId, claimId: claimId))
+            }
+            _ = router.consume()
         case .mailbox:
             // `/mailbox` (the Mail Day summary notification) — the Mail tab's
             // own root.
@@ -2681,6 +2696,12 @@ public struct HubTabRoot: View {
                 },
                 onOpenResidencyStatus: { id in
                     Task { @MainActor in push(.residencyStatus(homeId: id)) }
+                },
+                onMovedOut: { id in
+                    Task { @MainActor in push(.leaveHome(homeId: id)) }
+                },
+                onConfirmHome: { id in
+                    Task { @MainActor in mailVerifyHome = MailVerifyHome(homeId: id, address: Self.homeStreet(id)) }
                 }
             )
             // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps
@@ -3188,6 +3209,13 @@ public struct HubTabRoot: View {
                         return false
                     }
                     path.append(.findHome)
+                },
+                onOpenWaitingRoom: {
+                    path.removeAll { route in
+                        if case .claimOwnership = route { return true }
+                        return false
+                    }
+                    if path.last != .waitingRoom(homeId: homeId) { path.append(.waitingRoom(homeId: homeId)) }
                 }
             )
         case let .residencyStatus(homeId):
@@ -4899,6 +4927,37 @@ public struct HubTabRoot: View {
                 onGoToPlace: { leaveFastCheck(homeId: homeId) },
                 onBack: { pop() }
             )
+        case let .idCheck(homeId):
+            IDCheckView(
+                viewModel: IDCheckViewModel(homeId: homeId, address: Self.homeStreet(homeId)),
+                isRenter: Self.isRenter(homeId),
+                onStart: { method in
+                    pop()
+                    push(Self.verifyRoute(method, homeId: homeId))
+                },
+                onMailCode: { push(.postcardVerification(homeId: homeId)) },
+                onGoToPlace: { leaveFastCheck(homeId: homeId) },
+                onBack: { pop() }
+            )
+        case let .residencyForPerson(homeId):
+            ClaimOwnershipWizardView(
+                homeId: homeId,
+                verificationType: .residency,
+                readByPerson: true,
+                onClose: { if !path.isEmpty { path.removeLast() } },
+                onOpenClaimsList: {
+                    path.removeAll { $0 == .residencyForPerson(homeId: homeId) }
+                    path.append(.myClaims)
+                },
+                onOpenFindHome: {
+                    path.removeAll { $0 == .residencyForPerson(homeId: homeId) }
+                    path.append(.findHome)
+                }
+            )
+        case let .ownerNotice(homeId, claimId):
+            OwnerNoticeView(
+                viewModel: OwnerNoticeViewModel(homeId: homeId, claimId: claimId, address: Self.homeStreet(homeId))
+            ) { pop() }
         case let .neighborCompose(homeId, address, recipient):
             NeighborMessageComposeView(
                 viewModel: NeighborMessageComposeViewModel(
@@ -4973,7 +5032,8 @@ public struct HubTabRoot: View {
                     case .emergency: path.append(.homeEmergency(homeId: homeId))
                     }
                 },
-                onOpenNotifications: { path.append(.notifications) }
+                onOpenNotifications: { path.append(.notifications) },
+                onMovedOut: { path.append(.leaveHome(homeId: homeId)) }
             ),
             isActive: isActive,
             isRoot: isRoot,

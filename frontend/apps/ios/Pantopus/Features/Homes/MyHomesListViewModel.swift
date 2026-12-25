@@ -678,6 +678,7 @@ extension OwnershipClaimDTO {
 
     /// What the claim waits on, as web My Homes says it.
     var waitingLabel: String {
+        if let ownerWaitingLabel { return ownerWaitingLabel }
         if openInfoRequest != nil { return Self.infoRequestLabel }
         if let approval { return WaitingRoomApproval.summary(approval) }
         switch hasEvidence {

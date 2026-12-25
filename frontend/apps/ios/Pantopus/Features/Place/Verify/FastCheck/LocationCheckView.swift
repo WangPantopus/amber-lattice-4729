@@ -41,9 +41,15 @@ struct LocationCheckView: View {
                     kind: .location,
                     address: viewModel.address,
                     isRenter: isRenter,
+                    waitsForNight: viewModel.waitsForNight,
                     onMailCode: HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId)?.offers(.mail) == true ? onMailCode : nil,
                     onGoToPlace: onGoToPlace
                 )
+            } else if viewModel.stage == .noMatch {
+                VStack(spacing: 0) {
+                    FastCheckTopBar(title: "Location check", onBack: viewModel.tryAgain)
+                    HomeCheckNoMatchView(rows: otherRows, onStart: onStart, onNotNow: onBack)
+                }
             } else {
                 VStack(spacing: 0) {
                     FastCheckTopBar(title: "Location check", onBack: onBack)
@@ -92,7 +98,8 @@ struct LocationCheckView: View {
             point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
             point("We keep match or no match and the date. Never where you were.")
             point(
-                "We check once more on another day when you open Pantopus at home.",
+                viewModel.isV2 ? HomeVerifyWords.nightReading
+                    : "We check once more on another day when you open Pantopus at home.",
                 detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
             )
         }
@@ -149,12 +156,15 @@ struct LocationCheckView: View {
         .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.warningBg))
     }
 
+    private var otherRows: [PlaceVerifySheet.FastRow] {
+        PlaceVerifySheet.otherWays(HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId), excluding: .location)
+    }
+
     private var otherWays: some View {
-        let rows = PlaceVerifySheet.otherWays(HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId), excluding: .location)
-        return VStack(alignment: .leading, spacing: Spacing.s2) {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
             Text("Try another way", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            FastCheckRowList(rows: rows, onStart: onStart)
+            FastCheckRowList(rows: otherRows, onStart: onStart)
         }
     }
 
@@ -168,7 +178,7 @@ struct LocationCheckView: View {
             Button {
                 showsOtherWays.toggle()
             } label: {
-                Text("Verify another way")
+                Text(viewModel.isV2 ? HomeVerifyWords.otherWays : "Verify another way")
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(maxWidth: .infinity, minHeight: 44)

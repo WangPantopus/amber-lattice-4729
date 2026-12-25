@@ -22,6 +22,8 @@ public struct ClaimOwnershipWizardView: View {
     /// Someone else's verification already blocks this home — RN sends
     /// the user to `/homes/find` (`claim-owner/evidence.tsx:210`).
     private let onOpenFindHome: @MainActor () -> Void
+    /// Back from Stripe's ID page (VERIFY2): the claim's waiting room.
+    private let onOpenWaitingRoom: @MainActor () -> Void
     /// A bill read at once verified the person (FASTVERIFY): B3's "Mail me a code" and "Go to your Place".
     private let billVerified: BillVerifiedActions?
 
@@ -30,20 +32,24 @@ public struct ClaimOwnershipWizardView: View {
         api: APIClient = .shared,
         uploader: MultipartUploader = .shared,
         verificationType: ClaimVerificationType = .owner,
+        readByPerson: Bool = false,
         onClose: @escaping @MainActor () -> Void,
         onOpenClaimsList: @escaping @MainActor () -> Void,
         onOpenFindHome: @escaping @MainActor () -> Void = {},
+        onOpenWaitingRoom: @escaping @MainActor () -> Void = {},
         billVerified: BillVerifiedActions? = nil
     ) {
         _viewModel = State(initialValue: ClaimOwnershipWizardViewModel(
             homeId: homeId,
             api: api,
             uploader: uploader,
-            verificationType: verificationType
+            verificationType: verificationType,
+            readByPerson: readByPerson
         ))
         self.onClose = onClose
         self.onOpenClaimsList = onOpenClaimsList
         self.onOpenFindHome = onOpenFindHome
+        self.onOpenWaitingRoom = onOpenWaitingRoom
         self.billVerified = billVerified
     }
 
@@ -178,8 +184,12 @@ public struct ClaimOwnershipWizardView: View {
                     ClaimRetryLoadButton { viewModel.retryLoad() }
                 }
             }
+            if let error = viewModel.idStartError {
+                ClaimUploadErrorBanner(message: error)
+            }
             ClaimStartStep(
                 content: viewModel.startContent,
+                offersID: viewModel.offersID,
                 showsAskVerifiedOwner: viewModel.showsAskVerifiedOwner,
                 selectedMethod: viewModel.selectedStartMethod
             ) { viewModel.selectStartMethod($0) }
@@ -199,6 +209,8 @@ public struct ClaimOwnershipWizardView: View {
             onOpenClaimsList()
         case .openFindHome:
             onOpenFindHome()
+        case .openWaitingRoom:
+            onOpenWaitingRoom()
         }
         viewModel.acknowledgePendingEvent()
     }

@@ -61,7 +61,9 @@ extension PlaceHomeCard {
     static func verifiedResident(_ options: HomeVerifyOptions?, intel: PlaceIntelligence, claimInReview: Bool) -> String? {
         guard let options, options.isVerified, !claimInReview, intel.viewer?.role != "nonresident" else { return nil }
         // The SPEC's words name four ways; a document or landlord proof shows the chip alone.
-        guard let word = options.verifiedBy, ["phone", "location", "bill", "mail"].contains(word) else { return "" }
+        // "by ID" (VERIFY2) reads as it is written, not as its code.
+        let ways = ["phone": "phone", "location": "location", "bill": "bill", "mail": "mail", "id": "ID"]
+        guard let word = options.verifiedBy.flatMap({ ways[$0] }) else { return "" }
         let timeZone = intel.timeZone.flatMap(TimeZone.init(identifier:))
         guard let day = Self.monthDay(options.verifiedAt, timeZone: timeZone) else { return "by \(word)" }
         return "by \(word) · \(day)"

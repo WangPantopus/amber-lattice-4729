@@ -63,6 +63,18 @@ struct PhoneCheckView: View {
                     onMailCode: HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId)?.offers(.mail) == true ? onMailCode : nil,
                     onGoToPlace: onGoToPlace
                 )
+            case .noMatch where viewModel.isV2:
+                VStack(spacing: 0) {
+                    FastCheckTopBar(title: "Phone check", onBack: onBack)
+                    HomeCheckNoMatchView(
+                        rows: PlaceVerifySheet.otherWays(
+                            HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId),
+                            excluding: .phone
+                        ),
+                        onStart: onStart,
+                        onNotNow: onBack
+                    )
+                }
             case .noMatch:
                 VStack(spacing: 0) {
                     FastCheckTopBar(title: "Phone check", onBack: onBack)
@@ -99,8 +111,7 @@ struct PhoneCheckView: View {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                (Text("We text you a code. Then we ask the phone company's records one thing: is this number billed to ")
-                    + Text(viewModel.address).bold() + Text("?"))
+                asked
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -120,7 +131,10 @@ struct PhoneCheckView: View {
             .placeSection(.trailing, order: 1)
             FastCheckNote(
                 icon: .lock,
-                text: "We send your name, this address and your number to our phone-check service. "
+                text: viewModel.isV2
+                    ? "We send your name, this address and your number to Twilio, our checking service. "
+                    + "It answers match or no match. We keep only that."
+                    : "We send your name, this address and your number to our phone-check service. "
                     + "It answers match or no match. We never see your phone records."
             )
             .placeSection(.leading, order: 2)
@@ -128,6 +142,15 @@ struct PhoneCheckView: View {
                 errorText(error).placeSection(.trailing, order: 3)
             }
         }
+    }
+
+    private var asked: Text {
+        if viewModel.isV2 {
+            return Text("We text you a code. Then we ask a records service one thing: do your name, this number and ")
+                + Text(viewModel.address).bold() + Text(" belong together?")
+        }
+        return Text("We text you a code. Then we ask the phone company's records one thing: is this number billed to ")
+            + Text(viewModel.address).bold() + Text("?")
     }
 
     /// "Name on the phone account": the account's name, or someone else's when the bill is in their name.

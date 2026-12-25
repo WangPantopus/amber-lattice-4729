@@ -9,6 +9,8 @@ import SwiftUI
 
 struct ClaimStartStep: View {
     let content: ClaimOwnershipStartContent
+    /// VERIFY2: "Confirm with your ID" comes before the document.
+    let offersID: Bool
     /// Only true when the home has a verified owner AND the viewer is
     /// not already a member — RN's condition at
     /// `src/app/homes/[id]/claim-owner/index.tsx:52`.
@@ -22,11 +24,13 @@ struct ClaimStartStep: View {
 
     init(
         content: ClaimOwnershipStartContent = ClaimOwnershipSampleData.canonicalStart,
+        offersID: Bool = false,
         showsAskVerifiedOwner: Bool = false,
         selectedMethod: ClaimStartMethod = .verifyOwnership,
         onSelectMethod: @escaping @MainActor (ClaimStartMethod) -> Void = { _ in }
     ) {
         self.content = content
+        self.offersID = offersID
         self.showsAskVerifiedOwner = showsAskVerifiedOwner
         self.selectedMethod = selectedMethod
         self.onSelectMethod = onSelectMethod
@@ -47,17 +51,26 @@ struct ClaimStartStep: View {
             }
             HeadlineBlock(
                 content.isContested ? "File a competing claim" : "Let's verify you own this home",
-                subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
+                // With two ways to pick from, each says what it is itself.
+                subtitle: offersID ? nil : (content.isContested ? contestedSubcopy : canonicalSubcopy)
             )
             .padding(.top, showsHomeBeside && content.contestedClaim == nil ? 0 : Spacing.s5)
             .placeColumn(.leading, order: 2)
-            if showsAskVerifiedOwner {
+            if showsAskVerifiedOwner || offersID {
                 ClaimMethodPicker(
+                    offersID: offersID,
+                    asksOwner: showsAskVerifiedOwner,
                     selected: selectedMethod,
                     onSelect: onSelectMethod
                 )
                 .padding(.top, Spacing.s5)
                 .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
+            }
+            if selectedMethod == .confirmWithID {
+                FastCheckNote(icon: .lock, text: HomeVerifyWords.ownerConsent)
+                    .accessibilityIdentifier("claimOwnership_idConsent")
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 4)
             }
             if selectedMethod == .verifyOwnership {
                 RequirementsCardBlock(rows: requirementsRows)
@@ -100,6 +113,9 @@ struct ClaimStartStep: View {
 private struct ClaimMethodPicker: View {
     @ScaledMetric(relativeTo: .caption2) private var overlineSize = PantopusTextStyle.overline.size
 
+    /// VERIFY2: the ID first, then the document in the newer words.
+    var offersID = false
+    var asksOwner = true
     let selected: ClaimStartMethod
     let onSelect: @MainActor (ClaimStartMethod) -> Void
 
@@ -109,21 +125,32 @@ private struct ClaimMethodPicker: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityAddTraits(.isHeader)
 
+            if offersID {
+                methodRow(
+                    method: .confirmWithID,
+                    icon: .idCard,
+                    label: HomeVerifyWords.idTitle,
+                    subcopy: HomeVerifyWords.ownerIDRow,
+                    identifier: "claimOwnershipMethod.confirmWithID"
+                )
+            }
             methodRow(
                 method: .verifyOwnership,
                 icon: .fileText,
-                label: "Upload ownership document",
-                subcopy: "Deed, tax bill, or closing disclosure.",
+                label: offersID ? HomeVerifyWords.ownerDocument : "Upload ownership document",
+                subcopy: offersID ? HomeVerifyWords.ownerDocumentRow : "Deed, tax bill, or closing disclosure.",
                 identifier: "claimOwnershipMethod.verifyOwnership"
             )
-            methodRow(
-                method: .askVerifiedOwner,
-                icon: .users,
-                label: "Ask a verified owner to add me",
-                subcopy: "Sends a notification to verified owner(s). "
-                    + "They can add you from Members with the role you need.",
-                identifier: "claimOwnershipMethod.askVerifiedOwner"
-            )
+            if asksOwner {
+                methodRow(
+                    method: .askVerifiedOwner,
+                    icon: .users,
+                    label: "Ask a verified owner to add me",
+                    subcopy: "Sends a notification to verified owner(s). "
+                        + "They can add you from Members with the role you need.",
+                    identifier: "claimOwnershipMethod.askVerifiedOwner"
+                )
+            }
         }
         .accessibilityIdentifier("claimOwnershipMethodPicker")
     }
