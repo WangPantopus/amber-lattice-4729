@@ -98,11 +98,13 @@ class DealsRepository
             revision: Int? = null,
             /** Opening the page only reads the server's first terms: whether they are 18 is asked once they look for work. */
             asksAge: Boolean = true,
+            /** In place of a task that is posted: the one that is being written. */
+            draft: DealSubjectDto? = null,
         ): NetworkResult<DealPreviewResponse> {
             val body =
                 DealPreviewBody(
                     role = role.wire,
-                    subject = gigId?.takeIf { role == DealRole.Poster }?.let { DealSubjectDto("gig", it) },
+                    subject = (gigId?.let { DealSubjectDto(DealSubjectDto.GIG, it) } ?: draft).takeIf { role == DealRole.Poster },
                     terms = terms,
                     deviceTimeZone = zone,
                     ruleId = ruleId,

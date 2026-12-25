@@ -35,16 +35,17 @@ data class DealTermsDto(
     @Json(name = "gig_id") val gigId: String? = null,
     /** The clock its times are on: the task's, or a helper's home's. Only in answers. */
     val zone: String? = null,
-    /*
-     * For "Negotiate for me", which these screens don't have yet. They go back as they came, so an edit here never drops
-     * what was chosen elsewhere.
-     */
+    // "Negotiate for me" (05-negotiation-contract.md, section 7).
+    /** A poster's first offer, and the second and last one. */
     @Json(name = "target_cents") val targetCents: Int? = null,
     @Json(name = "last_cents") val lastCents: Int? = null,
     val trades: List<DealTradeDto>? = null,
+    /** What it may ask about: `scope`, `supplies`, `time`, `duration`. */
     val questions: List<String>? = null,
+    /** A helper's, by the hour after the fee, travel and costs. */
     @Json(name = "target_cents_per_hour") val targetCentsPerHour: Int? = null,
     @Json(name = "last_cents_per_hour") val lastCentsPerHour: Int? = null,
+    /** What they do and bring: Pantopus never promises anything else. */
     val covers: List<String>? = null,
     @Json(name = "other_minutes") val otherMinutes: Int? = null,
     @Json(name = "start_talks") val startTalks: Boolean? = null,
@@ -56,11 +57,17 @@ data class DealTermsDto(
 /** Something a poster trades for: work that is worth more to them, or a thing they can provide. */
 @JsonClass(generateAdapter = true)
 data class DealTradeDto(
+    /** [INCLUDE] with [upToCents], or [SUPPLY]. */
     val kind: String,
     val key: String,
     @Json(name = "up_to_cents") val upToCents: Int? = null,
 ) {
     override fun toString(): String = "DealTrade"
+
+    companion object {
+        const val INCLUDE = "include"
+        const val SUPPLY = "supply"
+    }
 }
 
 /** Days (1 Monday to 7 Sunday) and local times, "09:00" to "17:00". */
@@ -71,11 +78,42 @@ data class DealWindowDto(
     val to: String = "",
 )
 
+/**
+ * What the terms are for: a posted task by its [id], or (`type` "draft") the task as it is being written, so that its poster
+ * reads what an instruction would mean. Of a draft only the category is needed, and nothing of it is stored.
+ */
 @JsonClass(generateAdapter = true)
 data class DealSubjectDto(
     val type: String,
-    val id: String,
-)
+    val id: String? = null,
+    val category: String? = null,
+    val requirements: List<RequirementPickDto>? = null,
+    @Json(name = "estimated_duration") val estimatedDuration: Double? = null,
+    @Json(name = "schedule_type") val scheduleType: String? = null,
+    @Json(name = "scheduled_start") val scheduledStart: String? = null,
+    @Json(name = "time_window_start") val timeWindowStart: String? = null,
+    @Json(name = "time_window_end") val timeWindowEnd: String? = null,
+    val deadline: String? = null,
+    @Json(name = "engagement_mode") val engagementMode: String? = null,
+    @Json(name = "pay_type") val payType: String? = null,
+    /** Only for the clock there and a typical price. */
+    val location: DealPlaceDto? = null,
+) {
+    override fun toString(): String = "DealSubject($type)"
+
+    companion object {
+        const val GIG = "gig"
+        const val DRAFT = "draft"
+    }
+}
+
+@JsonClass(generateAdapter = true)
+data class DealPlaceDto(
+    val latitude: Double,
+    val longitude: Double,
+) {
+    override fun toString(): String = "DealPlace"
+}
 
 /** `POST /api/ai/deals/preview`: how the server understands the terms. It gives no permission. */
 @JsonClass(generateAdapter = true)
@@ -106,9 +144,49 @@ data class DealPreviewResponse(
     @Json(name = "others_see") val othersSee: String? = null,
     @Json(name = "ends_line") val endsLine: String? = null,
     val problems: List<DealProblemDto> = emptyList(),
+    /** The ways to be helped. One that isn't offered is shown only with its reason. */
+    val levels: List<DealLevelDto> = emptyList(),
+    /** A poster's: a labeled price to aim from. */
+    val typical: DealTypicalDto? = null,
+    /** A helper's: what they can say they do and bring, by category. */
+    @Json(name = "covers_options") val coversOptions: List<DealCoversDto> = emptyList(),
 ) {
     override fun toString(): String = "DealPreviewAnswer"
 }
+
+/** "Assist me" or "Negotiate for me". */
+@JsonClass(generateAdapter = true)
+data class DealLevelDto(
+    val id: String,
+    val title: String = "",
+    val line: String? = null,
+    val offered: Boolean = true,
+    val why: String? = null,
+) {
+    companion object {
+        const val ASSIST = "assist"
+        const val NEGOTIATE = "negotiate"
+    }
+}
+
+@JsonClass(generateAdapter = true)
+data class DealTypicalDto(
+    @Json(name = "low_cents") val lowCents: Int = 0,
+    @Json(name = "high_cents") val highCents: Int = 0,
+    val line: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class DealCoversDto(
+    val category: String = "",
+    val items: List<DealCoverDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class DealCoverDto(
+    val key: String,
+    val label: String = "",
+)
 
 @JsonClass(generateAdapter = true)
 data class DealProblemDto(
@@ -147,6 +225,12 @@ data class DealPageResponse(
     /** `on`, `paused` or `over`. */
     val state: String = "",
     val revision: Int = 1,
+    /** `assist` or `negotiate`. */
+    val level: String? = null,
+    /** The discussions it speaks in, newest first. */
+    val talks: List<TalkItemDto> = emptyList(),
+    /** For a poster with "Assist me": what Pantopus would have sent, and didn't. */
+    @Json(name = "would_offer") val wouldOffer: List<WouldOfferDto> = emptyList(),
     val title: String = "",
     @Json(name = "status_line") val statusLine: String? = null,
     val line: String? = null,
@@ -179,6 +263,20 @@ data class DealPageResponse(
         const val PAUSED = "paused"
         const val OVER = "over"
     }
+}
+
+/** "I'd offer Alex $80, what you aim for.": for its owner to look at and send themself. */
+@JsonClass(generateAdapter = true)
+data class WouldOfferDto(
+    @Json(name = "bid_id") val bidId: String,
+    val name: String = "",
+    val line: String = "",
+    /** A question's: what it would ask about. */
+    val about: List<String> = emptyList(),
+    /** An offer's: what the sheet starts with. */
+    val form: TalkFormDto? = null,
+) {
+    override fun toString(): String = "WouldOffer"
 }
 
 /** One open task that fits a helper's search. */
