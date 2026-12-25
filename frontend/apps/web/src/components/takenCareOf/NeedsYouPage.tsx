@@ -6,6 +6,8 @@ import { useRef } from 'react';
 import { useKeyboardKept } from '@/components/findingThings/parts';
 import { usePrimaryHome } from '@/lib/primaryHome';
 import { NEEDS_YOU_PATH } from '@/lib/takenCareOf';
+import { LOOKS } from '@/components/dayHelp/looks';
+import { webPathForAppLink } from '@/lib/appLinks';
 import HomeClock from '@/components/homeAway/HomeClock';
 import TellGroup from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
@@ -32,13 +34,14 @@ export default function NeedsYouPage() {
           : needs.problem ? <CouldNotCheckCard title={needs.problem.title} body={needs.problem.line} trying={needs.trying} onRetry={needs.retry} />
             : needs.quiet && !needs.undoing ? <AllSetCard title={needs.quiet.title} body={needs.quiet.line} />
               : needs.elsewhere ? <p className="px-1 text-[15px] text-app-text">{needs.elsewhere}</p>
+                : !needs.groups.length && needs.away && !needs.undoing ? <RowList><Row look={LOOKS.home} title={needs.away.title} line={needs.away.line} href={webPathForAppLink(needs.away.link)} testId="needsYou.atHome" /></RowList>
                 : needs.groups.map((group) => (
                   <Section key={group.key} title={group.title}>
                     <RowList>
                       {group.needs.map((need) => {
-                        const acts = need.buttons.filter((button) => button.moves && button.onPress !== need.onOpen);
+                        const acts = need.buttons.filter((button) => button.moves && (!!button.href || button.onPress !== need.onOpen));
                         return (
-                          <Row key={need.id} look={need.look} title={need.title} line={need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`}
+                          <Row key={need.id} look={need.look} title={need.title} line={need.subtitle && need.line ? <>{need.subtitle}<span className="block">{need.line}</span></> : need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`}
                             trailing={acts.length === 1 ? <RowButton button={acts[0]} title={need.title} /> : null}
                             under={acts.length > 1 ? <NeedButtons buttons={acts.map((act) => ({ ...act, filled: false }))} title={need.title} /> : null} />
                         );

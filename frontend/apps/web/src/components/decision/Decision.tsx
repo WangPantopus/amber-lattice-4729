@@ -65,7 +65,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
         <label className="block"><span className={view.wordsLabel ? 'mb-1.5 block text-[16px] font-semibold text-app-text' : 'sr-only'}>{view.wordsLabel ?? 'The message'}</span>
           {/* It opens because the person asked to change it. */}
           <textarea autoFocus rows={4} maxLength={view.wordsMax} value={view.words ?? ''} onChange={(event) => view.onWords?.(event.target.value)} className={`w-full resize-y rounded-2xl border border-app-border-strong bg-app-surface p-4 text-[16px] leading-7 text-app-text ${FOCUS}`} /></label>
-      ) : view.words ? <Words>{view.words}</Words> : null}
+      ) : view.words ? <div>{view.wordsLabel ? <p className="mb-1.5 text-[16px] font-semibold text-app-text">{view.wordsLabel}</p> : null}<Words>{view.words}</Words></div> : null}
       {view.card ? (
         <div className="flex items-start gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
           <div aria-hidden className="w-20 shrink-0 overflow-hidden rounded-lg shadow">{view.card.picture}</div>
@@ -118,6 +118,7 @@ export function Decision({ view, headingId, nothingFirst = false }: { view: Deci
               {view.sideBySide ? <ActionButton button={view.sideBySide} look={QUIET_BUTTON} className="min-h-[52px] flex-1 basis-40 text-[17px]" /> : null}
             </div>
           ) : null}
+          {yes?.note ? <p className="pb-1 text-center text-[14px] leading-5 text-app-text-secondary">{yes.note}</p> : null}
           {view.others?.length ? (
             <div className="flex flex-wrap justify-center gap-x-2">
               {view.others.map((button) => <ActionButton key={button.label} button={button} look={QUIETEST} className="flex-1 basis-40" />)}

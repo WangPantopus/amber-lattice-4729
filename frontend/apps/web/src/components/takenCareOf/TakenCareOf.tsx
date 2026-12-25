@@ -14,6 +14,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
 import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
+import { LOOKS } from '@/components/dayHelp/looks';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import Link from './OnlineLink';
@@ -78,7 +79,8 @@ function useControls(onGone: () => void, forecasts = false) {
       const { request, problem } = await moveTable(client, kind, id);
       if (problem) toast.error(problem); else toast.success(request?.title ?? 'Saved');
       // The plan still says the old time: the table's own page offers to move it.
-      if (!problem && request?.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${id}`);
+      // And one that was exchanged meanwhile: the request that took its place.
+      if (!problem && request && (request.id !== id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);
       else if (!problem) onGone();
       await readAgain();
       setBusy(null);
@@ -163,6 +165,8 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   page: ai.TakenCareOf; openId: string | null; controls: Controls;
   repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
 }) {
+  const awayHref = webPathForAppLink(page.away_row?.link);
+  const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
   if (page.empty) {
     return (
       <>
@@ -172,7 +176,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <p className="mt-1 max-w-xs text-[16px] leading-6 text-app-text-secondary">When you ask Pantopus for something, you can follow it here.</p>
           <Link href={ASSISTANT_PATH} className={`mt-6 px-6 ${FILLED_BUTTON}`}>Ask for something</Link>
         </div>
-        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" /></RowList>
+        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{away}</RowList>
       </>
     );
   }
@@ -211,7 +215,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           </RowList>
         </Section>
       ) : null}
-      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}</RowList>
+      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}</RowList>
     </>
   );
 }
@@ -330,7 +334,7 @@ export default function TakenCareOf() {
       {beside ? (
         <div ref={pane} tabIndex={-1} className="outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">
           <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
-            {page ? <div className="lg:hidden"><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /></div> : null}
+            {page ? <AgeLine className="lg:hidden" readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
             {named === EARLIER ? <Earlier enabled={allowed} />
               : open ? <OneThing row={open} controls={controls} />
                 : failed ? <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />

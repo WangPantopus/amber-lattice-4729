@@ -1006,6 +1006,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
       title: 'Report this card?',
       description: 'It closes right away for everyone who has its link, and we’re told about it. This can’t be undone.',
       confirmLabel: 'Report and close it',
+      givesUp: true,
     });
     if (!yes) return;
     setReporting(true);

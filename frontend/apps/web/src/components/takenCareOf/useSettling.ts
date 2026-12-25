@@ -19,6 +19,26 @@ export async function askFirst(options: ConfirmOptions): Promise<boolean> {
   return yes;
 }
 
+/** The same, over something that isn't saved: Back answers only the question, and what they wrote stays behind it. */
+export async function askBeforeLeaving(options: ConfirmOptions): Promise<boolean> {
+  let wentBack = false;
+  const back = () => { wentBack = true; };
+  window.history.pushState(window.history.state, '');
+  window.addEventListener('popstate', back);
+  const yes = await askFirst(options);
+  window.removeEventListener('popstate', back);
+  // The entry it stood on goes again, before anything else follows.
+  if (!wentBack) {
+    await new Promise<void>((done) => {
+      const gone = () => { clearTimeout(timer); window.removeEventListener('popstate', gone); done(); };
+      const timer = setTimeout(gone, 1000);
+      window.addEventListener('popstate', gone);
+      window.history.back();
+    });
+  }
+  return yes;
+}
+
 /** Spread on what holds the buttons. */
 export interface Settling { onClickCapture: (event: MouseEvent) => void; onKeyDownCapture: (event: KeyboardEvent) => void }
 
