@@ -352,7 +352,12 @@ async function readablePosts(posts, userId) {
     && ['verified_town', 'verified_area'].includes(post.read_scope));
   const access = needsScope ? await postScopeAccess(userId).catch(() => ({ canRead: async () => false })) : null;
   const connectedTo = userId ? connectionsAskedTogether(posts || [], userId) : null;
-  const readable = await Promise.all((posts || []).map((post) => canReadPost(post, userId, access, undefined, connectedTo)
+  // The reader's block list once for the page, not one check per author. Unreadable, it hides the posts that need it, as
+  // a failed check does.
+  const blocked = userId && (posts || []).some((post) => post.user_id && post.user_id !== userId)
+    ? blockService.recentBlockedUserIds(userId) : undefined;
+  blocked?.catch(() => {});
+  const readable = await Promise.all((posts || []).map((post) => canReadPost(post, userId, access, blocked, connectedTo)
     .catch(() => false)));
   return (posts || []).filter((_, i) => readable[i] === true);
 }

@@ -112,7 +112,7 @@ function taxDateGuidance(state) {
 // 8 s; Today and the Place page wait for this calendar, so it stops waiting a
 // little before Place's 3.5 s section budget. The lookup keeps running and
 // caches the county, so its rules show from the next load.
-const COUNTY_WAIT_MS = 3000;
+const COUNTY_WAIT_MS = 2500;
 // County rules are public seed rows that only migrations write (a household's
 // pickup rules are home rows, read through the authorized RPC), and a migration
 // ships with a deploy that restarts this process. Today and the Place page read

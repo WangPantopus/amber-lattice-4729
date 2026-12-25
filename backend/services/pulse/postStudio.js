@@ -273,12 +273,14 @@ async function partsInBox({ south, west, north, east }) {
 async function partsByPeople(userIds) {
   const people = [...new Set((userIds || []).map(String))];
   if (!people.length || people.length > 300) return null;
-  const { data, error } = await supabaseAdmin.from('PostStudio').select('post_id, studio, post:Post!inner(user_id)')
-    .in('post.user_id', people).order('created_at', { ascending: false }).limit(BOX_ROWS);
+  // Asked from their posts, which are found by who wrote them: asked from the Studio's side, every Studio post there is was
+  // looked up to see whose it was.
+  const { data, error } = await supabaseAdmin.from('Post').select('id, studio:PostStudio!inner(studio)')
+    .in('user_id', people).order('created_at', { ascending: false }).limit(BOX_ROWS);
   if (error) throw new Error(`Failed to load the posts' Studio parts: ${error.message}`);
   if ((data || []).length >= BOX_ROWS) return null;
   const set = new Set(people);
-  return finishParts(data, (post) => set.has(String(post?.user_id)));
+  return finishParts((data || []).map((row) => ({ post_id: row.id, studio: row.studio?.studio })), (post) => set.has(String(post?.user_id)));
 }
 
 async function finishParts(data, covered) {

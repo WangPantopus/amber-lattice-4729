@@ -417,9 +417,10 @@ async function withoutTaken(calendar, userId) {
   const me = String(userId);
   const near = calendar.upcoming.filter((event) => event?.scope === 'home' && [0, 1].includes(event.days_until));
   const gone = new Set();
-  for (const date of new Set(near.map((event) => event.date))) {
-    // eslint-disable-next-line no-await-in-loop -- one day, two at most
-    const asks = await asksFor(calendar.homeId, date);
+  const dates = [...new Set(near.map((event) => event.date))]; // one day, two at most
+  const asksOn = await Promise.all(dates.map((date) => asksFor(calendar.homeId, date)));
+  for (const [index, date] of dates.entries()) {
+    const asks = asksOn[index];
     const tomorrow = near.some((event) => event.date === date && event.days_until === 1);
     if (asks.some((ask) => ask.state === 'done' || (tomorrow && ask.state === 'accepted' && ask.holder !== me && [ask.user_id, ask.asked].includes(me)))) gone.add(date);
   }

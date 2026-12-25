@@ -26,6 +26,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { verifiedUserIds } = require('./planViewer');
 const { localDisplayNames } = require('../../utils/identityProfiles');
+const { MAX_DISPLAY_OFFSET_DEGREES } = require('../../utils/locationPrivacy');
 const { loadChatPeople } = require('../chatPeople');
 const rules = require('./planRules');
 const planBusiness = require('./planBusiness');
@@ -455,21 +456,26 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
 async function typicalAnswerMinutes(hostIds) {
   const result = new Map();
   if (hostIds.length === 0) return result;
+  // Asked from the hosts' own plans: asked from the answers, every answer on every plan was looked up to see whose it was.
   const { data, error } = await supabaseAdmin
-    .from('PlanRequest')
-    .select('created_at, queued_at, decided_at, plan:Plan!inner(host_user_id)')
-    .in('plan.host_user_id', hostIds)
-    .eq('decided_by', 'host')
-    .not('decided_at', 'is', null)
-    .order('decided_at', { ascending: false })
-    .limit(400);
+    .from('Plan')
+    .select('host_user_id, answers:PlanRequest!inner(created_at, queued_at, decided_at)')
+    .in('host_user_id', hostIds)
+    .eq('answers.decided_by', 'host')
+    .not('answers.decided_at', 'is', null)
+    .order('created_at', { ascending: false })
+    .order('decided_at', { ascending: false, referencedTable: 'answers' })
+    .limit(400)
+    .limit(20, { referencedTable: 'answers' });
   if (error) {
     logger.warn('plans.answer_minutes.unavailable', { error: error.message });
     return result;
   }
   const byHost = new Map();
-  for (const row of data || []) {
-    const host = String(row.plan?.host_user_id);
+  const answers = (data || []).flatMap((plan) => (plan.answers || []).map((row) => ({ ...row, host_user_id: plan.host_user_id })))
+    .sort((a, b) => new Date(b.decided_at) - new Date(a.decided_at));
+  for (const row of answers) {
+    const host = String(row.host_user_id);
     const asked = new Date(row.queued_at || row.created_at).getTime();
     const answered = new Date(row.decided_at).getTime();
     if (!Number.isFinite(asked) || !Number.isFinite(answered) || answered < asked) continue;
@@ -1211,6 +1217,9 @@ function drawableBy(query, viewer, kinds) {
   return query.in('kind', known).neq('place_kind', 'online');
 }
 
+// Twice the most the location rule moves a public point from its place (utils/locationPrivacy.js).
+const PLACE_ROOM_DEG = 2 * MAX_DISPLAY_OFFSET_DEGREES;
+
 /**
  * Open plans whose public area point is inside the box. Businesses' plans are read only with `biz` (a viewer
  * they exist for: `viewer.biz`), and come back with their business attached. Online plans and the newer kinds
@@ -1230,6 +1239,12 @@ async function queryOpenPlansInBox(box, { kinds, scopeAccess, biz = false, more 
     .lte('post.latitude', box.north)
     .gte('post.longitude', box.west)
     .lte('post.longitude', box.east)
+    // The plan's own place first, with room for how far the public point is moved from it: without it every open plan
+    // there is had its post looked up to see whether it was here.
+    .gte('place_latitude', box.south - PLACE_ROOM_DEG)
+    .lte('place_latitude', box.north + PLACE_ROOM_DEG)
+    .gte('place_longitude', box.west - PLACE_ROOM_DEG)
+    .lte('place_longitude', box.east + PLACE_ROOM_DEG)
     .limit(500);
   query = drawableBy(query, { more }, kinds);
   if (more && !online) query = query.neq('place_kind', 'online');
