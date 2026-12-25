@@ -109,7 +109,9 @@ businessRouter.post('/:businessId/table-requests/:requestId/answer', privateAnsw
   try {
     may = await acting(req, res);
     if (!may) return;
-    res.json({ request: await view(await tables.answer(req.params.businessId, req.params.requestId, req.user.id, req.body || {}, { mayStop: may.stop })) });
+    const row = await tables.answer(req.params.businessId, req.params.requestId, req.user.id, req.body || {}, { mayStop: may.stop });
+    // Their no takes it off their list: what the person was told is said beside it.
+    res.json({ request: await view(row), ...(await tables.noteAfterNo(row)) });
   } catch (err) {
     await refused(res, err, view, 'Table answer error');
   }

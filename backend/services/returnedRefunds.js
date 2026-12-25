@@ -141,11 +141,11 @@ function customerLines(returned, refunded) {
   };
 }
 
-/** The shop's sentence about it: that this money isn't theirs to refund again, whoever asks. `disputed`: the bank had or has the payment too. Pure. */
-function shopNote(returned, firstName, { disputed = false } = {}) {
+/** The shop's sentence about it: that this money isn't theirs to refund again, whoever asks. What the customer reads, too: nobody has repaid it yet. Pure. */
+function shopNote(returned, firstName) {
   if (!returned) return null;
   const what = `The bank sent back ${money(returned.cents)} of ${/s$/i.test(firstName) ? `${firstName}'` : `${firstName}'s`} refund`;
-  if (returned.owed > 0) return `${what}. Pantopus is ${disputed ? 'looking at' : 'repaying'} it, so don't refund it again.`;
+  if (returned.owed > 0) return `${what}. Pantopus has to look at it, so don't refund it again.`;
   if (returned.again > 0) return `${what}. Pantopus is refunding it again, so don't refund it yourself.`;
   return `${what}. ${returned.settled > 0 ? 'It was settled another way' : 'Pantopus refunded it again'}, so there is nothing left to refund for it.`;
 }
