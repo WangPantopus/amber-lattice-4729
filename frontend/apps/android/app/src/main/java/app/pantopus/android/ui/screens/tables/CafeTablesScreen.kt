@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.tables
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -150,6 +151,7 @@ private fun OneRequest(
     var asks by remember { mutableStateOf<TableQuestion?>(null) }
     asks?.let { AskFirst(it, onClose = { asks = null }) }
     val offers = ui.draft.offers && request.state == "asked"
+    BackHandler(enabled = offers) { viewModel.offer(false) }
     val holds = offers || request.action(HOLD) != null
     val name = request.firstName
     val press: (String) -> Unit = { key ->
