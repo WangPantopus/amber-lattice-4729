@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 25, 2026, a yes counts for the offer that was read. Every app has to send this.** An offer that is open has `view.terms_key`. Put it in the body of the seller's `accept` (`{ "terms_key": "9f2c…" }`), and of the buyer's yes to a counter. A discussion can turn a waiting offer into the terms the two settled on; without the key, a page that was open since before sells at a price nobody read there. Another offer than the one shown answers **`409 OFFER_CHANGED`**, "This offer changed since you opened it. Look at it again.": read it again and show it. On a private offer it is `null`: that yes already goes with `terms_digest`.
 - **December 25, 2026, seven points from playing it on the website:**
   - **Live, without a switch:** `location_name` of a listing never has a street or a house number for anybody who isn't shown the exact place: "100 Test St, Camas WA 98607" reads "Camas WA", also in rows that older apps saved. It can be `null`. A post that shares the listing says the same.
   - Signed out, `item.handoff` is `null`, and `item.handoff_note` says "Sign in to see when it can be picked up or delivered." when there are hours. `handoff_note` is `null` for everybody else.

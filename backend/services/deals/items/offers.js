@@ -233,6 +233,8 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
   const loading = { buyer: 'Buyer handles all loading', seller: 'You help load' }[terms.loading] || (terms.handoff === 'pickup' && big(listing) ? 'Who loads is left open' : null);
   return {
     title: seller ? sellerTitle(terms, now) : buyerTitle(terms, now), total_cents: terms.total_cents, terms: offer.terms || null, facts_version: offer.facts_version ?? null,
+    // Goes back with the yes (`terms_key`), so that it counts for this offer alone.
+    terms_key: open ? require('../../marketplace/listingOfferService').termsKey(offer) : null,
     rows: rowsOf(listing, terms, { reader, now, expiresAt: open ? offer.expires_at : null }),
     outdated: outdated ? { line: seller ? 'You corrected something after this offer. They have to look at it first.' : 'The seller corrected something after your offer.', changes: changes.map(({ key, line }) => ({ key, line })), facts_version: listing.facts_version } : null,
     ...(seller ? {
