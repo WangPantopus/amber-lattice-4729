@@ -149,12 +149,14 @@ class TableViewModel
             reading?.cancel()
             _ui.update { it.copy(busy = action.kind, problem = null, reading = false) }
             val which = "$id|$at"
-            val number = again?.takeIf { it.first == which }?.second ?: UUID.randomUUID().toString()
+            val before = again?.takeIf { it.first == which }?.second
+            val number = before ?: UUID.randomUUID().toString()
             again = which to number
             viewModelScope.launch {
                 val moved = tables.askAgain(id, at, number)
-                // Known either way: only a lost answer is sent again under the same number.
-                if (moved.problem != TableRequestsRepository.MAYBE_SENT) again = null
+                // Known now: only one that may have arrived is sent again under the same number, also after a no to its second try.
+                val known = moved.problem == null || (before == null && moved.problem != TableRequestsRepository.MAYBE_SENT)
+                if (known) again = null
                 moved.request?.let { now ->
                     id = now.id
                     saved[TABLE_ID_KEY] = now.id

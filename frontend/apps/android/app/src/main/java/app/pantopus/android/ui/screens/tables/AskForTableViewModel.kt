@@ -225,6 +225,9 @@ class AskForTableViewModel
                         // Kept until it has been opened: the phone may be turned in this very moment.
                         _ui.update { AskForTableUi(places = it.places, askedId = request.id) }
                     }
+                    // A no to the second try says nothing about the first, which may have arrived.
+                    error?.isRefusal == true && _ui.value.maybe ->
+                        _ui.update { it.copy(busy = false, problem = error.message.ifBlank { null }) }
                     // A clear no: back to the day and the time.
                     error?.isRefusal == true ->
                         _ui.update {

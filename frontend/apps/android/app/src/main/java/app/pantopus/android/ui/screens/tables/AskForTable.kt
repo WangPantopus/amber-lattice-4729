@@ -182,7 +182,7 @@ private fun stepUi(
     warning =
         when {
             !online -> DecisionFact(PantopusIcon.WifiOff, OFFLINE)
-            ui.maybe && !ui.busy -> DecisionFact(PantopusIcon.AlertCircle, MAYBE_ASKED)
+            ui.maybe && !ui.busy -> DecisionFact(PantopusIcon.AlertCircle, ui.problem ?: MAYBE_ASKED)
             else -> null
         },
     primary = DecisionButton(if (ui.busy) "Asking…" else "Ask $name", ASK, busy = ui.busy, enabled = online),

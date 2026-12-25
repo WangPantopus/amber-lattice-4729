@@ -135,7 +135,9 @@ class Observability
                 "auth",
                 "secret",
             )
-        private val awayPath = "/api/ai/away"
+
+        /** Home while you're away, and the travel dates. */
+        private val awayPaths = listOf("/api/ai/away", "/p3/vacation/")
         private val redacted = "[redacted]"
         private val emailRegex = Regex("""[\w.+-]+@[\w-]+\.[\w.-]+""")
         private val phoneRegex = Regex("""\+?\d[\d\s().-]{7,}""")
@@ -165,7 +167,7 @@ class Observability
          * A tap on Home while you're away says that somebody's home is empty, and a report names the person: it keeps no
          * trace of that page's requests (contract 16, rule 1), as the server's own log doesn't.
          */
-        private fun tellsOfAway(url: String?): Boolean = url?.contains(awayPath) == true
+        private fun tellsOfAway(url: String?): Boolean = awayPaths.any { url?.contains(it) == true }
 
         /** `GET /api/link-preview?url=` answers 502 for a link that won't load. */
         private fun isLinkPreview(url: String?): Boolean = url?.substringBefore('?')?.endsWith("/api/link-preview") == true

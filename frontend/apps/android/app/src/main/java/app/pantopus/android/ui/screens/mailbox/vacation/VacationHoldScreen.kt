@@ -137,8 +137,7 @@ fun VacationHoldScreen(
             onPickFromDate = onPickFromDate,
             onPickToDate = onPickToDate,
         )
-        val modeTag = if (mode is VacationHoldMode.Active) "active" else "scheduling"
-        Analytics.track(AnalyticsEvent.ScreenVacationHoldViewed(modeTag))
+        Analytics.track(AnalyticsEvent.ScreenVacationHoldViewed)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
