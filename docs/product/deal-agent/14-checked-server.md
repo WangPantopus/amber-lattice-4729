@@ -24,7 +24,7 @@ Repaired:
 
 ## What is still weak
 
-- **Nothing looks for a breach afterwards** (23.6): each write is guarded, but nobody would be told if a guard failed.
+- **A breach is looked for only when somebody opens the counts** (23.6, `must_be_zero`): each write is guarded, but nobody is told by itself if a guard failed. What was told to the wrong person no count can see.
 - **Notices:** one that is lost in a restart is looked for only for ten minutes (12.4), and an instruction that Pantopus stopped isn't in Needs you (08.4).
 - **An unreadable check** mostly answers 500 instead of 503 (14.8).
 - **An automatic yes leaves no mark on the sale** (14.4). A seller who later says "I never accepted this" can only be shown the instruction's history.
@@ -223,8 +223,8 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | 22.5 | Done | `learn/weekend.js` | t-weekend, t-choose |  |
 | 23.1 | Done | `job.js` suspendOff | c-control, t-off | **Repaired:** "Negotiate for me" switched off and on again answered everything that had come due meanwhile |
 | 23.4 | Done |  | c-control, t-review | **Repaired:** a refused draft left the task’s place in the log. Nothing here reaches analytics, a sitemap or a public page |
-| 23.5 | Partly | `measure.js` | t-measure | **Repaired:** a hire that was called off wasn’t counted, and cancellations and disputes weren’t told apart. Taps aren’t measured; private matches are left out |
-| 23.6 | Partly | the guards of each write | t-race | A breach is prevented where it is written. Nothing looks for one afterwards or tells the founder |
+| 23.5 | Partly | `measure.js` | w-measure, t-measure | **Repaired:** a hire that was called off wasn’t counted, and cancellations and disputes weren’t told apart. **Built after the reading:** the same numbers for people without Pantopus, how long a decision takes, what sellers are left with, and what Pantopus promised by itself. Taps need consent (contract 10, section 10) |
+| 23.6 | Partly | the guards of each write, `deal_breaches` | t-race, w-measure | A breach is prevented where it is written. **Built after the reading:** `must_be_zero` looks for one afterwards. Nobody is told by itself yet |
 | 25.1 | Left |  |  | Phase 5 |
 | 25.2 | Left |  |  | Phase 5, being built |
 | 25.3 | Left |  |  | Phase 5, being built |
