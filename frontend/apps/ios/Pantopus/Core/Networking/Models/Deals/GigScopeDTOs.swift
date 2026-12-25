@@ -121,6 +121,11 @@ public struct GigRequirementRow: Decodable, Sendable, Hashable, Identifiable {
 
 public enum GigScopeAnswer: String, Codable, Sendable, CaseIterable, Hashable {
     case included, excluded, unsure
+
+    /// A word this app doesn't know is no answer, and never a yes.
+    public init(from decoder: any Decoder) throws {
+        self = try Self(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .unsure
+    }
 }
 
 /// What a bid says about the task's rows, and what part of its total is for what.

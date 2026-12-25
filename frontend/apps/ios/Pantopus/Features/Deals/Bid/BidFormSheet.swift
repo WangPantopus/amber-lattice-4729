@@ -23,9 +23,15 @@ struct BidFormSheet: View {
         self.onSetUpPayouts = onSetUpPayouts
     }
 
+    /// What is filled in waits as a draft while the payouts are set up.
+    private func setUpPayouts() {
+        model.saveDraft()
+        onSetUpPayouts()
+    }
+
     var body: some View {
         NavigationStack(path: $model.path) {
-            BidFormPage(model: model, onClose: close, onSaveDraft: saveDraft, onSetUpPayouts: onSetUpPayouts)
+            BidFormPage(model: model, onClose: close, onSaveDraft: saveDraft, onSetUpPayouts: setUpPayouts)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: BidFormModel.Page.self) { page in
                     destination(page)
@@ -51,7 +57,7 @@ struct BidFormSheet: View {
         switch page {
         case let .requirement(key): BidAnswerPage(model: model, key: key, onClose: close)
         case .extras: BidExtrasPage(model: model, onClose: close)
-        case .review: BidReviewPage(model: model, onClose: close, onSetUpPayouts: onSetUpPayouts) { sent() }
+        case .review: BidReviewPage(model: model, onClose: close, onSetUpPayouts: setUpPayouts) { sent() }
         case .trip: BidTripPage(model: model, onClose: close)
         }
     }

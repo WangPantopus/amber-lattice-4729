@@ -31,14 +31,23 @@ extension GigDetailViewModel {
             && rawGig?.status?.lowercased() == "open"
     }
 
+    /// The bid as the poster sees it here, to go with a yes to it.
+    func expectedBid(_ bidId: String) -> GigExpectedBid? {
+        guard usesScope, let bid = ownerBids.first(where: { $0.id == bidId }), let amount = bid.bidAmount ?? bid.amount else { return nil }
+        return GigExpectedBid(amountCents: Int((amount * 100).rounded()), updatedAt: bid.updatedAt)
+    }
+
     /// "Sat · 9 AM–noon": the time a helper's own has to lie in. Nil with the switch off, or without a time.
     static func windowModule(_ gig: GigDTO) -> ContentDetailModule? {
         guard GigScopeFlags.shared.isOn, let from = DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart) else { return nil }
+        let zone = gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
         let until = DealTimes.date(gig.timeWindowEnd).flatMap { $0 > from ? $0 : nil }
+        let time = until.map { "\(DealTimes.day(from, zone: zone)) · \(DealTimes.range(from, $0, zone: zone))" }
+            ?? DealTimes.moment(from, zone: zone)
         return .captionedText(ContentDetailCaptionedText(
             title: "When",
             icon: .calendar,
-            label: until.map { "\(DealTimes.day(from)) · \(DealTimes.range(from, $0))" } ?? DealTimes.moment(from)
+            label: [time, DealTimes.name(of: zone, at: from)].compactMap(\.self).joined(separator: " ")
         ))
     }
 

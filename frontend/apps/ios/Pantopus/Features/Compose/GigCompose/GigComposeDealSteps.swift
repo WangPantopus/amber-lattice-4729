@@ -54,6 +54,8 @@ struct GigDealPriceStep: View {
             ) { $0.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true) }
             if viewModel.canHandle { handle }
         }
+        // After a relaunch on this step the list isn't here yet, and the instructions name its rows.
+        .task { await viewModel.readIncludes(ticks: false) }
     }
 
     @ViewBuilder private var handle: some View {

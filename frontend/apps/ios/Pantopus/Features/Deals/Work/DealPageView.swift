@@ -52,6 +52,10 @@ struct DealPageView: View {
         .overlay(alignment: .bottom) { toast }
         .task { await model.read() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
+        // Changed on another device, or an answer that got lost: the page behind a sheet is read again when it closes.
+        .onChange(of: changing == nil && instructing == nil && reviewing == nil) { _, closed in
+            if closed { Task { await model.read() } }
+        }
         .modifier(DealPageSheets(
             changing: $changing,
             instructing: $instructing,
@@ -247,6 +251,5 @@ struct DealPageView: View {
 
     private func changed() {
         onChanged()
-        Task { await model.read() }
     }
 }

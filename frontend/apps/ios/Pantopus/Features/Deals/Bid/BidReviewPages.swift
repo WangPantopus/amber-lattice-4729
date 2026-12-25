@@ -109,7 +109,9 @@ struct BidTripPage: View {
         let trip = model.preview?.trip
         _minutes = State(initialValue: trip?.minutes ?? 0)
         _otherMinutes = State(initialValue: trip?.otherMinutes ?? 0)
-        _miles = State(initialValue: trip.map { $0.miles.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) } ?? "")
+        // The field reads a point as its decimal mark, whatever the phone's region.
+        let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1)).grouping(.never)
+        _miles = State(initialValue: trip.map { $0.miles.formatted(style.locale(Locale(identifier: "en_US"))) } ?? "")
         _perMile = State(initialValue: DealMoney.typed(cents: trip?.centsPerMile))
     }
 

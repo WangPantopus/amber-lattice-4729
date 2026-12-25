@@ -33,8 +33,8 @@ struct CompareBidPage: View {
             if let bid = model.bid(bidId), model.hired == nil { buttons(bid) }
         }
         .background(Theme.Color.appBg)
-        // Withdrawn while it was open: back to the list, which says what there is.
-        .onChange(of: model.bid(bidId) == nil) { _, gone in if gone, model.hired == nil { onBack() } }
+        // Withdrawn while it was open, or booked: back to the list, which says what there is.
+        .onChange(of: model.bid(bidId) == nil || model.hired != nil) { _, gone in if gone { onBack() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("compareBid")
     }

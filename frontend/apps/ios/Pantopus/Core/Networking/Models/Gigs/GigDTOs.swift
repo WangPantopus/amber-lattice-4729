@@ -555,6 +555,9 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let bidderIsNew: Bool?
     public let bidderDistanceMiles: Double?
 
+    /// Goes back with a yes to it, so nothing is booked that the poster didn't see (`gig_scope`).
+    public let updatedAt: String?
+
     /// They live at a verified home. A verified account alone doesn't say so.
     public var hasVerifiedHome: Bool {
         bidderVerifiedHome ?? bidder?.badges?.contains("verified_resident") ?? false
@@ -579,6 +582,7 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         case bidderVerifiedHome = "bidder_verified_home"
         case bidderIsNew = "bidder_is_new"
         case bidderDistanceMiles = "bidder_distance_miles"
+        case updatedAt = "updated_at"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -601,6 +605,7 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         bidderVerifiedHome = try c.decodeIfPresent(Bool.self, forKey: .bidderVerifiedHome)
         bidderIsNew = try c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
         bidderDistanceMiles = try c.decodeIfPresent(Double.self, forKey: .bidderDistanceMiles)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }
 
     public init(
@@ -620,7 +625,8 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         isSuggestedPrice: Bool? = nil,
         bidderVerifiedHome: Bool? = nil,
         bidderIsNew: Bool? = nil,
-        bidderDistanceMiles: Double? = nil
+        bidderDistanceMiles: Double? = nil,
+        updatedAt: String? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -639,6 +645,7 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.bidderVerifiedHome = bidderVerifiedHome
         self.bidderIsNew = bidderIsNew
         self.bidderDistanceMiles = bidderDistanceMiles
+        self.updatedAt = updatedAt
     }
 }
 

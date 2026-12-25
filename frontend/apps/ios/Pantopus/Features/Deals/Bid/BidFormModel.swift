@@ -119,9 +119,10 @@ final class BidFormModel {
         bid = try await mine.bid
         self.gig = gig
         if let category = gig.category {
-            let list: GigRequirementsResponse? = try? await api.request(GigScopeEndpoints.requirements(category: category))
-            extraOptions = list?.extras ?? []
-            let said = (list?.items ?? []).compactMap { item in item.excludedLine.map { (item.key, $0) } }
+            // Its extras are part of the bid: without them an edit would take them out.
+            let list: GigRequirementsResponse = try await api.request(GigScopeEndpoints.requirements(category: category))
+            extraOptions = list.extras
+            let said = list.items.compactMap { item in item.excludedLine.map { (item.key, $0) } }
             excludedLines = Dictionary(said) { first, _ in first }
         }
     }
@@ -129,7 +130,8 @@ final class BidFormModel {
     /// From the bid that is waiting, else from the draft on this phone, else empty: nothing is answered for the helper.
     private func fill() {
         let live = isEditing ? bid : nil
-        let kept = BidDraftStore.draft(for: target.gigId)
+        // A draft of the bid as it was before it changed is no longer one of it.
+        let kept = BidDraftStore.draft(for: target.gigId).flatMap { $0.bidUpdatedAt == live?.updatedAt ? $0 : nil }
         if let live, kept == nil {
             total = DealMoney.typed(cents: live.bidAmount.map { Int(($0 * 100).rounded()) })
             starts = DealTimes.date(live.startsAt)
@@ -179,19 +181,6 @@ final class BidFormModel {
     }
 
     // MARK: Taking home
-
-    private var scope: GigBidScope? {
-        guard gig?.requirements != nil else { return nil }
-        return GigBidScope(
-            version: gig?.scopeVersion,
-            answers: rows.map { GigBidScope.Answer(key: $0.key, answer: answers[$0.key] ?? .unsure) },
-            extras: extraOptions.compactMap { option in
-                guard let extra = extras[option.key], extra.quantity > 0,
-                      let cents = DealMoney.cents(typed: extra.amount) else { return nil }
-                return GigBidScope.Extra(key: option.key, quantity: extra.quantity, amountCents: cents)
-            }
-        )
-    }
 
     /// "Review $85 bid": what the helper would take home. Nothing is stored and nobody is told.
     func review() async {
@@ -302,9 +291,23 @@ final class BidFormModel {
             }
             taskChanged = DealWords.words(for: error)
         case "TIME_OUTSIDE_TASK", "TIME_INVALID":
+            // The poster may have moved the task: its window is read again, and a time outside it is proposed anew.
+            let given = answers
+            if (try? await readTask()) != nil {
+                answers = keep(given)
+                if let window, let from = starts, let to = ends, from < window.lowerBound || to > window.upperBound {
+                    clearTime()
+                    proposeTime()
+                }
+            }
             path = []
             opensTime = true
             timeProblem = DealWords.words(for: error)
+        case "PRICE_CHANGED":
+            // "The price is now $45. Check it before you say yes."
+            if (try? await readTask()) != nil, let price = gig?.price { total = DealMoney.typed(cents: Int((price * 100).rounded())) }
+            path = []
+            refusal = DealWords.words(for: error)
         case "payout_onboarding_required":
             needsPayouts = true
             refusal = DealWords.words(for: error)

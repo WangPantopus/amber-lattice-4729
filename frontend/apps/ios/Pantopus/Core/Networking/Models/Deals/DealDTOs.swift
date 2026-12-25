@@ -79,6 +79,12 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     public var centsPerMile: Int
     public var bufferMinutes: Int
     public var until: String?
+    /// The clock at their home. The server's to say: it isn't sent back.
+    public private(set) var zone: String?
+
+    private enum ServerKeys: String, CodingKey {
+        case zone
+    }
 
     public init() {
         categories = []
@@ -111,6 +117,7 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         centsPerMile = try container.decodeIfPresent(Int.self, forKey: .centsPerMile) ?? first.centsPerMile
         bufferMinutes = try container.decodeIfPresent(Int.self, forKey: .bufferMinutes) ?? first.bufferMinutes
         until = try container.decodeIfPresent(String.self, forKey: .until)
+        zone = try decoder.container(keyedBy: ServerKeys.self).decodeIfPresent(String.self, forKey: .zone)
     }
 }
 

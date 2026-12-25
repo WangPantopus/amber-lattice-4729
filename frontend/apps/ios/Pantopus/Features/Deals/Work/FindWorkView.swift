@@ -70,7 +70,7 @@ struct FindWorkView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
         .sheet(isPresented: $editsTimes) {
-            AvailabilitySheet(windows: model.terms.windows, until: DealTimes.date(model.terms.until)) { windows, until in
+            AvailabilitySheet(windows: model.terms.windows, until: DealTimes.date(model.terms.until), zone: model.zone) { windows, until in
                 model.terms.windows = windows
                 model.terms.until = until.map(DealTimes.iso)
             }
@@ -244,15 +244,18 @@ struct AvailabilitySheet: View {
     @State private var until: Date
     private let opened: [HelperTerms.Window]
     private let openedUntil: Date
+    /// The clock at their home.
+    private let zone: TimeZone
     private let onSave: ([HelperTerms.Window], Date?) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    init(windows: [HelperTerms.Window], until: Date?, onSave: @escaping ([HelperTerms.Window], Date?) -> Void) {
+    init(windows: [HelperTerms.Window], until: Date?, zone: TimeZone, onSave: @escaping ([HelperTerms.Window], Date?) -> Void) {
         let end = until ?? Date().addingTimeInterval(14 * 24 * 3600)
         _slots = State(initialValue: windows.map { Slot(window: $0) })
         _until = State(initialValue: end)
         opened = windows
         openedUntil = end
+        self.zone = zone
         self.onSave = onSave
     }
 
@@ -297,6 +300,8 @@ struct AvailabilitySheet: View {
                         DatePicker("Until", selection: $until, in: range, displayedComponents: .date)
                             .scaledFont(15)
                             .tint(Theme.Color.primary600)
+                            .environment(\.timeZone, zone)
+                            .environment(\.calendar, DealTimes.calendar(zone))
                             .padding(.vertical, Spacing.s2)
                             .accessibilityIdentifier("availability.until")
                     }
@@ -308,13 +313,13 @@ struct AvailabilitySheet: View {
             }
             DealBottomBar(primary: DealAct(title: "Done", isEnabled: isRight, identifier: "availability.done") {
                 // Untouched, the server's own hour of that day stands.
-                let evening = Calendar.current.date(bySettingHour: 21, minute: 0, second: 0, of: until)
+                let evening = DealTimes.calendar(zone).date(bySettingHour: 21, minute: 0, second: 0, of: until)
                 onSave(windows, until == openedUntil ? openedUntil : evening)
                 dismiss()
             })
         }
         .background(Theme.Color.appBg)
-        .keepsTypedWords(isTouched)
+        .interactiveDismissDisabled(isTouched)
         .closesOnEscape(enabled: !isTouched) { dismiss() }
         .cardIdealHeight(560)
         .presentationDetentsFittingContentOnIPad([.large])

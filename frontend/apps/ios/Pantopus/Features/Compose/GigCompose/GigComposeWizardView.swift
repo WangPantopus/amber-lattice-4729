@@ -146,7 +146,7 @@ public struct GigComposeWizardView: View {
         case .review:
             if viewModel.usesScope {
                 GigDealReviewStep(viewModel: viewModel)
-                    .task { await viewModel.readIncludes() }
+                    .task { await viewModel.readIncludes(ticks: false) }
                 GigComposeOptionsBlock(viewModel: viewModel)
             } else {
                 ReviewStep(viewModel: viewModel)
@@ -1479,12 +1479,15 @@ private struct GigComposeOptionsBlock: View {
                 placeholder: "Tap to choose",
                 identifier: "gigPicker.row.category"
             ) { viewModel.presentPicker(.category) }
-            OptionFieldRow(
-                label: "Deadline",
-                value: deadlineText,
-                placeholder: "Flexible",
-                identifier: "gigPicker.row.deadline"
-            ) { viewModel.presentPicker(.deadline) }
+            // "Any time until" closes the task by itself.
+            if !viewModel.usesScope || viewModel.windowEnd == nil {
+                OptionFieldRow(
+                    label: "Deadline",
+                    value: deadlineText,
+                    placeholder: "Flexible",
+                    identifier: "gigPicker.row.deadline"
+                ) { viewModel.presentPicker(.deadline) }
+            }
             OptionFieldRow(
                 label: "Cancellation policy",
                 value: viewModel.form.cancellationPolicy?.label,

@@ -74,7 +74,9 @@ enum DealMoney {
     static func clean(_ typed: String, wholeOnly: Bool = false) -> String {
         var out = ""
         var places: Int?
-        for character in typed {
+        // "72,25" where a comma is the decimal mark.
+        let mark = Locale.current.decimalSeparator ?? "."
+        for character in mark == "." ? typed : typed.replacingOccurrences(of: mark, with: ".") {
             if character.isNumber {
                 if let used = places {
                     guard used < 2 else { continue }
@@ -138,8 +140,8 @@ enum DealTimes {
     }
 
     /// "Fri · 4 PM".
-    static func moment(_ date: Date, now: Date = Date()) -> String {
-        "\(day(date, now: now)) · \(hour(date))"
+    static func moment(_ date: Date, now: Date = Date(), zone: TimeZone = .current) -> String {
+        "\(day(date, now: now, zone: zone)) · \(hour(date, zone: zone))"
     }
 
     /// "Pacific time", when the clock there says something else than this phone's; nil when they agree.

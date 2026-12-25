@@ -79,18 +79,17 @@ final class GigBidAcceptanceCoordinator {
                 return .failed("\(message) Resume or cancel this payment to check its progress.")
             }
         } catch {
-            return await settle(error, gigId: gigId, bidId: bidId, scope: scope)
+            // Only where the bid was sent along: the older way in keeps its words.
+            if expected != nil, let words = Self.refusal(in: error) { return .failed(words) }
+            if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
+            return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
         }
     }
 
-    /// What a yes that didn't go through came to: refused before anything began, booked all the same, or not known.
-    private func settle(_ error: any Error, gigId: String, bidId: String, scope: String) async -> Outcome {
-        if case let APIError.clientError(_, body) = error, let code = APIError.code(in: body), Self.refusals.contains(code),
-           let words = APIError.friendlyClientMessage(body) {
-            return .failed(words)
-        }
-        if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
-        return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
+    /// The server's sentence for a yes that was refused before anything began.
+    private static func refusal(in error: any Error) -> String? {
+        guard case let APIError.clientError(_, body) = error, let code = APIError.code(in: body) else { return nil }
+        return refusals.contains(code) ? APIError.friendlyClientMessage(body) : nil
     }
 
     func cancel(gigId: String, bidId: String) async -> Outcome {

@@ -736,6 +736,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 text: "Counter accepted — your bid is now \(OffersViewModel.formatPrice(counter)).",
                 kind: .success
             )
+            if GigScopeFlags.shared.isOn { await refresh() }
         } catch {
             bids = previous
             rebuild()
@@ -760,6 +761,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 as: PlaceBidResponse.self
             )
             toast = ToastMessage(text: "Counter declined — your original bid stands.", kind: .success)
+            if GigScopeFlags.shared.isOn { await refresh() }
         } catch {
             bids = previous
             rebuild()
@@ -1318,6 +1320,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             topPrice: dto.topPrice,
             postedPrice: dto.postedPrice
         )
+        // What the bid covers stays with it, or an edit would open without it.
+        .withScope(of: dto)
     }
 
     /// Build an optimistic copy of a bid that's just been withdrawn.

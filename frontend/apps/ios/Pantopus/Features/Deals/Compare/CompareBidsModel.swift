@@ -67,8 +67,8 @@ final class CompareBidsModel {
     /// Reads again whenever a bid comes, changes or lapses, for as long as the page is shown.
     func follow() async {
         let socket = SocketClient.shared
-        socket.emit("gig:join", payload: ["gigId": gigId])
-        defer { socket.emit("gig:leave", payload: ["gigId": gigId]) }
+        GigRoom.hold(gigId)
+        defer { GigRoom.letGo(gigId) }
         await withTaskGroup(of: Void.self) { group in
             for name in ["gig:bid-update", "gig:status-change"] {
                 let events = socket.events(named: name, as: GigRoomEvent.self)
@@ -86,7 +86,7 @@ final class CompareBidsModel {
                     guard let self else { return }
                     let now = state == .connected
                     if now, was == false {
-                        await socket.emit("gig:join", payload: ["gigId": gigId])
+                        await GigRoom.emit("gig:join", gigId)
                         await read()
                     }
                     was = now

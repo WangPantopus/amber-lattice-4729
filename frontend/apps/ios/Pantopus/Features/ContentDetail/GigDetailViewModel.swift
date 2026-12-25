@@ -365,9 +365,7 @@ public final class GigDetailViewModel {
         roomEvents: @escaping @MainActor (String) -> AsyncStream<GigRoomEvent> = { name in
             SocketClient.shared.events(named: name, as: GigRoomEvent.self)
         },
-        emitRoom: @escaping @MainActor (String, String) -> Void = { event, gigId in
-            SocketClient.shared.emit(event, payload: ["gigId": gigId])
-        },
+        emitRoom: @escaping @MainActor (String, String) -> Void = { event, gigId in GigRoom.emit(event, gigId) },
         roomConnection: @escaping @MainActor () -> AsyncStream<SocketClient.ConnectionState> = {
             SocketClient.shared.connectionStates()
         }
@@ -1842,7 +1840,7 @@ public extension GigDetailViewModel {
         guard bidActionInFlight == nil else { return .failed(message: "A payment action is already in progress.") }
         bidActionInFlight = bidId
         defer { bidActionInFlight = nil }
-        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId)
+        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId, expected: expectedBid(bidId))
         if bidAcceptance.isCurrentAccount { await refreshSilently() }
         guard bidAcceptance.isCurrentAccount else { return .failed(message: "Sign in to check this payment.") }
         switch result {

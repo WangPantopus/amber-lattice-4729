@@ -886,6 +886,9 @@ extension PostGigV1ViewModel {
         let window = GigScopeFlags.shared.isOn ? loadedWindow.flatMap { window in
             window.start == form.scheduledAt ? nil : (start: form.scheduledAt, length: window.end.timeIntervalSince(window.start))
         } : nil
+        // A task that closed with its window closes with it on the new day too.
+        let isWindowsEnd = window != nil && loadedWindow.map { abs($0.end.timeIntervalSince(form.deadline ?? .distantPast)) < 60 } == true
+        let closes = isWindowsEnd ? window.map { $0.start.addingTimeInterval($0.length) } : form.deadline
         return UpdateGigBody(
             title: form.title.trimmingCharacters(in: .whitespacesAndNewlines),
             description: form.description.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -895,7 +898,7 @@ extension PostGigV1ViewModel {
             scheduleType: "scheduled",
             scheduledStart: ISO8601DateFormatter().string(from: form.scheduledAt),
             attachments: uploadedAttachmentURLs(from: form),
-            deadline: form.deadline.map { ISO8601DateFormatter().string(from: $0) },
+            deadline: closes.map { ISO8601DateFormatter().string(from: $0) },
             cancellationPolicy: form.cancellationPolicy.rawValue,
             isUrgent: form.isUrgent,
             tags: form.parsedTags,

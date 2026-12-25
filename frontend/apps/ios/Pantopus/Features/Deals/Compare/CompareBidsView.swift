@@ -17,6 +17,7 @@ struct CompareBidsScreen: View {
     var opensBid: String?
     let onBack: @MainActor () -> Void
     let onOpenProfile: @MainActor (String) -> Void
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
     /// The switch has been asked about in this session.
     @State private var isKnown = GigScopeFlags.shared.isOn
 
@@ -25,7 +26,17 @@ struct CompareBidsScreen: View {
             if GigScopeFlags.shared.isOn {
                 CompareBidsView(gigId: gigId, opensBid: opensBid, onBack: onBack, onOpenProfile: onOpenProfile)
             } else if isKnown {
-                GigDetailView(viewModel: GigDetailViewModel(gigId: gigId), onBack: onBack, onOpenProfile: onOpenProfile)
+                GigDetailView(
+                    viewModel: GigDetailViewModel(gigId: gigId),
+                    onBack: onBack,
+                    onOpenChat: { chat in
+                        guard case let .room(room) = chat.mode else { return }
+                        if let tabs { tabs.openLink("pantopus://chat/\(room)") } else {
+                            DeepLinkRouter.shared.handle(path: "pantopus://chat/\(room)")
+                        }
+                    },
+                    onOpenProfile: onOpenProfile
+                )
             } else {
                 VStack(spacing: 0) {
                     DealTopBar(title: "Compare bids", onBack: onBack)
@@ -60,8 +71,6 @@ struct CompareBidsView: View {
     private let onBack: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
     @State private var hasOpenedAsked = false
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         gigId: String,
@@ -105,14 +114,11 @@ struct CompareBidsView: View {
         )
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .overlay(alignment: .bottom) { toast }
         .task {
             await model.read()
             openAsked()
         }
-        .task { await model.follow() }
-        .task(id: model.page?.reviewBy) { await model.readWhenDue() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
+        .modifier(CompareBidsFollower(model: model))
         .navigationDestination(item: $pushed) { page in
             CompareBidPage(
                 model: model,
@@ -123,6 +129,8 @@ struct CompareBidsView: View {
             )
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
+            // It covers the list, which stops listening.
+            .modifier(CompareBidsFollower(model: model))
         }
         .confirmationDialog("Whose profile?", isPresented: $choosesProfile, titleVisibility: .visible) {
             ForEach(people, id: \.id) { person in
@@ -149,16 +157,6 @@ struct CompareBidsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("compareBids")
-    }
-
-    @ViewBuilder private var toast: some View {
-        if let message = model.toast {
-            ToastView(message: message)
-                .padding(.bottom, 96)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: message) { model.toast = nil }
-                .accessibilityIdentifier("compareBids.toast")
-        }
     }
 
     // MARK: The list
@@ -221,11 +219,13 @@ struct CompareBidsView: View {
 
     @ViewBuilder
     private func rows(_ page: GigCompareResponse, isBeside: Bool) -> some View {
-        if let empty = page.empty, bids.isEmpty {
-            EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
-                .padding(.top, Spacing.s10)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("compareBids.empty")
+        if bids.isEmpty {
+            if model.hired == nil, let empty = page.empty {
+                EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
+                    .padding(.top, Spacing.s10)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("compareBids.empty")
+            }
         } else {
             if isBeside, let subject = page.subjectLine { DealOverline(text: subject) } else { DealHeading(text: page.title) }
             ForEach(bids) { bid in
@@ -291,6 +291,31 @@ struct CompareBidsView: View {
             instructing = LetPantopusModel(gigId: model.gigId, ruleId: page.liveDeal?.id)
         }
         .padding(.top, Spacing.s2)
+    }
+}
+
+/// Keeps the page of whichever screen is on top: it is read again when a bid comes or changes, when one closes and when the
+/// app comes back, and it says what came of a tap. The list under an iPhone's open bid stops doing so while it is covered.
+struct CompareBidsFollower: ViewModifier {
+    let model: CompareBidsModel
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) { toast }
+            .task { await model.follow() }
+            .task(id: model.page?.reviewBy) { await model.readWhenDue() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
+    }
+
+    @ViewBuilder private var toast: some View {
+        if let message = model.toast {
+            ToastView(message: message)
+                .padding(.bottom, 96)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: message) { model.toast = nil }
+                .accessibilityIdentifier("compareBids.toast")
+        }
     }
 }
 

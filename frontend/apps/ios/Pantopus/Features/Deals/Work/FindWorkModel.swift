@@ -115,6 +115,11 @@ final class FindWorkModel: Identifiable {
 
     // MARK: What the rows say
 
+    /// The clock at their home, where the server knows it.
+    var zone: TimeZone {
+        terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
     var categoriesText: String {
         terms.categories.isEmpty ? "Choose" : terms.categories.joined(separator: " · ")
     }
@@ -169,6 +174,7 @@ final class FindWorkModel: Identifiable {
         guard let until = DealTimes.date(terms.until) else { return "I\u{2019}ll find matches. You choose which bids to send." }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
         formatter.dateFormat = "MMM d"
         return "I\u{2019}ll find matches until \(formatter.string(from: until)). You choose which bids to send."
     }
@@ -211,6 +217,13 @@ final class FindWorkModel: Identifiable {
             refusal = DealWords.words(for: error)
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
                 existing = Self.ruleId(in: body)
+            }
+            // Another device changed it meanwhile: what it says now is read before anything is saved over it.
+            if DealWords.code(of: error) == "DEAL_CHANGED" {
+                let words = refusal
+                stage = .reading
+                await read()
+                refusal = words
             }
             return nil
         }

@@ -15,6 +15,8 @@ struct BidDraft: Codable, Equatable {
     var answers: [String: GigScopeAnswer]
     var extras: [String: BidExtraDraft]
     var note: String
+    /// The bid it changes, as it was then; nil for a first one.
+    var bidUpdatedAt: String?
 }
 
 struct BidExtraDraft: Codable, Equatable {

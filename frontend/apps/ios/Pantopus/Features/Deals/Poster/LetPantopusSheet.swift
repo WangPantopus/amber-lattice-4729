@@ -36,7 +36,7 @@ struct LetPantopusSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
-        .keepsTypedWords(model.isTouched, isBusy: model.isSaving)
+        .interactiveDismissDisabled(model.isTouched || model.isSaving)
         .closesOnEscape(enabled: !model.isTouched && !model.isSaving, perform: onClose)
         .cardIdealHeight(660)
         .presentationDetentsFittingContentOnIPad([.large])
@@ -111,7 +111,8 @@ struct LetPantopusSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             DealRow(
                 label: "Compare until",
-                value: DealTimes.moment(model.until),
+                value: [DealTimes.moment(model.until, zone: model.zone), DealTimes.name(of: model.zone, at: model.until)]
+                    .compactMap(\.self).joined(separator: " "),
                 problem: model.problems[.until],
                 opens: true,
                 isOpen: model.open == .until,
@@ -125,6 +126,8 @@ struct LetPantopusSheet: View {
                     displayedComponents: [.date, .hourAndMinute]
                 )
                 .datePickerStyle(.compact)
+                .environment(\.timeZone, model.zone)
+                .environment(\.calendar, DealTimes.calendar(model.zone))
                 .labelsHidden()
                 .tint(Theme.Color.primary600)
                 .padding(.bottom, Spacing.s3)

@@ -132,7 +132,7 @@ struct AskForChangeSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
-        .keepsTypedWords(model.isTouched, isBusy: model.isSending)
+        .interactiveDismissDisabled(model.isTouched || model.isSending)
         .closesOnEscape(enabled: !model.isTouched && !model.isSending) { onDone(nil) }
         .cardIdealHeight(640)
         .presentationDetentsFittingContentOnIPad([.large])

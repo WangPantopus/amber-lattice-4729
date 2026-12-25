@@ -136,7 +136,9 @@ final class DealReviewModel: Identifiable {
         cardId != nil && !isStarting
     }
 
-    func read() async {
+    /// `isAgain`: the deal had moved since it was read, so it is read anew first, once.
+    func read(isAgain: Bool = false) async {
+        if isAgain || stage != .reading { page = nil }
         stage = .reading
         refusal = nil
         do {
@@ -152,6 +154,7 @@ final class DealReviewModel: Identifiable {
             stage = .ready
         } catch {
             guard !Task.isCancelled else { return }
+            if !isAgain, DealWords.code(of: error) == "DEAL_CHANGED" { return await read(isAgain: true) }
             stage = .unread(DealWords.words(for: error))
         }
     }

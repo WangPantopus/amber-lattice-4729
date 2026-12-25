@@ -37,13 +37,15 @@ extension GigComposeViewModel {
         [form.title, form.description, form.describeText].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    /// The list for this kind of work; the first time, what the words name is ticked.
-    func readIncludes() async {
+    /// The list for this kind of work; the first time, what the words name is ticked. `ticks` is off where the poster
+    /// wouldn't see that: nothing is asked for that they never looked at.
+    func readIncludes(ticks: Bool = true) async {
         guard usesScope, let category = form.category, category != .other else { return }
         await includes.read(category: category.backendLabel, text: words)
         guard includes.category == category.backendLabel, includes.answer != nil else { return }
         let known = Set(includes.items.map(\.key))
         if form.requirements == nil || form.requirementsCategory != category {
+            guard ticks else { return }
             updateForm { form in
                 form.requirements = includes.picked
                 form.requirementsCategory = category

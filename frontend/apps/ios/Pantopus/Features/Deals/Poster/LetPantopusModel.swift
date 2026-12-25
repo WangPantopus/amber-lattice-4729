@@ -67,7 +67,9 @@ final class LetPantopusModel: Identifiable {
     @ObservationIgnored private var revision: Int?
     @ObservationIgnored private var ruleId: String?
     @ObservationIgnored private let api: APIClient
-    @ObservationIgnored private let opened: PosterTerms
+    @ObservationIgnored private var opened: PosterTerms
+    /// The clock at the task; this phone's for a draft.
+    private(set) var zone = TimeZone.current
 
     nonisolated var id: ObjectIdentifier {
         ObjectIdentifier(self)
@@ -127,7 +129,8 @@ final class LetPantopusModel: Identifiable {
         let keys = requirements.map(\.id).filter(must.contains)
         return PosterTerms(
             limitCents: DealMoney.cents(typed: limit),
-            must: hasTouchedMust ? keys : nil,
+            // Without the list on screen, what was chosen before stays.
+            must: requirements.isEmpty ? opened.must : hasTouchedMust ? keys : nil,
             until: pickedUntil.map(DealTimes.iso),
             priority: priority
         )
@@ -166,6 +169,8 @@ final class LetPantopusModel: Identifiable {
             if let until = DealTimes.date(seen.terms.until) { usualUntil = until }
             let gig = try await detail.gig
             latest = [gig.timeWindowStart ?? gig.scheduledStart, gig.deadline].compactMap { DealTimes.date($0) }.min()
+            zone = gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+            opened = terms
             show(seen.problems ?? [])
             stage = .ready
         } catch {

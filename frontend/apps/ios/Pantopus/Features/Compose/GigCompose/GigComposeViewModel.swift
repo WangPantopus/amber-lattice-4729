@@ -1140,9 +1140,11 @@ extension GigComposeViewModel {
 
     /// Goes on with a saved draft, every choice as it was. Saving it again replaces it.
     func open(_ draft: GigPendingDraft) {
+        // Only how to begin was chosen so far, or the card wouldn't be there.
+        form = .empty
         restore(from: draft.form)
         queuedDraftId = draft.id
-        if form.requirementsCategory != nil { Task { await readIncludes() } }
+        if form.requirementsCategory != nil { Task { await readIncludes(ticks: false) } }
     }
 
     /// "Save draft" on the close confirm — stash + dismiss. The feed's

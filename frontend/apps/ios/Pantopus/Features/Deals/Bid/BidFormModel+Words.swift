@@ -119,7 +119,22 @@ extension BidFormModel {
             endsAt: ends.map(DealTimes.iso),
             answers: answers,
             extras: extras,
-            note: note
+            note: note,
+            bidUpdatedAt: isEditing ? bid?.updatedAt : nil
+        )
+    }
+
+    /// What the bid says about the task's rows, and what part of the total is for what.
+    var scope: GigBidScope? {
+        guard gig?.requirements != nil else { return nil }
+        return GigBidScope(
+            version: gig?.scopeVersion,
+            answers: rows.map { GigBidScope.Answer(key: $0.key, answer: answers[$0.key] ?? .unsure) },
+            extras: extraOptions.compactMap { option in
+                guard let extra = extras[option.key], extra.quantity > 0,
+                      let cents = DealMoney.cents(typed: extra.amount) else { return nil }
+                return GigBidScope.Extra(key: option.key, quantity: extra.quantity, amountCents: cents)
+            }
         )
     }
 
@@ -137,7 +152,10 @@ extension BidFormModel {
     func proposeTime() {
         guard starts == nil else { return }
         let opens = DealTimes.date(gig?.timeWindowStart ?? gig?.scheduledStart)
-        let from = max(opens ?? Self.nextHour, Date().addingTimeInterval(60))
+        // A window that is open already starts with the next quarter hour that leaves time to send this.
+        let quarters = (Date().timeIntervalSinceReferenceDate / 900 + 1).rounded(.up)
+        let soon = Date(timeIntervalSinceReferenceDate: quarters * 900)
+        let from = opens.map { $0 > Date() ? $0 : soon } ?? Self.nextHour
         let length = max(gig?.estimatedDuration ?? 1, 0.25) * 3600
         starts = from
         ends = min(from.addingTimeInterval(length), window?.upperBound ?? .distantFuture)
