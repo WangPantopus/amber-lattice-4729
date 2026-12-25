@@ -491,6 +491,7 @@ import app.pantopus.android.ui.screens.mailbox.unboxing.UNBOXING_MAIL_ID_NONE
 import app.pantopus.android.ui.screens.mailbox.unboxing.UnboxingScreen
 import app.pantopus.android.ui.screens.mailbox.vacation.VacationHoldScreen
 import app.pantopus.android.ui.screens.mailbox.vault.VaultListScreen
+import app.pantopus.android.ui.screens.marketplace.ItemSearchRoute
 import app.pantopus.android.ui.screens.marketplace.MarketplaceScreen
 import app.pantopus.android.ui.screens.membership.MembershipDetailScreen
 import app.pantopus.android.ui.screens.moments.MomentOpenHolder
@@ -1728,11 +1729,8 @@ private object ChildRoutes {
     /** Task search and the Marketplace opened on a saved search's words. */
     const val SEARCH_WORDS_KEY = "words"
     const val GIG_SEARCH_ROUTE = "gig-search?$SEARCH_WORDS_KEY={$SEARCH_WORDS_KEY}"
-    const val MARKETPLACE_SEARCH_ROUTE = "marketplace-search?$SEARCH_WORDS_KEY={$SEARCH_WORDS_KEY}"
 
     fun gigSearch(words: String): String = "gig-search?$SEARCH_WORDS_KEY=${Uri.encode(words)}"
-
-    fun marketplaceSearch(words: String): String = "marketplace-search?$SEARCH_WORDS_KEY=${Uri.encode(words)}"
 
     /**
      * S2 — Universal search (All / Tasks / People / Beacons /
@@ -8279,13 +8277,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
                     )
                 }
-                composable(ChildRoutes.MARKETPLACE_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
+                composable(ItemSearchRoute.ROUTE, arguments = ItemSearchRoute.arguments) { entry ->
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Marketplace", navController)
                     MarketplaceScreen(
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
-                        startsWith = entry.arguments?.getString(ChildRoutes.SEARCH_WORDS_KEY),
+                        opensOn = ItemSearchRoute.search(entry.arguments),
                     )
                 }
                 composable(ChildRoutes.MARKETPLACE) {
@@ -12168,7 +12166,7 @@ private fun NavHostController.openSaved(item: SavedItemDto) {
                     ?: item.businessId?.let { ChildRoutes.businessProfile(it) }
             "place" -> savedPlaceRoute(item)
             "task_search" -> ChildRoutes.gigSearch(item.query.orEmpty())
-            "item_search" -> ChildRoutes.marketplaceSearch(item.query.orEmpty())
+            "item_search" -> ItemSearchRoute.path(item.query, item.filters)
             else -> null
         }
     route?.let { navigate(it) }

@@ -1434,7 +1434,12 @@ private fun buildNeighbor(
             NeighborStat(
                 id = "rating",
                 value = if (rating > 0) "%.1f".format(rating) else "—",
-                label = if (reviewCount > 0) "$reviewCount reviews" else "No reviews yet",
+                label =
+                    when (reviewCount) {
+                        0 -> "No reviews yet"
+                        1 -> "1 review"
+                        else -> "$reviewCount reviews"
+                    },
                 icon = PantopusIcon.Star,
                 valueColor = if (reviewCount > 0) PantopusColors.appText else PantopusColors.appTextMuted,
                 iconColor = if (reviewCount > 0) PantopusColors.warning else PantopusColors.appTextMuted,

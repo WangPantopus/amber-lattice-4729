@@ -79,7 +79,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 **Made by the founder on October 21–22 (the homepage), from the [proposal](https://claude.ai/artifact/RVJgjB7fPcgEnWpa3UgEut) and the [comps](https://claude.ai/artifact/Sxvphjgs9ETh1soqfMyhpb).** On October 21 you said "All recommended" for D1–D15; on October 22 you said "Comps approved. Start building the new homepage." Built in [PR 2573](https://github.com/WangPantopus/skinny-pantopus/pull/2573).
 
-- [ ] Yours: the Lob, Smarty and Google Address Validation keys in production (deferred since October 9). Until then a new address can't be validated or a home added there without a cached validation, though the homepage's step 2 invites people to set up their home.
+- [ ] Yours: the Lob keys in production (deferred since October 9); until then no postcard goes out. New addresses are checked there again since December 24: Smarty has no active subscription and refused every check, so production uses Google alone (`ADDRESS_POSTAL_PROVIDER=google`).
 - D14 (the `/start` copy) was not changed after a closer look. The "Founding Neighbor slots" line only shows while a block's founding slots are really open. The privacy promise's "it works by mail" (web, iOS, Android) becomes true again with the same provider keys.
 
 **Made by the founder on October 25 (Plans sports).**
@@ -696,7 +696,7 @@ The plan, decisions and status are in [docs/research/provider-replacement/](docs
 
 - [ ] ATTOM and Clark County: your steps, in order, are on your private list, outside Git.
 - [ ] Send the public-records letters and pay fees of $500 or less ([requests](docs/research/provider-replacement/public-records-requests.md)).
-- [ ] `ADDRESS_POSTAL_PROVIDER=google` in staging, then production with the Google key.
+- [x] `ADDRESS_POSTAL_PROVIDER=google` in staging and production, with the Google keys already there (December 24).
 - [ ] PostGrid test account and the written questions to PostGrid and Lob; the real-mail pilot ([pilot](docs/research/provider-replacement/mail-pilot.md)).
 
 ## Moment heights (added November 12)
@@ -921,7 +921,7 @@ What the builders can't check: real texts and phone-company records, the device 
 Decided November 21 (section 0). Built November 21 from one written contract by a coordinating session and one builder each for the web (with the server switch), the iPhone and Android, on Fable 5.2 as you chose. That evening the work moved to a second Claude account, which finished it. Each builder used its changes in the real app against a local backend and database with made-up people, and the coordinator read every pull request against the contract before it merged.
 
 - [ ] **Yours: the ten-person test.** Five first-time people per journey, a second person playing the host, seven requests, on staging. Request 7 ("Tell people near you about a yard sale on Saturday", no hint) decides whether the parked three doors come back. The requests are in the build's contract (`~/pantopus-journeys/SPEC.md`, section 5, on this Mac).
-- [ ] **Yours before that test: adding a home must work on staging.** The address-lookup key the local test setup borrows answers "Active subscription required", and no builder could walk Add Home from start to finish; test homes were placed in the test database. The local setup's address check answers again with `ADDRESS_POSTAL_PROVIDER=google` (the step already listed under "Replacing ATTOM, Smarty and Lob"). Whether staging has an active subscription or that setting was not checked from here.
+- [ ] **Yours before that test: adding a home must work on staging.** The address-lookup key the local test setup borrows answers "Active subscription required", and no builder could walk Add Home from start to finish; test homes were placed in the test database. The local setup's address check answers again with `ADDRESS_POSTAL_PROVIDER=google` (the step already listed under "Replacing ATTOM, Smarty and Lob"). Repaired December 24: staging's Smarty account has no active subscription either, so staging now has that setting too. Adding a home in the app there is still to be tried.
 - [ ] **Yours: try it on staging.** The web's part is on staging with the house on. The phones need staging builds made from `dev`. For the dinner journey, staging needs the bring list switched on (`plans_bring_list`; guests answering in a browser, `plans_guest_answers`, is on there since November 15, and the bring list was not on there when last recorded on November 17). Hosted staging was not opened by any builder.
 - [ ] **Yours: the switches in production.** `TODAY_HOUSE=1` on the production server for the house (unset is off there). The dinner journey also needs `plans_guest_answers` and `plans_bring_list` on in production's switch table (the statement is under "Plans for the holidays").
 - Found, not changed:
@@ -1491,6 +1491,14 @@ You asked on December 24 that every search work as designed and be simple: an ad
 - Left as it is: a word with an accent inside a message needs its accent typed ("café", not "cafe"). People, tasks and the other searches don't need it.
 - Tasks and the Marketplace match every word but don't forgive typing mistakes, as people and businesses do. A business inbox searches only the conversations it has loaded, and says so.
 - Two more, both in features that are off for now: on the phones the Marketplace searches when you press Search, not as you type; and the Tasks search box offers "areas", which it can't look up.
+
+## Search finds a screen (added December 25)
+
+You said "Build it" on December 25. Typing "my receipts", "garbage day" or "invite my wife" in search now shows a **Go to** row that opens that screen, on the web, iPhone and Android, without AI and only for what the person may open. [What it does and how to add a screen](docs/product/nav-simplification/README.md). It is on for everyone once promoted: no switch and no database change. The website and server change with your promotion; the phones need new store builds.
+
+- [ ] **Yours, on staging:** type ten things in your own words, in 🔍 and in the search under More, and write down any that find nothing. New words are added on the server, without a new app.
+- Next, as agreed: walk the main tasks as a new person, then your ten-person test, and fix what both find in one round.
+- Left as it is: "Find a plumber" and the like go to the businesses the search already finds. A few searches ("sell something", "group chat", "property tax comparison") show their row only where that feature is on for the person.
 
 ## Upgrades due (added December 21)
 

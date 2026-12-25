@@ -734,7 +734,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
         }
         case 'SERVICE_ERROR':
           setValidatedAddressId(null);
-          setError('Address verification is temporarily unavailable. Please try again.');
+          setError('We can’t check addresses right now. This is on our side, not your address. Please try again later.');
           return false;
         case 'PO_BOX':
           setValidatedAddressId(null);

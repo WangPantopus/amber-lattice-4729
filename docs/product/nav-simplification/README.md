@@ -14,6 +14,25 @@ endpoint the apps already call; where an older server does not have it, that par
 assistant tells people about where things are; both phone apps and the web say which menu they have, so older apps keep
 their own directions.
 
+## Search takes people to a screen ("Go to", December 25)
+
+Typing what you want in everyday words finds the screen for it: "my receipts", "when is garbage day?", "invite my wife",
+"cancel my booking", "manage my business". A **Go to** row stands over the usual results in the search across everything and in
+Order, book & shop, on the three apps. No button moved. A search that asks for no screen ends with **Ask Pantopus AI**, with the
+same words in its box, not sent.
+
+- **One list for the three apps:** `backend/services/goTo/destinations.js`, about 90 screens with the words people type for
+  them. No AI: `match.js` reads the words (any order, small words left out, a plural, one slipped letter, a word still being
+  typed). `GET /api/go-to?q=` answers with at most three rows. What people type is not kept.
+- **Only what the person may open:** each row names the permission, switch or launch key its screen asks for. Somebody without
+  a home gets "Add a home · First step for garbage and recycling days"; somebody whose address isn't confirmed gets "Confirm
+  your address". With two homes, or a business, the row says which.
+- **Where a row opens:** over the search, so Back is the results. A tab, Business Mode and Messages open as their own button
+  opens them.
+- **When a screen is added, moved or removed,** change its row in `destinations.js` in the same pull request, and for a new `key`
+  its place in the apps: `HubTabRoot+GoTo.swift` on the iPhone and `routeForGoTo` in `RootTabScreen.kt` on Android. An app leaves
+  out a key it doesn't know.
+
 ## The Personal side menu (☰), action first
 
 Top to bottom, the same on all three apps (web: the desktop sidebar's lower part and the phone menu):
