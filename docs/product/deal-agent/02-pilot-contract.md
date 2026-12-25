@@ -8,6 +8,12 @@
 
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, asked by iPhone and web. New fields only:**
+  - **`noun` and `excluded_line`** on the rows of the requirements (3.1): "The poster sees “No haul-away”."
+  - **`status` and `take_back`** on a bid in Compare bids (section 6): `{ label: "Take back $80" }` while a counter waits. The button sends today's `POST …/counter/withdraw`.
+  - **`matches_note`** on a search's page (section 10): "I’ll keep looking until Fri, Jan 8. You choose which bids to send."
+  - **`time_zone`** in `GET /api/gigs/{id}` for people with the switch: the clock at the task. A helper's "10 to 11 AM" is meant there. When the device's zone is another one, say so beside the time ("Pacific time").
+  - **`POST /api/gigs/requirements`** with `{ category, text }` answers like the `GET`. Use it whenever you send the task's words: they don't belong in an address.
 - **December 25, after a fresh review of the server. What an app may notice:**
   - **`revision` goes up with every change of a deal,** being paused, stopped or paused with everything else too, not only with new terms. Always send the one from the newest answer. An edit that was previewed before a pause answers `409 DEAL_CHANGED`: preview again.
   - **A booking that was begun** can be gone on with: its bid stays in Compare bids with "Finish $85 booking", and `accept` with the same `expected.amount_cents` goes on where it was. While it is open, a change of what the task asks for answers `409 CHECKOUT_OPEN`; show `error`.
@@ -50,13 +56,13 @@ Those of contract 10, section 2 (the server's words as they are, unknown fields 
 ```json
 { "category": "Gardening", "max": 6,
   "items": [
-    { "key": "yard_tools", "label": "Bring a rake and bags", "short": "Rake and bags", "core": false, "kind": "supply", "poster_label": "I have the tools and bags", "picked": false },
+    { "key": "yard_tools", "label": "Bring a rake and bags", "short": "Rake and bags", "core": false, "noun": "rake and bags", "excluded_line": "The poster sees “No rake and bags”.", "kind": "supply", "poster_label": "I have the tools and bags", "picked": false },
     { "key": "yard_collect", "label": "Collect and bag leaves", "short": "Bagging", "core": true, "kind": "work", "poster_label": null, "picked": true }
   ],
   "extras": [ { "key": "extra_bags", "label": "Extra bags", "unit": "bag", "max_quantity": 20 } ] }
 ```
 
-- Optional `text`: the task's words. With it the server marks what they name as `picked` ("haul away" picks the haul-away). A tap decides; `picked` only fills the form in.
+- With the task's words, `POST` the same address with `{ category, text }`. The server then marks what they name as `picked` ("haul away" picks the haul-away). A tap decides; `picked` only fills the form in.
 - `kind`: `supply` (someone brings it), `work`, `fee` (a cost that is part of the price).
 - `short` is for "Must include" before the task exists. Leave out rows with `core` (the job itself) while there is another, join up to three with " + ", all but the first in lower case ("Rake and bags + haul-away"); for more, "Four things".
 - `items` can be empty (`Other`): leave the whole step out.
@@ -167,6 +173,7 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 | `message` | The helper's own words, or `null`. Under the rows with "In their words", never as a fact |
 | `review` | `{ label: "Review $85 booking", enabled, why }`. "Finish $85 booking" for one that was begun. Not enabled: `why` is shown under the gray button: "This bid expired." · "The task changed after this bid. Jamie has to confirm it first." · "You've asked Jamie for $80. Take that back first to hire at $85." |
 | `counter` | `{ label: "Ask for a change" }` or `null` (never on a set price) |
+| `take_back` | `{ label: "Take back $80" }` while a counter waits for an answer, else `null`: `POST …/counter/withdraw`, then read the page again |
 
 - **"Review $85 booking"** opens the accept and payment step the app has today. `POST …/accept` takes `expected: { amount_cents, updated_at }`: when the bid moved since, `409 BID_CHANGED` and nothing begins; read the page again. **A choice never carries over to another bid.**
 - The page is read again when it opens, on return to the front, on `gig:bid-update`, and when a time in it has passed. Both sides of a wide layout come from one answer.
@@ -266,6 +273,7 @@ Saving is 8.1 and 8.2 with `role: "helper"`, `subject: null`. A clock change tha
 
 - `terms` is what the sheet needs to open for editing.
 - **A match** (`role: "helper"`): `{ gig_id, title, when_line, price_line, pay_line, place_line, fit, why, link }`: "Leaf cleanup" · "Sat · 9 AM–noon, about 1 hour" · "They pay $85" or "You name the price" · "About $44 an hour after travel" or "$70 or more reaches your $35 an hour" · "3 mi" · `fit: "yes" | "ask"` · for `ask`, `why`: "They don't say how long it takes." Those with `ask` stand under **"Ask first"**. At most 20, best first: the highest net for an hour, then the soonest, then the id.
+- `matches_note` stands under the list, `null` without a search that runs.
 - `none`: `{ title: "Nothing fits yet.", line: "I'll keep looking until Fri, Jan 8.", actions: ["Change search", "Stop"] }`.
 - `role: "poster"`: no `matches`; "Compare bids" opens the page of section 6.
 

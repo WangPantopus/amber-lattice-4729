@@ -22,8 +22,8 @@ function catalogue(category, text = '') {
   return {
     category: name,
     max: MAX_REQUIREMENTS,
-    items: requirementsFor(name).map(({ key, kind, label, short, core, owner, says }) => ({
-      key, kind, label, short, core: Boolean(core), poster_label: owner || null, picked: Boolean(words && says?.test(words) && ++picked <= MAX_REQUIREMENTS),
+    items: requirementsFor(name).map(({ key, kind, label, short, core, noun, owner, says }) => ({
+      key, kind, label, short, core: Boolean(core), noun, excluded_line: `The poster sees “No ${bare(noun)}”.`, poster_label: owner || null, picked: Boolean(words && says?.test(words) && ++picked <= MAX_REQUIREMENTS),
     })),
     extras: extrasFor(name),
   };

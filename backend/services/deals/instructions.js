@@ -229,6 +229,8 @@ async function page(user, id, at = new Date()) {
     promise: helper ? 'You choose which bids to send.' : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
+    // Under the list, whether or not something fits yet.
+    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}. You choose which bids to send.` : null,
     none: found && !count ? {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,

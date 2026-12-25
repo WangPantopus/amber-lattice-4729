@@ -103,7 +103,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter }) {
   const day = start || from;
   const answered = Array.isArray(gig.requirements);
   return {
-    id: bid.id, user_id: bid.user_id, updated_at: bid.updated_at, amount_cents: centsOf(bid),
+    id: bid.id, user_id: bid.user_id, status: bid.status, updated_at: bid.updated_at, amount_cents: centsOf(bid),
     person: person(bid, hired),
     total_line: `${total} total · Fees included`, total_short: `${total} total`,
     ...(answered ? scopeWords(gig, bid, zone) : { scope_line: bid.proposed_time || null, scope_short: bid.proposed_time || null, rows: [] }),
@@ -117,6 +117,8 @@ function bidView(gig, bid, { zone, now, hired, canCounter }) {
     message: bid.message || null,
     review: { label: `${bid.status === 'pending_payment' ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
     counter: canCounter && bid.status === 'pending' && !why ? { label: 'Ask for a change' } : null,
+    // A counter that waits, also on a bid that ran out or a task that changed meanwhile: today's `counter/withdraw`.
+    take_back: bid.status === 'countered' ? { label: `Take back ${words.dollars(Number(bid.counter_amount) * 100)}` } : null,
   };
 }
 

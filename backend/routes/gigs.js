@@ -49,6 +49,7 @@ const dealStore = require('../services/deals/store');
 const dealInstructions = require('../services/deals/instructions');
 const { DealError, scopeOn, scopeRoute, dealsOn } = require('../services/deals/switches');
 const { tellOutdated } = require('../services/deals/outdated');
+const { gigZone } = require('../services/deals/places');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -3188,6 +3189,11 @@ router.get('/requirements', verifyToken, scopeRoute((req, res) => {
   return res.json(jobScope.catalogue(req.query.category, typeof req.query.text === 'string' ? req.query.text : ''));
 }));
 
+/** POST /api/gigs/requirements { category, text }: the same with the task's words, which don't belong in an address. */
+router.post('/requirements', verifyToken, validate(Joi.object({
+  category: Joi.string().max(100).required(), text: Joi.string().max(5000).allow('', null),
+}), { hide: ['text'] }), scopeRoute((req, res) => res.json(jobScope.catalogue(req.body.category, req.body.text || ''))));
+
 /**
  * POST /api/gigs/:gigId/save
  * Save/bookmark a gig for the current user.
@@ -3786,6 +3792,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       gig.bid_count = bidCount || 0;
     }
 
+    const taskZone = currentUserId && gig.exact_location ? gigZone(gig) : null;
     delete gig.exact_location;
     delete gig.approx_location;
 
@@ -3797,6 +3804,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
     }
     applyLocationPrecision(gig, precision, isOwner);
     gig.locationUnlocked = locationUnlocked;
+
+    // The clock at the task, for a helper who names a time from somewhere else. Read before the exact place is taken out.
+    if (taskZone && await scopeOn(req.user)) gig.time_zone = taskZone;
 
     const canViewPrivateWork = Boolean(currentUserId) && (
       String(gig.accepted_by) === String(currentUserId)
