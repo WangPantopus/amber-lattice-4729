@@ -125,6 +125,15 @@ Where the design left something open, or the app already does it another way.
 | 105 | A search that repeats can't be shared | Each week starts a new one, and a yes for one shouldn't open the next |
 | 106 | Whatever ends it, whoever joined reads "This search has ended", without why, and it is for good: also when the owner comes back or shares again | A reason would tell something about the owner. Whoever may look should have been let in for this one |
 | 107 | A task that moves by more than half a mile is a changed task: bids, discussions and a reservation ask again, as for a new day | Who agreed to a job three miles away didn't agree to one thirty-seven miles away. A corrected pin isn't another task |
+| 108 | The accepted offer is the one row that decides how a sale ends. A card held without a tap, once that is built, points to it | A card held by hand has no attempt of the AI. Two rows that decide would sooner or later decide differently |
+| 109 | The six digits are stored nowhere: the server works them out from its own key, the hold and the terms | An offer's row goes to both people. What isn't there can't leak, and a correction makes the old code void by itself |
+| 110 | Without an agreed time "They have it" and the code are there with the hold, not thirty minutes later | Two people who meet and pay at the door are in the middle of it. Else the buyer could take the thing and cancel free before the seller may say a word |
+| 111 | The seller's "Done" in an app that doesn't know the new button counts as "They have it" once the handover time has begun | It says the same, and those apps would else have no protection |
+| 112 | A buyer who doesn't answer "They have it" for a day: a person looks at it | The hold would else end quietly and the seller would have neither |
+| 113 | A sale that the backend before this one had marked done and not charged is reserved again and its buyer asked | Nobody knows who said that it was done, and only the buyer's own yes charges |
+| 114 | "Back on sale" within a minute of a buyer's confirmation is refused | The tap was about an item that hadn't been sold yet |
+| 115 | A buyer whose card is held can confirm although one blocked the other | A block would else keep both the thing and the money |
+| 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
 
 ## Kept for later phases
 
