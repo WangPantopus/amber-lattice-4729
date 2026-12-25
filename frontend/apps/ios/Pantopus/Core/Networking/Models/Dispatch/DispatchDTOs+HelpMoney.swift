@@ -84,8 +84,8 @@ public struct DispatchPaymentDTO: Decodable, Sendable, Hashable {
 
     /// The person's words for the hold or payment.
     var sentence: String? {
-        if let refundNote { return "\(RefundNote.sent). \(refundNote)" }
-        guard let amount = amountText else { return nil }
+        guard let amount = amountText else { return refundNote }
+        if let refundNote { return "Paid \(amount). \(RefundNote.sent). \(refundNote)" }
         switch state {
         case "authorized": return "\(amount) held on your card until it's done."
         case "captured": return "Paid \(amount)."

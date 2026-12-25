@@ -175,8 +175,6 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     public let paidCents: Int?
     public let paidText: String?
     public let refundedCents: Int?
-    /// What became of a refund that this person's bank sent back; shown under the amount.
-    public let refundNote: String?
     /// "$60.00": what the customer who reads this can pay now to keep the time; nil when they can't.
     public let payNowText: String?
 
@@ -186,7 +184,6 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         case paidCents = "paid_cents"
         case paidText = "paid_text"
         case refundedCents = "refunded_cents"
-        case refundNote = "refund_note"
         case payUrl = "pay_url"
         case balanceText = "balance_text"
         case balanceState = "balance_state"
@@ -203,7 +200,6 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         paidCents = c?.lenient(Int.self, forKey: .paidCents)
         paidText = c?.lenient(String.self, forKey: .paidText)
         refundedCents = c?.lenient(Int.self, forKey: .refundedCents)
-        refundNote = c?.lenient(String.self, forKey: .refundNote)
         payNowText = c?.lenient(String.self, forKey: .payNowText)
     }
 

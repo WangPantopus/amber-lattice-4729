@@ -225,13 +225,14 @@ final class TakenCareOfViewModel {
         defer { busy = nil }
         if let move = other ?? kind.tableMove {
             let outcome = await TableMoves.run(move, id: id, api: api)
+            if let problem = outcome.problem, outcome.confirm == nil { toast = ToastMessage(text: problem, kind: .error) }
+            await load()
             if let confirm = outcome.confirm {
-                // A question of its own may still be closing.
+                // A question of its own may still be closing. Asked last: a yes finds nothing else on its way.
                 try? await Task.sleep(for: .milliseconds(650))
                 let words = AITakenCareRowDTO.Confirm(title: confirm.title, body: confirm.line ?? "", yes: confirm.yes, no: confirm.no)
                 asking = Asking(control: control, words: words, move: .letGo)
-            } else if let problem = outcome.problem { toast = ToastMessage(text: problem, kind: .error) }
-            await load()
+            }
             return
         }
         do {

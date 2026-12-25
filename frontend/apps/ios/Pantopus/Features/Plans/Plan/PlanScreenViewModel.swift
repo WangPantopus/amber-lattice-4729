@@ -60,6 +60,8 @@ final class PlanScreenViewModel {
     /// A café has a table for the plan that was canceled; the next date waits for the answer.
     var tableQuestion: TableQuestionDTO?
     @ObservationIgnored var nextAfterTable: String?
+    /// "Ask Alder Cup for a table", from the plan's own row: what the sheet was opened with stays, whatever the row says next.
+    var askingTable: PlanTableRowDTO.Ask?
     /// The plan became "in" while this screen was open: play the reveal.
     private(set) var revealToken = 0
     /// Other plans nearby, for J8.

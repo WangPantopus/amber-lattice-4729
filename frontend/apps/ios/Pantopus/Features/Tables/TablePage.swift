@@ -126,6 +126,8 @@ final class TablePageModel {
             return
         }
         problem = outcome.problem
+        // The request has moved on another way: "Ask for noon instead" isn't sent again by itself.
+        if problem == nil { again = nil }
         if let problem { UIAccessibility.post(notification: .announcement, argument: problem) }
     }
 

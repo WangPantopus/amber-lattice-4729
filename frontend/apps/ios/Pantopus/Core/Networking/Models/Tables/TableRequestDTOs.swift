@@ -193,7 +193,7 @@ public struct TableAgainBody: Encodable, Sendable, Hashable {
 /// `table_row` on a plan, for its host alone: how the table at its café stands, or that one can be asked for.
 public struct PlanTableRowDTO: Decodable, Sendable, Hashable {
     /// With `can_ask`: what the sheet is opened with.
-    public struct Ask: Decodable, Sendable, Hashable {
+    public struct Ask: Decodable, Sendable, Hashable, Identifiable {
         public let businessId: String
         public let businessName: String
         public let locationId: String
@@ -201,6 +201,10 @@ public struct PlanTableRowDTO: Decodable, Sendable, Hashable {
         public let planId: String?
         public let at: String
         public let people: Int
+
+        public var id: String {
+            "\(businessId)|\(at)"
+        }
 
         private enum CodingKeys: String, CodingKey {
             case at, people

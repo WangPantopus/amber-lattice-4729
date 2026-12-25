@@ -41,6 +41,7 @@ final class AskForTableModel {
         didSet {
             guard planId != oldValue else { return }
             problem = nil
+            leftPlan = planId == nil
             if let plan, !hasChosenPeople { people = min(Self.most, max(Self.fewest, plan.goingCount + 1)) }
         }
     }
@@ -86,7 +87,8 @@ final class AskForTableModel {
 
     /// What it is opened with from a plan's own page: that plan, its time and its people.
     @ObservationIgnored private let given: WantedTable.Wanted?
-    @ObservationIgnored private var isOpen = false
+    /// "Another day or time" was picked.
+    @ObservationIgnored private var leftPlan = false
 
     init(target: TableAskTarget, given: WantedTable.Wanted? = nil, api: APIClient = .shared) {
         self.target = target
@@ -144,7 +146,6 @@ final class AskForTableModel {
     /// Their plans, and what another café couldn't do. What they chose meanwhile stays.
     func open() async {
         let wanted = given ?? WantedTable.now
-        defer { isOpen = true }
         if let wanted, !hasChosenTime {
             at = wanted.at
             people = wanted.people
@@ -160,8 +161,8 @@ final class AskForTableModel {
         plans = Array((brought + mine.filter { $0.id != wanted?.planId }).prefix(3))
         guard planId == nil, wanted != nil || !hasChosenTime else { return }
         if let wanted {
-            planId = brought.first?.id
-            people = wanted.people
+            planId = brought.first?.id ?? planId
+            if !hasChosenPeople { people = wanted.people }
         } else {
             planId = plans.first?.id
         }
@@ -171,8 +172,8 @@ final class AskForTableModel {
     func look() async {
         guard !isBusy, let place else { return }
         let when = plan?.startsAt ?? ISO8601DateFormatter().string(from: at)
-        // Before their plans are read, the one this was opened from is known all the same.
-        let forPlan = plan?.id ?? (isOpen ? nil : given?.planId)
+        // The one this was opened from is known also where their plans couldn't be read, while its time stands.
+        let forPlan = plan?.id ?? (leftPlan || given?.at != at ? nil : given?.planId)
         var ask = TableAskBody(businessId: target.businessId, locationId: place.id, at: when, people: people, planId: forPlan)
         isBusy = true
         problem = nil

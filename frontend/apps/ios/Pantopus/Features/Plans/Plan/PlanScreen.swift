@@ -119,6 +119,7 @@ struct PlanScreen: View {
             toast = words ?? toast
             viewModel.tableAnswered()
         })
+        .modifier(AsksTableForPlan(ask: $viewModel.askingTable) { await viewModel.load() })
         // From the page about its time, which may stand beside it.
         .onChange(of: PlansNavigator.shared.said, initial: true) { _, said in
             guard let said, said.planId == viewModel.planId else { return }

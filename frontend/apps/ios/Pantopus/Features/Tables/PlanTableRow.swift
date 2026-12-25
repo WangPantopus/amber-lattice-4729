@@ -10,10 +10,8 @@ import SwiftUI
 
 struct PlanTableRow: View {
     let row: PlanTableRowDTO
-    /// The plan is read again once a table was asked for.
-    let onAsked: () async -> Void
-    @State private var isAsking = false
-    @State private var asked: String?
+    /// Opens the sheet, which belongs to the plan's screen: this row comes and goes with every read of the plan.
+    let onAsk: (PlanTableRowDTO.Ask) -> Void
 
     var body: some View {
         Button(action: open) {
@@ -45,9 +43,26 @@ struct PlanTableRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("plan.tableRow.\(row.state)")
-        .sheet(isPresented: $isAsking, onDismiss: { openAsked() }, content: {
-            if let ask = row.ask { sheet(ask) }
-        })
+    }
+
+    private func open() {
+        if let ask = row.ask {
+            onAsk(ask)
+        } else if let link = row.link {
+            DeepLinkRouter.shared.handle(path: link)
+        }
+    }
+}
+
+/// The sheet the row opens, with the plan's café, time and people filled in.
+struct AsksTableForPlan: ViewModifier {
+    @Binding var ask: PlanTableRowDTO.Ask?
+    /// The plan is read again once a table was asked for.
+    let onAsked: () async -> Void
+    @State private var asked: String?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $ask, onDismiss: { openAsked() }, content: { sheet($0) })
     }
 
     private func sheet(_ ask: PlanTableRowDTO.Ask) -> some View {
@@ -57,14 +72,6 @@ struct PlanTableRow: View {
         }
         let target = TableAskTarget(businessId: ask.businessId, businessName: ask.businessName, places: [place])
         return AskForTableSheet(target: target, given: given) { asked = $0.id }
-    }
-
-    private func open() {
-        if row.ask != nil {
-            isAsking = true
-        } else if let link = row.link {
-            DeepLinkRouter.shared.handle(path: link)
-        }
     }
 
     /// The request's own page, once the sheet has gone.
