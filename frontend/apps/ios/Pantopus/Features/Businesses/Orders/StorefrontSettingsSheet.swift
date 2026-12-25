@@ -342,7 +342,9 @@ struct StorefrontSettingsSheet: View {
     private func changed<Value: Equatable>(_ new: Value, from old: Value) -> Value? {
         new == old ? nil : new
     }
+}
 
+extension StorefrontSettingsSheet {
     static func percentText(_ bps: Int) -> String {
         let value = Decimal(bps) / 100
         return "\(value)"

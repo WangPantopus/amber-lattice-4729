@@ -119,7 +119,8 @@ final class CafeTablesModel {
         } catch {
             let failure = error as? StorefrontFailure
             let refusal = failure?.isPlainNo == true ? failure?.refusal : nil
-            guard let now: CafeTablesResponse = try? await StorefrontAPI.send(TableRequestEndpoints.cafe(businessId: businessId), api: api) else {
+            let list = TableRequestEndpoints.cafe(businessId: businessId)
+            guard let now: CafeTablesResponse = try? await StorefrontAPI.send(list, api: api) else {
                 problem = refusal?.message ?? TableWords.unsure
                 return false
             }

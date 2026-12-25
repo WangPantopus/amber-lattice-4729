@@ -116,7 +116,7 @@ public struct BusinessProfileView: View {
             guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
             takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
         }
-        .modifier(AsksForTable(model: tables, businessId: followableBusinessId, name: loadedName))
+        .modifier(AsksForTable(model: tables, businessId: followableBusinessId, name: viewModel.loadedName))
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sendsInChat($sendingInChat)
@@ -166,10 +166,6 @@ public struct BusinessProfileView: View {
     private var followableBusinessId: String? {
         guard case let .loaded(payload) = viewModel.state, !payload.viewerOnTeam else { return nil }
         return payload.businessId
-    }
-
-    private var loadedName: String? {
-        if case let .loaded(payload) = viewModel.state { payload.header.displayName } else { nil }
     }
 
     /// The loaded business's id when the viewer owns it.
